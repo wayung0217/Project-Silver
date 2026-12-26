@@ -1979,3 +1979,54 @@
 ### 誠實觀察與待雲端 CI 補驗
 - `m5_scorecard_runner.gd`（GDScript，預設 `WorldBuilder` 開局）`1,080` 天期末 `middle=9, elite=0`，與 Python `12:42`（`middle=1,188, elite=19`）存在跨語言長期演化分歧（推論與開局玩家商號是否存在或微幅順序差異經 25,920 ticks 放大有關；`17/17` 適用硬紅線仍全 `0`）。
 - 未修改場景之全庫 `22` 場景 `132` 張視覺大滿貫與完整 CI 流程交由收官 `git push` 後之 GitHub Actions 自動把關。
+
+
+---
+
+## 2026-12-25｜G29B 精修收官：T3 精英預瞻勞力解鎖、零魔術數字缺口閘門、富人雙開關與雙端對齊（`G29B-T3-Rich-Retention-And-Godot-Parity`）
+
+### 本階段改動摘要（零浮點、零魔術數字、雙端 Py/GD 1:1 對齊）
+- **跨語言 `trader_ai.py` 補齊對齊**：發現 `src/silver_sim/trader_ai.py` `_try_dispatch_liner` Step 1 遺漏先前 `028c7f5` 在 Godot `trader_ai.gd:1353` 加入之 `skip_threshold=True`，補齊後徹底消除 `m5_world_16city` 165 項黃金分歧。
+- **消費階梯與遠洋船期容錯（`data/consumption.json`）**：
+  - 嚴守 `world_data.py` 階梯契約（`consumer_good_bonuses["rich"] == {}`，`rich` 保留全部 12 項必需品）。
+  - `middle`（`meat/liquor/tools/cloth`）與 `elite`（`porcelain/silk/lacquerware/spices`）消費品加成由 `"5"` 調為 **`"7"`**（4 選 3 即達 `100`）；保留 T2 原有 **`1.00x`** 人均日耗（實測撤銷早期 `0.70x` 砍需求試算，避免壓縮商船毛利）；`rich` T3 人均日耗調為 `0.036`（`spices: "0.034"`）；短缺罰分調整為 `elite` T2 **`"1.5"`**、`rich` T2 **`"1"`**、T3 **`"0.5"`**。
+- **T2/T3 預瞻勞力與零魔術數字市場缺口閘門（`rival_tycoon_director.{py,gd}`、`rival_fleet_evolver.py`、`data/economy_rules.json`）**：
+  - 評估新建 `MIDDLE`/`ELITE` 工坊時，在既有未封存同階工坊滿編率 `>= existing_workshop_min_occupancy_ratio (0.80)` 且下階層滿意度 `>= migration_threshold` 條件下，併入預瞻期可晉升勞力。
+  - **徹底移除硬編碼 `cloth +400` 偏置**，改用 `Market.current_band(gid)`（避免小分母 `d_cons` 誤殺 T3）與 `city_expansion.min_expansion_margin_ratio`、`high_price_ratio_of_base` 防過剩。
+  - 8 項綠地參數（`greenfield_max_workshops_per_city: 3`、`greenfield_materials_buffer_multiplier: "1.5"`、`greenfield_max_price_band: 2`、`greenfield_shortage_band_threshold: 1`、`greenfield_require_shortage_or_high_price: false`、`greenfield_t2_t3_score_bonus: "500"`、`greenfield_doctrine_affinity_bonus: "250"`、`greenfield_shortage_score_bonus: "300"`）全數集中管理於 `data/economy_rules.json` 並補齊 `parameter_docs`。
+- **富人留存雙開關（`population.{py,gd}`、`world_data.py`、`world_data_loader.gd`、`world_builder.gd`、`data/economy_rules.json`）**：
+  - `population_flow.rich_can_leave_city_directly: false`（`PopulationFlowConfig` 預設保留 `True` 向下相容）：方案 A，富人低滿意度僅退級回 `ELITE`，不再直接離城蒸發（`left_by_class[RICH] == 0`）。
+  - `satisfaction.rich_inherit_elite_consumer_quorum: true`（`SatisfactionConfig` 預設保留 `False` 向下相容）：由 `consumer_good_bonuses["elite"]` 內生推導，基礎民生全滿且頂層奢侈品滿足額度達 `base_cap + bonus >= sat_max`（4 選 3）時正常回血至 `sat_max`；並將 `population_flow.rich_demote_speed_per_point` 調整為 `"0.002"`。
+- **黃金序列化補齊**：`scripts/godot_golden_m4c_simulation.py` 補齊上述兩項新布林欄位序列化，確保 `m4c_simulation` 與 `m5_city_expansion` 跨語言一致。
+
+### 踩坑誠實紀律
+- 早期試算曾把 `middle/elite/rich` 的 T2 人均日耗砍至 `0.70x`，疊加 `rival_tycoon_director` 原本硬編碼的 `cloth +400` 偏置，造成暴蓋 `63~70` 座虧損布坊、破產 1~2 家宿敵並衍生 `zombies_60d = 3 / 7`。經使用者追問攔截與實測診斷後，恢復 `1.00x` T2 日耗、移除 `cloth +400`、改用 `Market.current_band <= 2` 取代小分母 `d_cons` 判斷，破產與僵屍即全數歸零。
+- 單靠調降 `rich_demote_speed_per_point` 至 `"0.002"` 後 `8:42` 仍 `rich=0`，經核查才揭露 `leave_threshold (30)` 同步觸發富人直接離城及「精英 4 選 3 晉升 vs 富人 4 選 4 鎖死回血」結構不對稱；經使用者拍板同時實作上述兩大布林開關後徹底解鎖。
+- `V1/V2` 測試腳本曾因漏傳 `full_output_qty` / `full_input_demands` 被 `except` 靜默吞掉導致誤呈 `T2=0, T3=0`，移除吞錯後即時捕獲並重跑驗證。
+
+### 最終版雙端 1,080 天實測總表
+| 組別 | 守恆 / 紅線 | `zombies_60d` | 官督 13 隊 | 新建 `T2 / T3` | 期末人口 (`P / M / E / R`) | 總留存% | 宿敵期末現金（`neg` / `min` / `max` 兩） |
+|---|---|---:|---:|---:|---|---:|---|
+| **Python `4:42`** | `5/5 = 0 raw` | `0` | `0` 破產 / `0` 商引 | `25 / 0` | `9,192 / 1,132 / 1 / 0` | `95.25%` | `0` / `315,494.97` / `1,901,451.85` |
+| **Python `8:42`** | `5/5 = 0 raw` | `0` | `0` 破產 / `0` 商引 | `51 / 30` | `9,594 / 2,748 / 672 / 0` | `120.06%` | `0` / `147,389.57` / `2,827,808.62` |
+| **Python `12:42`（預設）** | `5/5 = 0 raw` | `0` | `0` 破產 / `0` 商引 | **`88 / 42`** | **`12,534 / 4,069 / 726 / 61`** | **`160.42%`** | `1` / `-16,809.62` / `1,640,425.90` |
+| **Python `8:101`** | `5/5 = 0 raw` | `0` | `0` 破產 / `0` 商引 | **`54 / 13`** | **`9,311 / 2,446 / 405 / 2`** | **`112.21%`** | `0` / `153,277.85` / `2,741,067.00` |
+| **Godot `m5_1080`（Seed 42）** | **`17/17 = 0`** | `0` | — | — | `7,687 / 1,375 / 129 / 0` | `84.79%` | 總耗時 `993,556 ms`、峰值 `227.05 MB` |
+
+- **新建工坊明細（Python）**：
+  - `4:42`: `cloth=13, liquor=5, tools=4, spices=3, meat=2, rice=2, salt=2, sugar=2, hemp=1, tea=1, timber=1, weapons=1`
+  - `8:42`: `cloth=31, silk=14, lacquerware=12, liquor=10, tools=7, rice=6, porcelain=4, meat=3, ore=3, salt=3, tea=3, spices=2, timber=2, raw_silk=1`
+  - `12:42`: `cloth=48, silk=25, liquor=17, tools=17, lacquerware=9, porcelain=8, rice=7, timber=7, ore=6, meat=5, spices=2, tea=2, salt=1, sugar=1, tung_oil=1`
+  - `8:101`: `cloth=28, tools=14, liquor=11, lacquerware=10, rice=9, spices=5, ore=2, porcelain=2, tea=2, timber=2, meat=1, salt=1, silk=1`
+- **Godot `m5_1080` 表三改善對照（較先前 `H2` 試算）**：T2 營業純利由 `-822,269.4 (-30.06%)` 收斂至 `-483,598.7 (-10.99%)`，T3 由 `-530,864.5 (-144.91%)` 收斂至 `-405,576.1 (-40.32%)`，開工坊合計純利升至 **`2,955,171.6`（年化 ROI `171.21%`、回本 `0.58` 年）**；人口結構由 G29 的 `middle=9, elite=0` 顯著復甦至 **`middle=1,375, elite=129`**。
+
+### 本地已驗證項目
+- **Python 全量回歸**：`PYTHONPATH=src pytest -q` **`367 passed in 490.23s`**（`0 failed`）。
+- **黃金基準對照**：`gen_godot_golden.py --check`（`31` 份 OK）與 Godot `golden_runner.gd` **`409,387` 項檢查 `0 diff`**。
+- **Godot 無頭煙霧回歸**：`g29`（`44/0`）、`g28`（`54/0`）、`g27b`（`49/0`）、`g27`（`52/0`）、`g26`（`1,230/0`）、`g25`（`221/0`）、`g18`（`PASS`, `autosave 174.78 ms`）、`g12`（`161/161`）、`g7c_batch2`（`PASS`）、`g6b_batch1`（`PASS`）、`m6_ui_smoke_runner.gd`（`PASS`, `redlines=0`）全數通過。
+- **雙解析度視覺 X 光閘門與資產審計**：`city_info,city_interior,player_housing,player_workshop` **`24 / 24 PASS`**（`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`、`偏色=0.00%`）；親眼檢視 4 張正常態截圖及 `city_info` / `player_workshop` 滿載 `_xray.png`；`check_strict_json.gd` **`20/20 PASS`**；`ui_asset_and_code_audit.py` **`351 / 351` 張 PNG**、`0` 缺 import、`0` 慘白殘邊。
+- **靜態與保護邊界檢查**：`data/consumption.json` 與 `data/economy_rules.json` 零浮點檢查 PASS；`docs/reports/**` 與 `.github/**` 零改動；`docs/REPO_MAP.md` 已同步更新（`431` 行）。
+
+### 誠實觀察與待雲端 CI 補驗
+- `8:42` 與 Godot `m5_1080` 在 Day 1,080 單日快照為 `rich=0`（`elite` 分別達 `672` 與 `129`），預設開局 `12:42`（`rich=61`）與 `8:101`（`rich=2`）四階層皆 `> 0`；經使用者確認此平衡點保留了跨洋 T3 航線的真實稀缺性，不放寬門檻、直接收官。
+- 全庫 `22` 場景 `132` 張視覺大滿貫與完整 CI 交由單次 `git push` 後之 GitHub Actions 自動把關。

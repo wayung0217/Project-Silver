@@ -52,7 +52,8 @@
     "rich_demote_threshold": "40",
     "rise_step": "5",
     "fall_step": "2",
-    "shortage_min_speed_ratio": "0.10"
+    "shortage_min_speed_ratio": "0.10",
+    "rich_inherit_elite_consumer_quorum": true
   },
   "population_flow": {
     "daily_upgrade_rate_cap": "0.008",
@@ -60,9 +61,10 @@
     "migration_speed_per_point": "0.20",
     "unemployed_poor_migration_threshold": 25,
     "leave_speed_per_point": "0.01",
-    "rich_demote_speed_per_point": "0.01",
+    "rich_demote_speed_per_point": "0.002",
     "poor_floor_vacancy_ratio": "0.50",
-    "mothballed_poor_floor_weight": "0.25"
+    "mothballed_poor_floor_weight": "0.25",
+    "rich_can_leave_city_directly": false
   },
   "trader_ai": {
     "allow_negative_buy": false,
@@ -2469,6 +2471,66 @@
       "unit": "銀兩（十進位字串）",
       "status": "規格已定",
       "source": "G29"
+    },
+    "rival_tycoon.greenfield_max_workshops_per_city": {
+      "purpose": "單一宿敵在單一港口可持有之綠地／自有工坊上限",
+      "unit": "座",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_materials_buffer_multiplier": {
+      "purpose": "宿敵啟動綠地工坊新建時，預留建材成本的安全資金乘數",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_max_price_band": {
+      "purpose": "宿敵允許綠地建廠的最高市場價格帶（0=嚴重缺貨，1=供不應求，2=平衡；3=過剩與 4=嚴重過剩預設禁止除非高價）",
+      "unit": "PriceBand 整數（0–4）",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_shortage_band_threshold": {
+      "purpose": "宿敵認定該貨品為緊缺並給予新建加分的價格帶上限（含）",
+      "unit": "PriceBand 整數（0–4）",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_require_shortage_or_high_price": {
+      "purpose": "是否僅允許在緊缺價格帶或高價訊號時啟動綠地建廠（false 時允許平衡帶建廠以兼顧 T3 擴產）",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_t2_t3_score_bonus": {
+      "purpose": "宿敵綠地選品對 T2/T3 加工與奢侈品之評分加成",
+      "unit": "評分（十進位字串）",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_doctrine_affinity_bonus": {
+      "purpose": "宿敵綠地選品對商號流派偏好品項之評分加成",
+      "unit": "評分（十進位字串）",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_shortage_score_bonus": {
+      "purpose": "宿敵綠地選品對緊缺價格帶品項之評分加成",
+      "unit": "評分（十進位字串）",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "satisfaction.rich_inherit_elite_consumer_quorum": {
+      "purpose": "是否讓富人繼承精英消費品門檻（基礎民生全滿＋頂層奢侈品加成達 sat_max 時視為無短缺正常回血，對齊 4 選 3 晉升結構）",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "population_flow.rich_can_leave_city_directly": {
+      "purpose": "富人低滿意度時是否允許直接離城蒸發；設為 false 時富人僅退級回精英以保留城市人力池",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G29B"
     }
   },
   "maritime_network": {
@@ -2923,6 +2985,14 @@
     "opportunistic_mna_min_tier_when_land_available": 2,
     "use_active_workers_for_greenfield_check": true,
     "workshop_input_buffer_days": 2,
+    "greenfield_max_workshops_per_city": 3,
+    "greenfield_materials_buffer_multiplier": "1.5",
+    "greenfield_max_price_band": 2,
+    "greenfield_shortage_band_threshold": 1,
+    "greenfield_require_shortage_or_high_price": false,
+    "greenfield_t2_t3_score_bonus": "500",
+    "greenfield_doctrine_affinity_bonus": "250",
+    "greenfield_shortage_score_bonus": "300",
     "diversity_unowned_bonus_bps": 2500,
     "default_rival_count": 12,
     "default_rival_starting_preset_id": "humble",

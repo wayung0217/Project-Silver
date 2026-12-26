@@ -5,11 +5,11 @@
       "top_level_key_count": 8
     },
     "consumption.json": {
-      "sha256": "ab48f6dd5baad7e84fcccdef9058b8d90b4f7fb73404898990a1a7b4452f06a2",
+      "sha256": "037fb719a53ab4d7ffde43202f517505c1a834ac5f3d9b13956fe59b1beec363",
       "top_level_key_count": 6
     },
     "economy_rules.json": {
-      "sha256": "7e5e7da79804b412b14a5c22f8d64660db4ac8c0d8852d80ae814aa7e9b00cd6",
+      "sha256": "b874a6a1ccd508942ee026d238bb0624ab7ac2e0047842872f073083b8154f46",
       "top_level_key_count": 35
     },
     "goods.json": {

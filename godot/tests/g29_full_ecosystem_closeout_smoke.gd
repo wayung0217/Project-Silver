@@ -273,5 +273,105 @@ func _run() -> void:
 		civ.queue_free()
 		vp_bg.queue_free()
 
+	# 5. G29B 雙端配置一致性、T3 預瞻晉升勞力池與 80% 空殼護欄、30 日短跑驗證
+	var g29b_res: Dictionary = preload("res://core/world/world_builder.gd").load_and_build_world("", {"seed_override": 42})
+	_assert_true(bool(g29b_res.get("ok", false)), "g29b default WorldBuilder build ok")
+	var g29b_built: Dictionary = g29b_res["built"]
+	var g29b_w = g29b_built["world"]
+	var g29b_rtd = g29b_built["rival_tycoon_director"]
+	var g29b_pg = g29b_built["polity_governance"]
+	var g29b_rids: Array = g29b_rtd.active_rival_ids()
+	_assert_true(g29b_rids.size() == 12, "g29b default rival_count == 12")
+	_assert_true(g29b_rids.has("rival_anping_chen") and g29b_rids.has("rival_yuegang_lin"), "g29b default rival IDs match Python")
+	_assert_true(bool(g29b_rtd._prefer_greenfield_when_land_available) == true, "g29b prefer_greenfield wired")
+	_assert_true(int(g29b_rtd._opportunistic_mna_min_tier_when_land_available) == 2, "g29b mna min tier wired")
+	_assert_true(bool(g29b_rtd._use_active_workers_for_greenfield_check) == true, "g29b use_active_workers wired")
+	_assert_true(int(g29b_rtd._workshop_input_buffer_days) == 2, "g29b workshop_input_buffer_days wired")
+	var g29b_floor_raw: int = Pricing.big_frac_to_money_raw(g29b_pg.config()["governor_dividend_treasury_floor"] as Array, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+	_assert_true(g29b_floor_raw == 5000 * m_scale, "g29b governor_dividend_treasury_floor wired")
+	var SettlementMod = preload("res://core/economy/settlement.gd")
+	var yg_sim = g29b_w.get_city("yuegang")
+	var elite_ws_g = null
+	for ws_g in yg_sim.workshops():
+		if int(ws_g.worker_class) == SettlementMod.ResidentClass.ELITE and not ws_g.is_mothballed:
+			if elite_ws_g == null:
+				elite_ws_g = ws_g
+			yg_sim.mothball_workshop(String(ws_g.workshop_id), 0)
+	var saved_pops: Dictionary = yg_sim._populations.duplicate()
+	var saved_sats: Dictionary = yg_sim._satisfactions.duplicate()
+	var mig_thr_g: Array = (yg_sim.config()["satisfaction_config"] as Dictionary)["migration_threshold"] as Array
+	yg_sim._populations[SettlementMod.ResidentClass.ELITE] = 0
+	yg_sim._populations[SettlementMod.ResidentClass.MIDDLE] = 100
+	yg_sim._satisfactions[SettlementMod.ResidentClass.MIDDLE] = mig_thr_g
+	_assert_true(bool(g29b_rtd._can_build_greenfield_for_class(g29b_w, yg_sim, SettlementMod.ResidentClass.ELITE, 30)), "g29b elite lookahead unlocks when middle sat >= threshold")
+	yg_sim._satisfactions[SettlementMod.ResidentClass.MIDDLE] = BigFrac.sub(mig_thr_g, BigFrac.from_int(1))
+	_assert_true(not bool(g29b_rtd._can_build_greenfield_for_class(g29b_w, yg_sim, SettlementMod.ResidentClass.ELITE, 30)), "g29b elite lookahead blocked when middle sat < threshold")
+	yg_sim._satisfactions[SettlementMod.ResidentClass.MIDDLE] = mig_thr_g
+	if elite_ws_g != null:
+		var ews_id: String = String(elite_ws_g.workshop_id)
+		yg_sim.reopen_workshop(ews_id, 0)
+		var reopened_ws = null
+		for ws_chk in yg_sim.workshops():
+			if String(ws_chk.workshop_id) == ews_id:
+				reopened_ws = ws_chk
+				break
+		reopened_ws.active_workers = 0
+		_assert_true(not bool(g29b_rtd._can_build_greenfield_for_class(g29b_w, yg_sim, SettlementMod.ResidentClass.ELITE, 30)), "g29b empty-shell guard blocks when same-class occupancy < 80%")
+		reopened_ws.active_workers = reopened_ws.effective_max_workers()
+		_assert_true(bool(g29b_rtd._can_build_greenfield_for_class(g29b_w, yg_sim, SettlementMod.ResidentClass.ELITE, 30)), "g29b empty-shell guard passes when same-class occupancy >= 80%")
+	# 還原後再跑 30 天（以獨立新世界避免上述測試狀態污染）
+	var g29b_30_res: Dictionary = preload("res://core/world/world_builder.gd").load_and_build_world("", {"seed_override": 42})
+	var g29b_30_w = g29b_30_res["built"]["world"]
+	var g29b_30_rtd = g29b_30_res["built"]["rival_tycoon_director"]
+	for _d30 in range(30):
+		for _t30 in range(24):
+			g29b_30_w.advance_tick()
+	_assert_true(g29b_30_w.ledger().assert_conservation(), "g29b 30d ledger conservation holds")
+	var cls_tot: Dictionary = {0: 0, 1: 0, 2: 0, 3: 0}
+	for cid30 in g29b_30_w.list_city_ids():
+		var ps30: Dictionary = g29b_30_w.get_city(cid30).populations()
+		for ck in [SettlementMod.ResidentClass.POOR, SettlementMod.ResidentClass.MIDDLE, SettlementMod.ResidentClass.ELITE, SettlementMod.ResidentClass.RICH]:
+			cls_tot[ck] = int(cls_tot[ck]) + int(ps30.get(ck, 0))
+	_assert_true(int(cls_tot[SettlementMod.ResidentClass.POOR]) > 0 and int(cls_tot[SettlementMod.ResidentClass.MIDDLE]) > 0 and int(cls_tot[SettlementMod.ResidentClass.ELITE]) > 0 and int(cls_tot[SettlementMod.ResidentClass.RICH]) > 0, "g29b 30d all 4 classes > 0: %s" % str(cls_tot))
+	_assert_true(int(g29b_30_rtd.telemetry()["warehouses_established"]) > 0, "g29b 30d rivals established warehouses")
+	# 驗證 G29B 富人兩大新開關與 8 項綠地零魔術數字欄位已同步接入 GDScript
+	var g29b_sat_cfg: Dictionary = yg_sim.config()["satisfaction_config"] as Dictionary
+	var g29b_pop_cfg: Dictionary = yg_sim.config()["population_flow_config"] as Dictionary
+	_assert_true(bool(g29b_sat_cfg.get("rich_inherit_elite_consumer_quorum", false)) == true, "g29b rich_inherit_elite_consumer_quorum wired == true")
+	_assert_true(bool(g29b_pop_cfg.get("rich_can_leave_city_directly", true)) == false, "g29b rich_can_leave_city_directly wired == false")
+	_assert_true(int(g29b_rtd._greenfield_max_workshops_per_city) == 3, "g29b greenfield_max_workshops_per_city wired")
+	_assert_true(int(g29b_rtd._greenfield_max_price_band) == 2, "g29b greenfield_max_price_band wired")
+	_assert_true(int(g29b_rtd._greenfield_shortage_band_threshold) == 1, "g29b greenfield_shortage_band_threshold wired")
+	_assert_true(bool(g29b_rtd._greenfield_require_shortage_or_high_price) == false, "g29b greenfield_require_shortage_or_high_price wired")
+	var PopMod = preload("res://core/economy/population.gd")
+	var all_g_q: Array = ["rice", "salt", "tea", "sugar", "meat", "liquor", "tools", "cloth", "porcelain", "silk", "lacquerware", "spices"]
+	var recs_3of4: Array = []
+	var recs_2of4: Array = []
+	var recs_miss_base: Array = []
+	for gq in all_g_q:
+		recs_3of4.append({"resident_class": SettlementMod.ResidentClass.RICH, "good_id": gq, "satisfied": gq != "lacquerware"})
+		recs_2of4.append({"resident_class": SettlementMod.ResidentClass.RICH, "good_id": gq, "satisfied": gq != "lacquerware" and gq != "porcelain"})
+		recs_miss_base.append({"resident_class": SettlementMod.ResidentClass.RICH, "good_id": gq, "satisfied": gq != "cloth"})
+	var g29b_pen: Dictionary = yg_sim.config()["necessity_shortage_penalties"] as Dictionary
+	var g29b_bon: Dictionary = yg_sim.config()["consumer_good_bonuses"] as Dictionary
+	var rq_pop: Dictionary = {SettlementMod.ResidentClass.RICH: 10}
+	var rq_sat: Dictionary = {SettlementMod.ResidentClass.RICH: BigFrac.from_int(60)}
+	var rq_r1: Dictionary = PopMod.update_class_satisfactions(rq_pop, rq_sat, recs_3of4, g29b_pen, g29b_bon, g29b_sat_cfg)
+	var rq_r2: Dictionary = PopMod.update_class_satisfactions(rq_pop, rq_sat, recs_2of4, g29b_pen, g29b_bon, g29b_sat_cfg)
+	var rq_r3: Dictionary = PopMod.update_class_satisfactions(rq_pop, rq_sat, recs_miss_base, g29b_pen, g29b_bon, g29b_sat_cfg)
+	_assert_true(bool(rq_r1["ok"]) and BigFrac.cmp(rq_r1["satisfactions"][SettlementMod.ResidentClass.RICH], BigFrac.from_int(65)) == 0, "g29b GDScript rich quorum 3/4 T3 rises 60->65")
+	_assert_true(bool(rq_r2["ok"]) and BigFrac.cmp(rq_r2["satisfactions"][SettlementMod.ResidentClass.RICH], BigFrac.from_int(60)) < 0, "g29b GDScript rich quorum 2/4 T3 falls")
+	_assert_true(bool(rq_r3["ok"]) and BigFrac.cmp(rq_r3["satisfactions"][SettlementMod.ResidentClass.RICH], BigFrac.from_int(60)) < 0, "g29b GDScript rich quorum missing base T2 falls")
+	var pf_a_res: Dictionary = PopMod.run_daily_population_flow(
+		{SettlementMod.ResidentClass.POOR: 100, SettlementMod.ResidentClass.MIDDLE: 0, SettlementMod.ResidentClass.ELITE: 0, SettlementMod.ResidentClass.RICH: 20},
+		{SettlementMod.ResidentClass.POOR: BigFrac.from_int(60), SettlementMod.ResidentClass.MIDDLE: BigFrac.from_int(60), SettlementMod.ResidentClass.ELITE: BigFrac.from_int(60), SettlementMod.ResidentClass.RICH: BigFrac.zero()},
+		200,
+		[],
+		g29b_pop_cfg,
+		PopMod.zero_remainders())
+	var pf_a_rep: Dictionary = pf_a_res.get("report", {}) as Dictionary
+	_assert_true(bool(pf_a_res["ok"]) and int(pf_a_rep["left_by_class"][SettlementMod.ResidentClass.RICH]) == 0 and int(pf_a_rep["demoted_rich_to_elite"]) >= 0, "g29b GDScript Scheme A rich_can_leave_city_directly==false => left[RICH]==0")
+	var _unused_saved: Array = [saved_pops, saved_sats]
+
 	print("[G29-CLOSEOUT-SMOKE] passed=%d failed=%d" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)

@@ -16,6 +16,7 @@ const Warehouse = preload("res://core/economy/warehouse.gd")
 const RivalFleetEvolver = preload("res://core/shipping/rival_fleet_evolver.gd")
 const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
 const FixedPoint = preload("res://core/num/fixed_point.gd")
+const Settlement = preload("res://core/economy/settlement.gd")
 
 const PRIORITY_T2_T3_GOODS: Array[String] = [
 	"cloth", "tools", "liquor", "porcelain", "silk", "lacquerware", "tung_oil", "weapons", "cannons",
@@ -49,6 +50,14 @@ var _prefer_greenfield_when_land_available: bool = true
 var _opportunistic_mna_min_tier_when_land_available: int = 2
 var _use_active_workers_for_greenfield_check: bool = true
 var _workshop_input_buffer_days: int = 2
+var _greenfield_max_workshops_per_city: int = 3
+var _greenfield_materials_buffer_multiplier: Array = []
+var _greenfield_max_price_band: int = 2
+var _greenfield_shortage_band_threshold: int = 1
+var _greenfield_require_shortage_or_high_price: bool = false
+var _greenfield_t2_t3_score_bonus: Array = []
+var _greenfield_doctrine_affinity_bonus: Array = []
+var _greenfield_shortage_score_bonus: Array = []
 
 var _rival_doctrines: Dictionary = {}
 var _rival_home_ports: Dictionary = {}
@@ -109,6 +118,14 @@ func _init(
 	_opportunistic_mna_min_tier_when_land_available = maxi(1, int(raw_cfg.get("opportunistic_mna_min_tier_when_land_available", 2)))
 	_use_active_workers_for_greenfield_check = bool(raw_cfg.get("use_active_workers_for_greenfield_check", true))
 	_workshop_input_buffer_days = maxi(1, int(raw_cfg.get("workshop_input_buffer_days", 2)))
+	_greenfield_max_workshops_per_city = maxi(1, int(raw_cfg.get("greenfield_max_workshops_per_city", 3)))
+	_greenfield_materials_buffer_multiplier = _parse_bf_safe(raw_cfg.get("greenfield_materials_buffer_multiplier", "1.5"), 3, 2)
+	_greenfield_max_price_band = int(raw_cfg.get("greenfield_max_price_band", 2))
+	_greenfield_shortage_band_threshold = int(raw_cfg.get("greenfield_shortage_band_threshold", 1))
+	_greenfield_require_shortage_or_high_price = bool(raw_cfg.get("greenfield_require_shortage_or_high_price", false))
+	_greenfield_t2_t3_score_bonus = _parse_bf_safe(raw_cfg.get("greenfield_t2_t3_score_bonus", "500"), 500, 1)
+	_greenfield_doctrine_affinity_bonus = _parse_bf_safe(raw_cfg.get("greenfield_doctrine_affinity_bonus", "250"), 250, 1)
+	_greenfield_shortage_score_bonus = _parse_bf_safe(raw_cfg.get("greenfield_shortage_score_bonus", "300"), 300, 1)
 
 	_rival_doctrines = rival_doctrines.duplicate()
 	_rival_home_ports = rival_home_ports.duplicate()
@@ -847,6 +864,44 @@ func _try_start_housing(
 	return false
 
 
+func _can_build_greenfield_for_class(world: Variant, sim: Variant, w_cls: int, max_workers: int) -> bool:
+	var sum_active: int = 0
+	var sum_cap: int = 0
+	var sum_max: int = 0
+	var has_same_ws: bool = false
+	for ws2 in sim.workshops():
+		if (not ws2.is_mothballed) and int(ws2.worker_class) == w_cls:
+			has_same_ws = true
+			sum_active += int(ws2.active_workers)
+			sum_cap += int(ws2.effective_max_workers())
+			sum_max += int(ws2.max_workers)
+	var ce: Variant = world.city_expansion_handler() if world.has_method("city_expansion_handler") else null
+	var ce_cfg: Dictionary = (ce as Object).call("config") as Dictionary if ce != null and (ce as Object).has_method("config") else {}
+	if has_same_ws and ce_cfg.has("existing_workshop_min_occupancy_ratio"):
+		var min_occ_bf: Array = ce_cfg["existing_workshop_min_occupancy_ratio"] as Array
+		if sum_cap <= 0 or BigFrac.cmp(BigFrac.make_ints(sum_active, sum_cap), min_occ_bf) < 0:
+			return false
+	var pops: Dictionary = sim.populations()
+	var used_w: int = sum_active if _use_active_workers_for_greenfield_check else sum_max
+	var free_w: int = maxi(0, int(pops.get(w_cls, 0)) - used_w)
+	if (w_cls == Settlement.ResidentClass.MIDDLE or w_cls == Settlement.ResidentClass.ELITE) and ce_cfg.has("upgrade_base_lookahead_days"):
+		var lower_cls: int = Settlement.ResidentClass.POOR if w_cls == Settlement.ResidentClass.MIDDLE else Settlement.ResidentClass.MIDDLE
+		var sim_cfg: Dictionary = sim.config() as Dictionary
+		var sat_cfg: Dictionary = sim_cfg.get("satisfaction_config", {}) as Dictionary
+		var pop_cfg: Dictionary = sim_cfg.get("population_flow_config", {}) as Dictionary
+		if sat_cfg.has("migration_threshold") and pop_cfg.has("daily_upgrade_rate_cap"):
+			var sats: Dictionary = sim.satisfactions()
+			var lower_sat_bf: Array = sats.get(lower_cls, BigFrac.zero()) as Array
+			var mig_thr_bf: Array = sat_cfg["migration_threshold"] as Array
+			if BigFrac.cmp(lower_sat_bf, mig_thr_bf) >= 0:
+				var lower_pop: int = int(pops.get(lower_cls, 0))
+				var cap_bf: Array = pop_cfg["daily_upgrade_rate_cap"] as Array
+				var lookahead_days: int = int(ce_cfg["upgrade_base_lookahead_days"])
+				var proj_bf: Array = BigFrac.mul(BigFrac.mul(BigFrac.from_int(lower_pop), cap_bf), BigFrac.from_int(lookahead_days))
+				free_w += BigFrac.floor_int(proj_bf)
+	return free_w >= maxi(1, int(max_workers / 2))
+
+
 func _try_start_workshop(
 		world: Variant,
 		trader_id: String,
@@ -876,6 +931,10 @@ func _try_start_workshop(
 	var best_gid: String = ""
 	var best_rec: Dictionary = {}
 
+	var ce_obj: Variant = world.city_expansion_handler() if world.has_method("city_expansion_handler") else null
+	var ce_cfg: Dictionary = (ce_obj as Object).call("config") as Dictionary if ce_obj != null and (ce_obj as Object).has_method("config") else {}
+	var has_ce_margin: bool = ce_cfg.has("min_expansion_margin_ratio")
+	var has_ce_high_px: bool = ce_cfg.has("high_price_ratio_of_base")
 	var rkeys: Array = recipes.keys()
 	rkeys.sort()
 	for cid in wh_ports:
@@ -895,13 +954,15 @@ func _try_start_workshop(
 		for ws in sim.workshops():
 			if ws.owner_account.size() >= 2 and String(ws.owner_account[0]) == trader_type and String(ws.owner_account[1]) == trader_id:
 				owned_ws += 1
-		if owned_ws >= 3:
+		if owned_ws >= _greenfield_max_workshops_per_city:
 			continue
 		var mkt = sim.market()
-		var pops: Dictionary = sim.populations()
+		var tracked: PackedStringArray = sim.tracked_goods()
 		var specs: Dictionary = sim.specialty_goods()
 		for gid_v in rkeys:
 			var gid: String = String(gid_v)
+			if (not tracked.has(gid)) and (not specs.has(gid)):
+				continue
 			var rec: Dictionary = recipes[gid_v]
 			var tier: int = int(rec.get("tier", 1))
 			var is_t2_t3: bool = (tier >= 2) or PRIORITY_T2_T3_GOODS.has(gid)
@@ -909,40 +970,52 @@ func _try_start_workshop(
 				continue
 			var w_cls: int = int(rec.get("worker_class", 0))
 			var max_w: int = int(rec.get("max_workers", 1))
-			var used_w: int = 0
-			for ws2 in sim.workshops():
-				if (not ws2.is_mothballed) and int(ws2.worker_class) == w_cls:
-					used_w += int(ws2.active_workers) if _use_active_workers_for_greenfield_check else int(ws2.max_workers)
-			var free_w: int = maxi(0, int(pops.get(w_cls, 0)) - used_w)
-			if free_w < maxi(1, int(max_w / 2)):
+			if not _can_build_greenfield_for_class(world, sim, w_cls, max_w):
 				continue
 			if not req_by_tier.has(tier) or not cash_by_tier.has(tier):
 				continue
 			var req_mats: Dictionary = req_by_tier[tier] as Dictionary
 			var cash_cost_raw: int = int(cash_by_tier[tier])
-			var mat_buf_bf: Array = BigFrac.mul(_estimate_mats_bf(req_mats, base_prices, q_scale), BigFrac.make_ints(3, 2))
+			var mat_buf_bf: Array = BigFrac.mul(_estimate_mats_bf(req_mats, base_prices, q_scale), _greenfield_materials_buffer_multiplier)
 			var need_bf: Array = BigFrac.add(BigFrac.make_ints(cash_cost_raw, m_scale), mat_buf_bf)
 			if BigFrac.cmp(avail_bf, need_bf) < 0:
 				continue
 			var out_q_raw: int = int(rec.get("full_output_qty_raw", 0))
-			var rev_bf: Array = BigFrac.mul(BigFrac.make_ints(out_q_raw, q_scale), BigFrac.from_int_frac(mkt.current_price(gid)))
+			var out_px_bf: Array = BigFrac.from_int_frac(mkt.current_price(gid))
+			var rev_bf: Array = BigFrac.mul(BigFrac.make_ints(out_q_raw, q_scale), out_px_bf)
 			var inp_bf: Array = BigFrac.zero()
 			for id_v in (rec.get("full_input_demands", []) as Array):
 				var pair: Array = id_v
 				inp_bf = BigFrac.add(inp_bf, BigFrac.mul(BigFrac.make_ints(int(pair[1]), q_scale), BigFrac.from_int_frac(mkt.current_price(String(pair[0])))))
 			var margin_bf: Array = BigFrac.sub(rev_bf, inp_bf)
-			if BigFrac.sign_of(margin_bf) <= 0:
+			if BigFrac.sign_of(rev_bf) <= 0 or BigFrac.sign_of(margin_bf) <= 0:
+				continue
+			if has_ce_margin:
+				var min_mr_bf: Array = ce_cfg["min_expansion_margin_ratio"] as Array
+				if BigFrac.cmp(BigFrac.div(margin_bf, rev_bf), min_mr_bf) < 0:
+					continue
+			var band: int = int(mkt.current_band(gid))
+			var is_high_px: bool = false
+			if has_ce_high_px:
+				var base_px_v: Variant = base_prices.get(gid, null)
+				var base_px_bf: Array = base_px_v as Array if base_px_v is Array else BigFrac.zero()
+				var high_px_ratio_bf: Array = ce_cfg["high_price_ratio_of_base"] as Array
+				is_high_px = BigFrac.sign_of(base_px_bf) > 0 and BigFrac.cmp(out_px_bf, BigFrac.mul(base_px_bf, high_px_ratio_bf)) >= 0
+			var is_shortage: bool = band <= _greenfield_shortage_band_threshold
+			if band > _greenfield_max_price_band and not is_high_px:
+				continue
+			if _greenfield_require_shortage_or_high_price and not (is_shortage or is_high_px):
 				continue
 			var inp_demands_r: Array = rec.get("full_input_demands", []) as Array
 			if (not inp_demands_r.is_empty()) and (not _has_viable_input_supply(world, trader_id, cid, gid, out_q_raw, inp_demands_r, w_cls, max_w, tier, cash_bf)):
 				continue
 			var score_bf: Array = margin_bf
 			if is_t2_t3:
-				score_bf = BigFrac.add(score_bf, BigFrac.from_int(500))
-			if gid == "cloth":
-				score_bf = BigFrac.add(score_bf, BigFrac.from_int(400))
+				score_bf = BigFrac.add(score_bf, _greenfield_t2_t3_score_bonus)
 			if aff.has(gid):
-				score_bf = BigFrac.add(score_bf, BigFrac.from_int(250))
+				score_bf = BigFrac.add(score_bf, _greenfield_doctrine_affinity_bonus)
+			if is_shortage:
+				score_bf = BigFrac.add(score_bf, _greenfield_shortage_score_bonus)
 			if BigFrac.cmp(score_bf, best_score) > 0:
 				best_score = score_bf
 				best_cid = cid

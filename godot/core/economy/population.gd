@@ -133,6 +133,12 @@ static func make_satisfaction_config(spec: Dictionary) -> Dictionary:
 		return _fail_dict(ERR_VALUE)
 	if BigFrac.cmp(cfg["shortage_min_speed_ratio"], zero) <= 0 or BigFrac.cmp(cfg["shortage_min_speed_ratio"], one) > 0:
 		return _fail_dict(ERR_VALUE)
+	if spec.has("rich_inherit_elite_consumer_quorum"):
+		if typeof(spec["rich_inherit_elite_consumer_quorum"]) != TYPE_BOOL:
+			return _fail_dict(ERR_TYPE)
+		cfg["rich_inherit_elite_consumer_quorum"] = bool(spec["rich_inherit_elite_consumer_quorum"])
+	else:
+		cfg["rich_inherit_elite_consumer_quorum"] = false
 	return {"ok": true, "config": cfg}
 
 
@@ -155,6 +161,8 @@ static func update_class_satisfactions(
 		sat_lookup[key] = bool(rec["satisfied"])
 
 	var zero: Array = BigFrac.zero()
+	var inherit_quorum: bool = bool(config.get("rich_inherit_elite_consumer_quorum", false))
+	var elite_cons_map: Dictionary = consumer_good_bonuses.get(Settlement.ResidentClass.ELITE, {}) if inherit_quorum else {}
 	var updated: Dictionary = {}
 	for cls in Settlement.RESIDENT_SUPPLY_PRIORITY:
 		var pop: int = populations.get(cls, 0)
@@ -169,14 +177,40 @@ static func update_class_satisfactions(
 		nec_goods.sort()
 		var unmet_penalty: Array = zero
 		var has_unmet: bool = false
-		for gid in nec_goods:
-			var lkey: String = "%d%s%s" % [cls, KEY_SEP, gid]
-			if not sat_lookup.get(lkey, false):
+		if inherit_quorum and cls == Settlement.ResidentClass.RICH and not elite_cons_map.is_empty():
+			var base_all_met: bool = true
+			var elite_lux_bonus: Array = zero
+			for gid in nec_goods:
+				var lkey: String = "%d%s%s" % [cls, KEY_SEP, gid]
+				var is_met: bool = bool(sat_lookup.get(lkey, false))
+				if elite_cons_map.has(gid):
+					if is_met:
+						var bv: Array = BigFrac.from_variant(elite_cons_map[gid])
+						if bv.is_empty():
+							return _fail_from_state()
+						elite_lux_bonus = BigFrac.add(elite_lux_bonus, bv)
+					else:
+						var pen_l: Array = BigFrac.from_variant(nec_map[gid])
+						if pen_l.is_empty():
+							return _fail_from_state()
+						unmet_penalty = BigFrac.add(unmet_penalty, pen_l)
+				elif not is_met:
+					base_all_met = false
+					var pen_b: Array = BigFrac.from_variant(nec_map[gid])
+					if pen_b.is_empty():
+						return _fail_from_state()
+					unmet_penalty = BigFrac.add(unmet_penalty, pen_b)
+			if (not base_all_met) or BigFrac.cmp(BigFrac.add(config["base_cap"], elite_lux_bonus), config["sat_max"]) < 0:
 				has_unmet = true
-				var pen: Array = BigFrac.from_variant(nec_map[gid])
-				if pen.is_empty():
-					return _fail_from_state()
-				unmet_penalty = BigFrac.add(unmet_penalty, pen)
+		else:
+			for gid in nec_goods:
+				var lkey: String = "%d%s%s" % [cls, KEY_SEP, gid]
+				if not sat_lookup.get(lkey, false):
+					has_unmet = true
+					var pen: Array = BigFrac.from_variant(nec_map[gid])
+					if pen.is_empty():
+						return _fail_from_state()
+					unmet_penalty = BigFrac.add(unmet_penalty, pen)
 
 		if has_unmet:
 			var ratio: Array = BigFrac.div(cur, config["sat_max"])
@@ -308,6 +342,12 @@ static func make_population_flow_config(spec: Dictionary) -> Dictionary:
 		return _fail_dict(ERR_VALUE)
 	if BigFrac.cmp(cfg["mothballed_poor_floor_weight"], zero) < 0 or BigFrac.cmp(cfg["mothballed_poor_floor_weight"], one) > 0:
 		return _fail_dict(ERR_VALUE)
+	if spec.has("rich_can_leave_city_directly"):
+		if typeof(spec["rich_can_leave_city_directly"]) != TYPE_BOOL:
+			return _fail_dict(ERR_TYPE)
+		cfg["rich_can_leave_city_directly"] = bool(spec["rich_can_leave_city_directly"])
+	else:
+		cfg["rich_can_leave_city_directly"] = true
 	return {"ok": true, "config": cfg}
 
 
@@ -626,8 +666,13 @@ static func run_daily_population_flow(
 
 	var leave_thresh: Array = config["leave_threshold"]
 	var leave_speed: Array = config["leave_speed_per_point"]
+	var rich_can_leave: bool = bool(config.get("rich_can_leave_city_directly", true))
 	var left_by_class: Dictionary = {}
 	for cls in Settlement.RESIDENT_SUPPLY_PRIORITY:
+		if cls == RICH and not rich_can_leave:
+			left_by_class[cls] = 0
+			next_leave_rem[cls] = zero
+			continue
 		var eligible_pop: int = pops[RICH] if cls == RICH else pre_step5_pops[cls]
 		var leave_cap: int = maxi(0, pops[POOR] - poor_floor) if cls == POOR else eligible_pop
 		var deficit: Array = BigFrac.max_val(zero, BigFrac.sub(leave_thresh, sats[cls]))

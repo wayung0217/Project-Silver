@@ -3503,6 +3503,7 @@ def _fast_screen_route_float_detail(
     leftover_goods: Mapping[str, tuple[Quantity, Fraction, CargoLotAge]] | None,
     config: TraderAIConfig,
     voyage_days_float: float = 0.0,
+    skip_threshold: bool = False,
 ) -> tuple[float, int, dict[str, float], dict[str, float]]:
     """以純浮點折線解析與水準線掃描快速預篩單條航線，回傳 `(淨利潤估值, 快篩跳過數, 預估買量, 預估賣出剩貨量)`。"""
     k_a = origin_intel._k_buy_float  # noqa: SLF001
@@ -4033,12 +4034,13 @@ def _fast_screen_route_float_detail(
 
     total_net = new_profit + leftover_gain
     total_cap = new_buy_cost + leftover_base
-    if total_net <= 0.0:
-        return (0.0, quick_rejects, {}, {})
-    if total_net < config._min_dispatch_profit_f:  # noqa: SLF001
-        return (0.0, quick_rejects, {}, {})
-    if total_cap > 0.0 and total_net < total_cap * config._min_dispatch_roi_f:  # noqa: SLF001
-        return (0.0, quick_rejects, {}, {})
+    if not skip_threshold:
+        if total_net <= 0.0:
+            return (0.0, quick_rejects, {}, {})
+        if total_net < config._min_dispatch_profit_f:  # noqa: SLF001
+            return (0.0, quick_rejects, {}, {})
+        if total_cap > 0.0 and total_net < total_cap * config._min_dispatch_roi_f:  # noqa: SLF001
+            return (0.0, quick_rejects, {}, {})
     return (total_net, quick_rejects, alloc_qty, dest_offsets)
 
 
@@ -5081,6 +5083,7 @@ class TrampTraderAI:
                 leftover_goods=leftovers,
                 config=self._config,
                 voyage_days_float=v_next_f,
+                skip_threshold=True,
             )
             self._quick_reject_skips += qr_prim
             if (est_primary - lt_fee_next_f) > 0.0:

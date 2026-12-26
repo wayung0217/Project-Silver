@@ -472,6 +472,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"rise_step": rules["rise_step"],
 		"fall_step": rules["fall_step"],
 		"shortage_min_speed_ratio": rules["shortage_min_speed_ratio"],
+		"rich_inherit_elite_consumer_quorum": bool(rules.get("rich_inherit_elite_consumer_quorum", false)),
 	}
 	var pop_cfg: Dictionary = {
 		"sat_max": rules["sat_max"],
@@ -486,6 +487,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"rich_demote_speed_per_point": rules["rich_demote_speed_per_point"],
 		"poor_floor_vacancy_ratio": rules["poor_floor_vacancy_ratio"],
 		"mothballed_poor_floor_weight": rules["mothballed_poor_floor_weight"],
+		"rich_can_leave_city_directly": bool(rules.get("rich_can_leave_city_directly", true)),
 	}
 
 	var housing_lr_map: Dictionary = {}

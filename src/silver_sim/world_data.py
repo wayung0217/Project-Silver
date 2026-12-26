@@ -777,6 +777,8 @@ class EconomyRulesData:
     rich_demote_speed_per_point: Fraction
     poor_floor_vacancy_ratio: Fraction
     mothballed_poor_floor_weight: Fraction
+    rich_inherit_elite_consumer_quorum: bool
+    rich_can_leave_city_directly: bool
     trader_allow_negative_buy: bool
     trader_min_dispatch_profit: Fraction
     trader_min_dispatch_roi: Fraction
@@ -1725,6 +1727,14 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         mothballed_poor_floor_weight=parse_exact_fraction(
             pop_flow.get("mothballed_poor_floor_weight", "0"),
             field_name="population_flow.mothballed_poor_floor_weight",
+        ),
+        rich_inherit_elite_consumer_quorum=parse_strict_bool(
+            sat.get("rich_inherit_elite_consumer_quorum", False),
+            field_name="satisfaction.rich_inherit_elite_consumer_quorum",
+        ),
+        rich_can_leave_city_directly=parse_strict_bool(
+            pop_flow.get("rich_can_leave_city_directly", True),
+            field_name="population_flow.rich_can_leave_city_directly",
         ),
         trader_allow_negative_buy=parse_strict_bool(
             trader.get("allow_negative_buy"), field_name="trader_ai.allow_negative_buy"
@@ -5052,6 +5062,7 @@ def build_world_from_data(
         rise_step=rules.rise_step,
         fall_step=rules.fall_step,
         shortage_min_speed_ratio=rules.shortage_min_speed_ratio,
+        rich_inherit_elite_consumer_quorum=rules.rich_inherit_elite_consumer_quorum,
     )
     pop_cfg = PopulationFlowConfig(
         sat_max=rules.sat_max,
@@ -5066,6 +5077,7 @@ def build_world_from_data(
         rich_demote_speed_per_point=rules.rich_demote_speed_per_point,
         poor_floor_vacancy_ratio=rules.poor_floor_vacancy_ratio,
         mothballed_poor_floor_weight=rules.mothballed_poor_floor_weight,
+        rich_can_leave_city_directly=rules.rich_can_leave_city_directly,
     )
     per_capita_dict: dict[ResidentClass, dict[str, Fraction]] = {
         cls: dict(bundle.consumption.per_capita_daily.get(cls, {}))

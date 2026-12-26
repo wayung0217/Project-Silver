@@ -75,6 +75,7 @@ class SatisfactionConfig:
     rise_step: Fraction
     fall_step: Fraction
     shortage_min_speed_ratio: Fraction
+    rich_inherit_elite_consumer_quorum: bool = False
 
     def __post_init__(self) -> None:
         if self.sat_max <= 0:
@@ -107,6 +108,9 @@ def update_class_satisfactions(
     - 人口為 0 的空階層：滿意度固定等於 migration_threshold。
     - 任一必需品未滿足：只計短缺扣分（多種短缺權重疊加），採方案 a 非線性扣減：
       扣分 = 短缺總權重 × max(shortage_min_speed_ratio, 目前滿意度 / sat_max)，最低扣至 0。
+    - 若開啟 rich_inherit_elite_consumer_quorum 且富人面對之精英消費品映射非空：
+      基礎民生必需品（nec_map - elite_cons_map）全數滿足且 base_cap + 已滿足頂層奢侈品加成 >= sat_max 時，
+      視為無短缺並正常回血至 sat_max；否則照常累加全部未滿足品項之罰分。
     - 必需品全數滿足：
       - 無消費品階層（貧民、富人）：目標上限 = sat_max。
       - 有消費品階層（中產、精英）：目標上限 = min(sat_max, base_cap + 已滿足消費品加成)。
@@ -116,6 +120,11 @@ def update_class_satisfactions(
         (rec.resident_class, rec.good_id): rec.satisfied
         for rec in consumption_records
     }
+    elite_cons_map = (
+        consumer_good_bonuses.get(ResidentClass.ELITE, {})
+        if config.rich_inherit_elite_consumer_quorum
+        else {}
+    )
 
     updated: dict[ResidentClass, Fraction] = {}
     for cls in RESIDENT_SUPPLY_PRIORITY:
@@ -129,10 +138,30 @@ def update_class_satisfactions(
         unmet_penalty = Fraction(0)
         has_unmet_necessity = False
 
-        for good_id in sorted(nec_map.keys()):
-            if not sat_lookup.get((cls, good_id), False):
+        if (
+            config.rich_inherit_elite_consumer_quorum
+            and cls is ResidentClass.RICH
+            and elite_cons_map
+        ):
+            base_all_met = True
+            elite_lux_bonus = Fraction(0)
+            for good_id in sorted(nec_map.keys()):
+                is_met = sat_lookup.get((cls, good_id), False)
+                if good_id in elite_cons_map:
+                    if is_met:
+                        elite_lux_bonus += elite_cons_map[good_id]
+                    else:
+                        unmet_penalty += nec_map[good_id]
+                elif not is_met:
+                    base_all_met = False
+                    unmet_penalty += nec_map[good_id]
+            if not base_all_met or (config.base_cap + elite_lux_bonus) < config.sat_max:
                 has_unmet_necessity = True
-                unmet_penalty += nec_map[good_id]
+        else:
+            for good_id in sorted(nec_map.keys()):
+                if not sat_lookup.get((cls, good_id), False):
+                    has_unmet_necessity = True
+                    unmet_penalty += nec_map[good_id]
 
         if has_unmet_necessity:
             ratio = cur / config.sat_max
@@ -225,6 +254,7 @@ class PopulationFlowConfig:
     rich_demote_speed_per_point: Fraction
     poor_floor_vacancy_ratio: Fraction
     mothballed_poor_floor_weight: Fraction = Fraction(0)
+    rich_can_leave_city_directly: bool = True
 
     def __post_init__(self) -> None:
         if self.sat_max <= 0:
@@ -611,8 +641,13 @@ def run_daily_population_flow(
             scaled_poor_slots += w.target_max_workers * m_den
     poor_floor = (scaled_poor_slots * v_num) // (m_den * v_den)
 
+    rich_can_leave = config.rich_can_leave_city_directly
     left_by_class: dict[ResidentClass, int] = {}
     for cls in RESIDENT_SUPPLY_PRIORITY:
+        if cls is ResidentClass.RICH and not rich_can_leave:
+            left_by_class[cls] = 0
+            next_leave_rem[cls] = Fraction(0)
+            continue
         eligible_pop = (
             pops[ResidentClass.RICH]
             if cls is ResidentClass.RICH

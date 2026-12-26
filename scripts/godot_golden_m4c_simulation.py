@@ -186,6 +186,7 @@ def _serialize_config(sim: SingleCitySimulation) -> dict[str, Any]:
             "rise_step": _frac_pair(cfg.satisfaction_config.rise_step),
             "fall_step": _frac_pair(cfg.satisfaction_config.fall_step),
             "shortage_min_speed_ratio": _frac_pair(cfg.satisfaction_config.shortage_min_speed_ratio),
+            "rich_inherit_elite_consumer_quorum": bool(cfg.satisfaction_config.rich_inherit_elite_consumer_quorum),
         },
         "population_flow_config": {
             "sat_max": _frac_pair(cfg.population_flow_config.sat_max),
@@ -200,6 +201,7 @@ def _serialize_config(sim: SingleCitySimulation) -> dict[str, Any]:
             "rich_demote_speed_per_point": _frac_pair(cfg.population_flow_config.rich_demote_speed_per_point),
             "poor_floor_vacancy_ratio": _frac_pair(cfg.population_flow_config.poor_floor_vacancy_ratio),
             "mothballed_poor_floor_weight": _frac_pair(cfg.population_flow_config.mothballed_poor_floor_weight),
+            "rich_can_leave_city_directly": bool(cfg.population_flow_config.rich_can_leave_city_directly),
         },
         "local_production_reference_weight": _frac_pair(cfg.local_production_reference_weight),
         "inactive_city_workshop_production_weight": _frac_pair(cfg.inactive_city_workshop_production_weight),

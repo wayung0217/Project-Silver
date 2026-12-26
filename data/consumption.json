@@ -48,10 +48,10 @@
       "liquor": "0.055",
       "tools": "0.042",
       "cloth": "0.050",
-      "porcelain": "0.052",
-      "silk": "0.052",
-      "lacquerware": "0.052",
-      "spices": "0.046",
+      "porcelain": "0.036",
+      "silk": "0.036",
+      "lacquerware": "0.036",
+      "spices": "0.034",
       "timber": "0.008",
       "bricks": "0.018"
     }
@@ -72,24 +72,24 @@
       "salt": "10",
       "tea": "6",
       "sugar": "6",
-      "meat": "6",
-      "liquor": "5",
-      "tools": "5",
-      "cloth": "5"
+      "meat": "1.5",
+      "liquor": "1.5",
+      "tools": "1.5",
+      "cloth": "1.5"
     },
     "rich": {
       "rice": "15",
       "salt": "10",
       "tea": "6",
       "sugar": "6",
-      "meat": "6",
-      "liquor": "5",
-      "tools": "5",
-      "cloth": "5",
-      "porcelain": "5",
-      "silk": "5",
-      "lacquerware": "5",
-      "spices": "5"
+      "meat": "1",
+      "liquor": "1",
+      "tools": "1",
+      "cloth": "1",
+      "porcelain": "0.5",
+      "silk": "0.5",
+      "lacquerware": "0.5",
+      "spices": "0.5"
     }
   },
   "consumer_good_bonuses": {
@@ -98,16 +98,16 @@
       "sugar": "10"
     },
     "middle": {
-      "meat": "5",
-      "liquor": "5",
-      "tools": "5",
-      "cloth": "5"
+      "meat": "7",
+      "liquor": "7",
+      "tools": "7",
+      "cloth": "7"
     },
     "elite": {
-      "porcelain": "5",
-      "silk": "5",
-      "lacquerware": "5",
-      "spices": "5"
+      "porcelain": "7",
+      "silk": "7",
+      "lacquerware": "7",
+      "spices": "7"
     },
     "rich": {}
   }

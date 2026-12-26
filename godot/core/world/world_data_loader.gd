@@ -928,6 +928,8 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		["trader_enable_top_k_route_dispersion", trader, "enable_top_k_route_dispersion", "trader_ai.enable_top_k_route_dispersion", false],
 		["trader_enable_home_port_preventive_restock", trader, "enable_home_port_preventive_restock", "trader_ai.enable_home_port_preventive_restock", false],
 		["trader_stop_loss_relocation_require_gain_above_wages", trader, "stop_loss_relocation_require_gain_above_wages", "trader_ai.stop_loss_relocation_require_gain_above_wages", true],
+		["rich_inherit_elite_consumer_quorum", sat, "rich_inherit_elite_consumer_quorum", "satisfaction.rich_inherit_elite_consumer_quorum", false],
+		["rich_can_leave_city_directly", pop_flow, "rich_can_leave_city_directly", "population_flow.rich_can_leave_city_directly", true],
 	]
 	for sp in bool_specs:
 		var v: Variant = (sp[1] as Dictionary).get(sp[2], sp[4]) if sp[4] != null else (sp[1] as Dictionary).get(sp[2], null)

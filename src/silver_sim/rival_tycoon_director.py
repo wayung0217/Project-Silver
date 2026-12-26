@@ -827,6 +827,41 @@ class RivalTycoonDirector:
         )
         return max(0, pop - used)
 
+    def _can_build_greenfield_for_class(
+        self, world: MultiCityWorld, sim: Any, w_cls: ResidentClass, max_workers: int
+    ) -> bool:
+        same_ws = [
+            ws
+            for ws in sim.workshops
+            if not ws.is_mothballed and ws.worker_class is w_cls
+        ]
+        ce = getattr(world, "_city_expansion_handler", None)
+        ce_cfg = getattr(ce, "config", None) if ce is not None else None
+        if same_ws and ce_cfg is not None:
+            sum_active = sum(ws.active_workers for ws in same_ws)
+            sum_cap = sum(ws.effective_max_workers for ws in same_ws)
+            min_occ = ce_cfg.existing_workshop_min_occupancy_ratio
+            if sum_cap <= 0 or Fraction(sum_active, sum_cap) < min_occ:
+                return False
+
+        free_w = self._free_workers_for_class(sim, w_cls)
+        if w_cls in (ResidentClass.MIDDLE, ResidentClass.ELITE) and ce_cfg is not None:
+            lower_cls = (
+                ResidentClass.POOR if w_cls is ResidentClass.MIDDLE else ResidentClass.MIDDLE
+            )
+            sat_cfg = getattr(sim.config, "satisfaction_config", None)
+            pop_cfg = getattr(sim.config, "population_flow_config", None)
+            if sat_cfg is not None and pop_cfg is not None:
+                if sim.satisfactions.get(lower_cls, Fraction(0, 1)) >= sat_cfg.migration_threshold:
+                    lower_pop = sim.populations.get(lower_cls, 0)
+                    proj_frac = (
+                        Fraction(lower_pop, 1)
+                        * pop_cfg.daily_upgrade_rate_cap
+                        * Fraction(ce_cfg.upgrade_base_lookahead_days, 1)
+                    )
+                    free_w += proj_frac.numerator // proj_frac.denominator
+        return free_w >= max(1, max_workers // 2)
+
     def _try_start_workshop(
         self,
         world: MultiCityWorld,
@@ -843,6 +878,8 @@ class RivalTycoonDirector:
         doc = self._rival_doctrines.get(trader_id, "bulk_lifeline")
         aff_goods = DOCTRINE_GOOD_AFFINITY.get(doc, frozenset())
         qty_scale = world.config.qty_scale
+        ce = getattr(world, "_city_expansion_handler", None)
+        ce_cfg = getattr(ce, "config", None) if ce is not None else None
 
         best_score = Fraction(-10**9, 1)
         best_pick: tuple[str, RivalRecipeEntry] | None = None
@@ -857,7 +894,7 @@ class RivalTycoonDirector:
                 for p in cm.active_projects()
             ):
                 continue
-            if sum(1 for ws in sim.workshops if ws.owner_account == acct) >= 3:
+            if sum(1 for ws in sim.workshops if ws.owner_account == acct) >= self._config.greenfield_max_workshops_per_city:
                 continue
             mkt = sim.market
             for gid in sorted(cat.recipes_by_output.keys()):
@@ -867,25 +904,45 @@ class RivalTycoonDirector:
                 is_t2_t3 = rec.tier >= 2 or gid in PRIORITY_T2_T3_GOODS
                 if not is_t2_t3 and gid not in mkt.specialty_goods:
                     continue
-                # 檢查可用工人餘裕
-                free_w = self._free_workers_for_class(sim, rec.worker_class)
-                if free_w < max(1, rec.max_workers // 2):
+                # 檢查可用工人餘裕（含預瞻期可晉升勞力與既有同階工坊 80% 滿編護欄）
+                if not self._can_build_greenfield_for_class(
+                    world, sim, rec.worker_class, rec.max_workers
+                ):
                     continue
                 req_mats = cat.workshop_required_materials_by_tier.get(rec.tier)
                 cash_cost = cat.workshop_cash_cost_by_tier.get(rec.tier)
                 if req_mats is None or cash_cost is None:
                     continue
                 est_mat = _estimate_materials_cost(req_mats, cat.base_prices, qty_scale)
-                if avail < cash_cost.to_fraction() + (est_mat * Fraction(3, 2)):
+                if avail < cash_cost.to_fraction() + (
+                    est_mat * self._config.greenfield_materials_buffer_multiplier
+                ):
                     continue
-                # 計算毛利
+                # 計算毛利與毛利率護欄
                 out_px = mkt.current_price(gid)
+                base_px = cat.base_prices.get(gid, Fraction(0, 1))
                 rev = Fraction(rec.full_output_qty.raw, qty_scale) * out_px
                 inp_cost = Fraction(0, 1)
                 for ig, iq in rec.full_input_demands:
                     inp_cost += Fraction(iq.raw, qty_scale) * mkt.current_price(ig)
                 margin = rev - inp_cost
-                if margin <= 0:
+                if rev <= 0 or margin <= 0:
+                    continue
+                if ce_cfg is not None and (margin / rev) < ce_cfg.min_expansion_margin_ratio:
+                    continue
+                # 以 Market 內建五段價格帶（含 _pricing_reference_rate 與特產加寬保護）判斷缺口與過剩
+                band = int(mkt.current_band(gid))
+                is_high_px = (
+                    ce_cfg is not None
+                    and base_px > 0
+                    and out_px >= base_px * ce_cfg.high_price_ratio_of_base
+                )
+                is_shortage = band <= self._config.greenfield_shortage_band_threshold
+                if band > self._config.greenfield_max_price_band and not is_high_px:
+                    continue
+                if self._config.greenfield_require_shortage_or_high_price and not (
+                    is_shortage or is_high_px
+                ):
                     continue
                 if rec.full_input_demands and not self._has_viable_input_supply(
                     world=world,
@@ -902,16 +959,11 @@ class RivalTycoonDirector:
                     continue
                 score = margin
                 if is_t2_t3:
-                    score += Fraction(500, 1)
-                if gid == "cloth":
-                    score += Fraction(400, 1)
+                    score += self._config.greenfield_t2_t3_score_bonus
                 if gid in aff_goods:
-                    score += Fraction(250, 1)
-                if gid in SCARCE_T1_GOODS:
-                    d_cons = mkt.daily_consumption.consumption_of(gid)
-                    stk = Fraction(mkt.max_buyable_quantity(gid).raw, qty_scale)
-                    if d_cons > 0 and stk < d_cons * Fraction(10, 1):
-                        score += Fraction(300, 1)
+                    score += self._config.greenfield_doctrine_affinity_bonus
+                if is_shortage:
+                    score += self._config.greenfield_shortage_score_bonus
                 if score > best_score:
                     best_score = score
                     best_pick = (cid, rec)

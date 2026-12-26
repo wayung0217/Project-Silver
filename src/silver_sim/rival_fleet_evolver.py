@@ -74,6 +74,14 @@ class RivalTycoonConfig:
     opportunistic_mna_min_tier_when_land_available: int = 2
     use_active_workers_for_greenfield_check: bool = True
     workshop_input_buffer_days: int = 2
+    greenfield_max_workshops_per_city: int = 3
+    greenfield_materials_buffer_multiplier: Fraction = Fraction(3, 2)
+    greenfield_max_price_band: int = 2
+    greenfield_shortage_band_threshold: int = 1
+    greenfield_require_shortage_or_high_price: bool = False
+    greenfield_t2_t3_score_bonus: Fraction = Fraction(500, 1)
+    greenfield_doctrine_affinity_bonus: Fraction = Fraction(250, 1)
+    greenfield_shortage_score_bonus: Fraction = Fraction(300, 1)
     diversity_unowned_bonus_bps: int = 2500
     default_rival_count: int = 12
     default_rival_starting_preset_id: str = "humble"
@@ -181,6 +189,28 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
         ),
         workshop_input_buffer_days=max(
             1, int(raw.get("workshop_input_buffer_days", 2))
+        ),
+        greenfield_max_workshops_per_city=max(
+            1, int(raw.get("greenfield_max_workshops_per_city", 3))
+        ),
+        greenfield_materials_buffer_multiplier=Fraction(
+            str(raw.get("greenfield_materials_buffer_multiplier", "1.5"))
+        ),
+        greenfield_max_price_band=int(raw.get("greenfield_max_price_band", 2)),
+        greenfield_shortage_band_threshold=int(
+            raw.get("greenfield_shortage_band_threshold", 1)
+        ),
+        greenfield_require_shortage_or_high_price=bool(
+            raw.get("greenfield_require_shortage_or_high_price", False)
+        ),
+        greenfield_t2_t3_score_bonus=Fraction(
+            str(raw.get("greenfield_t2_t3_score_bonus", "500"))
+        ),
+        greenfield_doctrine_affinity_bonus=Fraction(
+            str(raw.get("greenfield_doctrine_affinity_bonus", "250"))
+        ),
+        greenfield_shortage_score_bonus=Fraction(
+            str(raw.get("greenfield_shortage_score_bonus", "300"))
         ),
         diversity_unowned_bonus_bps=int(raw.get("diversity_unowned_bonus_bps", 2500)),
         default_rival_count=int(raw.get("default_rival_count", 12)),
