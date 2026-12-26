@@ -2174,3 +2174,11 @@
 ### 未完成／交雲端補驗項目
 - 其餘未受本次改動影響之全庫 22 場景 132 張視覺大滿貫與完整 Godot 回歸測試交由單次推送後之 GitHub Actions CI 把關。
 - 備註：`godot/tests/m6_batch1_smoke.gd:285` 仍斷言舊頂欄文字 `"初涉海貿 · 一階"`，本次不在必跑清單故未擅自變更。
+
+### 雲端 CI 無頭回歸測試契約同步補丁（基於 `ce52307`）
+- `godot/tests/m6_batch1_smoke.gd`：頂欄斷言對齊 G31B 商圈商引格式（驗證含 `"商引"` 與 `"一階"`，不含 `"Lv."`）。
+- `godot/tests/m6_batch2_seamap_smoke.gd`：浮窗稅率斷言對齊 G31B 實質／基礎港稅並列格式（驗證含 `"1.6%"` 與 `"基 2%"`）。
+- `godot/tests/g7c_batch2_yamen_mayor_ui_smoke.gd` & `godot/ui/services/game_session.gd`：頂欄斷言對齊商圈商引格式；`get_focused_polity_standing_summary()` Tooltip 統一為 `"商號總聲望：%s（累計 %s 點）"`，同時涵蓋五大通商圈商引與總聲望累計資訊。
+- `godot/ui/world_map/world_map_screen.gd`：`get_combat_tag()` 委派回傳左下角掌櫃通報區整合後之 `NotificationFeed.get_combat_status_button()`（海戰收合時 `visible == true`、非交戰或海戰窗開啟時 `visible == false`；移除重複宣告之 `get_combat_status_button()`）。
+- **本機實跑驗證（14/14 全部 `EXIT=0`）**：`m6_batch1_smoke.gd`、`m6_batch2_seamap_smoke.gd`、`m6_batch3_market_smoke.gd`、`g6b_batch2_ui_saveload_smoke.gd`、`g7a_batch2_shipyard_ui_smoke.gd`、`g7b_batch2_industry_warehouse_ui_smoke.gd`、`g7b_batch3_autoroute_ui_smoke.gd`、`g7c_batch3_broker_guild_ui_smoke.gd`、`g9b_batch3_stage2_ui_smoke.gd`、`g9b_dev_naval_sandbox_smoke.gd`、`g7c_batch1_core_and_ui_stability.gd`、`g7c_batch2_yamen_mayor_ui_smoke.gd`、`g31b_steward_comms_networth_and_ux_smoke.gd`（`64/64`）、`m6_ui_smoke_runner.gd`。
+- **視覺閘門複驗**：`world_map_hud, steward_drawer`（`1920x1080, 2560x1440` × `empty, normal, stress`）**`12/12 PASS (6/6)`、`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`**。

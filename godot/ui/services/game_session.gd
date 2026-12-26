@@ -3177,7 +3177,7 @@ func get_focused_polity_standing_summary(focus_city_id: String = "") -> Dictiona
 		])
 	var pr: Dictionary = get_player_prestige_ui_data()
 	lines.append("")
-	lines.append("商號總名望：%s（累計 %s 點）" % [
+	lines.append("商號總聲望：%s（累計 %s 點）" % [
 		String(pr.get("display_label", "初涉海貿 · 一階")),
 		format_int_comma(int(pr.get("total_points", 0))),
 	])

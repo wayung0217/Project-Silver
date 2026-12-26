@@ -150,7 +150,8 @@ func _run_all() -> void:
 	var p_ctrls: Dictionary = popup.call("get_controls")
 	_assert_true("大明朝廷" in (p_ctrls["gov_label"] as Label).text, "香港地方政權應顯示大明朝廷")
 	_assert_eq_str((p_ctrls["depth_label"] as Label).text, "深水港", "浮窗水深應顯示深水港")
-	_assert_eq_str((p_ctrls["tax_label"] as Label).text, "2%", "浮窗稅率應顯示 2%")
+	var tax_txt: String = (p_ctrls["tax_label"] as Label).text
+	_assert_true("1.6%" in tax_txt and "基 2%" in tax_txt, "浮窗稅率應顯示實質與基礎港稅（actual=%s）" % tax_txt)
 	var pop_txt: String = (p_ctrls["pop_label"] as Label).text
 	_assert_true(("人" in pop_txt) and pop_txt != "0 人", "浮窗城市人口應為正數: %s" % pop_txt)
 

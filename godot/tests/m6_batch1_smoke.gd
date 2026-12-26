@@ -282,7 +282,7 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	# HUD-1 頂欄規範與城內切換按鈕顯隱
 	_assert_true(absf(top_bar.offset_bottom - 64.0) < 0.5, "HUD-1 頂欄高度應為 64 px")
 	_assert_true("50,000.00" in (ctrls["silver_label"] as Label).text, "頂欄庫銀應顯示 50,000.00 兩")
-	_assert_true("初涉海貿 · 一階" in (ctrls["reputation_label"] as Label).text, "頂欄應顯示即時商號聲望初涉海貿 · 一階")
+	_assert_true("商引" in (ctrls["reputation_label"] as Label).text and "一階" in (ctrls["reputation_label"] as Label).text, "頂欄應顯示母港／當前港商圈商引與一階進度")
 	_assert_true(not ("Lv." in (ctrls["reputation_label"] as Label).text), "頂欄聲望不得包含 Lv. 字樣")
 	_assert_true("嘉靖元年" in (ctrls["date_label"] as Label).text, "頂欄應顯示嘉靖元年")
 	var btn_exit_sea: Button = ctrls["btn_exit_to_seamap"] as Button

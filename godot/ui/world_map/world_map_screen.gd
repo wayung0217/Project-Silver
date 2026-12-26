@@ -2588,7 +2588,11 @@ func get_notice_feed() -> NotificationFeed:
 	return _notice_feed
 
 
-func get_combat_tag() -> CombatStatusTag:
+func get_combat_tag() -> Control:
+	if _notice_feed != null and _notice_feed.has_method("get_combat_status_button"):
+		var btn: Control = _notice_feed.get_combat_status_button() as Control
+		if btn != null:
+			return btn
 	return _combat_tag
 
 

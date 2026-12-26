@@ -205,7 +205,7 @@ func _run_all() -> void:
 	# ----------------------------------------------------------------
 	var top_ctrls: Dictionary = top_bar.get_controls()
 	var rep_lbl: Label = top_ctrls["reputation_label"] as Label
-	_assert_true("初涉海貿 · 一階" in rep_lbl.text, "開局頂欄應顯示即時商號聲望 初涉海貿 · 一階（實際='%s'）" % rep_lbl.text)
+	_assert_true("商引" in rep_lbl.text and "一階" in rep_lbl.text, "開局頂欄應顯示商圈商引與一階進度（實際='%s'）" % rep_lbl.text)
 	_assert_true("商號總聲望" in rep_lbl.tooltip_text and "累計" in rep_lbl.tooltip_text, "頂欄聲望應含詳細浮動提示")
 	_assert_eq_int(PlaceholderModal.UNOPENED_TITLES.keys().size(), 0, "PlaceholderModal 應已清零無任何未開放項目")
 
