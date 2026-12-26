@@ -59,6 +59,7 @@ const FRAME_MARGIN_PX: int = 36
 const EXT_RANK_SLOT_COUNT: int = 3
 const QUOTE_DISPLAY_DECIMALS: int = 2
 const INTEGRAL_PRICING_TOOLTIP: String = "連續積分計價說明：本市集採連續供需曲線積分計價，單次大宗交易與拆成多次小額交易之總銀兩完全相等，無須手動分批下單。"
+const ZERO_DEMAND_FLOOR_TOOLTIP: String = "本港無居民或工坊消耗此貨，除急單外售入將按底價結算"
 
 const INK_DARK := Color("#2B2623")
 const INK_SUB := Color("#5C4938")
@@ -203,7 +204,7 @@ func _build_ui() -> void:
 
 	# 置頂烏木嵌銅標題木匾（含牙行商會入口與古銅關閉方扣）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "港口雙價市場", "貿易稅率 —", true, false)
+	_plaque.setup(_assets, _tb, "港口雙價市場", "港稅 —", true, false)
 	_plaque.close_requested.connect(close_modal)
 	root_vb.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -1282,6 +1283,61 @@ func _format_coin_text(is_left: bool, _q: Dictionary, eff_units: int, total_raw:
 	return _session.format_frac_decimal(unit_bf, GameSession.HUD_SILVER_DECIMALS)
 
 
+func _resolve_port_tax_info(city_id: String, fallback_base_txt: String) -> Dictionary:
+	if _session != null and _session.has_method("format_port_tax_summary"):
+		var d_v: Variant = _session.call("format_port_tax_summary", city_id)
+		if d_v is Dictionary and not (d_v as Dictionary).is_empty():
+			return d_v as Dictionary
+	var base_txt: String = _session.city_trade_tax_text(city_id) if _session != null else fallback_base_txt
+	var eff_txt: String = _session.city_effective_trade_tax_text(city_id) if _session != null else base_txt
+	var disc_txt: String = "原稅"
+	var tier_zh: String = "無階"
+	if _session != null:
+		var st_info: Dictionary = _session.player_circle_standing_info(city_id)
+		if not st_info.is_empty():
+			disc_txt = String(st_info.get("tax_discount_zh", disc_txt))
+			tier_zh = String(st_info.get("short_tier_name_zh", st_info.get("tier_name_zh", tier_zh)))
+			var st_base: String = String(st_info.get("base_tax_pct_text", ""))
+			var st_eff: String = String(st_info.get("effective_tax_pct_text", ""))
+			if not st_base.is_empty():
+				base_txt = st_base
+			if not st_eff.is_empty():
+				eff_txt = st_eff
+	var short_txt: String = ("實質 %s（基 %s）" % [eff_txt, base_txt]) if base_txt == eff_txt else ("實質 %s（基 %s・%s）" % [eff_txt, base_txt, disc_txt])
+	var tip_txt: String = ""
+	if base_txt == eff_txt:
+		tip_txt = "本港現行基礎港稅 %s（目前無商引折扣），實質買賣港稅 %s" % [base_txt, eff_txt]
+	else:
+		tip_txt = "本港現行基礎港稅 %s，本號於本商圈達%s商引享%s，實質買賣港稅 %s" % [base_txt, tier_zh, disc_txt, eff_txt]
+	return {
+		"short_text": short_txt,
+		"tooltip_text": tip_txt,
+		"effective_pct_text": eff_txt,
+		"base_pct_text": base_txt,
+		"discount_text": disc_txt,
+	}
+
+
+func _is_zero_demand_floor(sim_city: Variant, gid: String) -> bool:
+	if sim_city == null:
+		return false
+	var mkt: Variant = sim_city.market()
+	if mkt == null:
+		return false
+	var cons_if: PackedInt64Array = mkt.daily_consumption.get(gid, PackedInt64Array()) as PackedInt64Array
+	if cons_if.size() >= 2 and BigFrac.sign_of(BigFrac.from_int_frac(cons_if)) > 0:
+		return false
+	var is_spec: bool = mkt.is_specialty(gid)
+	var floor_bf: Array = mkt.price_model.floor_price_big(gid, is_spec)
+	if floor_bf.is_empty():
+		return false
+	var spot_if: PackedInt64Array = mkt.current_price(gid)
+	if spot_if.size() < 2:
+		return false
+	var spot_bf: Array = BigFrac.from_int_frac(spot_if)
+	return BigFrac.cmp(spot_bf, floor_bf) <= 0
+
+
 func refresh() -> void:
 	if not visible or _session == null or not _session.is_ready() or _port_id.is_empty():
 		return
@@ -1290,11 +1346,13 @@ func refresh() -> void:
 	var has_fl: bool = (fl != null)
 
 	var psum: Dictionary = _session.get_port_summary(_port_id)
-	var tax_txt: String = _session.city_effective_trade_tax_text(_port_id)
-	var tax_tip: String = _session.city_trade_tax_tooltip(_port_id)
+	var tax_info: Dictionary = _resolve_port_tax_info(_port_id, _session.city_trade_tax_text(_port_id))
+	var tax_short_txt: String = String(tax_info.get("short_text", "實質 %s" % _session.city_effective_trade_tax_text(_port_id)))
+	var tax_tip: String = String(tax_info.get("tooltip_text", _session.city_trade_tax_tooltip(_port_id)))
+	var subtitle_txt: String = tax_short_txt if tax_short_txt.begins_with("港稅") else ("港稅：%s" % tax_short_txt)
 	_plaque.set_title(
 		"%s · 港口雙價市場" % String(psum.get("name_zh", _port_id)),
-		"貿易稅率 %s" % tax_txt
+		subtitle_txt
 	)
 	var sub_lbl: Label = _plaque.get_subtitle_label()
 	if sub_lbl != null:
@@ -1342,6 +1400,7 @@ func refresh() -> void:
 	_refresh_capacity_gauge(fl)
 
 	var rows: Array = _session.build_market_counter_rows(_port_id, fl, _channel, _batch_size)
+	var sim_city: Variant = _session.world().get_city(_port_id) if (_session.world() != null and not is_transfer_ch) else null
 	var any_urgent: bool = false
 	var visible_cnt: int = 0
 	var left_icon_key: String = "UI_Icon_Cargo_Load" if is_transfer_ch else "UI_Icon_Trade_Buy"
@@ -1351,6 +1410,7 @@ func refresh() -> void:
 		var gid: String = String(r["good_id"])
 		var has_urg: bool = bool(r["has_urgent"])
 		var is_spec: bool = bool(r["is_specialty"])
+		var is_zero_floor: bool = (not is_transfer_ch) and _is_zero_demand_floor(sim_city, gid)
 		if has_urg:
 			any_urgent = true
 		var show_row: bool = true
@@ -1399,6 +1459,8 @@ func refresh() -> void:
 		var r_tip: String = "%s\n%s" % [String(q["right_top_text"]), String(q["right_sub_text"])]
 		if has_urg and not is_transfer_ch:
 			r_tip += "\n" + String(r["urgent_badge_text"])
+		if is_zero_floor:
+			r_tip += "\n" + ZERO_DEMAND_FLOOR_TOOLTIP
 		bl.text = _format_coin_text(true, q, int(q["left_eff_units"]), int(q["left_total_raw"]))
 		br.text = _format_coin_text(false, q, int(q["right_eff_units"]), int(q["right_total_raw"]))
 		bl.set_coin_disabled(not l_en, l_tip)
@@ -1414,14 +1476,23 @@ func refresh() -> void:
 		r_avg_lbl.text = avg_only
 		r_avg_lbl.tooltip_text = String(r["right_avg_cost_text"])
 
-		# G12：單件體積、買賣單件現價（批量衝擊 >= 5% 時標硃砂）
+		# G12：單件體積、買賣單件現價（批量衝擊 >= 5% 時標硃砂；零日耗底價標註原因）
 		(w["vol_lbl"] as Label).text = String(r.get("unit_space_text", ""))
 		var ls_lbl: Label = w["left_spot_lbl"] as Label
 		var rs_lbl: Label = w["right_spot_lbl"] as Label
+		var right_spot_raw_txt: String = String(r.get("right_spot_text", ""))
 		ls_lbl.text = String(r.get("left_spot_text", ""))
-		rs_lbl.text = String(r.get("right_spot_text", ""))
 		ls_lbl.add_theme_color_override("font_color", INK_LOSS if bool(r.get("left_impact", false)) else INK_SUB)
-		rs_lbl.add_theme_color_override("font_color", INK_LOSS if bool(r.get("right_impact", false)) else INK_SUB)
+		if is_zero_floor:
+			rs_lbl.text = "無常規需求（底價）"
+			rs_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+			rs_lbl.tooltip_text = ("%s\n%s" % [right_spot_raw_txt, ZERO_DEMAND_FLOOR_TOOLTIP]) if not right_spot_raw_txt.is_empty() else ZERO_DEMAND_FLOOR_TOOLTIP
+			rs_lbl.add_theme_color_override("font_color", INK_BRONZE)
+		else:
+			rs_lbl.text = right_spot_raw_txt
+			rs_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			rs_lbl.tooltip_text = ""
+			rs_lbl.add_theme_color_override("font_color", INK_LOSS if bool(r.get("right_impact", false)) else INK_SUB)
 
 	_urgent_wh_hint_lbl.visible = (_channel == GameSession.CHANNEL_MARKET_WH and any_urgent)
 	_counter_footer_lbl.text = "貨品（%d）　四珠：少珠緊俏高價、多珠充裕低價　港存 0 件表示已售罄" % visible_cnt
@@ -1537,7 +1608,11 @@ func _refresh_intel_panel() -> void:
 		_intel_prod_val_lbl.text = "%s 件" % prod_txt
 	if _intel_cons_val_lbl != null:
 		_intel_cons_val_lbl.text = "%s 件" % cons_txt
-		_intel_cons_val_lbl.tooltip_text = detail_tip
+		var sim_intel: Variant = _session.world().get_city(_port_id) if _session.world() != null else null
+		if _is_zero_demand_floor(sim_intel, _selected_good_id):
+			_intel_cons_val_lbl.tooltip_text = "%s\n%s" % [detail_tip, ZERO_DEMAND_FLOOR_TOOLTIP]
+		else:
+			_intel_cons_val_lbl.tooltip_text = detail_tip
 
 	var loc_urg_txt: String = String(intel.get("local_urgent_text", ""))
 	_intel_urgent_lbl.visible = true

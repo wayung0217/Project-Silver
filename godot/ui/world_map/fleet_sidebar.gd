@@ -12,6 +12,7 @@ signal good_focused(good_id: String)
 signal open_naval_combat_requested(battle_id: String)
 signal world_state_mutated(status_msg: String)
 
+const AutoRoute = preload("res://core/shipping/auto_route.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
@@ -54,6 +55,13 @@ const SHIP_ICON_SIZE: int = 28
 const GOOD_ICON_SIZE: int = 20
 const FLEET_STATE_ICON_PX: int = 22
 const SCROLL_GUTTER_PX: int = 14
+## 自動航線連續空圈警告預設門檻（單位：圈；來源：待 session.empty_loop_warn_threshold() 回傳覆寫）。
+const DEFAULT_EMPTY_LOOP_WARN_THRESHOLD: int = 2
+const PAUSED_BANNER_TINT := Color(0.92, 0.36, 0.30, 1.0)
+const AMBER_WARN_BG_TINT := Color(1.03, 0.92, 0.72, 1.0)
+const PAUSED_BANNER_INK := Color("#FFF6E8")
+const AMBER_WARN_INK := Color("#5E3406")
+const CARGO_WARN_INK := Color("#6E3E07")
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -65,6 +73,7 @@ var _selected_fleet_id: String = ""
 var _selected_fleet_port_id: String = ""
 var _mgmt_subtab: int = MGMT_INFO
 var _fin_subtab: int = FIN_TOTAL
+var _fin_details_expanded: bool = false
 var _last_repair_spec: Dictionary = {}
 var _last_filter_styled: String = ""
 var _last_mgmt_tab_styled: int = -1
@@ -114,6 +123,12 @@ var _btn_open_shipyard: Button = null
 var _auto_route_lbl: Label = null
 var _auto_chain_lbl: Label = null
 var _auto_days_lbl: Label = null
+var _auto_paused_bar: PanelContainer = null
+var _auto_paused_lbl: Label = null
+var _auto_diagnose_btn: Button = null
+var _auto_empty_warn_bar: PanelContainer = null
+var _auto_empty_warn_lbl: Label = null
+var _auto_cargo_warn_lbl: Label = null
 var _btn_config_autoroute: Button = null
 var _btn_toggle_autoroute: Button = null
 
@@ -123,6 +138,7 @@ var _cargo_caches: Dictionary = {}
 var _cargo_pool: Array = []
 var _cargo_empty_card: PanelContainer = null
 
+var _btn_toggle_fin_details: Button = null
 var _btn_fin_total: Button = null
 var _btn_fin_auto: Button = null
 var _fin_rows_box: UIIncomeStatement = null
@@ -131,6 +147,8 @@ var _fin_auto_cache: Dictionary = {}
 
 var _card_sb_normal: StyleBoxTexture = null
 var _card_sb_selected: StyleBoxTexture = null
+var _card_sb_paused: StyleBoxTexture = null
+var _card_sb_amber_warn: StyleBoxTexture = null
 var _subtab_act_sb: StyleBoxTexture = null
 var _subtab_act_hov: StyleBoxTexture = null
 var _subtab_inact_sb: StyleBoxTexture = null
@@ -164,6 +182,9 @@ func _init_shared_styles() -> void:
 
 	_card_sb_selected = _card_sb_normal.duplicate() as StyleBoxTexture
 	_card_sb_selected.modulate_color = Color(1.03, 0.99, 0.90, 1.0)
+
+	_card_sb_paused = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", [8, 8, 5, 5], PAUSED_BANNER_TINT, "compact")
+	_card_sb_amber_warn = _tb.make_recessed_card_stylebox(8, 5, AMBER_WARN_BG_TINT)
 
 	_subtab_act_sb = _assets.build_configured_stylebox(TAB_ACTIVE_KEY, [4, 4, 4, 4], Color(0.92, 0.90, 0.86, 1.0))
 	_subtab_act_hov = _assets.build_configured_stylebox(TAB_ACTIVE_KEY, [4, 4, 4, 4], Color(1.0, 0.98, 0.94, 1.0))
@@ -492,6 +513,61 @@ func _build_session_2_auto(parent: Node) -> void:
 	_auto_chain_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	cvb.add_child(_auto_chain_lbl)
 
+	_auto_paused_bar = PanelContainer.new()
+	_auto_paused_bar.name = "StatusAutoPausedBar"
+	_auto_paused_bar.visible = false
+	_auto_paused_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_auto_paused_bar.add_theme_stylebox_override("panel", _card_sb_paused)
+	cvb.add_child(_auto_paused_bar)
+	var ap_hb := HBoxContainer.new()
+	ap_hb.add_theme_constant_override("separation", 6)
+	ap_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	_auto_paused_bar.add_child(ap_hb)
+	_auto_paused_lbl = Label.new()
+	_auto_paused_lbl.name = "StatusAutoPausedLabel"
+	_auto_paused_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_auto_paused_lbl.clip_text = true
+	_auto_paused_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_auto_paused_lbl.add_theme_font_override("font", _tb.bold_font())
+	_auto_paused_lbl.add_theme_font_size_override("font_size", 12)
+	_auto_paused_lbl.add_theme_color_override("font_color", PAUSED_BANNER_INK)
+	ap_hb.add_child(_auto_paused_lbl)
+	_auto_diagnose_btn = Button.new()
+	_auto_diagnose_btn.name = "BtnDiagnoseAutoRouteStatus"
+	_auto_diagnose_btn.text = "診斷／改線"
+	_auto_diagnose_btn.custom_minimum_size = Vector2(96.0, 26.0)
+	_auto_diagnose_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_auto_diagnose_btn.focus_mode = Control.FOCUS_NONE
+	_auto_diagnose_btn.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(_auto_diagnose_btn, [8, 2])
+	UIMotion.attach_button_feedback(_auto_diagnose_btn)
+	_auto_diagnose_btn.pressed.connect(func() -> void: _on_diagnose_autoroute_pressed(_selected_fleet_id))
+	ap_hb.add_child(_auto_diagnose_btn)
+
+	_auto_empty_warn_bar = PanelContainer.new()
+	_auto_empty_warn_bar.name = "StatusAutoEmptyWarnBar"
+	_auto_empty_warn_bar.visible = false
+	_auto_empty_warn_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_auto_empty_warn_bar.add_theme_stylebox_override("panel", _card_sb_amber_warn)
+	cvb.add_child(_auto_empty_warn_bar)
+	_auto_empty_warn_lbl = Label.new()
+	_auto_empty_warn_lbl.name = "StatusAutoEmptyWarnLabel"
+	_auto_empty_warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_auto_empty_warn_lbl.add_theme_font_override("font", _tb.bold_font())
+	_auto_empty_warn_lbl.add_theme_font_size_override("font_size", 12)
+	_auto_empty_warn_lbl.add_theme_color_override("font_color", AMBER_WARN_INK)
+	_auto_empty_warn_bar.add_child(_auto_empty_warn_lbl)
+
+	_auto_cargo_warn_lbl = Label.new()
+	_auto_cargo_warn_lbl.name = "StatusAutoCargoWarnLabel"
+	_auto_cargo_warn_lbl.visible = false
+	_auto_cargo_warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_auto_cargo_warn_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_auto_cargo_warn_lbl.add_theme_font_override("font", _tb.bold_font())
+	_auto_cargo_warn_lbl.add_theme_font_size_override("font_size", 12)
+	_auto_cargo_warn_lbl.add_theme_color_override("font_color", CARGO_WARN_INK)
+	cvb.add_child(_auto_cargo_warn_lbl)
+
 	var auto_bot_row := HBoxContainer.new()
 	auto_bot_row.add_theme_constant_override("separation", 6)
 	cvb.add_child(auto_bot_row)
@@ -529,7 +605,18 @@ func _build_session_3_cargo(parent: Node) -> void:
 
 
 func _build_session_4_finance(parent: Node) -> void:
-	var vb: VBoxContainer = _make_session_box(parent, "船隊損益", "vermilion_red")
+	_btn_toggle_fin_details = Button.new()
+	_btn_toggle_fin_details.name = "BtnToggleFinDetails"
+	_btn_toggle_fin_details.text = "展開明細"
+	_btn_toggle_fin_details.custom_minimum_size = Vector2(88.0, 28.0)
+	_btn_toggle_fin_details.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_toggle_fin_details.focus_mode = Control.FOCUS_NONE
+	_btn_toggle_fin_details.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(_btn_toggle_fin_details, [8, 2])
+	UIMotion.attach_button_feedback(_btn_toggle_fin_details)
+	_btn_toggle_fin_details.pressed.connect(_on_toggle_fin_details_pressed)
+
+	var vb: VBoxContainer = _make_session_box(parent, "船隊損益", "vermilion_red", _btn_toggle_fin_details)
 
 	var sub_bar := HBoxContainer.new()
 	sub_bar.add_theme_constant_override("separation", 6)
@@ -550,6 +637,8 @@ func _build_session_4_finance(parent: Node) -> void:
 	_fin_auto_box.add_theme_constant_override("separation", 6)
 	_fin_auto_box.visible = false
 	vb.add_child(_fin_auto_box)
+
+	_apply_fin_details_visibility()
 
 
 func _clear_children(container: Node) -> void:
@@ -748,6 +837,82 @@ func _make_stat_badge_card(parent: GridContainer, title_txt: String, node_name: 
 	return vl
 
 
+func _empty_loop_warn_threshold() -> int:
+	if _session != null and _session.has_method("empty_loop_warn_threshold"):
+		return maxi(1, int(_session.call("empty_loop_warn_threshold")))
+	return DEFAULT_EMPTY_LOOP_WARN_THRESHOLD
+
+
+func _collect_fleet_autoroute_health(fid: String) -> Dictionary:
+	var out: Dictionary = {
+		"has_route": false,
+		"enabled": false,
+		"paused": false,
+		"pause_reason_short": "",
+		"empty_loops": 0,
+		"empty_warn": false,
+		"unscheduled_cargo_units": 0,
+		"unscheduled_goods_text": "",
+	}
+	if _session == null or not _session.is_ready() or fid.is_empty():
+		return out
+	var w = _session.world()
+	if w == null:
+		return out
+	var insp: Dictionary = w.inspect_player_auto_route(fid)
+	var has_route: bool = bool(insp.get("ok", false)) and bool(insp.get("has_route", false))
+	if not has_route or not (insp.get("auto_route", null) is Dictionary):
+		return out
+	var ar_d: Dictionary = insp["auto_route"] as Dictionary
+	var en: bool = bool(ar_d.get("enabled", false))
+	var fl: Fleet.FleetInstance = w.fleet_registry().get_fleet(fid)
+	var empty_loops: int = int(ar_d.get("consecutive_empty_loops", 0))
+	var pause_short: String = ""
+	if not en:
+		if _session.has_method("describe_auto_route_pause_reason"):
+			pause_short = String(_session.call("describe_auto_route_pause_reason", fl, ar_d)).strip_edges()
+		if pause_short.is_empty():
+			var raw_r: String = String(ar_d.get("last_pause_reason", "")).strip_edges()
+			if raw_r == AutoRoute.PAUSE_REASON_STUCK_CREW:
+				pause_short = "水手不足且無法募齊"
+			elif raw_r == AutoRoute.PAUSE_REASON_STUCK_HULL:
+				pause_short = "船體損壞過重待修"
+			elif raw_r == AutoRoute.PAUSE_REASON_EMPTY_LOOPS:
+				pause_short = "連續空跑未成交"
+			else:
+				pause_short = "已手動暫停"
+	# 計算船艙內未被當前自動航線排入賣出／卸棧之餘貨（純整數進位件數，禁浮點／乘號）
+	var sched_exit_goods: Dictionary = {}
+	for st_v in (ar_d.get("stops", []) as Array):
+		for a_v in ((st_v as Dictionary).get("actions", []) as Array):
+			var act: Dictionary = a_v as Dictionary
+			var atype: String = String(act.get("action_type", ""))
+			if atype == AutoRoute.ACTION_SELL_TO_MARKET or atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+				var gid_s: String = String(act.get("good_id", ""))
+				if not gid_s.is_empty():
+					sched_exit_goods[gid_s] = true
+	var unsched_units: int = 0
+	var unsched_names: PackedStringArray = PackedStringArray()
+	if fl != null and fl.cargo_hold != null:
+		var qs: int = maxi(1, _session.qty_scale())
+		for gid_v in fl.cargo_hold.list_active_goods():
+			var gid_c: String = String(gid_v)
+			var q_raw: int = int(fl.cargo_hold.quantity_of(gid_c))
+			if q_raw <= 0 or sched_exit_goods.has(gid_c):
+				continue
+			unsched_units += (q_raw + qs - 1) / qs
+			unsched_names.append(_session.good_name_zh(gid_c))
+	out["has_route"] = true
+	out["enabled"] = en
+	out["paused"] = not en
+	out["pause_reason_short"] = pause_short
+	out["empty_loops"] = empty_loops
+	out["empty_warn"] = en and empty_loops >= _empty_loop_warn_threshold()
+	out["unscheduled_cargo_units"] = unsched_units
+	out["unscheduled_goods_text"] = "、".join(unsched_names)
+	return out
+
+
 func _render_list_page(fleets: Array) -> void:
 	var sailing_cnt: int = 0
 	var docked_cnt: int = 0
@@ -765,11 +930,13 @@ func _render_list_page(fleets: Array) -> void:
 		if _list_filter == FILTER_DOCKED and fl.status != Fleet.STATUS_DOCKED:
 			continue
 		var card_d: Dictionary = _session.build_fleet_sidebar_card_data(fl)
-		visible_cards.append(card_d)
 		var fid_s: String = String(card_d["fleet_id"])
+		var ar_h: Dictionary = _collect_fleet_autoroute_health(fid_s)
+		card_d["_ar_health"] = ar_h
+		visible_cards.append(card_d)
 		new_l_keys.append(fid_s)
 		var b_d: Dictionary = card_d.get("badge", {}) as Dictionary
-		sig_parts.append("%s|%s|%s|%s|%d|%d|%d|%d|%d|%d" % [
+		sig_parts.append("%s,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%s,%d,%d,%d" % [
 			fid_s,
 			String(card_d.get("display_name", "")),
 			String(card_d.get("location_text", "")),
@@ -780,6 +947,11 @@ func _render_list_page(fleets: Array) -> void:
 			int(card_d.get("max_crew", 0)),
 			int(card_d.get("armory_pts", 0)),
 			int(card_d.get("hull_pct_int", 100)),
+			1 if bool(ar_h.get("paused", false)) else 0,
+			String(ar_h.get("pause_reason_short", "")),
+			1 if bool(ar_h.get("empty_warn", false)) else 0,
+			int(ar_h.get("empty_loops", 0)),
+			int(ar_h.get("unscheduled_cargo_units", 0)),
 		])
 	sig_parts.append("cnt:%d,%d,%d" % [fleets.size(), sailing_cnt, docked_cnt])
 	var new_sig: String = ";".join(sig_parts)
@@ -865,7 +1037,7 @@ func _create_fleet_card_slot() -> Dictionary:
 	_list_cards_box.add_child(card)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 6)
+	vb.add_theme_constant_override("separation", 3)
 	card.add_child(vb)
 
 	var row1 := HBoxContainer.new()
@@ -906,6 +1078,58 @@ func _create_fleet_card_slot() -> Dictionary:
 	_tb.apply_bold_numeric_font(loc_lbl)
 	vb.add_child(loc_lbl)
 
+	var paused_bar := PanelContainer.new()
+	paused_bar.visible = false
+	paused_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	paused_bar.add_theme_stylebox_override("panel", _card_sb_paused)
+	vb.add_child(paused_bar)
+	var p_hb := HBoxContainer.new()
+	p_hb.add_theme_constant_override("separation", 6)
+	p_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	paused_bar.add_child(p_hb)
+	var paused_lbl := Label.new()
+	paused_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	paused_lbl.clip_text = true
+	paused_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	paused_lbl.add_theme_font_override("font", _tb.bold_font())
+	paused_lbl.add_theme_font_size_override("font_size", 12)
+	paused_lbl.add_theme_color_override("font_color", PAUSED_BANNER_INK)
+	p_hb.add_child(paused_lbl)
+	var btn_diagnose := Button.new()
+	btn_diagnose.text = "診斷／改線"
+	btn_diagnose.custom_minimum_size = Vector2(96.0, 26.0)
+	btn_diagnose.size_flags_horizontal = Control.SIZE_SHRINK_END
+	btn_diagnose.focus_mode = Control.FOCUS_NONE
+	btn_diagnose.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(btn_diagnose, [8, 2])
+	UIMotion.attach_button_feedback(btn_diagnose)
+	btn_diagnose.pressed.connect(func() -> void:
+		var tfid: String = String(slot.get("fid", ""))
+		if not tfid.is_empty():
+			call_deferred("_on_diagnose_autoroute_pressed", tfid))
+	p_hb.add_child(btn_diagnose)
+
+	var empty_warn_bar := PanelContainer.new()
+	empty_warn_bar.visible = false
+	empty_warn_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	empty_warn_bar.add_theme_stylebox_override("panel", _card_sb_amber_warn)
+	vb.add_child(empty_warn_bar)
+	var empty_warn_lbl := Label.new()
+	empty_warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	empty_warn_lbl.add_theme_font_override("font", _tb.bold_font())
+	empty_warn_lbl.add_theme_font_size_override("font_size", 12)
+	empty_warn_lbl.add_theme_color_override("font_color", AMBER_WARN_INK)
+	empty_warn_bar.add_child(empty_warn_lbl)
+
+	var cargo_warn_lbl := Label.new()
+	cargo_warn_lbl.visible = false
+	cargo_warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cargo_warn_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	cargo_warn_lbl.add_theme_font_override("font", _tb.bold_font())
+	cargo_warn_lbl.add_theme_font_size_override("font_size", 12)
+	cargo_warn_lbl.add_theme_color_override("font_color", CARGO_WARN_INK)
+	vb.add_child(cargo_warn_lbl)
+
 	var hull_bar := UIPhysicalBar.new()
 	hull_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hull_bar.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 100, "100%", "船體耐久", 16, true, 40)
@@ -932,6 +1156,12 @@ func _create_fleet_card_slot() -> Dictionary:
 	slot["btn_pick"] = btn_pick
 	slot["state_icon"] = state_icon
 	slot["loc_lbl"] = loc_lbl
+	slot["paused_bar"] = paused_bar
+	slot["paused_lbl"] = paused_lbl
+	slot["btn_diagnose"] = btn_diagnose
+	slot["empty_warn_bar"] = empty_warn_bar
+	slot["empty_warn_lbl"] = empty_warn_lbl
+	slot["cargo_warn_lbl"] = cargo_warn_lbl
 	slot["hull_bar"] = hull_bar
 	slot["cargo_bar"] = cargo_bar
 	slot["crew_lbl"] = crew_lbl
@@ -973,6 +1203,33 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 	loc_l.text = String(card_d["location_text"])
 	loc_l.tooltip_text = String(card_d.get("cooldown_tooltip", ""))
 	loc_l.mouse_filter = Control.MOUSE_FILTER_PASS if not loc_l.tooltip_text.is_empty() else Control.MOUSE_FILTER_IGNORE
+
+	var ar_h: Dictionary = card_d.get("_ar_health", {}) as Dictionary
+	var p_bar: PanelContainer = cc["paused_bar"] as PanelContainer
+	var p_lbl: Label = cc["paused_lbl"] as Label
+	var b_diag: Button = cc["btn_diagnose"] as Button
+	var is_paused: bool = bool(ar_h.get("paused", false))
+	p_bar.name = "AutoPausedBar_" + fid
+	b_diag.name = "BtnDiagnose_" + fid
+	p_bar.visible = is_paused
+	if is_paused:
+		p_lbl.text = "已暫停：%s" % String(ar_h.get("pause_reason_short", "已手動暫停"))
+
+	var e_bar: PanelContainer = cc["empty_warn_bar"] as PanelContainer
+	var e_lbl: Label = cc["empty_warn_lbl"] as Label
+	var empty_warn: bool = bool(ar_h.get("empty_warn", false))
+	e_bar.name = "AutoEmptyWarnBar_" + fid
+	e_bar.visible = empty_warn
+	if empty_warn:
+		e_lbl.text = "連空 %d 圈未成交" % int(ar_h.get("empty_loops", 0))
+
+	var cw_lbl: Label = cc["cargo_warn_lbl"] as Label
+	var unsched_u: int = int(ar_h.get("unscheduled_cargo_units", 0))
+	cw_lbl.name = "AutoCargoWarn_" + fid
+	cw_lbl.visible = (unsched_u > 0)
+	if unsched_u > 0:
+		cw_lbl.text = "艙內有非排程餘貨（%d 件）" % unsched_u
+		cw_lbl.tooltip_text = "未排入賣出／卸棧之餘貨：%s" % String(ar_h.get("unscheduled_goods_text", ""))
 
 	var hull_pct: int = _pct_int_from_bigfrac(card_d["hull_bf"])
 	(cc["hull_bar"] as UIPhysicalBar).set_value(hull_pct, String(card_d["hull_pct_text"]), "船體耐久：%s" % String(card_d["hull_pct_text"]))
@@ -1223,6 +1480,7 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 func _render_session_2_auto(detail: Dictionary) -> void:
 	var has_ar: bool = bool(detail.get("auto_route_configured", false))
 	var ar_en: bool = bool(detail.get("auto_route_enabled", false))
+	var ar_h: Dictionary = _collect_fleet_autoroute_health(_selected_fleet_id) if has_ar else {}
 	if has_ar:
 		var st_txt: String = String(detail.get("auto_route_status_text", "運行中" if ar_en else "已暫停"))
 		_auto_route_lbl.text = "%s（%s）" % [String(detail["auto_route_name"]), st_txt]
@@ -1235,12 +1493,34 @@ func _render_session_2_auto(detail: Dictionary) -> void:
 		]
 		_btn_toggle_autoroute.text = "暫停" if ar_en else "啟用"
 		_btn_toggle_autoroute.visible = true
+		if _auto_paused_bar != null:
+			var is_paused: bool = bool(ar_h.get("paused", not ar_en))
+			_auto_paused_bar.visible = is_paused
+			if is_paused and _auto_paused_lbl != null:
+				_auto_paused_lbl.text = "已暫停：%s" % String(ar_h.get("pause_reason_short", "已手動暫停"))
+		if _auto_empty_warn_bar != null:
+			var empty_warn: bool = bool(ar_h.get("empty_warn", false))
+			_auto_empty_warn_bar.visible = empty_warn
+			if empty_warn and _auto_empty_warn_lbl != null:
+				_auto_empty_warn_lbl.text = "連空 %d 圈未成交" % int(ar_h.get("empty_loops", 0))
+		if _auto_cargo_warn_lbl != null:
+			var unsched_u: int = int(ar_h.get("unscheduled_cargo_units", 0))
+			_auto_cargo_warn_lbl.visible = (unsched_u > 0)
+			if unsched_u > 0:
+				_auto_cargo_warn_lbl.text = "艙內有非排程餘貨（%d 件）" % unsched_u
+				_auto_cargo_warn_lbl.tooltip_text = "未排入賣出／卸棧之餘貨：%s" % String(ar_h.get("unscheduled_goods_text", ""))
 	else:
 		_auto_route_lbl.text = String(detail["auto_route_name"])
 		_auto_route_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 		_auto_chain_lbl.visible = false
 		_auto_days_lbl.text = "運行天數：0 天"
 		_btn_toggle_autoroute.visible = false
+		if _auto_paused_bar != null:
+			_auto_paused_bar.visible = false
+		if _auto_empty_warn_bar != null:
+			_auto_empty_warn_bar.visible = false
+		if _auto_cargo_warn_lbl != null:
+			_auto_cargo_warn_lbl.visible = false
 
 
 func _render_session_3_cargo(detail: Dictionary) -> void:
@@ -1370,6 +1650,33 @@ func _create_cargo_row_slot() -> Dictionary:
 	return slot
 
 
+func _on_toggle_fin_details_pressed() -> void:
+	_fin_details_expanded = not _fin_details_expanded
+	_apply_fin_details_visibility()
+
+
+func _apply_fin_details_visibility() -> void:
+	if _btn_toggle_fin_details != null:
+		_btn_toggle_fin_details.text = "收合明細" if _fin_details_expanded else "展開明細"
+		_btn_toggle_fin_details.tooltip_text = "收合營收、成本與營業費用明細" if _fin_details_expanded else "展開營收、貨物成本、毛利與營業費用明細"
+		_btn_toggle_fin_details.visible = (_fin_subtab == FIN_TOTAL)
+	if _fin_rows_box == null:
+		return
+	var vbox: Node = _fin_rows_box.get_node_or_null("IncomeStatementVBox")
+	if vbox == null:
+		return
+	# 嚴守 M7-3 契約：僅切換 visible，絕不拆毀或重排子節點（保留 RowNetProfit < RowCrewDailyWage 順序與 get_instance_id()）
+	for ch in vbox.get_children():
+		if not (ch is CanvasItem):
+			continue
+		var ci: CanvasItem = ch as CanvasItem
+		var cname: String = String(ch.name)
+		if cname == "RowNetProfit" or cname == "SpacerNote" or cname == "DividerNote" or cname == "RowCrewDailyWage":
+			ci.visible = true
+		else:
+			ci.visible = _fin_details_expanded
+
+
 func _render_session_4_finance(detail: Dictionary) -> void:
 	if _last_fin_tab_styled != _fin_subtab:
 		_last_fin_tab_styled = _fin_subtab
@@ -1377,6 +1684,7 @@ func _render_session_4_finance(detail: Dictionary) -> void:
 		_style_subtab_button(_btn_fin_auto, _fin_subtab == FIN_AUTO)
 	_fin_rows_box.visible = (_fin_subtab == FIN_TOTAL)
 	_fin_auto_box.visible = (_fin_subtab == FIN_AUTO)
+	_apply_fin_details_visibility()
 	_render_finance_auto_box(detail)
 
 	var fs: Dictionary = detail.get("finance_income_statement", {}) as Dictionary
@@ -1545,6 +1853,13 @@ func _on_toggle_autoroute_pressed() -> void:
 		world_state_mutated.emit(String(res.get("message", "")))
 
 
+func _on_diagnose_autoroute_pressed(fid: String) -> void:
+	if fid.is_empty():
+		return
+	select_fleet(fid, false)
+	open_modal_requested.emit("dispatch_autoroute")
+
+
 func _on_open_shipyard_pressed() -> void:
 	if not _selected_fleet_port_id.is_empty() and not _selected_fleet_id.is_empty():
 		open_shipyard_requested.emit(_selected_fleet_port_id, _selected_fleet_id)
@@ -1563,6 +1878,11 @@ func get_controls() -> Dictionary:
 		"btn_open_shipyard": _btn_open_shipyard,
 		"btn_config_autoroute": _btn_config_autoroute,
 		"btn_toggle_autoroute": _btn_toggle_autoroute,
+		"btn_diagnose_autoroute": _auto_diagnose_btn,
+		"auto_paused_bar": _auto_paused_bar,
+		"auto_empty_warn_bar": _auto_empty_warn_bar,
+		"auto_cargo_warn_lbl": _auto_cargo_warn_lbl,
+		"btn_toggle_fin_details": _btn_toggle_fin_details,
 		"btn_fin_total": _btn_fin_total,
 		"btn_fin_auto": _btn_fin_auto,
 		"fin_rows_box": _fin_rows_box,

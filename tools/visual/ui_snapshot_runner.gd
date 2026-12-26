@@ -34,6 +34,7 @@ const ALL_SCENES: Array[String] = [
 	"main_menu",
 	"new_game_setup",
 	"world_map_hud",
+	"steward_drawer",
 	"city_interior",
 	"fleet_sidebar",
 	"market_trade",
@@ -522,13 +523,25 @@ func _stage2_prepare_scene(ws: Control, scene_key: String, state_tag: String) ->
 	var sess: GameSession = _current_session
 	if sess == null or sess.world() == null:
 		return
-	if scene_key == "world_map_hud":
+	if scene_key == "world_map_hud" or scene_key == "steward_drawer":
 		if state_tag != "empty":
-			var n_cnt: int = S2_NOTICE_COUNT_NORMAL if state_tag == "normal" else S2_NOTICE_COUNT_STRESS
-			for i in range(n_cnt):
-				sess._push_notice("snapshot", "商行訊息（%d）" % (i + 1), "官府於港口發布急單，可前往市舶司查看。", "yamen", sess.player_home_port_id())
+			if scene_key == "steward_drawer":
+				sess._push_notice("monthly_report", "第 1 月結財報", "近 30 日淨利 +1,240.00 兩（船隊 +820.00／實業 +420.00），期末庫銀 51,240.00 兩，總身家 68,500.00 兩。", "accounting", "overview")
+				sess._push_notice("procurement", "官府急單", "香港張貼 3 項官府急單（絲綢、瓷器等，最高收購價 180.00 兩・商引 2 倍）。", "port", sess.player_home_port_id())
+				sess._push_notice("auto_route_empty_warn", "航線連空", "福船一隊已連續 2 圈未成交，建議調整限價或更換航線。", "auto_route", "")
+				if state_tag == "stress":
+					sess._push_notice("workshop_starve", "工坊斷料", "香港「茶坊」已連續缺料停產 3 日，請檢查商棧補料或派船運補。", "warehouse", sess.player_home_port_id())
+					sess._push_notice("breakeven_hold", "低於保本暫存", "香港商棧「鹽」現價低於保本線，已暫存 24 件，建議外銷。", "warehouse", sess.player_home_port_id())
+					sess._push_notice("battle_start", "海上遇襲", "黑旗海寇於台灣海峽遭遇交戰，可開戰況面板指揮。", "battle_live", "")
+			else:
+				var n_cnt: int = S2_NOTICE_COUNT_NORMAL if state_tag == "normal" else S2_NOTICE_COUNT_STRESS
+				for i in range(n_cnt):
+					sess._push_notice("snapshot", "商行訊息（%d）" % (i + 1), "官府於港口發布急單，可前往市舶司查看。", "yamen", sess.player_home_port_id())
 		(ws.call("get_notice_feed") as Control).call("refresh")
 		return
+	var nfeed_other: Control = ws.call("get_notice_feed") as Control
+	if nfeed_other != null and nfeed_other.has_method("close_drawer"):
+		nfeed_other.call("close_drawer")
 	for n_v in sess.notices_all():
 		sess.notice_mark_read(int((n_v as Dictionary)["nid"]))
 	(ws.call("get_notice_feed") as Control).call("refresh")
@@ -682,6 +695,14 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 					sb.call("set_list_filter", "all")
 					sb.call("set_active_tab", 0)
 			ws.call("open_port_info_popup", home_port)
+		"steward_drawer":
+			if sb != null:
+				sb.call("set_list_filter", "all")
+				sb.call("set_active_tab", 0)
+			var nfeed: Control = ws.call("get_notice_feed") as Control
+			if nfeed != null and nfeed.has_method("open_drawer"):
+				nfeed.call("open_drawer")
+				nfeed.call("set_filter_category", "all")
 		"world_map_fleet_status":
 			var map_canvas2: Node = ws.find_child("SeaMapCanvas", true, false)
 			if map_canvas2 != null:

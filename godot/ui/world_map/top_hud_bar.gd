@@ -109,6 +109,7 @@ func _build_ui() -> void:
 	_rep_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_rep_lbl.custom_minimum_size = Vector2(0.0, 26.0)
 	_rep_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_rep_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	_rep_lbl.add_theme_font_size_override("font_size", HUD_FONT_SIZE)
 	_rep_lbl.add_theme_color_override("font_color", ivory_c)
 	hbox.add_child(_rep_lbl)
@@ -224,8 +225,20 @@ func refresh(session: GameSession) -> void:
 	var rep_txt: String = String(pr.get("display_label", _assets.default_reputation_label()))
 	if rep_txt.is_empty():
 		rep_txt = _assets.default_reputation_label()
-	_rep_lbl.text = "聲望：%s" % rep_txt
-	_rep_lbl.tooltip_text = String(pr.get("tooltip_text", ""))
+	var standing_applied: bool = false
+	if session.has_method("get_focused_polity_standing_summary"):
+		var standing_v: Variant = session.call("get_focused_polity_standing_summary")
+		if standing_v is Dictionary:
+			var standing: Dictionary = standing_v as Dictionary
+			var disp: String = String(standing.get("display_text", "")).strip_edges()
+			if not disp.is_empty():
+				_rep_lbl.text = disp
+				var tip: String = String(standing.get("tooltip_text", ""))
+				_rep_lbl.tooltip_text = tip if not tip.is_empty() else String(pr.get("tooltip_text", ""))
+				standing_applied = true
+	if not standing_applied:
+		_rep_lbl.text = "聲望：%s" % rep_txt
+		_rep_lbl.tooltip_text = String(pr.get("tooltip_text", ""))
 	_refresh_speed_highlight(session.sim_speed())
 
 

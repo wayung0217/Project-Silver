@@ -380,24 +380,52 @@ class RivalTycoonDirector:
                     continue
                 target = group[0]
                 for donor in group[1:]:
-                    if len(target.ships) + len(donor.ships) > max_ships:
-                        continue
-                    try:
+                    if len(target.ships) >= max_ships:
+                        break
+                    if len(target.ships) + len(donor.ships) <= max_ships:
+                        try:
+                            donor_ships = list(donor.ships)
+                            if world.accounting_engine is not None:
+                                world.accounting_engine.retire_fleets_for_reorg(
+                                    owner_account=acct, fleet_ids=(donor.fleet_id,)
+                                )
+                            world.fleet_registry.remove_fleet(donor.fleet_id)
+                            for sh in donor_ships:
+                                world.fleet_registry.add_ship_to_fleet(target.fleet_id, sh)
+                                world.fleet_registry.reserve_ship_id(sh.ship_id)
+                            self._fleet_idle_days.pop(donor.fleet_id, None)
+                            self._fleet_last_state.pop(donor.fleet_id, None)
+                            self._fleet_idle_days[target.fleet_id] = 0
+                            self._fleets_consolidated += 1
+                            self._last_consolidate_day[tid] = day_index
+                        except Exception:
+                            continue
+                    else:
+                        slots = max_ships - len(target.ships)
                         donor_ships = list(donor.ships)
-                        if world.accounting_engine is not None:
-                            world.accounting_engine.retire_fleets_for_reorg(
-                                owner_account=acct, fleet_ids=(donor.fleet_id,)
-                            )
-                        world.fleet_registry.remove_fleet(donor.fleet_id)
-                        for sh in donor_ships:
-                            world.fleet_registry.add_ship_to_fleet(target.fleet_id, sh)
-                        self._fleet_idle_days.pop(donor.fleet_id, None)
-                        self._fleet_last_state.pop(donor.fleet_id, None)
-                        self._fleet_idle_days[target.fleet_id] = 0
-                        self._fleets_consolidated += 1
-                        self._last_consolidate_day[tid] = day_index
-                    except Exception:
-                        continue
+                        if slots <= 0 or slots >= len(donor_ships):
+                            continue
+                        split_idx = len(donor_ships) - slots
+                        kept_ships = tuple(donor_ships[:split_idx])
+                        moved_ships = tuple(donor_ships[split_idx:])
+                        target_ship_ids = {sh.ship_id for sh in target.ships}
+                        if any(sh.ship_id in target_ship_ids for sh in moved_ships):
+                            continue
+                        try:
+                            orig_donor_ships = donor.ships
+                            target_ships_next = tuple(list(target.ships) + list(moved_ships))
+                            donor.replace_ships(kept_ships)
+                            try:
+                                target.replace_ships(target_ships_next)
+                            except Exception:
+                                donor.replace_ships(orig_donor_ships)
+                                raise
+                            self._fleet_idle_days[donor.fleet_id] = 0
+                            self._fleet_idle_days[target.fleet_id] = 0
+                            self._fleets_consolidated += 1
+                            self._last_consolidate_day[tid] = day_index
+                        except Exception:
+                            continue
 
     def _can_branch_to_port(
         self,

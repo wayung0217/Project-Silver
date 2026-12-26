@@ -305,7 +305,7 @@ func _build_ui() -> void:
 	_port_preview_sub = _make_port_spec_value(pv_grid, "地方政權")
 	_port_depth_lbl = _make_port_spec_value(pv_grid, "港口深淺")
 	_port_depth_lbl.name = "PortSpecDepthVal"
-	_port_tax_lbl = _make_port_spec_value(pv_grid, "基礎港稅")
+	_port_tax_lbl = _make_port_spec_value(pv_grid, "開局基礎港稅")
 	_port_tax_lbl.name = "PortSpecTaxVal"
 	_port_preview_metrics = _make_port_spec_value(pv_grid, "開局人口")
 	_port_preview_metrics.name = "HomePortPopLabel"
@@ -553,8 +553,8 @@ func _build_ui() -> void:
 
 	_seed_edit = LineEdit.new()
 	_seed_edit.name = "InputWorldSeed"
-	_seed_edit.custom_minimum_size = Vector2(150.0, 34.0)
-	_seed_edit.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_seed_edit.custom_minimum_size = Vector2(196.0, 34.0)
+	_seed_edit.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_seed_edit.select_all_on_focus = true
 	_seed_edit.add_theme_font_size_override("font_size", 14)
 	_tb.apply_bold_numeric_font(_seed_edit)
@@ -574,7 +574,7 @@ func _build_ui() -> void:
 	_seed_range_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_seed_range_lbl.add_theme_font_size_override("font_size", 12)
 	_seed_range_lbl.add_theme_color_override("font_color", INK_SUB)
-	_seed_range_lbl.text = "正整數 %d ~ %d" % [int(_defaults.get("seed_min", 1)), int(_defaults.get("seed_max", 2147483647))]
+	_seed_range_lbl.text = "範圍 %d ~ %d" % [int(_defaults.get("seed_min", 1)), int(_defaults.get("seed_max", 2147483647))]
 	_tb.apply_numeric_font(_seed_range_lbl)
 	seed_row.add_child(_seed_range_lbl)
 
@@ -1023,7 +1023,15 @@ func _refresh_port_preview() -> void:
 	if _port_depth_lbl != null:
 		_port_depth_lbl.text = String(pd["harbor_depth_zh"])
 	if _port_tax_lbl != null:
-		_port_tax_lbl.text = String(pd["trade_tax_pct_text"])
+		var raw_tax_txt: String = String(pd["trade_tax_pct_text"])
+		_port_tax_lbl.text = raw_tax_txt
+		var home_tax_tip: String = "開局母港預設享一階商引八折優惠，首日實質交易港稅為 1.6%"
+		if raw_tax_txt != "2%":
+			home_tax_tip = "開局基礎港稅 %s；開局母港預設享一階商引八折優惠" % raw_tax_txt
+		_port_tax_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+		_port_tax_lbl.tooltip_text = home_tax_tip
+		if _port_tax_lbl.get_parent() != null and _port_tax_lbl.get_parent().get_parent() is Control:
+			(_port_tax_lbl.get_parent().get_parent() as Control).tooltip_text = home_tax_tip
 
 	for idx in range(_port_specs_flow.get_child_count() - 1, -1, -1):
 		var ch: Node = _port_specs_flow.get_child(idx)

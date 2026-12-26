@@ -146,7 +146,7 @@ func _build_ui() -> void:
 	_gov_lbl = _make_stat_cell(grid, "地方政權", "GovLabel")
 	_circle_lbl = _make_stat_cell(grid, "所屬商圈", "CircleLabel")
 	_depth_lbl = _make_stat_cell(grid, "港口深淺", "DepthLabel")
-	_tax_lbl = _make_stat_cell(grid, "基礎港稅", "TaxLabel")
+	_tax_lbl = _make_stat_cell(grid, "實質港稅", "TaxLabel")
 	_pop_lbl = _make_stat_cell(grid, "城市人口", "PopLabel")
 	_shipyard_lbl = _make_stat_cell(grid, "官辦船塢", "ShipyardTierLabel")
 	_standing_lbl = _make_stat_cell(grid, "商引階級", "StandingLabel")
@@ -415,6 +415,41 @@ func _ensure_fleet_btn_slot(idx: int) -> Dictionary:
 	return _fleet_btn_pool[idx] as Dictionary
 
 
+func _resolve_port_tax_info(city_id: String, fallback_base_txt: String) -> Dictionary:
+	if _session != null and _session.has_method("format_port_tax_summary"):
+		var d_v: Variant = _session.call("format_port_tax_summary", city_id)
+		if d_v is Dictionary and not (d_v as Dictionary).is_empty():
+			return d_v as Dictionary
+	var base_txt: String = _session.city_trade_tax_text(city_id) if _session != null else fallback_base_txt
+	var eff_txt: String = _session.city_effective_trade_tax_text(city_id) if _session != null else base_txt
+	var disc_txt: String = "原稅"
+	var tier_zh: String = "無階"
+	if _session != null:
+		var st_info: Dictionary = _session.player_circle_standing_info(city_id)
+		if not st_info.is_empty():
+			disc_txt = String(st_info.get("tax_discount_zh", disc_txt))
+			tier_zh = String(st_info.get("short_tier_name_zh", st_info.get("tier_name_zh", tier_zh)))
+			var st_base: String = String(st_info.get("base_tax_pct_text", ""))
+			var st_eff: String = String(st_info.get("effective_tax_pct_text", ""))
+			if not st_base.is_empty():
+				base_txt = st_base
+			if not st_eff.is_empty():
+				eff_txt = st_eff
+	var short_txt: String = ("實質 %s（基 %s）" % [eff_txt, base_txt]) if base_txt == eff_txt else ("實質 %s（基 %s・%s）" % [eff_txt, base_txt, disc_txt])
+	var tip_txt: String = ""
+	if base_txt == eff_txt:
+		tip_txt = "本港現行基礎港稅 %s（目前無商引折扣），實質買賣港稅 %s" % [base_txt, eff_txt]
+	else:
+		tip_txt = "本港現行基礎港稅 %s，本號於本商圈達%s商引享%s，實質買賣港稅 %s" % [base_txt, tier_zh, disc_txt, eff_txt]
+	return {
+		"short_text": short_txt,
+		"tooltip_text": tip_txt,
+		"effective_pct_text": eff_txt,
+		"base_pct_text": base_txt,
+		"discount_text": disc_txt,
+	}
+
+
 func refresh() -> void:
 	if not visible or _port_id.is_empty() or _session == null or not _session.is_ready():
 		return
@@ -432,14 +467,18 @@ func refresh() -> void:
 	var gov_txt: String = String(data.get("local_polity_label", data.get("gov_name_zh", "自由港")))
 	var circle_txt: String = String(data.get("trade_circle_name_zh", "—"))
 	var depth_txt: String = String(data.get("depth_label", "淺水港"))
-	var tax_txt: String = String(data.get("tax_text", "2%"))
+	var tax_info: Dictionary = _resolve_port_tax_info(_port_id, String(data.get("tax_text", "2%")))
+	var tax_eff: String = String(tax_info.get("effective_pct_text", String(data.get("tax_text", "2%"))))
+	var tax_base: String = String(tax_info.get("base_pct_text", tax_eff))
+	var tax_txt: String = ("%s（基 %s）" % [tax_eff, tax_base]) if tax_eff != tax_base else ("%s（原稅）" % tax_base)
+	var tax_tip: String = String(tax_info.get("tooltip_text", ""))
 	var pop_txt: String = String(data.get("population_text", "未探明")) if can_enter else "未探明"
 	var sy_txt: String = String(data.get("shipyard_tier_zh", "小型船塢"))
 	var st_txt: String = ""
 	var st_tip: String = ""
 	if _standing_lbl != null:
 		var st_info: Dictionary = _session.player_circle_standing_info(_port_id)
-		st_txt = String(st_info.get("progress_text", "%s（%s）" % [String(st_info.get("tier_name_zh", "無階")), String(st_info.get("effective_tax_pct_text", tax_txt))]))
+		st_txt = String(st_info.get("progress_text", "%s（%s）" % [String(st_info.get("tier_name_zh", "無階")), String(st_info.get("effective_tax_pct_text", tax_eff))]))
 		st_tip = String(st_info.get("standing_formula_tooltip", ""))
 	var specs: Array = data.get("specialty_goods", []) as Array
 	var p_fleets: Array = data.get("docked_player_fleets", [])
@@ -454,7 +493,7 @@ func refresh() -> void:
 	var sig_parts: PackedStringArray = PackedStringArray([
 		_port_id, city_zh, "1" if can_enter else "0", intel_status_txt,
 		str(urgents.size()), ";".join(urg_sig), "1" if has_wh else "0", "1" if is_mayor else "0",
-		gtitle_zh, gov_txt, circle_txt, depth_txt, tax_txt, pop_txt, sy_txt, st_txt, st_tip, str(m_cnt),
+		gtitle_zh, gov_txt, circle_txt, depth_txt, tax_txt, tax_tip, pop_txt, sy_txt, st_txt, st_tip, str(m_cnt),
 		sel_docked_port,
 	])
 	for sg_v in specs:
@@ -528,6 +567,10 @@ func refresh() -> void:
 		_circle_lbl.text = circle_txt
 	_depth_lbl.text = depth_txt
 	_tax_lbl.text = tax_txt
+	_tax_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_tax_lbl.tooltip_text = tax_tip
+	if _tax_lbl.get_parent() != null and _tax_lbl.get_parent().get_parent() is Control:
+		(_tax_lbl.get_parent().get_parent() as Control).tooltip_text = tax_tip
 	_pop_lbl.text = pop_txt
 	_shipyard_lbl.text = sy_txt
 	if _standing_lbl != null:

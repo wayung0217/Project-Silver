@@ -20,6 +20,14 @@ const DOCTRINE_ORDER: Array[String] = [
 	"industrial_monopolist", "ocean_galleon", "speculative_clipper", "bulk_lifeline",
 ]
 
+
+static func _deterministic_str_hash(s: String) -> int:
+	## 跨進程、跨語言完全確定性之純整數字串雜湊（與 Python 1:1 同式）。
+	var total: int = 0
+	for i in range(s.length()):
+		total += (i + 1) * s.unicode_at(i)
+	return total
+
 var _enabled: bool = true
 var _director_enabled: bool = true
 var _fleet_review_interval_days: int = 30
@@ -528,7 +536,7 @@ func _choose_best_ship_and_port(
 					score += 30
 			if pid == home_port:
 				score += 12
-			if score > best_score or (score == best_score and ((day_index + pid.hash()) % 3 == 0)):
+			if score > best_score or (score == best_score and ((day_index + _deterministic_str_hash(pid)) % 3 == 0)):
 				best_score = score
 				best_port = pid
 				best_type = st_id

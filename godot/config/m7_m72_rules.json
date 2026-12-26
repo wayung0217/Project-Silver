@@ -13,6 +13,7 @@
     "default_auto_refill_armory": false,
     "default_armory_max_price_raw": 9000,
     "default_empty_loop_pause_threshold": 2,
+    "default_auto_pause_on_empty_loops": false,
     "default_combat_doctrine": "escort_screen_retreat",
     "default_account_cash_reserve_floor_raw": 0
   },

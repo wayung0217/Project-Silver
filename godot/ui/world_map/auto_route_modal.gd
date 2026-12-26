@@ -48,10 +48,12 @@ const INK_SUB := Color("#5C4938")
 const INK_PROFIT := Color("#26593C")
 const INK_LOSS := Color("#8E261E")
 const INK_AMBER := Color("#8A5418")
+const INK_WARN_DARK := Color("#5E3406")
 const INK_BRONZE := Color("#6E5229")
 const CARD_BAMBOO_TINT := Color(0.95, 0.93, 0.89, 1.0)
 const CARD_SELECTED_TINT := Color(0.88, 0.80, 0.65, 1.0)
 const CARD_ZONE_TINT := Color(0.93, 0.90, 0.84, 1.0)
+const AMBER_WARN_BG_TINT := Color(1.03, 0.92, 0.72, 1.0)
 
 const REPAIR_THR_OPTS: Array = [50, 60, 65, 70, 80, 90]
 const REPAIR_TGT_OPTS: Array = [80, 90, 95, 100]
@@ -77,7 +79,7 @@ var _draft_crew_refill_mode: String = AutoRoute.CREW_REFILL_MIN
 var _draft_auto_refill_armory: bool = false
 var _draft_armory_max_price_text: String = "90.00"
 var _draft_cash_floor_text: String = "0.00"
-var _draft_auto_pause_empty: bool = true
+var _draft_auto_pause_empty: bool = false
 var _draft_empty_threshold: int = 2
 var _draft_combat_doctrine: String = AutoRoute.DEFAULT_COMBAT_DOCTRINE
 var _draft_smart_hold_reserve: bool = true
@@ -151,6 +153,9 @@ var _btn_add_unload: Button = null
 var _btn_add_sell: Button = null
 var _btn_add_load: Button = null
 var _btn_add_buy: Button = null
+var _ballast_warn_bar: PanelContainer = null
+var _lbl_ballast_warn: Label = null
+var _btn_fill_unsold_sell: Button = null
 
 # 分頁三：後勤整備與巡航日誌
 var _chk_auto_repair: CheckBox = null
@@ -760,6 +765,35 @@ func _build_tab_schedule(host: Control) -> void:
 	_btn_other_good_add = _make_btn("BtnAddOtherGood", "其他貨品", 82.0, 28.0, false, _on_add_other_good_buy)
 	spec_row.add_child(_btn_other_good_add)
 
+	_ballast_warn_bar = PanelContainer.new()
+	_ballast_warn_bar.name = "BallastWarnBar"
+	_ballast_warn_bar.visible = false
+	_ballast_warn_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ballast_warn_bar.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, AMBER_WARN_BG_TINT))
+	ch_vb.add_child(_ballast_warn_bar)
+
+	var bw_hb := HBoxContainer.new()
+	bw_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bw_hb.add_theme_constant_override("separation", 10)
+	_ballast_warn_bar.add_child(bw_hb)
+
+	_lbl_ballast_warn = _make_label("", 13, INK_WARN_DARK, true)
+	_lbl_ballast_warn.name = "LblBallastWarn"
+	_lbl_ballast_warn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lbl_ballast_warn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_lbl_ballast_warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bw_hb.add_child(_lbl_ballast_warn)
+
+	_btn_fill_unsold_sell = _make_btn(
+		"BtnFillUnsoldSell",
+		"一鍵於本站補齊未排程來貨與艙內餘貨賣出",
+		290.0, 30.0, false,
+		_on_fill_unsold_sell_pressed
+	)
+	_btn_fill_unsold_sell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_fill_unsold_sell.tooltip_text = "將全航線尚無對應賣出／卸棧之來貨，以及船艙現有尚未排程賣出之餘貨，自動補入本站賣出排程"
+	bw_hb.add_child(_btn_fill_unsold_sell)
+
 	# 因果分區主框（素底朱絲框＋Scroll Gutter）
 	var sched_frame := UIPaperGridFrame.new()
 	sched_frame.setup(_assets, _tb, [], false)
@@ -1121,7 +1155,11 @@ func _reload_from_session(sync_draft: bool) -> void:
 		_draft_auto_refill_armory = bool(data.get("auto_refill_armory", false))
 		_draft_armory_max_price_text = String(data.get("armory_max_price_text", "90.00"))
 		_draft_cash_floor_text = String(data.get("account_cash_reserve_floor_text", "0.00"))
-		_draft_auto_pause_empty = bool(data.get("auto_pause_on_empty_loops", true))
+		var def_pause_empty: bool = _default_auto_pause_empty()
+		if bool(data.get("has_route", false)):
+			_draft_auto_pause_empty = bool(data.get("auto_pause_on_empty_loops", def_pause_empty))
+		else:
+			_draft_auto_pause_empty = def_pause_empty
 		_draft_empty_threshold = maxi(1, int(data.get("empty_loop_pause_threshold", 2)))
 		_draft_combat_doctrine = String(data.get("combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
 		_draft_smart_hold_reserve = bool(data.get("smart_hold_reserve", true))
@@ -1675,13 +1713,8 @@ func _compute_schedule_render_key() -> String:
 		var p_opt: Dictionary = _find_port_opt(pid)
 		parts.append(pid)
 		parts.append("wh1" if bool(p_opt.get("has_warehouse", false)) else "wh0")
-		var prev_idx: int = (si - 1 + _draft_stops.size()) % _draft_stops.size()
-		if prev_idx != si:
-			for a_v in ((_draft_stops[prev_idx] as Dictionary).get("actions", []) as Array):
-				var a_d: Dictionary = a_v as Dictionary
-				var at: String = String(a_d.get("action_type", ""))
-				if at == AutoRoute.ACTION_BUY_FROM_MARKET or at == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
-					parts.append("in:" + String(a_d.get("good_id", "")))
+		for gid_in in _collect_incoming_goods_for_stop(si):
+			parts.append("in:" + String(gid_in))
 		for sp_v in (p_opt.get("specialty_goods", []) as Array).slice(0, 6):
 			parts.append("sp:" + String((sp_v as Dictionary).get("good_id", "")))
 		for a_v in (st.get("actions", []) as Array):
@@ -1697,6 +1730,184 @@ func _compute_schedule_render_key() -> String:
 				String(a.get("price_limit_text", "")),
 			])
 	return ";".join(parts)
+
+
+func _default_auto_pause_empty() -> bool:
+	if _session != null and _session.has_method("default_auto_pause_on_empty_loops"):
+		return bool(_session.call("default_auto_pause_on_empty_loops"))
+	return false
+
+
+func _current_fleet_cargo_goods_map() -> Dictionary:
+	var out: Dictionary = {}
+	if _session == null or not _session.is_ready() or _fleet_id.is_empty():
+		return out
+	var w = _session.world()
+	if w == null:
+		return out
+	var fl = w.fleet_registry().get_fleet(_fleet_id)
+	if fl == null or fl.cargo_hold == null:
+		return out
+	var qs: int = maxi(1, _session.qty_scale())
+	for gid_s in fl.cargo_hold.list_active_goods():
+		var gid: String = String(gid_s)
+		var q_raw: int = int(fl.cargo_hold.quantity_of(gid))
+		if q_raw > 0:
+			out[gid] = (q_raw + qs - 1) / qs
+	return out
+
+
+func _collect_incoming_goods_for_stop(stop_idx: int) -> Array:
+	var incoming_gids: Array = []
+	var n: int = _draft_stops.size()
+	if n <= 0:
+		return incoming_gids
+	var si: int = clampi(stop_idx, 0, n - 1)
+	# 彙總全航線所有其他站點之買入／裝船貨品（由前一站往回排序）
+	for step in range(1, n):
+		var other_idx: int = (si - step + n) % n
+		for a_v in ((_draft_stops[other_idx] as Dictionary).get("actions", []) as Array):
+			var a_d: Dictionary = a_v as Dictionary
+			var at: String = String(a_d.get("action_type", ""))
+			if at == AutoRoute.ACTION_BUY_FROM_MARKET or at == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
+				var gid_in: String = String(a_d.get("good_id", ""))
+				if not gid_in.is_empty() and not incoming_gids.has(gid_in):
+					incoming_gids.append(gid_in)
+	# 再補入當前船隊船艙內實存之非本站特產貨品
+	var pid: String = String((_draft_stops[si] as Dictionary).get("port_id", ""))
+	var p_opt: Dictionary = _find_port_opt(pid)
+	var spec_set: Dictionary = {}
+	for sp_v in (p_opt.get("specialty_goods", []) as Array):
+		var sp_gid: String = String((sp_v as Dictionary).get("good_id", ""))
+		if not sp_gid.is_empty():
+			spec_set[sp_gid] = true
+	var cargo_map: Dictionary = _current_fleet_cargo_goods_map()
+	for cg_v in cargo_map.keys():
+		var cg_id: String = String(cg_v)
+		if not cg_id.is_empty() and not spec_set.has(cg_id) and not incoming_gids.has(cg_id):
+			incoming_gids.append(cg_id)
+	return incoming_gids
+
+
+func _analyze_unsold_ballast_goods() -> Dictionary:
+	var route_unsold: Array = []
+	var cargo_unsold: Array = []
+	var all_missing: Array = []
+	var addable_at_cur: Array = []
+	var n: int = _draft_stops.size()
+	if n <= 0:
+		return {
+			"route_unsold": route_unsold,
+			"cargo_unsold": cargo_unsold,
+			"all_missing": all_missing,
+			"addable_at_cur": addable_at_cur,
+		}
+	# 建立各站買入/裝船與賣出/卸棧集合
+	var all_route_sold: Dictionary = {}
+	var sold_by_stop: Array = []
+	for i in range(n):
+		var st_sold: Dictionary = {}
+		for a_v in ((_draft_stops[i] as Dictionary).get("actions", []) as Array):
+			var act: Dictionary = a_v as Dictionary
+			var atype: String = String(act.get("action_type", ""))
+			var gid: String = String(act.get("good_id", ""))
+			if gid.is_empty():
+				continue
+			if atype == AutoRoute.ACTION_SELL_TO_MARKET or atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+				st_sold[gid] = true
+				all_route_sold[gid] = true
+		sold_by_stop.append(st_sold)
+	# 檢測一：任一站點排有買入／裝船，在所有其他站點均無對應賣出／卸棧
+	for i in range(n):
+		for a_v in ((_draft_stops[i] as Dictionary).get("actions", []) as Array):
+			var act: Dictionary = a_v as Dictionary
+			var atype: String = String(act.get("action_type", ""))
+			if atype != AutoRoute.ACTION_BUY_FROM_MARKET and atype != AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
+				continue
+			var gid: String = String(act.get("good_id", ""))
+			if gid.is_empty() or route_unsold.has(gid):
+				continue
+			var has_other_exit: bool = false
+			for j in range(n):
+				if j == i:
+					continue
+				if (sold_by_stop[j] as Dictionary).has(gid):
+					has_other_exit = true
+					break
+			if not has_other_exit:
+				route_unsold.append(gid)
+				if not all_missing.has(gid):
+					all_missing.append(gid)
+	# 檢測二：當前船艙內實存貨品，在全航線均未排入賣出／卸棧
+	var cargo_map: Dictionary = _current_fleet_cargo_goods_map()
+	for cg_v in cargo_map.keys():
+		var cg_id: String = String(cg_v)
+		if cg_id.is_empty() or all_route_sold.has(cg_id):
+			continue
+		if not cargo_unsold.has(cg_id):
+			cargo_unsold.append(cg_id)
+		if not all_missing.has(cg_id):
+			all_missing.append(cg_id)
+	var existing_at_cur: Dictionary = _stop_existing_goods_set()
+	for mg_v in all_missing:
+		var mg_id: String = String(mg_v)
+		if not existing_at_cur.has(mg_id):
+			addable_at_cur.append(mg_id)
+	return {
+		"route_unsold": route_unsold,
+		"cargo_unsold": cargo_unsold,
+		"all_missing": all_missing,
+		"addable_at_cur": addable_at_cur,
+	}
+
+
+func _update_ballast_warning() -> void:
+	if _ballast_warn_bar == null or _lbl_ballast_warn == null or _btn_fill_unsold_sell == null:
+		return
+	if _draft_stops.is_empty():
+		_ballast_warn_bar.visible = false
+		return
+	var info: Dictionary = _analyze_unsold_ballast_goods()
+	var route_unsold: Array = info.get("route_unsold", []) as Array
+	var cargo_unsold: Array = info.get("cargo_unsold", []) as Array
+	var addable_at_cur: Array = info.get("addable_at_cur", []) as Array
+	if route_unsold.is_empty() and cargo_unsold.is_empty():
+		_ballast_warn_bar.visible = false
+		return
+	var r_names: PackedStringArray = PackedStringArray()
+	for gid_v in route_unsold:
+		r_names.append(_session.good_name_zh(String(gid_v)) if _session != null else String(gid_v))
+	var c_names: PackedStringArray = PackedStringArray()
+	for gid_v in cargo_unsold:
+		c_names.append(_session.good_name_zh(String(gid_v)) if _session != null else String(gid_v))
+	var msg: String = ""
+	if not r_names.is_empty() and not c_names.is_empty():
+		msg = "防壓艙警示：他站無賣出／卸棧（%s）；艙內餘貨未排賣（%s）" % ["、".join(r_names), "、".join(c_names)]
+	elif not r_names.is_empty():
+		msg = "防壓艙警示：全線尚無對應賣出／卸棧之來貨（%s）" % "、".join(r_names)
+	else:
+		msg = "防壓艙警示：船艙現有餘貨尚未排入賣出／卸棧（%s）" % "、".join(c_names)
+	_lbl_ballast_warn.text = msg
+	_btn_fill_unsold_sell.disabled = addable_at_cur.is_empty()
+	_btn_fill_unsold_sell.tooltip_text = (
+		"將以上 %d 項未排程賣出之貨品自動補入本站賣出排程" % addable_at_cur.size()
+		if not addable_at_cur.is_empty()
+		else "目前站點已包含上述貨品或為買入站，請切換至其他停靠站補齊賣出"
+	)
+	_ballast_warn_bar.visible = true
+
+
+func _on_fill_unsold_sell_pressed() -> void:
+	if _draft_stops.is_empty():
+		return
+	var info: Dictionary = _analyze_unsold_ballast_goods()
+	var addable: Array = info.get("addable_at_cur", []) as Array
+	if addable.is_empty():
+		_set_status("本站已包含上述貨品，請切換至其他停靠站補齊賣出", false)
+		return
+	_quick_sell_goods(addable)
+	AudioSvc.play_sfx_static("SFX_UI_Click")
+	_set_status("已於本站補齊 %d 項未排程來貨與艙內餘貨自動賣出" % addable.size(), false)
 
 
 func _stop_existing_goods_set(exclude_action_idx: int = -1) -> Dictionary:
@@ -1738,6 +1949,7 @@ func _render_schedule_tab() -> void:
 	if s_key == _last_schedule_key:
 		_refresh_quote_ref_bindings()
 		_refresh_estimate_bindings()
+		_update_ballast_warning()
 		return
 	_last_schedule_key = s_key
 	_quote_ref_bindings.clear()
@@ -1753,6 +1965,7 @@ func _render_schedule_tab() -> void:
 		_lbl_stop_meta.text = "請點擊左欄海圖港口排入至少 2 站"
 		_lbl_cargo_est.text = "預估裝艙：0 / %d 格（滿載 0%%）" % int(_last_data.get("cargo_cap_int", 0))
 		_lbl_cargo_warn.text = ""
+		_update_ballast_warning()
 		return
 
 	_selected_stop_idx = clampi(_selected_stop_idx, 0, _draft_stops.size() - 1)
@@ -1768,20 +1981,12 @@ func _render_schedule_tab() -> void:
 	_btn_add_load.disabled = not has_wh
 	_btn_add_load.tooltip_text = "" if has_wh else "本港未設自家商棧，無法裝船"
 
-	# 上站來貨快捷晶片
-	var prev_idx: int = (_selected_stop_idx - 1 + _draft_stops.size()) % _draft_stops.size()
-	var incoming_gids: Array = []
-	if prev_idx != _selected_stop_idx:
-		for a_v in ((_draft_stops[prev_idx] as Dictionary).get("actions", []) as Array):
-			var a_d: Dictionary = a_v as Dictionary
-			var at: String = String(a_d.get("action_type", ""))
-			if at == AutoRoute.ACTION_BUY_FROM_MARKET or at == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
-				var gid_in: String = String(a_d.get("good_id", ""))
-				if not gid_in.is_empty() and not incoming_gids.has(gid_in):
-					incoming_gids.append(gid_in)
+	# 上站來貨快捷晶片（彙總全航線其他站點之買入／裝船貨品＋船艙內實存之非本站特產）
+	var incoming_gids: Array = _collect_incoming_goods_for_stop(_selected_stop_idx)
 	if not incoming_gids.is_empty():
 		var btn_all := _make_btn("ChipSellAllIncoming", "全數自動賣出上站來貨", 176.0, 26.0, false, func() -> void: _quick_sell_goods(incoming_gids))
 		btn_all.add_theme_font_size_override("font_size", 14)
+		btn_all.tooltip_text = "一次加入全航線其他站點來貨與船艙現存非特產貨品之自動賣出排程"
 		_chips_incoming_row.add_child(btn_all)
 		for g_in in incoming_gids:
 			var g_s: String = String(g_in)
@@ -1789,7 +1994,7 @@ func _render_schedule_tab() -> void:
 			cb.add_theme_font_size_override("font_size", 14)
 			_chips_incoming_row.add_child(cb)
 	else:
-		_chips_incoming_row.add_child(_make_label("前序站尚無買入或裝船貨品", 12, INK_SUB))
+		_chips_incoming_row.add_child(_make_label("前序各站與船艙尚無待售來貨", 12, INK_SUB))
 
 	# 本站特產快捷晶片
 	var specs: Array = p_opt.get("specialty_goods", []) as Array
@@ -1830,6 +2035,7 @@ func _render_schedule_tab() -> void:
 		_lower_zone_vbox.add_child(_make_label("本區尚無棧房調撥排程（僅讀取本號商棧與自家工坊）", 12, INK_SUB))
 
 	_update_cargo_est_bar(est_load_cells, cap_int, est_res)
+	_update_ballast_warning()
 
 
 func _build_mode_capsule(stop_idx: int, action_idx: int, atype: String, cur_mode: String) -> HBoxContainer:
@@ -2372,7 +2578,7 @@ func _on_apply_template_pressed() -> void:
 			_draft_auto_refill_armory = bool(sp.get("auto_refill_armory", false))
 			_draft_armory_max_price_text = String(sp.get("armory_max_price_text", "90.00"))
 			_draft_cash_floor_text = String(sp.get("account_cash_reserve_floor_text", "0.00"))
-			_draft_auto_pause_empty = bool(sp.get("auto_pause_on_empty_loops", true))
+			_draft_auto_pause_empty = bool(sp.get("auto_pause_on_empty_loops", _default_auto_pause_empty()))
 			_draft_combat_doctrine = String(sp.get("combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
 			_draft_smart_hold_reserve = bool(sp.get("smart_hold_reserve", true))
 			_selected_stop_idx = 0
@@ -2415,8 +2621,10 @@ func apply_shuttle_template(port_a: String = "", port_b: String = "", good_ab: S
 		_set_status(String(tpl.get("error", "套用雙港範本失敗")), true)
 		return
 	_draft_stops = (tpl.get("stops", []) as Array).duplicate(true)
+	_draft_auto_pause_empty = _default_auto_pause_empty()
 	_selected_stop_idx = 0
 	_dirty = true
+	_sync_logistics_controls()
 	_render_stop_chain()
 	_render_schedule_tab()
 	_render_loop_metrics()
@@ -2543,6 +2751,7 @@ func clear_route() -> Dictionary:
 		return r
 	_draft_stops = []
 	_draft_enabled = false
+	_draft_auto_pause_empty = _default_auto_pause_empty()
 	_dirty = false
 	_selected_stop_idx = 0
 	_reload_from_session(true)
@@ -2624,4 +2833,7 @@ func get_controls() -> Dictionary:
 		"lbl_map_summary_wages": _lbl_map_summary_wages,
 		"lbl_map_selected_stop": _lbl_map_selected_stop,
 		"btn_map_edit_stop": _btn_map_edit_stop,
+		"ballast_warn_bar": _ballast_warn_bar,
+		"lbl_ballast_warn": _lbl_ballast_warn,
+		"btn_fill_unsold_sell": _btn_fill_unsold_sell,
 	}

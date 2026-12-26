@@ -1,7 +1,9 @@
 extends Control
-## G9B 商行訊息匣（NotificationCenter 前台）：以 UI_Banner_Toast_Notice 橫幅在地圖右上滑入未讀訊息，
-## 不搶焦點、不強制彈窗；點擊橫幅＝標為已讀並請求開啟對應目標。
-## 以訊息編號為鍵原地更新；新橫幅經 UIMotion.open_drawer 滑入（支援 instant_mode）。
+## G31B 掌櫃通報泡泡與六分類消音總匣（原 NotificationFeed 升級版）：
+## 1. 常駐於世界大海圖左下角之掌櫃頭像圓鈕（UI_Icon_Captain）與未讀數量朱印徽章；
+## 2. 整合海戰交戰緊湊紅銅戰況籤（平時隱藏，進行中且戰術視窗收合時顯示於泡泡上方）；
+## 3. 單一輕量對話氣泡（VISIBLE_MAX = 1，防洗版絕不堆疊，附「同類消音」與「關閉」，6 秒自動收斂回圓鈕）；
+## 4. 點擊圓鈕展開「掌櫃通報總匣」（六分類籤、消音開關、全部已讀、保留 16px 捲軸安全軌道）。
 
 signal notice_activated(nid: int)
 
@@ -11,68 +13,432 @@ const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
 const Kit = preload("res://ui/world_map/stage2_ui_kit.gd")
 const AudioSvc = preload("res://ui/services/audio_manager.gd")
+const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
+const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
+const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 
 const BANNER_KEY: String = "UI_Banner_Toast_Notice"
-## 同時顯示之未讀橫幅上限（UI 表現層）。
-const VISIBLE_MAX: int = 3
-## 橫幅尺寸（px；比例同母圖 640x128）。
-const BANNER_W_PX: int = 480
+const COMBAT_ICON_KEY: String = "UI_Icon_Fleet_Combat"
+const DEFAULT_AVATAR_KEY: String = "UI_Icon_Captain"
+const MEDALLION_FRAME_KEY: String = "UI_Btn_Secondary_Wood_Normal"
+
+## 同時顯示之未讀氣泡上限（防洗版，最多 1 則）。
+const VISIBLE_MAX: int = 1
+## 預設尺寸常數（實際執行時優先讀取 ui_theme_palette.json）。
+const BANNER_W_PX: int = 410
 const BANNER_H_PX: int = 96
-const BANNER_GAP_PX: int = 10
-## 深檀木橫幅上之淺米字色（取自全域色盤，保對比度）。
+const BANNER_GAP_PX: int = 12
+const DEFAULT_BUBBLE_SIZE_PX: int = 62
+const DEFAULT_DRAWER_W_PX: int = 540
+const DEFAULT_DRAWER_H_PX: int = 460
+const DEFAULT_DRAWER_GAP_PX: int = 12
+const DEFAULT_AUTO_HIDE_MS: int = 6000
+const MSEC_PER_SEC: float = 1000.0
+const SCROLL_GUTTER_PX: int = 16
+const COMBAT_BTN_MIN_H_PX: int = 40
+const COMBAT_BTN_MIN_W_PX: int = 320
+const BADGE_MIN_W_PX: int = 24
+const BADGE_H_PX: int = 22
+const MAX_BADGE_COUNT: int = 99
+const TAB_BAR_H_PX: int = 34
+const TAB_PAD_H_PX: int = 6
+const TAB_SEP_PX: int = 4
+const CIVIC_TAB_STRETCH: float = 1.45
+
 const TITLE_INK_KEY: String = "bronze_tab_ink"
 const BODY_INK_KEY: String = "net_profit_highlight"
 const TITLE_FS_PX: int = 15
 const BODY_FS_PX: int = 14
+const INTERACTIVE_FS_PX: int = 14
+const READ_CARD_TINT: Color = Color(0.86, 0.83, 0.78, 1.0)
+const READ_INK: Color = Color("#4A3C30")
+const UNREAD_TAG_INK: Color = Color("#7A2319")
+const BADGE_BG_TINT: Color = Color(1.12, 0.34, 0.28, 1.0)
+const BUBBLE_NORMAL_TINT: Color = Color(1.06, 0.99, 0.90, 1.0)
+const BUBBLE_HOVER_TINT: Color = Color(1.18, 1.12, 1.02, 1.0)
+const BUBBLE_PRESS_TINT: Color = Color(0.88, 0.82, 0.76, 1.0)
+
+const CATEGORY_ORDER: Array[String] = ["all", "combat", "monthly", "route", "industry", "civic"]
+const CATEGORY_LABELS: Dictionary = {
+	"all": "全部",
+	"combat": "海戰",
+	"monthly": "月結",
+	"route": "航線",
+	"industry": "實業",
+	"civic": "急單政商",
+}
+const CATEGORY_TABS: Array = [
+	{"id": "all", "label": "全部"},
+	{"id": "combat", "label": "海戰"},
+	{"id": "monthly", "label": "月結"},
+	{"id": "route", "label": "航線"},
+	{"id": "industry", "label": "實業"},
+	{"id": "civic", "label": "急單政商"},
+]
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
+var _callbacks: Dictionary = {}
+
+var _avatar_icon_key: String = DEFAULT_AVATAR_KEY
+var _bubble_sz: int = DEFAULT_BUBBLE_SIZE_PX
+var _toast_w: int = BANNER_W_PX
+var _toast_h: int = BANNER_H_PX
+var _auto_hide_sec: float = float(DEFAULT_AUTO_HIDE_MS) / MSEC_PER_SEC
+var _drawer_w: int = DEFAULT_DRAWER_W_PX
+var _drawer_h: int = DEFAULT_DRAWER_H_PX
+var _gap: int = DEFAULT_DRAWER_GAP_PX
+
+var _bubble_btn: Button = null
+var _unread_badge: PanelContainer = null
+var _unread_badge_lbl: Label = null
+var _combat_btn: Button = null
+var _combat_callback: Callable = Callable()
+var _combat_active: bool = false
+
 var _banners: Dictionary = {}
 var _dying: Array = []
-var _more_lbl: Label = null
-var _btn_clear_all: Button = null
+var _active_toast_nid: int = -1
+var _toast_elapsed_sec: float = 0.0
+var _toast_hovered: bool = false
+var _auto_hidden_nids: Dictionary = {}
+
+var _drawer_panel: PanelContainer = null
+var _drawer_open: bool = false
+var _drawer_tab_bar: UITabBar = null
+var _mute_summary_lbl: Label = null
+var _btn_toggle_mute: Button = null
+var _btn_mark_all: Button = null
+var _drawer_scroll: ScrollContainer = null
+var _drawer_list: VBoxContainer = null
+var _filter_category: String = "all"
+var _muted_categories: Dictionary = {}
+var _last_drawer_sig: String = ""
+var _last_unread_count: int = -1
 
 
-func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
+static func normalize_category(raw_cat: String, kind: String = "", target_kind: String = "") -> String:
+	var s: String = raw_cat.strip_edges().to_lower()
+	if s.is_empty():
+		s = kind.strip_edges().to_lower()
+	match s:
+		"all":
+			return "all"
+		"combat", "naval", "battle", "battle_start", "battle_end", "battle_live", "battle_report":
+			return "combat"
+		"monthly", "monthly_report", "accounting", "finance":
+			return "monthly"
+		"route", "auto_route", "auto_route_pause", "shipping", "voyage":
+			return "route"
+		"industry", "shipbuilding", "ship_ready", "warehouse", "workshop", "housing", "shipyard", "construction":
+			return "industry"
+		"civic", "urgent", "urgent_order", "procurement", "polity", "governor", "yamen", "order":
+			return "civic"
+	var tk: String = target_kind.strip_edges().to_lower()
+	match tk:
+		"battle_live", "battle_report":
+			return "combat"
+		"accounting":
+			return "monthly"
+		"auto_route":
+			return "route"
+		"shipyard", "workshop", "warehouse", "housing":
+			return "industry"
+		"yamen", "port":
+			return "civic"
+	return "civic"
+
+
+func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder, p_callbacks: Dictionary = {}) -> void:
 	_session = p_session
 	_assets = p_assets
 	_tb = p_tb
+	_callbacks = p_callbacks.duplicate()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2(float(BANNER_W_PX), 0.0)
-	_more_lbl = Kit.make_label("", 13, Kit.INK_SUB, _tb)
-	_more_lbl.name = "NoticeMoreLabel"
-	_more_lbl.visible = false
-	add_child(_more_lbl)
 
-	_btn_clear_all = Button.new()
-	_btn_clear_all.name = "BtnClearAllNotices"
-	_btn_clear_all.text = "清除未讀"
-	_btn_clear_all.visible = false
-	_btn_clear_all.custom_minimum_size = Vector2(102.0, 28.0)
-	_btn_clear_all.add_theme_font_size_override("font_size", 14)
-	_tb.style_secondary_button(_btn_clear_all, [10, 3], "regular")
-	UIMotion.attach_button_feedback(_btn_clear_all)
-	_btn_clear_all.pressed.connect(clear_all_unread)
-	add_child(_btn_clear_all)
+	var cfg: Dictionary = _assets.manifest_config() if _assets != null else {}
+	_avatar_icon_key = String(cfg.get("steward_avatar_icon_key", DEFAULT_AVATAR_KEY))
+	_bubble_sz = maxi(48, int(cfg.get("steward_bubble_size", DEFAULT_BUBBLE_SIZE_PX)))
+	_toast_w = maxi(340, int(cfg.get("steward_toast_width", BANNER_W_PX)))
+	_toast_h = maxi(88, int(cfg.get("steward_toast_height", BANNER_H_PX)))
+	_auto_hide_sec = maxf(1.0, float(int(cfg.get("steward_toast_auto_hide_ms", DEFAULT_AUTO_HIDE_MS))) / MSEC_PER_SEC)
+	_drawer_w = maxi(480, int(cfg.get("steward_drawer_width", DEFAULT_DRAWER_W_PX)))
+	_drawer_h = maxi(380, int(cfg.get("steward_drawer_height", DEFAULT_DRAWER_H_PX)))
+	_gap = maxi(8, int(cfg.get("steward_drawer_gap", DEFAULT_DRAWER_GAP_PX)))
+
+	var total_w: float = maxf(float(_drawer_w), float(_bubble_sz + _gap + _toast_w))
+	var total_h: float = float(_bubble_sz + _gap + _drawer_h)
+	custom_minimum_size = Vector2(total_w, total_h)
+	size = custom_minimum_size
+
+	_clear_own_children()
+	_build_steward_bubble()
+	_build_combat_status_button()
+	_build_notice_drawer()
+	_sync_layout_positions()
+	refresh(true)
 
 
-func _slot_pos(idx: int) -> Vector2:
-	return Vector2(0.0, float(idx * (BANNER_H_PX + BANNER_GAP_PX)))
+func _clear_own_children() -> void:
+	for ch in get_children():
+		remove_child(ch)
+		ch.queue_free()
+	_banners.clear()
+	_dying.clear()
+	_active_toast_nid = -1
+	_last_drawer_sig = ""
+
+
+func _build_steward_bubble() -> void:
+	_bubble_btn = Button.new()
+	_bubble_btn.name = "BtnStewardBubble"
+	_bubble_btn.custom_minimum_size = Vector2(float(_bubble_sz), float(_bubble_sz))
+	_bubble_btn.size = _bubble_btn.custom_minimum_size
+	_bubble_btn.focus_mode = Control.FOCUS_NONE
+	_bubble_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_bubble_btn.tooltip_text = "掌櫃通報總匣（點擊展開）"
+
+	var sb_norm: StyleBoxTexture = _assets.build_configured_stylebox(MEDALLION_FRAME_KEY, [4, 4, 4, 4], BUBBLE_NORMAL_TINT, "full")
+	var sb_hov: StyleBoxTexture = _assets.build_configured_stylebox(MEDALLION_FRAME_KEY, [4, 4, 4, 4], BUBBLE_HOVER_TINT, "full")
+	var sb_prs: StyleBoxTexture = _assets.build_configured_stylebox(MEDALLION_FRAME_KEY, [4, 4, 4, 4], BUBBLE_PRESS_TINT, "full")
+	_bubble_btn.add_theme_stylebox_override("normal", sb_norm)
+	_bubble_btn.add_theme_stylebox_override("hover", sb_hov)
+	_bubble_btn.add_theme_stylebox_override("pressed", sb_prs)
+	_bubble_btn.add_theme_stylebox_override("focus", sb_hov)
+	UIMotion.attach_button_feedback(_bubble_btn)
+	_bubble_btn.pressed.connect(_on_bubble_pressed)
+	add_child(_bubble_btn)
+
+	var icon_px: int = maxi(32, _bubble_sz - 16)
+	var avatar := TextureRect.new()
+	avatar.name = "StewardAvatarIcon"
+	avatar.texture = _assets.get_scaled_icon_texture(_avatar_icon_key, icon_px)
+	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	avatar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	avatar.offset_left = 7.0
+	avatar.offset_top = 7.0
+	avatar.offset_right = -7.0
+	avatar.offset_bottom = -7.0
+	avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	avatar.add_to_group("ui_decorative")
+	_bubble_btn.add_child(avatar)
+
+	_unread_badge = PanelContainer.new()
+	_unread_badge.name = "StewardUnreadBadge"
+	_unread_badge.visible = false
+	_unread_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_unread_badge.custom_minimum_size = Vector2(float(BADGE_MIN_W_PX), float(BADGE_H_PX))
+	_unread_badge.add_theme_stylebox_override(
+		"panel",
+		_assets.build_configured_stylebox(MEDALLION_FRAME_KEY, [6, 6, 1, 1], BADGE_BG_TINT, "compact")
+	)
+	add_child(_unread_badge)
+
+	_unread_badge_lbl = Label.new()
+	_unread_badge_lbl.name = "StewardUnreadCount"
+	_unread_badge_lbl.text = "0"
+	_unread_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_unread_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_unread_badge_lbl.add_theme_font_override("font", _tb.bold_font())
+	_unread_badge_lbl.add_theme_font_size_override("font_size", 14)
+	_unread_badge_lbl.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory", Color("#FFF8EB")))
+	_unread_badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_unread_badge.add_child(_unread_badge_lbl)
+
+
+func _build_combat_status_button() -> void:
+	_combat_btn = Button.new()
+	_combat_btn.name = "CombatStatusBtn"
+	_combat_btn.visible = false
+	_combat_btn.icon = _assets.get_scaled_icon_texture(COMBAT_ICON_KEY, 20)
+	_combat_btn.custom_minimum_size = Vector2(float(COMBAT_BTN_MIN_W_PX), float(COMBAT_BTN_MIN_H_PX))
+	_combat_btn.focus_mode = Control.FOCUS_NONE
+	_combat_btn.add_theme_font_size_override("font_size", INTERACTIVE_FS_PX)
+	_tb.style_compact_danger_button(_combat_btn, [12, 6])
+	Kit.attach_feedback(_combat_btn)
+	_combat_btn.pressed.connect(_on_combat_btn_pressed)
+	add_child(_combat_btn)
+
+
+func _build_notice_drawer() -> void:
+	_drawer_panel = PanelContainer.new()
+	_drawer_panel.name = "StewardNoticeDrawer"
+	_drawer_panel.visible = false
+	_drawer_panel.custom_minimum_size = Vector2(float(_drawer_w), float(_drawer_h))
+	_drawer_panel.size = Vector2(float(_drawer_w), float(_drawer_h))
+	_drawer_panel.clip_contents = true
+	_drawer_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tb.style_parchment_panel(_drawer_panel)
+	add_child(_drawer_panel)
+
+	var root_vb := VBoxContainer.new()
+	root_vb.name = "DrawerRootVBox"
+	root_vb.add_theme_constant_override("separation", 6)
+	_drawer_panel.add_child(root_vb)
+
+	var plaque := UIPlaqueHeader.new()
+	plaque.setup(_assets, _tb, "掌櫃通報總匣", "", true, true)
+	plaque.close_requested.connect(close_drawer)
+	root_vb.add_child(plaque)
+	var btn_close: Button = plaque.get_close_button()
+	if btn_close != null:
+		btn_close.name = "BtnCloseStewardDrawer"
+
+	_drawer_tab_bar = UITabBar.new()
+	_drawer_tab_bar.name = "DrawerCategoryTabBar"
+	_drawer_tab_bar.setup(_assets, _tb, CATEGORY_TABS, 0, true, TAB_BAR_H_PX, TAB_PAD_H_PX)
+	_drawer_tab_bar.add_theme_constant_override("separation", TAB_SEP_PX)
+	var t_btns: Array[Button] = _drawer_tab_bar.get_buttons()
+	for i in range(t_btns.size()):
+		var tb_btn: Button = t_btns[i]
+		tb_btn.add_theme_font_size_override("font_size", INTERACTIVE_FS_PX)
+		if i == t_btns.size() - 1:
+			tb_btn.size_flags_stretch_ratio = CIVIC_TAB_STRETCH
+	_drawer_tab_bar.tab_changed.connect(_on_drawer_tab_changed)
+	root_vb.add_child(_drawer_tab_bar)
+
+	var ctrl_row := HBoxContainer.new()
+	ctrl_row.name = "DrawerControlRow"
+	ctrl_row.add_theme_constant_override("separation", 8)
+	root_vb.add_child(ctrl_row)
+
+	_mute_summary_lbl = Kit.make_label("", 13, Kit.INK_SUB, _tb)
+	_mute_summary_lbl.name = "DrawerMuteSummary"
+	_mute_summary_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mute_summary_lbl.clip_text = true
+	_mute_summary_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ctrl_row.add_child(_mute_summary_lbl)
+
+	_btn_toggle_mute = Button.new()
+	_btn_toggle_mute.name = "BtnToggleCatMute"
+	_btn_toggle_mute.visible = false
+	_btn_toggle_mute.custom_minimum_size = Vector2(180.0, 32.0)
+	_btn_toggle_mute.focus_mode = Control.FOCUS_NONE
+	_btn_toggle_mute.add_theme_font_size_override("font_size", INTERACTIVE_FS_PX)
+	_tb.style_compact_secondary_button(_btn_toggle_mute, [10, 4])
+	Kit.attach_feedback(_btn_toggle_mute)
+	_btn_toggle_mute.pressed.connect(_on_toggle_current_cat_mute)
+	ctrl_row.add_child(_btn_toggle_mute)
+
+	_btn_mark_all = Button.new()
+	_btn_mark_all.name = "BtnClearAllNotices"
+	_btn_mark_all.text = "全部已讀"
+	_btn_mark_all.custom_minimum_size = Vector2(96.0, 32.0)
+	_btn_mark_all.focus_mode = Control.FOCUS_NONE
+	_btn_mark_all.add_theme_font_size_override("font_size", INTERACTIVE_FS_PX)
+	_tb.style_compact_secondary_button(_btn_mark_all, [10, 4])
+	Kit.attach_feedback(_btn_mark_all)
+	_btn_mark_all.pressed.connect(clear_all_unread)
+	ctrl_row.add_child(_btn_mark_all)
+
+	var div := UIInkDivider.new()
+	div.setup(_assets, 4, 2)
+	root_vb.add_child(div)
+
+	_drawer_scroll = ScrollContainer.new()
+	_drawer_scroll.name = "DrawerNoticeScroll"
+	_drawer_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_drawer_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_drawer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_vb.add_child(_drawer_scroll)
+
+	var gutter := MarginContainer.new()
+	gutter.name = "DrawerScrollGutter"
+	gutter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gutter.add_theme_constant_override("margin_right", SCROLL_GUTTER_PX)
+	_drawer_scroll.add_child(gutter)
+
+	_drawer_list = VBoxContainer.new()
+	_drawer_list.name = "DrawerNoticeList"
+	_drawer_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_drawer_list.add_theme_constant_override("separation", 8)
+	gutter.add_child(_drawer_list)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED:
+		_sync_layout_positions()
+
+
+func _sync_layout_positions() -> void:
+	if _bubble_btn == null:
+		return
+	var base_y: float = size.y - float(_bubble_sz)
+	_bubble_btn.position = Vector2(0.0, base_y)
+	if _unread_badge != null:
+		var bw: float = maxf(float(BADGE_MIN_W_PX), _unread_badge.size.x)
+		_unread_badge.position = Vector2(float(_bubble_sz) - bw + 6.0, base_y - 6.0)
+	if _drawer_panel != null:
+		var dpos := Vector2(0.0, base_y - float(_gap) - float(_drawer_h))
+		_drawer_panel.position = dpos
+		_drawer_panel.set_meta(UIMotion.META_BASE_POS, dpos)
+	if _combat_btn != null:
+		var cpos: Vector2
+		if _drawer_open:
+			cpos = Vector2(float(_bubble_sz + _gap), size.y - float(COMBAT_BTN_MIN_H_PX) - 10.0)
+		else:
+			var toast_showing: bool = (_active_toast_nid >= 0 and _banners.has(_active_toast_nid))
+			if toast_showing:
+				cpos = Vector2(0.0, size.y - float(maxi(_bubble_sz, _toast_h)) - float(_gap) - float(COMBAT_BTN_MIN_H_PX))
+			else:
+				cpos = Vector2(0.0, base_y - float(_gap) - float(COMBAT_BTN_MIN_H_PX))
+		_combat_btn.position = cpos
+
+
+func _toast_slot_pos() -> Vector2:
+	return Vector2(float(_bubble_sz + _gap), size.y - float(_toast_h))
+
+
+func _process(delta: float) -> void:
+	if _drawer_open or UIMotion.is_instant() or _active_toast_nid < 0:
+		return
+	if not _banners.has(_active_toast_nid) or _toast_hovered:
+		return
+	_toast_elapsed_sec += delta
+	if _toast_elapsed_sec >= _auto_hide_sec:
+		_auto_hidden_nids[_active_toast_nid] = true
+		_close_active_toast()
+		_sync_layout_positions()
+
+
+func _close_active_toast() -> void:
+	if _active_toast_nid < 0:
+		return
+	var nid: int = _active_toast_nid
+	_active_toast_nid = -1
+	_toast_elapsed_sec = 0.0
+	_toast_hovered = false
+	if _banners.has(nid):
+		var old: PanelContainer = _banners[nid]
+		_banners.erase(nid)
+		UIMotion.close_drawer(old, false, UIMotion.is_instant())
+		if UIMotion.is_instant():
+			if is_instance_valid(old):
+				remove_child(old)
+				old.queue_free()
+		else:
+			_dying.append(old)
 
 
 func _make_banner(n: Dictionary) -> PanelContainer:
 	var nid: int = int(n["nid"])
+	var cat: String = _notice_category(n)
 	var p := PanelContainer.new()
 	p.name = "NoticeBanner_%d" % nid
 	var si: Array[int] = _assets.frame_safe_inset(BANNER_KEY)
 	p.add_theme_stylebox_override("panel", _assets.build_configured_stylebox(BANNER_KEY, [si[0], si[2], si[1], si[3]]))
-	p.custom_minimum_size = Vector2(float(BANNER_W_PX), float(BANNER_H_PX))
+	p.custom_minimum_size = Vector2(float(_toast_w), float(_toast_h))
 	p.size = p.custom_minimum_size
+	p.clip_contents = true
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	p.mouse_entered.connect(func() -> void: _toast_hovered = true)
+	p.mouse_exited.connect(func() -> void: _toast_hovered = false)
+
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 2)
+	vb.add_theme_constant_override("separation", 4)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(vb)
 
@@ -81,29 +447,44 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 	top_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(top_hb)
 
-	var t := Kit.make_label(String(n["title"]), TITLE_FS_PX, _assets.color_of(TITLE_INK_KEY), _tb, true)
+	var t := Kit.make_label(String(n.get("title", "")), TITLE_FS_PX, _assets.color_of(TITLE_INK_KEY, Color("#FFF8EB")), _tb, true)
 	t.name = "NoticeTitle"
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.clip_text = true
+	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_hb.add_child(t)
+
+	var btn_mute := Button.new()
+	btn_mute.name = "BtnMuteCat_%d" % nid
+	btn_mute.text = "同類消音"
+	btn_mute.tooltip_text = "不再彈出「%s」類氣泡，紀錄仍保留於總匣" % String(CATEGORY_LABELS.get(cat, "此"))
+	btn_mute.custom_minimum_size = Vector2(72.0, 26.0)
+	btn_mute.focus_mode = Control.FOCUS_NONE
+	btn_mute.add_theme_font_size_override("font_size", INTERACTIVE_FS_PX)
+	_tb.style_compact_secondary_button(btn_mute, [6, 2])
+	Kit.attach_feedback(btn_mute)
+	btn_mute.pressed.connect(func() -> void: _mute_category_from_toast(cat))
+	top_hb.add_child(btn_mute)
 
 	var btn_x := Button.new()
 	btn_x.name = "BtnCloseNotice_%d" % nid
 	btn_x.text = "關閉"
-	btn_x.custom_minimum_size = Vector2(56.0, 24.0)
+	btn_x.custom_minimum_size = Vector2(48.0, 26.0)
 	btn_x.focus_mode = Control.FOCUS_NONE
-	btn_x.add_theme_font_size_override("font_size", 14)
+	btn_x.add_theme_font_size_override("font_size", INTERACTIVE_FS_PX)
 	_tb.style_compact_secondary_button(btn_x, [6, 2])
-	UIMotion.attach_button_feedback(btn_x)
+	Kit.attach_feedback(btn_x)
 	btn_x.pressed.connect(func() -> void: dismiss(nid))
 	top_hb.add_child(btn_x)
 
-	var b := Kit.make_label(String(n["body"]), BODY_FS_PX, _assets.color_of(BODY_INK_KEY), _tb)
+	var b := Kit.make_label(String(n.get("body", "")), BODY_FS_PX, _assets.color_of(BODY_INK_KEY, Color("#EAD09E")), _tb)
 	b.name = "NoticeBody"
-	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.clip_text = true
+	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(b)
+
 	p.gui_input.connect(_on_banner_input.bind(nid))
 	return p
 
@@ -113,93 +494,464 @@ func _on_banner_input(ev: InputEvent, nid: int) -> void:
 		activate(nid)
 
 
-## 單筆關閉：僅標為已讀並播放 G10 按鈕音效，不開啟目標彈窗。
-func dismiss(nid: int) -> void:
+func _on_bubble_pressed() -> void:
 	AudioSvc.play_sfx_static("SFX_UI_BronzeClick")
-	_session.notice_mark_read(nid)
-	refresh()
+	if _drawer_open:
+		close_drawer()
+	else:
+		open_drawer()
 
 
-## 一鍵清除未讀。
+func _on_combat_btn_pressed() -> void:
+	AudioSvc.play_sfx_static("SFX_UI_BronzeClick")
+	if _combat_callback.is_valid():
+		_combat_callback.call()
+
+
+func _on_drawer_tab_changed(_idx: int, tab_id: String) -> void:
+	set_filter_category(tab_id)
+
+
+func _on_toggle_current_cat_mute() -> void:
+	if _filter_category == "all":
+		return
+	AudioSvc.play_sfx_static("SFX_UI_BronzeClick")
+	var next_muted: bool = not is_category_muted(_filter_category)
+	_set_category_muted(_filter_category, next_muted)
+	refresh(true)
+
+
+func _mute_category_from_toast(cat: String) -> void:
+	AudioSvc.play_sfx_static("SFX_UI_BronzeClick")
+	_set_category_muted(cat, true)
+	refresh(true)
+
+
+func open_drawer() -> void:
+	if _drawer_panel == null:
+		return
+	_drawer_open = true
+	_close_active_toast()
+	_sync_layout_positions()
+	_refresh_drawer_content(true)
+	UIMotion.open_drawer(_drawer_panel, false, UIMotion.is_instant())
+
+
+func close_drawer() -> void:
+	if _drawer_panel == null:
+		return
+	_drawer_open = false
+	UIMotion.close_drawer(_drawer_panel, false, UIMotion.is_instant())
+	_sync_layout_positions()
+
+
+func is_drawer_open() -> bool:
+	return _drawer_open
+
+
+func set_filter_category(cat: String) -> void:
+	var norm: String = normalize_category(cat)
+	if not CATEGORY_ORDER.has(norm):
+		norm = "all"
+	_filter_category = norm
+	if _drawer_tab_bar != null:
+		var idx: int = CATEGORY_ORDER.find(_filter_category)
+		if idx >= 0 and _drawer_tab_bar.active_index() != idx:
+			_drawer_tab_bar.set_active_index(idx, false)
+	_refresh_drawer_content(true)
+
+
+func active_filter_category() -> String:
+	return _filter_category
+
+
+func set_active_combat_tag(show_tag: bool, label_text: String, on_click: Callable = Callable()) -> void:
+	_combat_active = show_tag
+	_combat_callback = on_click
+	if _combat_btn == null:
+		return
+	if show_tag and not label_text.is_empty():
+		if _combat_btn.text != label_text:
+			_combat_btn.text = label_text
+		if not _combat_btn.visible:
+			_combat_btn.visible = true
+	else:
+		if _combat_btn.visible:
+			_combat_btn.visible = false
+	_sync_layout_positions()
+
+
+## 單筆關閉：標為已讀並播放按鈕音效，不開啟目標彈窗。
+func dismiss(nid: Variant) -> void:
+	var nid_i: int = int(nid)
+	AudioSvc.play_sfx_static("SFX_UI_BronzeClick")
+	_session_dismiss_notice(nid_i)
+	if _active_toast_nid == nid_i:
+		_close_active_toast()
+	refresh(true)
+
+
+## 一鍵全部已讀。
 func clear_all_unread() -> void:
 	AudioSvc.play_sfx_static("SFX_UI_BronzeClick")
-	_session.notices_mark_all_read()
-	refresh()
+	_session_mark_all_read()
+	_close_active_toast()
+	refresh(true)
 
 
 ## 點擊或程式觸發：標為已讀並通知上層開啟對應目標。
-func activate(nid: int) -> void:
-	_session.notice_mark_read(nid)
-	notice_activated.emit(nid)
-	refresh()
+func activate(nid: Variant) -> void:
+	var nid_i: int = int(nid)
+	_session_mark_notice_read(nid_i)
+	if _active_toast_nid == nid_i:
+		_close_active_toast()
+	notice_activated.emit(nid_i)
+	var cb_v: Variant = _callbacks.get("on_notice_activated", Callable())
+	if cb_v is Callable and (cb_v as Callable).is_valid():
+		(cb_v as Callable).call(nid_i)
+	refresh(true)
 
 
-func refresh() -> void:
+func refresh(force: bool = false) -> void:
 	if _session == null:
 		return
 	for d_v in _dying.duplicate():
 		var d: Control = d_v
 		if not is_instance_valid(d) or not d.visible:
 			if is_instance_valid(d):
+				if d.get_parent() == self:
+					remove_child(d)
 				d.queue_free()
 			_dying.erase(d_v)
-	var unread: Array = []
-	for n_v in _session.notices_all():
-		if not bool((n_v as Dictionary).get("read", false)):
-			unread.append(n_v)
-	var shown: Array = unread.slice(maxi(0, unread.size() - VISIBLE_MAX))
-	var live: Dictionary = {}
-	for i in range(shown.size()):
-		var n: Dictionary = shown[i]
-		var nid: int = int(n["nid"])
-		live[nid] = true
-		var pos: Vector2 = _slot_pos(i)
-		if not _banners.has(nid):
-			var bn: PanelContainer = _make_banner(n)
+
+	var all_notices: Array = _session_list_notices()
+	var unread_total: int = _session_unread_count()
+	_update_unread_badge(unread_total)
+
+	# 選擇最新 1 則未讀、未消音、且未自動收斂之通報作為氣泡
+	var chosen: Dictionary = {}
+	if not _drawer_open:
+		for i in range(all_notices.size() - 1, -1, -1):
+			var n: Dictionary = all_notices[i] as Dictionary
+			if bool(n.get("read", false)):
+				continue
+			var nid_c: int = int(n.get("nid", -1))
+			if nid_c < 0:
+				continue
+			if is_category_muted(_notice_category(n)):
+				continue
+			if not UIMotion.is_instant() and _auto_hidden_nids.has(nid_c):
+				continue
+			chosen = n
+			break
+
+	if chosen.is_empty():
+		_close_active_toast()
+	else:
+		var cid: int = int(chosen["nid"])
+		var pos: Vector2 = _toast_slot_pos()
+		if _active_toast_nid != cid:
+			_close_active_toast()
+			var bn: PanelContainer = _make_banner(chosen)
 			add_child(bn)
 			bn.position = pos
 			bn.set_meta(UIMotion.META_BASE_POS, pos)
-			_banners[nid] = bn
-			UIMotion.open_drawer(bn, true, UIMotion.is_instant())
+			_banners[cid] = bn
+			_active_toast_nid = cid
+			_toast_elapsed_sec = 0.0
+			_toast_hovered = false
+			UIMotion.open_drawer(bn, false, UIMotion.is_instant())
 			if not UIMotion.is_instant():
 				AudioSvc.play_sfx_static("SFX_Notice_Alert")
 		else:
-			var ex: PanelContainer = _banners[nid]
+			var ex: PanelContainer = _banners[cid]
 			var tl: Label = ex.find_child("NoticeTitle", true, false) as Label
 			if tl != null:
-				tl.text = String(n["title"])
+				tl.text = String(chosen.get("title", ""))
 			var bl: Label = ex.find_child("NoticeBody", true, false) as Label
 			if bl != null:
-				bl.text = String(n["body"])
+				bl.text = String(chosen.get("body", ""))
 			if ex.position != pos and not ex.has_meta(UIMotion.META_TWEEN):
 				ex.position = pos
 			ex.set_meta(UIMotion.META_BASE_POS, pos)
-	for nid_v in _banners.keys():
-		if not live.has(nid_v):
-			var old: PanelContainer = _banners[nid_v]
-			_banners.erase(nid_v)
-			UIMotion.close_drawer(old, true, UIMotion.is_instant())
-			if UIMotion.is_instant():
-				old.queue_free()
+
+	if _drawer_open or force:
+		_refresh_drawer_content(force, all_notices)
+	_sync_layout_positions()
+
+
+func _update_unread_badge(unread_total: int) -> void:
+	if _unread_badge == null or _unread_badge_lbl == null:
+		return
+	if unread_total != _last_unread_count:
+		_last_unread_count = unread_total
+		_unread_badge.visible = unread_total > 0
+		_unread_badge_lbl.text = ("%d+" % MAX_BADGE_COUNT) if unread_total > MAX_BADGE_COUNT else str(unread_total)
+		_unread_badge.reset_size()
+		if _bubble_btn != null:
+			_bubble_btn.tooltip_text = ("掌櫃通報總匣（未讀 %d 則）" % unread_total) if unread_total > 0 else "掌櫃通報總匣（點擊展開）"
+
+
+func _refresh_drawer_content(force: bool = false, preloaded: Variant = null) -> void:
+	if _drawer_list == null or _session == null:
+		return
+	var all_notices: Array = preloaded as Array if preloaded is Array else _session_list_notices()
+
+	# 消音狀態列
+	if _filter_category == "all":
+		if _btn_toggle_mute != null:
+			_btn_toggle_mute.visible = false
+		if _mute_summary_lbl != null:
+			var muted_names: PackedStringArray = PackedStringArray()
+			for cat_id in CATEGORY_ORDER:
+				if cat_id != "all" and is_category_muted(cat_id):
+					muted_names.append(String(CATEGORY_LABELS[cat_id]))
+			if muted_names.is_empty():
+				_mute_summary_lbl.text = "氣泡提醒：五類皆已開啟"
 			else:
-				_dying.append(old)
-	var hidden_n: int = unread.size() - shown.size()
-	var foot_pos: Vector2 = _slot_pos(shown.size())
-	_more_lbl.visible = hidden_n > 0
-	_more_lbl.text = "另有未讀（%d）" % hidden_n
-	_more_lbl.position = foot_pos + Vector2(0.0, 4.0)
-	if _btn_clear_all != null:
-		_btn_clear_all.visible = unread.size() >= 2
-		_btn_clear_all.position = foot_pos + Vector2(float(BANNER_W_PX) - 102.0, 0.0)
+				_mute_summary_lbl.text = "已消音：%s" % "、".join(muted_names)
+			_mute_summary_lbl.tooltip_text = "點選上方分類籤可個別開關氣泡提醒"
+	else:
+		var cat_lbl: String = String(CATEGORY_LABELS.get(_filter_category, _filter_category))
+		var muted: bool = is_category_muted(_filter_category)
+		if _mute_summary_lbl != null:
+			_mute_summary_lbl.text = "%s類氣泡提醒" % cat_lbl
+			_mute_summary_lbl.tooltip_text = ""
+		if _btn_toggle_mute != null:
+			_btn_toggle_mute.visible = true
+			if muted:
+				_btn_toggle_mute.text = "已消音（僅留紀錄）"
+				_tb.style_compact_secondary_button(_btn_toggle_mute, [10, 4])
+			else:
+				_btn_toggle_mute.text = "氣泡提醒：開啟"
+				_tb.style_compact_primary_button(_btn_toggle_mute, [10, 4])
+
+	var filtered: Array = []
+	for i in range(all_notices.size() - 1, -1, -1):
+		var n: Dictionary = all_notices[i] as Dictionary
+		if _filter_category == "all" or _notice_category(n) == _filter_category:
+			filtered.append(n)
+
+	if _btn_mark_all != null:
+		var any_unread: bool = _session_unread_count() > 0
+		Kit.set_btn_enabled(_btn_mark_all, any_unread, "目前無未讀通報")
+
+	var sig_parts: PackedStringArray = PackedStringArray()
+	sig_parts.append(_filter_category)
+	for n_v in filtered:
+		var nd: Dictionary = n_v as Dictionary
+		sig_parts.append("%d:%d:%d:%s:%s" % [
+			int(nd.get("nid", -1)),
+			1 if bool(nd.get("read", false)) else 0,
+			int(nd.get("repeat_count", 1)),
+			String(nd.get("title", "")),
+			String(nd.get("body", "")),
+		])
+	var new_sig: String = "\n".join(sig_parts)
+	if not force and new_sig == _last_drawer_sig:
+		return
+	_last_drawer_sig = new_sig
+
+	for ch in _drawer_list.get_children():
+		_drawer_list.remove_child(ch)
+		ch.queue_free()
+
+	if filtered.is_empty():
+		var empty_lbl := Kit.make_label("目前無相關通報紀錄", 14, Kit.INK_SUB, _tb)
+		empty_lbl.name = "DrawerEmptyLabel"
+		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty_lbl.custom_minimum_size = Vector2(0.0, 72.0)
+		empty_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_drawer_list.add_child(empty_lbl)
+		return
+
+	var tpd: int = maxi(1, _session.ticks_per_day()) if _session.has_method("ticks_per_day") else 1
+	for n_v in filtered:
+		var n: Dictionary = n_v as Dictionary
+		_drawer_list.add_child(_make_drawer_row(n, tpd))
+
+
+func _make_drawer_row(n: Dictionary, tpd: int) -> PanelContainer:
+	var nid: int = int(n.get("nid", -1))
+	var is_read: bool = bool(n.get("read", false))
+	var cat: String = _notice_category(n)
+	var cat_zh: String = String(CATEGORY_LABELS.get(cat, "通報"))
+	var day_num: int = int(n.get("day", -1))
+	if day_num < 0:
+		day_num = int(n.get("tick", 0)) / tpd + 1
+
+	var card := PanelContainer.new()
+	card.name = "DrawerNoticeCard_%d" % nid
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tint: Color = READ_CARD_TINT if is_read else Kit.CARD_TINT
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 6, tint))
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	card.tooltip_text = "點擊查閱並跳轉"
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 3)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(vb)
+
+	var top_hb := HBoxContainer.new()
+	top_hb.add_theme_constant_override("separation", 8)
+	top_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(top_hb)
+
+	var tag_lbl := Kit.make_label(
+		"第 %d 日　%s" % [day_num, cat_zh],
+		12,
+		READ_INK if is_read else UNREAD_TAG_INK,
+		_tb,
+		not is_read
+	)
+	tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_hb.add_child(tag_lbl)
+
+	var title_lbl := Kit.make_label(
+		String(n.get("title", "")),
+		14,
+		READ_INK if is_read else Kit.INK_DARK,
+		_tb,
+		not is_read
+	)
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_lbl.clip_text = true
+	title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_hb.add_child(title_lbl)
+
+	var state_lbl := Kit.make_label(
+		"已讀" if is_read else "未讀",
+		12,
+		READ_INK if is_read else UNREAD_TAG_INK,
+		_tb,
+		not is_read
+	)
+	state_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_hb.add_child(state_lbl)
+
+	var body_lbl := Kit.make_label(
+		String(n.get("body", "")),
+		14,
+		READ_INK if is_read else Kit.INK_SUB,
+		_tb
+	)
+	body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(body_lbl)
+
+	card.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			activate(nid)
+	)
+	return card
+
+
+func _notice_category(n: Dictionary) -> String:
+	return normalize_category(
+		String(n.get("category", "")),
+		String(n.get("kind", "")),
+		String(n.get("target_kind", ""))
+	)
+
+
+func is_category_muted(cat: String) -> bool:
+	var norm: String = normalize_category(cat)
+	if norm == "all":
+		return false
+	if _session != null and _session.has_method("is_notice_category_muted"):
+		return bool(_session.call("is_notice_category_muted", norm))
+	return bool(_muted_categories.get(norm, false))
+
+
+func _set_category_muted(cat: String, muted: bool) -> void:
+	var norm: String = normalize_category(cat)
+	if norm == "all":
+		return
+	_muted_categories[norm] = muted
+	if _session != null and _session.has_method("set_notice_category_muted"):
+		_session.call("set_notice_category_muted", norm, muted)
+
+
+func _session_list_notices() -> Array:
+	if _session == null:
+		return []
+	if _session.has_method("list_notices"):
+		var r: Variant = _session.call("list_notices")
+		if r is Array:
+			return r as Array
+	if _session.has_method("notices_all"):
+		return _session.notices_all()
+	return []
+
+
+func _session_unread_count() -> int:
+	if _session == null:
+		return 0
+	if _session.has_method("unread_notice_count"):
+		return int(_session.call("unread_notice_count"))
+	if _session.has_method("notices_unread_count"):
+		return _session.notices_unread_count()
+	return 0
+
+
+func _session_mark_notice_read(nid: int) -> void:
+	if _session == null:
+		return
+	if _session.has_method("mark_notice_read"):
+		_session.call("mark_notice_read", nid)
+	elif _session.has_method("notice_mark_read"):
+		_session.notice_mark_read(nid)
+
+
+func _session_dismiss_notice(nid: int) -> void:
+	if _session == null:
+		return
+	if _session.has_method("dismiss_notice"):
+		_session.call("dismiss_notice", nid)
+	elif _session.has_method("mark_notice_read"):
+		_session.call("mark_notice_read", nid)
+	elif _session.has_method("notice_mark_read"):
+		_session.notice_mark_read(nid)
+
+
+func _session_mark_all_read() -> void:
+	if _session == null:
+		return
+	if _session.has_method("mark_all_notices_read"):
+		_session.call("mark_all_notices_read")
+	elif _session.has_method("notices_mark_all_read"):
+		_session.notices_mark_all_read()
 
 
 func banner_count() -> int:
 	return _banners.size()
 
 
-func get_banner(nid: int) -> Control:
-	return _banners.get(nid, null) as Control
+func get_banner(nid: Variant) -> Control:
+	if _banners.has(nid):
+		return _banners[nid] as Control
+	var nid_i: int = int(nid)
+	return _banners.get(nid_i, null) as Control
 
 
 func get_clear_all_button() -> Button:
-	return _btn_clear_all
+	return _btn_mark_all
+
+
+func get_steward_bubble() -> Button:
+	return _bubble_btn
+
+
+func get_drawer() -> Control:
+	return _drawer_panel
+
+
+func get_combat_status_button() -> Button:
+	return _combat_btn
+
+
+func get_unread_badge() -> Control:
+	return _unread_badge

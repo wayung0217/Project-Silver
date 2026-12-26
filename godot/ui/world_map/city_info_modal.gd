@@ -127,7 +127,7 @@ func _build_ui() -> void:
 		_port_icon.add_to_group("ui_decorative")
 		ico_slot.add_child(_port_icon)
 
-	# 五格結構化規格條（所屬政權、港灣水深、貿易港稅、常住人口、住宅床位）
+	# 五格結構化規格條（所屬政權、港灣水深、實質港稅、常住人口、住宅床位）
 	var kpi_row := HBoxContainer.new()
 	kpi_row.name = "CityInfoSpecStrip"
 	kpi_row.add_theme_constant_override("separation", 8)
@@ -135,7 +135,7 @@ func _build_ui() -> void:
 
 	_gov_badge_lbl = _make_kpi_card(kpi_row, "所屬政權", "—", "CityGovBadge")
 	_depth_badge_lbl = _make_kpi_card(kpi_row, "港灣水深", "—", "CityDepthBadge")
-	_tax_badge_lbl = _make_kpi_card(kpi_row, "貿易港稅", "—", "CityTaxBadge")
+	_tax_badge_lbl = _make_kpi_card(kpi_row, "實質港稅", "—", "CityTaxBadge")
 	_pop_badge_lbl = _make_kpi_card(kpi_row, "常住人口", "0 人", "CityTotalPopBadge")
 	_beds_badge_lbl = _make_kpi_card(kpi_row, "住宅床位", "—", "CityBedsBadge")
 
@@ -310,6 +310,41 @@ func close_modal() -> void:
 	, UIMotion.is_instant())
 
 
+func _resolve_port_tax_info(city_id: String, fallback_base_txt: String) -> Dictionary:
+	if _session != null and _session.has_method("format_port_tax_summary"):
+		var d_v: Variant = _session.call("format_port_tax_summary", city_id)
+		if d_v is Dictionary and not (d_v as Dictionary).is_empty():
+			return d_v as Dictionary
+	var base_txt: String = _session.city_trade_tax_text(city_id) if _session != null else fallback_base_txt
+	var eff_txt: String = _session.city_effective_trade_tax_text(city_id) if _session != null else base_txt
+	var disc_txt: String = "原稅"
+	var tier_zh: String = "無階"
+	if _session != null:
+		var st_info: Dictionary = _session.player_circle_standing_info(city_id)
+		if not st_info.is_empty():
+			disc_txt = String(st_info.get("tax_discount_zh", disc_txt))
+			tier_zh = String(st_info.get("short_tier_name_zh", st_info.get("tier_name_zh", tier_zh)))
+			var st_base: String = String(st_info.get("base_tax_pct_text", ""))
+			var st_eff: String = String(st_info.get("effective_tax_pct_text", ""))
+			if not st_base.is_empty():
+				base_txt = st_base
+			if not st_eff.is_empty():
+				eff_txt = st_eff
+	var short_txt: String = ("實質 %s（基 %s）" % [eff_txt, base_txt]) if base_txt == eff_txt else ("實質 %s（基 %s・%s）" % [eff_txt, base_txt, disc_txt])
+	var tip_txt: String = ""
+	if base_txt == eff_txt:
+		tip_txt = "本港現行基礎港稅 %s（目前無商引折扣），實質買賣港稅 %s" % [base_txt, eff_txt]
+	else:
+		tip_txt = "本港現行基礎港稅 %s，本號於本商圈達%s商引享%s，實質買賣港稅 %s" % [base_txt, tier_zh, disc_txt, eff_txt]
+	return {
+		"short_text": short_txt,
+		"tooltip_text": tip_txt,
+		"effective_pct_text": eff_txt,
+		"base_pct_text": base_txt,
+		"discount_text": disc_txt,
+	}
+
+
 func refresh() -> void:
 	if not visible or _session == null or not _session.is_ready() or _city_id.is_empty():
 		return
@@ -334,7 +369,15 @@ func refresh() -> void:
 	_gov_lbl.text = "地方風物與商港規模"
 	_gov_badge_lbl.text = gov_zh
 	_depth_badge_lbl.text = String(d.get("depth_label_zh", "—"))
-	_tax_badge_lbl.text = String(d.get("tax_text", "2%"))
+	var tax_info: Dictionary = _resolve_port_tax_info(_city_id, String(d.get("tax_text", "2%")))
+	var tax_eff: String = String(tax_info.get("effective_pct_text", String(d.get("tax_text", "2%"))))
+	var tax_base: String = String(tax_info.get("base_pct_text", tax_eff))
+	var tax_tip: String = String(tax_info.get("tooltip_text", ""))
+	_tax_badge_lbl.text = ("%s（基 %s）" % [tax_eff, tax_base]) if tax_eff != tax_base else ("%s（原稅）" % tax_base)
+	_tax_badge_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_tax_badge_lbl.tooltip_text = tax_tip
+	if _tax_badge_lbl.get_parent() != null and _tax_badge_lbl.get_parent().get_parent() is Control:
+		(_tax_badge_lbl.get_parent().get_parent() as Control).tooltip_text = tax_tip
 
 	if fog_tier == 3:
 		_pop_badge_lbl.text = "未探明"
@@ -453,21 +496,23 @@ func refresh() -> void:
 		_specialty_box.add_child(e_lbl)
 	else:
 		var sp_grid := GridContainer.new()
-		sp_grid.columns = 2
+		sp_grid.columns = 1
 		sp_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sp_grid.add_theme_constant_override("h_separation", 8)
-		sp_grid.add_theme_constant_override("v_separation", 8)
+		sp_grid.add_theme_constant_override("v_separation", 6)
 		_specialty_box.add_child(sp_grid)
 
 		for s_i in range(specs.size()):
 			var sp: Dictionary = specs[s_i]
+			var sp_gid: String = String(sp["good_id"])
+			var sp_name: String = String(sp["name_zh"])
 			var sp_card := PanelContainer.new()
 			sp_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			sp_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 7, CARD_BAMBOO_TINT))
+			sp_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5, CARD_BAMBOO_TINT))
 			sp_grid.add_child(sp_card)
 
 			var svb := VBoxContainer.new()
-			svb.add_theme_constant_override("separation", 5)
+			svb.add_theme_constant_override("separation", 3)
 			sp_card.add_child(svb)
 
 			var shb := HBoxContainer.new()
@@ -479,40 +524,55 @@ func refresh() -> void:
 			shb.add_child(gslot)
 
 			var gico := TextureRect.new()
-			gico.texture = _assets.get_good_texture(String(sp["good_id"]))
-			gico.custom_minimum_size = Vector2(26.0, 26.0)
+			gico.texture = _assets.get_good_texture(sp_gid)
+			gico.custom_minimum_size = Vector2(24.0, 24.0)
 			gico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			gico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			gico.add_to_group("ui_decorative")
 			gslot.add_child(gico)
 
 			var gnm := Label.new()
-			gnm.text = String(sp["name_zh"])
+			gnm.text = sp_name
 			gnm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			gnm.clip_text = true
+			gnm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			gnm.add_theme_font_override("font", _tb.bold_font())
 			gnm.add_theme_font_size_override("font_size", 14)
 			gnm.add_theme_color_override("font_color", INK_DARK)
 			shb.add_child(gnm)
 
-			var bot_hb := HBoxContainer.new()
-			bot_hb.add_theme_constant_override("separation", 6)
-			svb.add_child(bot_hb)
-
 			var band: int = clampi(int(sp.get("band", 2)), 1, 4)
 			var b_gauge := UIBeadGauge.new()
 			b_gauge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			b_gauge.setup(_assets, _tb, band * 25, 4, 15, "", band)
-			bot_hb.add_child(b_gauge)
+			shb.add_child(b_gauge)
+
+			var spot_txt: String = String(sp.get("spot_price_text", "—"))
+			if spot_txt != "—" and not spot_txt.ends_with("兩"):
+				spot_txt = "%s 兩" % spot_txt
+			var base_bf: Array = _session.good_base_price_bf(sp_gid)
+			var price_line: String = "現價 %s" % spot_txt
+			if not base_bf.is_empty():
+				var base_txt: String = _session.format_frac_decimal(base_bf, 2)
+				if base_txt.contains("."):
+					while base_txt.ends_with("0"):
+						base_txt = base_txt.left(base_txt.length() - 1)
+					if base_txt.ends_with("."):
+						base_txt = base_txt.left(base_txt.length() - 1)
+				if base_txt != "0":
+					price_line = "現價 %s（基準 %s 兩）" % [spot_txt, base_txt]
 
 			var px_lbl := Label.new()
-			px_lbl.text = String(sp["spot_price_text"])
+			px_lbl.text = price_line
 			px_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			px_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			px_lbl.add_theme_font_size_override("font_size", 14)
+			px_lbl.clip_text = true
+			px_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			px_lbl.add_theme_font_size_override("font_size", 13)
 			px_lbl.add_theme_color_override("font_color", INK_DARK)
 			_tb.apply_bold_numeric_font(px_lbl)
-			bot_hb.add_child(px_lbl)
+			svb.add_child(px_lbl)
+			sp_card.tooltip_text = "%s　%s" % [sp_name, price_line]
 
 	_clear_children(_bldg_tiles_box)
 	var bc: Dictionary = d.get("building_counts", {})

@@ -2128,3 +2128,49 @@
 ### 未完成／待雲端補驗項目
 - `12:42` 於 `run_g29_multiyear_audit.py` 出現 `zombies_60d=2`（`rival_batavia_wu` 無航線閒置船隊，非本次 `warehouse_keeper` 引入，未擅自變更宿敵 AI 邏輯）。
 - 其餘未修改場景之全庫視覺大滿貫與完整回歸交由單次推送後之 GitHub Actions CI 把關。
+
+---
+
+## 2026-12-26｜G31B 掌櫃通報泡泡與消音總匣、自動航線防壓艙與連空黃燈、全資產總身家勾稽、UI 口徑清零與宿敵確定性除蟲
+
+### 本階段完成內容（分支 `G31B-Steward-Comms-NetWorth-AutoRoute-And-ZombieFix`，基於 `401574e`）
+- **配置凍結**：
+  - `data/economy_rules.json`：新增 `"steward_comms"` 零浮點規則區塊（`monthly_report_interval_days: 30`、`workshop_starve_alert_days: 3`、`industry_alert_cooldown_days: 15`、`empty_loop_warn_threshold: 2`）及完整 `parameter_metadata`；同步重封 `godot/tests/golden/m0_smoke.json`（僅更新 `economy_rules.json` SHA-256 指紋與頂層鍵數 `36 → 37`）。
+  - `godot/config/m7_m72_rules.json` 與 `godot/core/world/player_industry_rules.gd`：新增 `"default_auto_pause_on_empty_loops": false`（新自動航線預設不強制停航燒水手薪，改亮琥珀黃燈提醒；保留手動勾選框）。
+  - `godot/ui/config/ui_theme_palette.json`：新增 `"steward_avatar_icon_key": "UI_Icon_Captain"`（單一設定點預留未來替換秘書人物頭像立繪，未新增 PNG）及左下角通報泡泡／總匣純整數幾何常數（終調 `steward_drawer_width: 600`、`steward_drawer_height: 468`）。
+- **雙端確定性雜湊與防僵屍船自癒（Python ⇄ GDScript 1:1）**：
+  - `rival_fleet_evolver.py/.gd`：新增純整數確定性雜湊 `_deterministic_str_hash(s)`（`sum((i + 1) * codepoint(ch))`），徹底根除 Python 內建 `hash(pid)` 受 `PYTHONHASHSEED` 影響及雙端不一致。
+  - `rival_tycoon_director.py/.gd`：於 `_update_idle_and_heal_zombies` 新增同港超編閒置空艙船隊「從 `donor.ships` 尾端逐艘搬移至 `target` 直至 `max_ships`」自癒分支，同步維護船隊編制、屬性快取與 `_ship_ids` 索引（無空殼遺留，雙方 `fleet_idle_days` 歸零）。
+  - 新建 `tests/test_g31b_deterministic_rival_and_zombie_heal.py`（`3 passed`）。
+- **左下角掌櫃通報泡泡、六分類消音消息總匣與初航引導修復**：
+  - `godot/ui/world_map/notification_feed.gd`：原地升級為左下角 `BtnStewardBubble`（`UI_Icon_Captain`＋未讀朱印徽章）、單一不堆疊輕量氣泡（`VISIBLE_MAX = 1`，附「同類消音」與「關閉」、非 `instant_mode` 6 秒自動收斂）、整合海戰交戰籤 `CombatStatusBtn`，以及可展開六分類 `StewardNoticeDrawer`（`全部 / 海戰 / 月結 / 航線 / 實業 / 急單政商`、消音開關、16px 捲軸獨立軌道）。
+  - `godot/ui/world_map/world_map_screen.gd`：改左下角錨點並委派 `CombatStatusTag`、開啟中央獨佔彈窗時自動收合總匣；修復 `FirstVoyageGuideBar` 隨 Tick／出城刷新、`list_projects()` 字典／物件相容與 `guide_dismissed` 跨存讀檔持久化，並置於右下與掌櫃圓鈕完全淨空。
+  - `godot/ui/services/game_session.gd`：新增 `steward_comms` 讀取器、分類消音跨存讀檔持久化、同港同刻多筆官府急單合併播報、每 30 日月結財報簡報、自家工坊連續 3 日缺料停產預警與低於保本暫存預警（15 日冷卻去重）、造船／工地轉 `BUILDING` 開工通知（含 `備料前原線` 範本提示）及運行中自動航線連空 2 圈去重提醒。
+- **自動航線防壓艙、右側船隊欄診斷與損益收合**：
+  - `godot/core/world/world.gd`、`game_session.gd`、`godot/ui/world_map/auto_route_modal.gd`：新航線預設不停航；「上站來貨」彙總全航線所有其他站買入／裝船與艙內非特產實存貨品；新增琥珀黃防壓艙警示列與「一鍵於本站補齊未排程來貨與艙內餘貨賣出」。
+  - `godot/ui/world_map/fleet_sidebar.gd`：艦列卡與狀態頁常駐單行朱紅停航條（`已暫停：<原因>`＋`診斷／改線`）、琥珀黃燈 `連空 N 圈未成交` 與 `艙內有非排程餘貨（N 件）`；新增 `BtnToggleFinDetails` 預設收合損益明細（嚴守 M7-3 池化 `get_instance_id()` 與 `RowNetProfit < RowCrewDailyWage` 順序契約）。
+- **全資產總身家勾稽、頂欄商引、港稅四處統一與開局種子框修復**：
+  - `game_session.gd`、`godot/ui/world_map/accounting_modal.gd`：天下商號榜與帳房總覽同步採 `wealth_raw = wealth_liquid_raw + wealth_cip_raw + wealth_fixed_raw`（流動＋造船預付／在建工地＋在役船價／分棧開辦／自有工坊民居），附拆解 Tooltip、全 13 欄完整中文表頭（含圖示）與口徑附註；保留 `MerchantRow_*` 池化與未探明港 `tax_text == "未探明"`。
+  - `godot/ui/world_map/top_hud_bar.gd`：改顯示當前／母港商圈商引階級與進度（Tooltip 完整列出五大通商圈、稅賦折扣、代表商首與商號總名望）。
+  - `port_info_popup.gd`、`city_info_modal.gd`、`market_trade_modal.gd`：統一揭露 `實質港稅（基礎稅率・商引折扣）`；市場零日耗底價商品標註 `無常規需求（底價）`；城情特產明確標示 `現價 X.XX 兩（基準 Y 兩）`。
+  - `godot/ui/main_menu/new_game_setup_modal.gd`：母港預覽標示 `開局基礎港稅 2%`（Tooltip 註明首日一階商引八折實質 `1.6%`）；`InputWorldSeed` 加寬至 `196px` 並改左對齊，徹底消除首字裁切。
+
+### 已執行並通過的測試
+- **JSON 零浮點與規則文件**：`check_strict_json.gd` **`PASS (20/20 files)`**；`tests/test_world_data.py` + `tests/test_g31b_deterministic_rival_and_zombie_heal.py` **`30 passed`**。
+- **黃金檔與雙端對拍**：`gen_godot_golden.py --check` **31 份一致**、Godot `golden_runner.gd` **`[PASS] 全部 409374 項檢查通過`（`0 diff`）**。
+- **Python 全量回歸**：`PYTHONPATH=src pytest -q` **`382 passed in 211.03s`**。
+- **1,080 天雙情境壓測（`run_g29_multiyear_audit.py`）**：
+  - `8:42`（`310.71s`）：`money=0 goods=0 cash=0 fleet=0 lord_div=0`、**`zombies_60d=0 []`**、官督 `13` 隊 **`bankrupt=0`**、人口 `10,598 → 13,625`、工坊 `474 → 613`。
+  - `12:42`（`410.27s`）：`money=0 goods=0 cash=0 fleet=0 lord_div=0`、**`zombies_60d=0 []`**（較 G31A 之 `2` 徹底清零！）、`orphan=0`、官督 `13` 隊 **`bankrupt=0`**、人口 `10,598 → 17,392`、工坊 `474 → 676`。
+- **Godot 360 天記分卡**：`m5_scorecard_runner.gd -- --days=360 --seed=42` **`[PASS]` 全部 17 項適用硬紅線為 `0`**（`159,762 ms`，峰值記憶體 `227.84 MB`）。
+- **Godot G31B 專項煙霧與既有回歸**：
+  - `g31b_steward_comms_networth_and_ux_smoke.gd` **`64/64 PASS`**；
+  - `g11` **`54/54`**、`g12` **`161/161`**、`g9d` **`PASS`**、`g30a` **`PASS`**、`g30b` **`ALL CHECKS PASSED`**、`g31a` **`ALL PASSED`**、`m6_ui_smoke_runner.gd` **`PASS (redlines=0)`**。
+- **雙解析度三態視覺閘門（`10 場景 × 2 解析度 × 3 態 = 60 張`）**：
+  - 首輪檢出 `steward_drawer` 切場景未關閉、卡片略窄與 `FleetSidebar` 雙行停航條造成 4 張留白率 `24.3%–24.8%` 與底部 7px 截斷；精修為切場景／開彈窗自動收合總匣、總匣加寬至 `600×468`、艦列與狀態頁停航紅條改單行排版並收緊 `FleetCard` 垂直間距 `6→3px`。
+  - 終驗合計：**`60 / 60 PASS (6/6)`**（終輪 `world_map_hud, steward_drawer` `12/12 pass=12 fail=0 xray_defects=0`；其餘 8 場景首輪已 `48/48 pass` 且 `fleet_sidebar` `6/6 pass`）、**`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`**；已以 `view_file` 親眼目檢原圖與 `_xray.png`。
+- **衛生與資產審計**：`godot/assets/art/` 維持 **`351 / 351`** 張 PNG、`docs/reports/**` 與 `.github/**` 零改動、新增 diff 零 `.free()`、零簡體字、零禁用符號（`× / ①②③④ / |`）、零裸 `StyleBoxFlat`。
+
+### 未完成／交雲端補驗項目
+- 其餘未受本次改動影響之全庫 22 場景 132 張視覺大滿貫與完整 Godot 回歸測試交由單次推送後之 GitHub Actions CI 把關。
+- 備註：`godot/tests/m6_batch1_smoke.gd:285` 仍斷言舊頂欄文字 `"初涉海貿 · 一階"`，本次不在必跑清單故未擅自變更。

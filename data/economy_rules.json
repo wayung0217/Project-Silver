@@ -2591,6 +2591,30 @@
       "unit": "布林",
       "status": "規格已定",
       "source": "G31A"
+    },
+    "steward_comms.monthly_report_interval_days": {
+      "purpose": "掌櫃通報總匣自動推送月結財報簡報之固定間隔天數",
+      "unit": "日（整數）",
+      "status": "規格已定",
+      "source": "G31B"
+    },
+    "steward_comms.workshop_starve_alert_days": {
+      "purpose": "自家在職工坊連續缺料停產達此天數時，觸發掌櫃實業斷料預警通報",
+      "unit": "日（整數）",
+      "status": "規格已定",
+      "source": "G31B"
+    },
+    "steward_comms.industry_alert_cooldown_days": {
+      "purpose": "同港同類型實業預警（工坊斷料／低於保本暫存）重複通報之冷卻天數",
+      "unit": "日（整數）",
+      "status": "規格已定",
+      "source": "G31B"
+    },
+    "steward_comms.empty_loop_warn_threshold": {
+      "purpose": "運行中自動航線連續零成交達此圈數時，亮琥珀黃燈並推送掌櫃航線提醒",
+      "unit": "圈（整數）",
+      "status": "規格已定",
+      "source": "G31B"
     }
   },
   "maritime_network": {
@@ -3151,5 +3175,11 @@
     "auto_sell_consignment_min_margin_ratio": "0.05",
     "auto_enable_on_player_workshop_start": true,
     "auto_supply_local_shipbuilding_from_warehouse": true
+  },
+  "steward_comms": {
+    "monthly_report_interval_days": 30,
+    "workshop_starve_alert_days": 3,
+    "industry_alert_cooldown_days": 15,
+    "empty_loop_warn_threshold": 2
   }
 }

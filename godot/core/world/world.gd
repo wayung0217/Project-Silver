@@ -1857,6 +1857,7 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 	var def_armory_en: bool = bool(ar_cfg.get("default_auto_refill_armory", false))
 	var def_armory_px: int = int(ar_cfg.get("default_armory_max_price_raw", AutoRoute.DEFAULT_ARMORY_MAX_PRICE_RAW))
 	var def_empty_thr: int = int(ar_cfg.get("default_empty_loop_pause_threshold", AutoRoute.DEFAULT_EMPTY_LOOP_PAUSE_THRESHOLD))
+	var def_auto_pause_empty: bool = bool(ar_cfg.get("default_auto_pause_on_empty_loops", false))
 	var def_doctrine: String = String(ar_cfg.get("default_combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
 	var def_cash_floor: int = int(ar_cfg.get("default_account_cash_reserve_floor_raw", 0))
 
@@ -1888,7 +1889,7 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 	var auto_armory_en: bool = bool(spec.get("auto_refill_armory", def_armory_en))
 	var armory_max_px: int = int(spec.get("armory_max_price_raw", def_armory_px))
 	var cash_floor_raw: int = int(spec.get("account_cash_reserve_floor_raw", def_cash_floor))
-	var auto_pause_empty: bool = bool(spec.get("auto_pause_on_empty_loops", true))
+	var auto_pause_empty: bool = bool(spec.get("auto_pause_on_empty_loops", def_auto_pause_empty))
 	var empty_thr: int = int(spec.get("empty_loop_pause_threshold", def_empty_thr))
 	var doctrine: String = String(spec.get("combat_doctrine", def_doctrine))
 	var smart_hold: bool = bool(spec.get("smart_hold_reserve", true))

@@ -426,23 +426,35 @@ func _build_scene_nodes() -> void:
 	_build_first_voyage_guide(hud_root, top_h)
 
 
-func _build_stage2_hud(hud_root: Control, top_h: float, sb_w: float) -> void:
+func _build_stage2_hud(hud_root: Control, top_h: float, _sb_w: float) -> void:
+	var st_cfg: Dictionary = _assets.manifest_config() if _assets != null else {}
+	var st_mx: float = float(int(st_cfg.get("steward_bubble_margin_x", 18)))
+	var st_mb: float = float(int(st_cfg.get("steward_bubble_margin_bottom", 18)))
+	var st_bsz: float = float(int(st_cfg.get("steward_bubble_size", 62)))
+	var st_gap: float = float(int(st_cfg.get("steward_drawer_gap", 12)))
+	var st_tw: float = float(int(st_cfg.get("steward_toast_width", NotificationFeed.BANNER_W_PX)))
+	var st_dw: float = float(int(st_cfg.get("steward_drawer_width", NotificationFeed.DEFAULT_DRAWER_W_PX)))
+	var st_dh: float = float(int(st_cfg.get("steward_drawer_height", NotificationFeed.DEFAULT_DRAWER_H_PX)))
+	var feed_w: float = maxf(st_dw, st_bsz + st_gap + st_tw)
+	var feed_h: float = st_bsz + st_gap + st_dh
+
 	_notice_feed = NotificationFeed.new()
 	_notice_feed.name = "NotificationFeed"
-	_notice_feed.anchor_left = 1.0
-	_notice_feed.anchor_right = 1.0
-	_notice_feed.anchor_top = 0.0
-	_notice_feed.anchor_bottom = 0.0
-	_notice_feed.offset_left = -(sb_w + NOTICE_FEED_MARGIN_PX + float(NotificationFeed.BANNER_W_PX))
-	_notice_feed.offset_right = -(sb_w + NOTICE_FEED_MARGIN_PX)
-	_notice_feed.offset_top = top_h + NOTICE_FEED_TOP_GAP_PX
-	_notice_feed.offset_bottom = _notice_feed.offset_top + float((NotificationFeed.BANNER_H_PX + NotificationFeed.BANNER_GAP_PX) * (NotificationFeed.VISIBLE_MAX + 1))
+	_notice_feed.anchor_left = 0.0
+	_notice_feed.anchor_right = 0.0
+	_notice_feed.anchor_top = 1.0
+	_notice_feed.anchor_bottom = 1.0
+	_notice_feed.offset_left = st_mx
+	_notice_feed.offset_right = st_mx + feed_w
+	_notice_feed.offset_top = -(st_mb + feed_h)
+	_notice_feed.offset_bottom = -st_mb
 	hud_root.add_child(_notice_feed)
-	## 訊息匣置於中央彈窗層之下，避免開窗時橫幅蓋住彈窗標題與關閉扣。
+	## 訊息匣置於中央彈窗層之下，避免開窗時氣泡與總匣蓋住彈窗標題與關閉扣。
 	hud_root.move_child(_notice_feed, _modal_stage.get_index())
 	_notice_feed.setup(_session, _assets, _tb)
 	_notice_feed.notice_activated.connect(_on_notice_activated)
 
+	## 保留既有節點以維持外部／測試引用相容，實際交戰籤改由左下掌櫃泡泡統一承載。
 	_combat_tag = CombatStatusTag.new()
 	_combat_tag.name = "CombatStatusTag"
 	_combat_tag.anchor_left = 0.0
@@ -453,7 +465,35 @@ func _build_stage2_hud(hud_root: Control, top_h: float, sb_w: float) -> void:
 	_combat_tag.offset_top = top_h + NOTICE_FEED_TOP_GAP_PX
 	hud_root.add_child(_combat_tag)
 	_combat_tag.setup(_session, _assets, _tb)
+	_combat_tag.visible = false
 	_combat_tag.expand_requested.connect(func(bid: String) -> void: open_naval_combat_modal(bid))
+
+
+func _sync_steward_combat_tag() -> void:
+	if _combat_tag != null:
+		_combat_tag.visible = false
+	if _notice_feed == null or _session == null or not _session.is_ready():
+		return
+	var modal_open: bool = (_naval_combat_modal != null and _naval_combat_modal.visible)
+	var ids: Array = _session.player_active_battle_ids()
+	if ids.is_empty() or modal_open:
+		_notice_feed.set_active_combat_tag(false, "")
+		return
+	var bid: String = _session.combat_focus_battle_id()
+	var v: Dictionary = _session.naval_combat_view(bid)
+	if not bool(v.get("ok", false)):
+		_notice_feed.set_active_combat_tag(false, "")
+		return
+	var near: int = int(v.get("nearest_distance", -1))
+	var txt: String = "交戰中　我方（%d）海寇（%d）距離 %s — 點此指揮" % [
+		(v["player_ships"] as Array).size(),
+		(v["enemy_ships"] as Array).size(),
+		(str(near) if near >= 0 else "—"),
+	]
+	if ids.size() > 1:
+		txt += "　另有（%d）場" % (ids.size() - 1)
+	var target_bid: String = bid
+	_notice_feed.set_active_combat_tag(true, txt, func() -> void: open_naval_combat_modal(target_bid))
 
 
 func open_naval_combat_modal(battle_id: String = "") -> void:
@@ -485,6 +525,18 @@ func _on_notice_activated(nid: int) -> void:
 		open_exclusive_modal(MODAL_CITY_YAMEN, {"port_id": tid})
 	elif tk == "auto_route":
 		open_auto_route_modal(tid)
+	elif tk == "accounting" or tk == "monthly":
+		open_exclusive_modal(MODAL_ACCOUNTING)
+	elif tk == "workshop":
+		open_exclusive_modal(MODAL_CITY_WORKSHOP, {"port_id": tid})
+	elif tk == "warehouse":
+		open_exclusive_modal(MODAL_CITY_WAREHOUSE, {"port_id": tid})
+	elif tk == "housing":
+		open_exclusive_modal(MODAL_CITY_HOUSING, {"port_id": tid})
+	elif tk == "port" and not tid.is_empty():
+		_focus_camera_on_node(tid)
+		if _port_info_popup != null and _view_mode == VIEW_SEAMAP:
+			_port_info_popup.show_port(tid)
 
 
 func _build_city_view_slot(hud_root: Control, top_h: float, sb_w: float) -> void:
@@ -871,8 +923,8 @@ func refresh_ui() -> void:
 		_battle_report_modal.refresh()
 	if _notice_feed != null:
 		_notice_feed.refresh()
-	if _combat_tag != null:
-		_combat_tag.refresh(_naval_combat_modal != null and _naval_combat_modal.visible)
+	_sync_steward_combat_tag()
+	_refresh_first_voyage_guide()
 	if _accounting_modal != null and _accounting_modal.visible:
 		var cur_day: int = _current_world_day()
 		if cur_day != _last_accounting_refresh_day:
@@ -1158,15 +1210,23 @@ func _check_player_fleet_arrival_sfx() -> void:
 
 
 func _sync_hud_overlay_positions() -> void:
-	var top_h: float = float(_assets.hud_topbar_height())
-	var in_city: bool = (_view_mode == VIEW_CITY)
 	if _combat_tag != null:
-		_combat_tag.offset_left = 20.0 if in_city else COMBAT_TAG_LEFT_PX
-		_combat_tag.offset_top = (top_h + 94.0) if in_city else (top_h + NOTICE_FEED_TOP_GAP_PX)
+		_combat_tag.visible = false
 	if _notice_feed != null:
-		var feed_top: float = (top_h + 62.0) if in_city else (top_h + NOTICE_FEED_TOP_GAP_PX)
-		_notice_feed.offset_top = feed_top
-		_notice_feed.offset_bottom = feed_top + float((NotificationFeed.BANNER_H_PX + NotificationFeed.BANNER_GAP_PX) * (NotificationFeed.VISIBLE_MAX + 1))
+		var st_cfg: Dictionary = _assets.manifest_config() if _assets != null else {}
+		var st_mx: float = float(int(st_cfg.get("steward_bubble_margin_x", 18)))
+		var st_mb: float = float(int(st_cfg.get("steward_bubble_margin_bottom", 18)))
+		var st_bsz: float = float(int(st_cfg.get("steward_bubble_size", 62)))
+		var st_gap: float = float(int(st_cfg.get("steward_drawer_gap", 12)))
+		var st_tw: float = float(int(st_cfg.get("steward_toast_width", NotificationFeed.BANNER_W_PX)))
+		var st_dw: float = float(int(st_cfg.get("steward_drawer_width", NotificationFeed.DEFAULT_DRAWER_W_PX)))
+		var st_dh: float = float(int(st_cfg.get("steward_drawer_height", NotificationFeed.DEFAULT_DRAWER_H_PX)))
+		var feed_w: float = maxf(st_dw, st_bsz + st_gap + st_tw)
+		var feed_h: float = st_bsz + st_gap + st_dh
+		_notice_feed.offset_left = st_mx
+		_notice_feed.offset_right = st_mx + feed_w
+		_notice_feed.offset_top = -(st_mb + feed_h)
+		_notice_feed.offset_bottom = -st_mb
 
 
 func enter_city_view(city_id: String) -> void:
@@ -1211,6 +1271,7 @@ func return_to_seamap() -> void:
 	if _top_bar != null:
 		_top_bar.set_view_mode(VIEW_SEAMAP)
 		_top_bar.refresh(_session)
+	_refresh_first_voyage_guide()
 
 
 func view_mode() -> String:
@@ -1373,6 +1434,8 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 			return
 	close_active_modal()
 	_hide_toast()
+	if _notice_feed != null and _notice_feed.has_method("close_drawer"):
+		_notice_feed.close_drawer()
 	if modal_id == MODAL_ACCOUNTING:
 		if _accounting_modal == null:
 			return
@@ -2264,6 +2327,12 @@ func capture_ui_view_state() -> Dictionary:
 func _apply_loaded_view_state() -> void:
 	if _session == null or not _session.is_ready():
 		return
+	if _session.has_method("get_guide_dismissed"):
+		_guide_dismissed = bool(_session.call("get_guide_dismissed"))
+		if _guide_dismissed:
+			_guide_active = false
+			if _guide_bar != null:
+				_guide_bar.visible = false
 	var hints: Dictionary = _session.view_state_hints()
 	var cam_v: Variant = hints.get("camera", {})
 	var has_saved_cam: bool = cam_v is Dictionary and not (cam_v as Dictionary).is_empty()
@@ -2606,17 +2675,18 @@ const GUIDE_TODO_COLOR := Color("#EDE4D3")
 
 func _build_first_voyage_guide(hud_root: Control, _top_h: float) -> void:
 	var sb_w: float = float(_assets.fleet_sidebar_width()) if _assets != null else 320.0
+	var right_margin: float = sb_w + 18.0
 	_guide_bar = PanelContainer.new()
 	_guide_bar.name = "FirstVoyageGuideBar"
 	_guide_bar.visible = false
-	_guide_bar.anchor_left = 0.5
-	_guide_bar.anchor_right = 0.5
+	_guide_bar.anchor_left = 1.0
+	_guide_bar.anchor_right = 1.0
 	_guide_bar.anchor_top = 1.0
 	_guide_bar.anchor_bottom = 1.0
-	_guide_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_guide_bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_guide_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_guide_bar.offset_left = -sb_w * 0.5
-	_guide_bar.offset_right = -sb_w * 0.5
+	_guide_bar.offset_left = -right_margin
+	_guide_bar.offset_right = -right_margin
 	_guide_bar.offset_top = -(GUIDE_BOTTOM_MARGIN_PX + 40.0)
 	_guide_bar.offset_bottom = -GUIDE_BOTTOM_MARGIN_PX
 	_guide_bar.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -2650,6 +2720,27 @@ func _build_first_voyage_guide(hud_root: Control, _top_h: float) -> void:
 	UIMotion.attach_button_feedback(_guide_close_btn)
 	_guide_close_btn.pressed.connect(dismiss_first_voyage_guide)
 	hb.add_child(_guide_close_btn)
+
+
+func _owner_matches_player(owner_v: Variant, p_ref: Array) -> bool:
+	if not (owner_v is Array) or p_ref.size() < 2:
+		return false
+	var ow: Array = owner_v as Array
+	return ow.size() >= 2 and String(ow[0]) == String(p_ref[0]) and String(ow[1]) == String(p_ref[1])
+
+
+func _extract_owner_account(item_v: Variant) -> Variant:
+	if item_v is Dictionary:
+		return (item_v as Dictionary).get("owner_account", [])
+	if item_v is Object:
+		var obj: Object = item_v as Object
+		if obj.has_method("get"):
+			var v: Variant = obj.get("owner_account")
+			if v is Array:
+				return v
+		if obj.has_method("owner_account"):
+			return obj.call("owner_account")
+	return []
 
 
 func _activate_first_voyage_guide() -> void:
@@ -2706,12 +2797,21 @@ func _refresh_first_voyage_guide() -> void:
 		if pwh != null and not pwh.list_goods().is_empty():
 			has_cargo_or_wh = true
 		var sim_c = w.get_city(cid)
-		if sim_c != null and sim_c.construction_manager() != null:
-			for proj_v in sim_c.construction_manager().list_projects():
-				if proj_v is Dictionary:
-					var ow: Variant = (proj_v as Dictionary).get("owner_account", [])
-					if ow is Array and (ow as Array).size() >= 2 and String(ow[0]) == String(p_ref[0]) and String(ow[1]) == String(p_ref[1]):
+		if sim_c != null:
+			if sim_c.construction_manager() != null:
+				for proj_v in sim_c.construction_manager().list_projects():
+					if _owner_matches_player(_extract_owner_account(proj_v), p_ref):
 						_guide_built_once = true
+			if not _guide_built_once and sim_c.has_method("workshops"):
+				for ws_v in sim_c.workshops():
+					if _owner_matches_player(_extract_owner_account(ws_v), p_ref):
+						_guide_built_once = true
+						break
+			if not _guide_built_once and sim_c.has_method("housing_buildings"):
+				for hb_v in sim_c.housing_buildings():
+					if _owner_matches_player(_extract_owner_account(hb_v), p_ref):
+						_guide_built_once = true
+						break
 	var has_sold: bool = false
 	var acc_eng: Accounting = w.accounting_engine()
 	if acc_eng != null:
@@ -2750,6 +2850,8 @@ func _refresh_first_voyage_guide() -> void:
 
 	if all_done:
 		_guide_active = false
+		if _session != null and _session.has_method("set_guide_dismissed"):
+			_session.call("set_guide_dismissed", true)
 		if UIMotion.is_instant():
 			_guide_bar.visible = false
 		else:
@@ -2764,6 +2866,8 @@ func _refresh_first_voyage_guide() -> void:
 func dismiss_first_voyage_guide() -> void:
 	_guide_dismissed = true
 	_guide_active = false
+	if _session != null and _session.has_method("set_guide_dismissed"):
+		_session.call("set_guide_dismissed", true)
 	if _guide_bar != null:
 		_guide_bar.visible = false
 

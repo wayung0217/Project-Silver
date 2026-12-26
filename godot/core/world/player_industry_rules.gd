@@ -141,6 +141,11 @@ static func parse_config(raw_v: Variant) -> Dictionary:
 	var empty_thr: int = int(raw_ar.get("default_empty_loop_pause_threshold", 2))
 	if empty_thr < 1:
 		return _fail_res(ERR_VALUE, "default_empty_loop_pause_threshold 須 >= 1")
+	var auto_pause_empty: bool = false
+	if raw_ar.has("default_auto_pause_on_empty_loops"):
+		if typeof(raw_ar["default_auto_pause_on_empty_loops"]) != TYPE_BOOL:
+			return _fail_res(ERR_TYPE, "default_auto_pause_on_empty_loops 必須為布林值")
+		auto_pause_empty = bool(raw_ar["default_auto_pause_on_empty_loops"])
 	var doctrine: String = String(raw_ar.get("default_combat_doctrine", "escort_screen_retreat"))
 	if doctrine != "escort_screen_retreat" and doctrine != "armed_engage" and doctrine != "ransom_parley":
 		return _fail_res(ERR_VALUE, "default_combat_doctrine 不合法：%s" % doctrine)
@@ -182,6 +187,7 @@ static func parse_config(raw_v: Variant) -> Dictionary:
 				"default_auto_refill_armory": auto_armory,
 				"default_armory_max_price_raw": armory_max_px,
 				"default_empty_loop_pause_threshold": empty_thr,
+				"default_auto_pause_on_empty_loops": auto_pause_empty,
 				"default_combat_doctrine": doctrine,
 				"default_account_cash_reserve_floor_raw": cash_floor_raw,
 			},

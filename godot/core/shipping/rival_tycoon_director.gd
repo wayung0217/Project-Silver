@@ -423,21 +423,51 @@ func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int
 			)
 			var target: Fleet.FleetInstance = grp[0]
 			for i in range(1, grp.size()):
+				if target.ships.size() >= _max_ships_per_fleet:
+					break
 				var donor: Fleet.FleetInstance = grp[i]
-				if target.ships.size() + donor.ships.size() > _max_ships_per_fleet:
-					continue
-				var donor_ships: Array = donor.ships.duplicate()
-				var ae = world.accounting_engine()
-				if ae != null:
-					ae.retire_fleets_for_reorg(acct_ref, [donor.fleet_id])
-				world.fleet_registry().remove_fleet(donor.fleet_id)
-				for sh_d in donor_ships:
-					world.fleet_registry().add_ship_to_fleet(target.fleet_id, sh_d)
-				_fleet_idle_days.erase(donor.fleet_id)
-				_fleet_last_state.erase(donor.fleet_id)
-				_fleet_idle_days[target.fleet_id] = 0
-				_fleets_consolidated += 1
-				_last_consolidate_day[tid] = day_index
+				if target.ships.size() + donor.ships.size() <= _max_ships_per_fleet:
+					var donor_ships: Array = donor.ships.duplicate()
+					var ae = world.accounting_engine()
+					if ae != null:
+						ae.retire_fleets_for_reorg(acct_ref, [donor.fleet_id])
+					world.fleet_registry().remove_fleet(donor.fleet_id)
+					for sh_d in donor_ships:
+						world.fleet_registry().add_ship_to_fleet(target.fleet_id, sh_d)
+					_fleet_idle_days.erase(donor.fleet_id)
+					_fleet_last_state.erase(donor.fleet_id)
+					_fleet_idle_days[target.fleet_id] = 0
+					_fleets_consolidated += 1
+					_last_consolidate_day[tid] = day_index
+				else:
+					var slots: int = _max_ships_per_fleet - target.ships.size()
+					var donor_ships_p: Array = donor.ships.duplicate()
+					if slots <= 0 or slots >= donor_ships_p.size():
+						continue
+					var split_idx: int = donor_ships_p.size() - slots
+					var kept_ships: Array = donor_ships_p.slice(0, split_idx)
+					var moved_ships: Array = donor_ships_p.slice(split_idx, donor_ships_p.size())
+					var target_ship_ids: Dictionary = {}
+					for sh_t in target.ships:
+						target_ship_ids[String((sh_t as Dictionary)["ship_id"])] = true
+					var has_dup: bool = false
+					for sh_m in moved_ships:
+						if target_ship_ids.has(String((sh_m as Dictionary)["ship_id"])):
+							has_dup = true
+							break
+					if has_dup:
+						continue
+					var target_ships_next: Array = target.ships.duplicate()
+					target_ships_next.append_array(moved_ships)
+					if not donor.replace_ships(kept_ships):
+						continue
+					if not target.replace_ships(target_ships_next):
+						donor.replace_ships(donor_ships_p)
+						continue
+					_fleet_idle_days[donor.fleet_id] = 0
+					_fleet_idle_days[target.fleet_id] = 0
+					_fleets_consolidated += 1
+					_last_consolidate_day[tid] = day_index
 
 
 func _can_branch_to_port(world: Variant, trader_id: String, cash_bf: Array, city_id: String) -> bool:

@@ -33,6 +33,11 @@ DOCTRINE_ORDER: tuple[str, ...] = (
 )
 
 
+def _deterministic_str_hash(s: str) -> int:
+    """跨進程、跨語言完全確定性之純整數字串雜湊（與 GDScript 1:1 同式）。"""
+    return sum((i + 1) * ord(ch) for i, ch in enumerate(s))
+
+
 @dataclass(frozen=True)
 class AggressionProfile:
     surplus_req_bps: int = 10000
@@ -728,7 +733,8 @@ class RivalFleetEvolver:
                     score += 12
                 # 微幅輪替避免永遠同序號卡死在同一個港口
                 if (score > best_score) or (
-                    score == best_score and ((day_index + hash(pid)) % 3 == 0)
+                    score == best_score
+                    and ((day_index + _deterministic_str_hash(pid)) % 3 == 0)
                 ):
                     best_score = score
                     best_pick = (pid, st_id)

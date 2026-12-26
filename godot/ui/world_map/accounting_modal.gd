@@ -651,10 +651,12 @@ func _profit_color(raw_val: int) -> Color:
 	return INK_DARK
 
 
-func _add_kpi_card(grid: GridContainer, title_txt: String, val_txt: String, sub_txt: String, val_color: Color) -> void:
+func _add_kpi_card(grid: GridContainer, title_txt: String, val_txt: String, sub_txt: String, val_color: Color, tooltip_txt: String = "") -> void:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override("panel", _themes.make_recessed_card_stylebox(14, 12, CARD_BAMBOO_TINT))
+	if not tooltip_txt.is_empty():
+		card.tooltip_text = tooltip_txt
 	grid.add_child(card)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 4)
@@ -736,7 +738,28 @@ func _render_overview_page() -> void:
 	var capex_raw: int = int(owner_b.get("total_capex_raw", 0))
 	var op_net_raw: int = int(owner_b.get("operating_net_profit_raw", 0))
 	var non_op_raw: int = int(owner_b.get("non_operating_net_raw", 0)) - int(owner_b.get("non_operating_expense_raw", 0))
-	var net_worth_raw: int = end_raw + inv_tot_raw
+	var liquid_worth_raw: int = end_raw + inv_tot_raw
+	var has_full_worth: bool = (
+		pl.has("wealth_liquid_raw")
+		or pl.has("wealth_cip_raw")
+		or pl.has("wealth_fixed_raw")
+	)
+	var total_worth_raw: int = int(pl.get("wealth_raw", liquid_worth_raw))
+	var worth_liq_raw: int = int(pl.get("wealth_liquid_raw", liquid_worth_raw))
+	var worth_cip_raw: int = int(pl.get("wealth_cip_raw", 0))
+	var worth_fix_raw: int = int(pl.get("wealth_fixed_raw", 0))
+	if not has_full_worth:
+		var rk_ov: Dictionary = _session.build_merchant_ranking_data(GameSession.MERCHANT_PERIOD_ALL, GameSession.MERCHANT_SORT_WEALTH)
+		for rr_ov in rk_ov.get("rows", []) as Array:
+			var rd_ov: Dictionary = rr_ov
+			if bool(rd_ov.get("is_player", false)):
+				if rd_ov.has("wealth_liquid_raw") or rd_ov.has("wealth_cip_raw") or rd_ov.has("wealth_fixed_raw"):
+					has_full_worth = true
+					worth_liq_raw = int(rd_ov.get("wealth_liquid_raw", liquid_worth_raw))
+					worth_cip_raw = int(rd_ov.get("wealth_cip_raw", 0))
+					worth_fix_raw = int(rd_ov.get("wealth_fixed_raw", 0))
+					total_worth_raw = int(rd_ov.get("wealth_raw", worth_liq_raw + worth_cip_raw + worth_fix_raw))
+				break
 
 	var tax_raw: int = int(owner_b.get("trade_tax_raw", 0))
 	var crew_raw: int = int(owner_b.get("crew_wages_raw", 0))
@@ -745,8 +768,21 @@ func _render_overview_page() -> void:
 	var ws_wage_raw: int = int(owner_b.get("workshop_wages_raw", 0))
 	var land_rent_raw: int = int(owner_b.get("land_rent_raw", 0))
 
-	var net_worth_delta_raw: int = net_worth_raw - open_raw
+	var net_worth_delta_raw: int = liquid_worth_raw - open_raw
 	var cash_delta_raw: int = end_raw - open_raw
+	var worth_tip: String = _build_net_worth_tooltip(worth_liq_raw, worth_cip_raw, worth_fix_raw, total_worth_raw)
+	var worth_title: String = "總身家" if has_full_worth else "帳面資產總值"
+	var worth_sub: String = (
+		"流動 %s　固定與在建 %s" % [
+			_session.format_money_raw(worth_liq_raw, MONEY_DECIMALS),
+			_session.format_money_raw(worth_cip_raw + worth_fix_raw, MONEY_DECIMALS),
+		]
+		if has_full_worth
+		else "商棧 %s　船艙貨 %s" % [
+			_session.format_money_raw(wh_inv_raw, MONEY_DECIMALS),
+			_session.format_money_raw(cargo_inv_raw, MONEY_DECIMALS),
+		]
+	)
 	_add_kpi_card(
 		_overview_kpi_grid,
 		"期初以來淨增減",
@@ -755,14 +791,16 @@ func _render_overview_page() -> void:
 			_session.format_money_raw(open_raw, MONEY_DECIMALS),
 			_session.format_signed_money_raw(cash_delta_raw, MONEY_DECIMALS),
 		],
-		_profit_color(net_worth_delta_raw)
+		_profit_color(net_worth_delta_raw),
+		"流動淨值（庫銀加存貨）較期初本金之增減"
 	)
 	_add_kpi_card(
 		_overview_kpi_grid,
-		"帳面資產總值",
-		"%s 兩" % _session.format_money_raw(net_worth_raw, MONEY_DECIMALS),
-		"商棧 %s　船艙貨 %s" % [_session.format_money_raw(wh_inv_raw, MONEY_DECIMALS), _session.format_money_raw(cargo_inv_raw, MONEY_DECIMALS)],
-		INK_DARK
+		worth_title,
+		"%s 兩" % _session.format_money_raw(total_worth_raw, MONEY_DECIMALS),
+		worth_sub,
+		INK_DARK,
+		worth_tip
 	)
 	_add_kpi_card(
 		_overview_kpi_grid,
@@ -1076,9 +1114,10 @@ const MERCHANT_COLUMNS: Array = [
 	["名次", 48, true, ""], ["商號名", 142, false, ""], ["母港", 68, false, ""], ["所屬商圈", 104, false, ""],
 	["總身家", 106, true, ""], ["營業收入", 102, true, ""], ["營業淨利", 102, true, ""],
 	["船數", 52, true, ""], ["總艙容", 66, true, ""],
-	["商棧", 46, true, "UI_Icon_City_Warehouse"], ["工坊", 46, true, "UI_Icon_Stat_Build"], ["民居", 46, true, "UI_Icon_Building_Tavern"],
+	["商棧", 58, true, "UI_Icon_City_Warehouse"], ["工坊", 58, true, "UI_Icon_Stat_Build"], ["民居", 58, true, "UI_Icon_Building_Tavern"],
 	["商譽頭銜", 112, false, ""],
 ]
+const MERCHANT_WEALTH_BASIS_NOTE: String = "總身家口徑：流動資產（庫銀＋存貨）加在建與預付資本，加船隊與實業固定資產"
 const GAZETTE_COLUMNS: Array = [
 	["港名", 76, false], ["所屬商圈", 104, false], ["總人口", 74, true],
 	["平民", 56, true], ["中產", 56, true], ["精英", 56, true], ["富人", 62, true],
@@ -1197,22 +1236,39 @@ func _header_cells(cols: Array) -> Array:
 				wrap.custom_minimum_size = Vector2(float(w_px), 24.0)
 				wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				wrap.size_flags_stretch_ratio = float(w_px)
-				wrap.tooltip_text = lbl_txt
+				wrap.tooltip_text = {"商棧": "本號商棧", "工坊": "實業工坊", "民居": "民居院落"}.get(lbl_txt, lbl_txt)
 				wrap.mouse_filter = Control.MOUSE_FILTER_PASS
+				var ihb := HBoxContainer.new()
+				ihb.alignment = BoxContainer.ALIGNMENT_CENTER
+				ihb.add_theme_constant_override("separation", 3)
+				ihb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 				var ic := TextureRect.new()
 				ic.texture = tex
-				ic.custom_minimum_size = Vector2(20.0, 20.0)
+				ic.custom_minimum_size = Vector2(16.0, 16.0)
 				ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 				ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 				ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 				ic.add_to_group("ui_decorative")
-				wrap.add_child(ic)
+				ihb.add_child(ic)
+				var ilbl := Label.new()
+				ilbl.text = lbl_txt
+				ilbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				ilbl.add_theme_font_override("font", _themes.bold_font())
+				ilbl.add_theme_font_size_override("font_size", 13)
+				ilbl.add_theme_color_override("font_color", INK_BRONZE)
+				ilbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				ihb.add_child(ilbl)
+				wrap.add_child(ihb)
 				out.append(wrap)
 				continue
 		var cell: Label = _make_cell(lbl_txt, w_px, is_right, INK_BRONZE, true, true)
 		if lbl_txt in ["商棧", "工坊", "民居"]:
 			cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			cell.tooltip_text = {"商棧": "本號商棧", "工坊": "實業工坊", "民居": "民居院落"}.get(lbl_txt, lbl_txt)
+			cell.mouse_filter = Control.MOUSE_FILTER_PASS
+		elif lbl_txt == "總身家":
+			cell.tooltip_text = MERCHANT_WEALTH_BASIS_NOTE
 			cell.mouse_filter = Control.MOUSE_FILTER_PASS
 		out.append(cell)
 	return out
@@ -1287,6 +1343,14 @@ func _build_page_merchants(parent: Control) -> void:
 		panel.visible = false
 		_merchant_rows.append({"panel": panel, "cells": cells, "kind": "row"})
 
+	var wealth_basis_lbl := Label.new()
+	wealth_basis_lbl.name = "MerchantWealthBasisNote"
+	wealth_basis_lbl.custom_minimum_size = Vector2(0.0, 18.0)
+	wealth_basis_lbl.text = MERCHANT_WEALTH_BASIS_NOTE
+	wealth_basis_lbl.add_theme_font_size_override("font_size", 12)
+	wealth_basis_lbl.add_theme_color_override("font_color", INK_SUB)
+	_page_merchants.add_child(wealth_basis_lbl)
+
 
 func _make_inset_body(card: UIPaperGridFrame) -> VBoxContainer:
 	var mc := MarginContainer.new()
@@ -1326,6 +1390,15 @@ func _set_signed_cell(lbl: Label, raw_val: int, txt: String) -> void:
 	lbl.add_theme_color_override("font_color", _profit_color(raw_val))
 
 
+func _build_net_worth_tooltip(liq_raw: int, cip_raw: int, fix_raw: int, total_raw: int) -> String:
+	return "總身家組成明細\n流動資產：%s 兩\n在建與預付：%s 兩\n船隊與實業固定資產：%s 兩\n總身家合計：%s 兩" % [
+		_session.format_money_raw(liq_raw, MONEY_DECIMALS),
+		_session.format_money_raw(cip_raw, MONEY_DECIMALS),
+		_session.format_money_raw(fix_raw, MONEY_DECIMALS),
+		_session.format_money_raw(total_raw, MONEY_DECIMALS),
+	]
+
+
 func _render_merchants_page() -> void:
 	if _session == null or _page_merchants == null:
 		return
@@ -1346,11 +1419,23 @@ func _render_merchants_page() -> void:
 		var is_p: bool = bool(rd["is_player"])
 		_set_row_kind(ent, "player" if is_p else ("alt" if i % 2 == 1 else "row"))
 		var cells: Array = ent["cells"]
+		var wealth_raw: int = int(rd.get("wealth_raw", 0))
+		var has_bd: bool = (
+			rd.has("wealth_liquid_raw")
+			or rd.has("wealth_cip_raw")
+			or rd.has("wealth_fixed_raw")
+		)
+		var liq_raw: int = int(rd.get("wealth_liquid_raw", wealth_raw if not has_bd else 0))
+		var cip_raw: int = int(rd.get("wealth_cip_raw", 0))
+		var fix_raw: int = int(rd.get("wealth_fixed_raw", 0))
+		var wealth_cell: Label = cells[4] as Label
 		(cells[0] as Label).text = str(int(rd["rank"]))
 		(cells[1] as Label).text = ("【本號】" + String(rd["name_zh"])) if is_p else String(rd["name_zh"])
 		(cells[2] as Label).text = String(rd.get("home_port_zh", GameSession.NO_VALUE_DASH))
 		(cells[3] as Label).text = String(rd.get("circle_zh", GameSession.NO_VALUE_DASH))
-		(cells[4] as Label).text = String(rd["wealth_text"])
+		wealth_cell.text = String(rd.get("wealth_text", _session.format_money_raw(wealth_raw, MONEY_DECIMALS)))
+		wealth_cell.mouse_filter = Control.MOUSE_FILTER_PASS
+		wealth_cell.tooltip_text = _build_net_worth_tooltip(liq_raw, cip_raw, fix_raw, wealth_raw)
 		(cells[5] as Label).text = String(rd["revenue_text"])
 		_set_signed_cell(cells[6] as Label, int(rd["net_raw"]), String(rd["net_text"]))
 		(cells[7] as Label).text = String(rd.get("ship_count_text", str(int(rd.get("ships", 0)))))
