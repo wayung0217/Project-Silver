@@ -12,6 +12,7 @@ signal open_warehouse_requested(port_id: String)
 signal open_broker_guild_requested(good_id: String)
 
 const BigFrac = preload("res://core/num/big_frac.gd")
+const Int128Math = preload("res://core/num/int128_math.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
@@ -56,6 +57,8 @@ const COIN_BTN_MIN_W: int = 138
 const PCT_DEN: int = 100
 const FRAME_MARGIN_PX: int = 36
 const EXT_RANK_SLOT_COUNT: int = 3
+const QUOTE_DISPLAY_DECIMALS: int = 2
+const INTEGRAL_PRICING_TOOLTIP: String = "連續積分計價說明：本市集採連續供需曲線積分計價，單次大宗交易與拆成多次小額交易之總銀兩完全相等，無須手動分批下單。"
 
 const INK_DARK := Color("#2B2623")
 const INK_SUB := Color("#5C4938")
@@ -929,17 +932,6 @@ func _build_right_intel_pane(parent: Control) -> void:
 	_hold_wh_val_lbl = wh_cell["val"] as Label
 	hold_hb.add_child(wh_cell["card"] as Control)
 
-	_preview_spot_vs_batch_lbl = Label.new()
-	_preview_spot_vs_batch_lbl.name = "BatchSpotVsAvgLabel"
-	_preview_spot_vs_batch_lbl.custom_minimum_size = Vector2(0.0, 16.0)
-	_preview_spot_vs_batch_lbl.clip_text = true
-	_preview_spot_vs_batch_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_preview_spot_vs_batch_lbl.visible = true
-	_preview_spot_vs_batch_lbl.add_theme_font_size_override("font_size", 12)
-	_preview_spot_vs_batch_lbl.add_theme_color_override("font_color", INK_SUB)
-	_tb.apply_numeric_font(_preview_spot_vs_batch_lbl)
-	pv.add_child(_preview_spot_vs_batch_lbl)
-
 	_preview_space_lbl = Label.new()
 	_preview_space_lbl.name = "BatchSpaceLabel"
 	_preview_space_lbl.custom_minimum_size = Vector2(0.0, 16.0)
@@ -955,22 +947,30 @@ func _build_right_intel_pane(parent: Control) -> void:
 	var buy_row_d: Dictionary = _make_preview_icon_row("UI_Icon_Trade_Buy", INK_PROFIT)
 	_preview_buy_row = buy_row_d["row"] as HBoxContainer
 	_preview_buy_row.name = "BatchPreviewBuyRow"
-	_preview_buy_row.custom_minimum_size.y = 17.0
+	_preview_buy_row.custom_minimum_size.y = 18.0
 	_preview_buy_lbl = buy_row_d["label"] as Label
 	_preview_buy_lbl.name = "BatchPreviewBuyLabel"
+	_preview_buy_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_preview_buy_lbl.add_theme_font_size_override("font_size", 13)
+	_tb.apply_bold_numeric_font(_preview_buy_lbl)
+	_preview_buy_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
 	pv.add_child(_preview_buy_row)
 
 	var sell_row_d: Dictionary = _make_preview_icon_row("UI_Icon_Trade_Sell", INK_LOSS)
 	_preview_sell_row = sell_row_d["row"] as HBoxContainer
 	_preview_sell_row.name = "BatchPreviewSellRow"
-	_preview_sell_row.custom_minimum_size.y = 17.0
+	_preview_sell_row.custom_minimum_size.y = 18.0
 	_preview_sell_lbl = sell_row_d["label"] as Label
 	_preview_sell_lbl.name = "BatchPreviewSellLabel"
+	_preview_sell_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_preview_sell_lbl.add_theme_font_size_override("font_size", 13)
+	_tb.apply_bold_numeric_font(_preview_sell_lbl)
+	_preview_sell_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
 	pv.add_child(_preview_sell_row)
 
 	_preview_transfer_lbl = Label.new()
 	_preview_transfer_lbl.name = "BatchPreviewTransferLabel"
-	_preview_transfer_lbl.custom_minimum_size = Vector2(0.0, 17.0)
+	_preview_transfer_lbl.custom_minimum_size = Vector2(0.0, 18.0)
 	_preview_transfer_lbl.visible = false
 	_preview_transfer_lbl.clip_text = true
 	_preview_transfer_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -979,17 +979,32 @@ func _build_right_intel_pane(parent: Control) -> void:
 	_tb.apply_numeric_font(_preview_transfer_lbl)
 	pv.add_child(_preview_transfer_lbl)
 
-	# 固定單行滑點警示預留槽位（嚴禁摺疊高度，切換商品／批量 0 px 跳動）
+	# 退位輔助列：交易前後邊際市價變動（次要淡墨小字＋連續積分計價說明 Tooltip）
+	_preview_spot_vs_batch_lbl = Label.new()
+	_preview_spot_vs_batch_lbl.name = "BatchSpotVsAvgLabel"
+	_preview_spot_vs_batch_lbl.custom_minimum_size = Vector2(0.0, 16.0)
+	_preview_spot_vs_batch_lbl.clip_text = true
+	_preview_spot_vs_batch_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_preview_spot_vs_batch_lbl.visible = true
+	_preview_spot_vs_batch_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_preview_spot_vs_batch_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
+	_preview_spot_vs_batch_lbl.add_theme_font_size_override("font_size", 12)
+	_preview_spot_vs_batch_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_preview_spot_vs_batch_lbl)
+	pv.add_child(_preview_spot_vs_batch_lbl)
+
+	# 固定單行計價說明預留槽位（嚴禁摺疊高度，切換商品／批量 0 px 跳動）
 	_preview_impact_warn_lbl = Label.new()
 	_preview_impact_warn_lbl.name = "BatchPriceImpactWarningLabel"
 	_preview_impact_warn_lbl.custom_minimum_size = Vector2(0.0, 16.0)
 	_preview_impact_warn_lbl.visible = true
 	_preview_impact_warn_lbl.clip_text = true
 	_preview_impact_warn_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_preview_impact_warn_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_preview_impact_warn_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
 	_preview_impact_warn_lbl.text = ""
-	_preview_impact_warn_lbl.add_theme_font_override("font", _tb.bold_font())
 	_preview_impact_warn_lbl.add_theme_font_size_override("font_size", 12)
-	_preview_impact_warn_lbl.add_theme_color_override("font_color", INK_LOSS)
+	_preview_impact_warn_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_numeric_font(_preview_impact_warn_lbl)
 	pv.add_child(_preview_impact_warn_lbl)
 
@@ -1135,7 +1150,7 @@ func _clear_children(container: Node) -> void:
 	for idx in range(container.get_child_count() - 1, -1, -1):
 		var ch: Node = container.get_child(idx)
 		container.remove_child(ch)
-		ch.free()
+		ch.queue_free()
 
 
 func _on_row_gui_input(event: InputEvent, gid: String) -> void:
@@ -1568,22 +1583,74 @@ func _refresh_intel_panel() -> void:
 		_preview_impact_warn_lbl.text = ""
 		_preview_transfer_lbl.text = String(prev.get("transfer_line_text", "—"))
 	else:
-		var sv_txt: String = String(prev.get("spot_vs_batch_text", ""))
-		_preview_spot_vs_batch_lbl.visible = true
-		_preview_spot_vs_batch_lbl.text = sv_txt
-		var iw_txt: String = String(prev.get("price_impact_warning_text", ""))
-		_preview_impact_warn_lbl.visible = true
-		_preview_impact_warn_lbl.text = iw_txt
-		_preview_buy_lbl.text = String(prev.get("buy_line_text", "—"))
-		_preview_sell_lbl.text = String(prev.get("sell_line_text", "—"))
 		var b_eff: int = int(prev.get("buy_eff_units", 0))
 		var s_eff: int = int(prev.get("sell_eff_units", 0))
+		var b_cost_raw: int = int(prev.get("buy_total_raw", 0))
+		var b_unit_raw: int = int(prev.get("buy_unit_raw", 0))
+		var s_rev_raw: int = int(prev.get("sell_net_cash_raw", 0))
+		var s_unit_raw: int = int(prev.get("sell_unit_raw", 0))
 		var s_prof: int = int(prev.get("sell_profit_raw", 0))
+		var b_tax_raw: int = 0
+		var s_tax_raw: int = 0
+		var marginal_parts: PackedStringArray = PackedStringArray()
+		var qs_pv: int = maxi(1, _session.qty_scale())
+		var sim_pv: Variant = _session.world().get_city(_port_id) if _session.world() != null else null
+		if sim_pv != null:
+			var acct_ref: Variant = _session.player_account_ref()
+			if b_eff > 0:
+				var bq: Dictionary = sim_pv.market().quote_buy(_selected_good_id, b_eff * qs_pv, acct_ref)
+				if not bq.is_empty():
+					b_tax_raw = int(bq.get("tax_amount_raw", 0))
+					var b_pb: String = _session.format_frac_decimal(BigFrac.from_int_frac(bq["price_before"]), QUOTE_DISPLAY_DECIMALS)
+					var b_pa: String = _session.format_frac_decimal(BigFrac.from_int_frac(bq["price_after"]), QUOTE_DISPLAY_DECIMALS)
+					marginal_parts.append("買 %s → %s 兩" % [b_pb, b_pa])
+				else:
+					Int128Math.clear_error()
+			if s_eff > 0:
+				var sq: Dictionary = sim_pv.market().quote_sell(_selected_good_id, s_eff * qs_pv, acct_ref)
+				if not sq.is_empty():
+					s_tax_raw = int(sq.get("tax_amount_raw", 0))
+					var s_pb: String = _session.format_frac_decimal(BigFrac.from_int_frac(sq["price_before"]), QUOTE_DISPLAY_DECIMALS)
+					var s_pa: String = _session.format_frac_decimal(BigFrac.from_int_frac(sq["price_after"]), QUOTE_DISPLAY_DECIMALS)
+					marginal_parts.append("賣 %s → %s 兩" % [s_pb, s_pa])
+				else:
+					Int128Math.clear_error()
+		if b_eff > 0:
+			_preview_buy_lbl.text = "預計實付 %s 兩（含商稅 %s 兩）· 折合 %s 兩/件" % [
+				_session.format_money_raw(b_cost_raw, QUOTE_DISPLAY_DECIMALS),
+				_session.format_money_raw(b_tax_raw, QUOTE_DISPLAY_DECIMALS),
+				_session.format_money_raw(b_unit_raw, QUOTE_DISPLAY_DECIMALS),
+			]
+			_preview_buy_lbl.tooltip_text = "買入（批量 %d 件）\n%s" % [b_eff, INTEGRAL_PRICING_TOOLTIP]
+		else:
+			_preview_buy_lbl.text = String(prev.get("buy_line_text", "—"))
+			_preview_buy_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
+		if s_eff > 0:
+			_preview_sell_lbl.text = "預計實收 %s 兩（已扣商稅 %s 兩）· 折合 %s 兩/件" % [
+				_session.format_money_raw(s_rev_raw, QUOTE_DISPLAY_DECIMALS),
+				_session.format_money_raw(s_tax_raw, QUOTE_DISPLAY_DECIMALS),
+				_session.format_money_raw(s_unit_raw, QUOTE_DISPLAY_DECIMALS),
+			]
+			_preview_sell_lbl.tooltip_text = "賣出（批量 %d 件）· 預估淨利 %s 兩\n%s" % [
+				s_eff,
+				_session.format_signed_money_raw(s_prof, QUOTE_DISPLAY_DECIMALS),
+				INTEGRAL_PRICING_TOOLTIP,
+			]
+		else:
+			_preview_sell_lbl.text = String(prev.get("sell_line_text", "—"))
+			_preview_sell_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
 		_preview_buy_lbl.add_theme_color_override("font_color", INK_PROFIT if b_eff > 0 else INK_SUB)
 		if s_eff <= 0:
 			_preview_sell_lbl.add_theme_color_override("font_color", INK_SUB)
 		else:
 			_preview_sell_lbl.add_theme_color_override("font_color", INK_PROFIT if s_prof >= 0 else INK_LOSS)
+		_preview_spot_vs_batch_lbl.visible = true
+		_preview_spot_vs_batch_lbl.text = ("交易前後邊際市價變動：" + "　".join(marginal_parts)) if not marginal_parts.is_empty() else ""
+		_preview_spot_vs_batch_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
+		var has_big_shift: bool = not String(prev.get("price_impact_warning_text", "")).is_empty()
+		_preview_impact_warn_lbl.visible = true
+		_preview_impact_warn_lbl.text = "提示：本批將推動邊際市價；總額依積分計價，拆單不會更省（詳見懸停說明）。" if has_big_shift else ""
+		_preview_impact_warn_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
 
 	# ── 框 3 下區：外港前三排行（原地更新，零重建）──
 	var has_outer: bool = bool(intel.get("has_outer_intel", false))

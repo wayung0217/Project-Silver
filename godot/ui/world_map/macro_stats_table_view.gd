@@ -151,7 +151,7 @@ func _build_top_controls() -> void:
 		_scope_bar.setup(_assets, _tb, [
 			{"id": SCOPE_PORT, "label": "本所牙行公簿"},
 			{"id": SCOPE_PLAYER, "label": "本號獨家私簿"},
-			{"id": SCOPE_DIFF, "label": "公私信息差對照"},
+			{"id": SCOPE_DIFF, "label": "公私情報對照"},
 		], _scope_idx_of(_scope_id), true, 34, 12)
 		_scope_bar.tab_changed.connect(_on_scope_tab_changed)
 		top_bar.add_child(_scope_bar)

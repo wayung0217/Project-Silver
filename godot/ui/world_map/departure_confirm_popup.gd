@@ -158,6 +158,7 @@ func open_popup(data: Dictionary, anchor_screen: Vector2 = Vector2.INF) -> void:
 	var is_reroute: bool = bool(data.get("is_reroute", false))
 	var voy_txt: String = String(data.get("voyage_text", "—"))
 	var light_extra_h: int = int(data.get("lighterage_extra_hours", 0))
+	var light_fee_raw: int = int(data.get("lighterage_fee_raw", 0))
 	var light_fee_txt: String = String(data.get("lighterage_fee_text", "0.00"))
 	var can_depart: bool = bool(data.get("can_depart_now", true))
 	var cd_msg: String = String(data.get("cooldown_message", ""))
@@ -166,11 +167,16 @@ func open_popup(data: Dictionary, anchor_screen: Vector2 = Vector2.INF) -> void:
 	_route_lbl.text = "%s → %s%s" % [origin_zh, dest_zh, "（繞航）" if is_reroute else ""]
 	_voyage_lbl.text = "預計航程：%s" % voy_txt
 
-	if light_extra_h > 0:
+	if light_fee_raw > 0 or light_extra_h > 0:
 		_lighterage_lbl.visible = true
-		_lighterage_lbl.text = "淺港駁船轉運：加時 %d 小時，預估駁船規費 %s 兩" % [light_extra_h, light_fee_txt]
+		_lighterage_lbl.add_theme_color_override("font_color", INK_LOSS)
+		if light_extra_h > 0:
+			_lighterage_lbl.text = "淺港駁船警示：加時 %d 小時 · 深吃水大船停靠淺港每趟須付駁船費 %s 兩（短途低價貨易倒貼，宜滿載高價貨或改派淺水鳥船／沙船）" % [light_extra_h, light_fee_txt]
+		else:
+			_lighterage_lbl.text = "淺港駁船警示：深吃水大船停靠淺港每趟須付駁船費 %s 兩（短途低價貨易倒貼，宜滿載高價貨或改派淺水鳥船／沙船）" % light_fee_txt
 	else:
 		_lighterage_lbl.visible = false
+		_lighterage_lbl.add_theme_color_override("font_color", INK_AMBER)
 
 	if not can_depart and not cd_msg.is_empty():
 		_cooldown_lbl.visible = true

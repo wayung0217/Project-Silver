@@ -2,7 +2,7 @@ extends Control
 ## G17A 《南都繁會圖》城內景全實景等角渲染與平移縮放舞台：
 ## 1. 載入 6400×4800 明代手繪城景底圖（0.5× 超採樣於 3200×2400 邏輯空間）；
 ## 2. 依實體棋盤座標逐層繪製駁岸、中央廣場、青石／黃土道路（十字與丁字路口自動換鋪廣場石磚）、
-##    G16 收帆停泊船（LayeredShipSprite）、双層城垣（內城牆＋外郭大城牆，舊內牆保留）、
+##    G16 收帆停泊船（LayeredShipSprite）、雙層城垣（內城牆＋外郭大城牆，舊內牆保留）、
 ##    竹棚工地、20 種特產工坊、民居與古井松柳；
 ## 3. 支援滑鼠拖曳平移、滾輪縮放、雙擊或按鈕回正，並預留 G17B 營建格線與殘影預覽 API。
 
@@ -936,6 +936,7 @@ var _build_wh_card_btn: Button = null
 var _build_wh_sub_lbl: Label = null
 var _build_house_card_btn: Button = null
 var _build_house_sub_lbl: Label = null
+var _build_house_tier_badge: Label = null
 var _build_ws_scroll_box: HBoxContainer = null
 var _build_ws_keys: Array = []
 var _build_ws_cards: Dictionary = {}
@@ -1388,24 +1389,28 @@ func _layout_floating_panels(vw: float, vh: float) -> void:
 		_build_toolbar_panel.remove_meta(UIMotion.META_BASE_POS)
 	if _site_card_panel != null:
 		var sc_w: float = 342.0
-		var sc_h: float = 244.0
 		_site_card_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		_site_card_panel.position = Vector2(maxf(20.0, vw - sc_w - 20.0), 68.0)
-		_site_card_panel.size = Vector2(sc_w, sc_h)
+		_site_card_panel.custom_minimum_size = Vector2(sc_w, 0.0)
+		_site_card_panel.size = Vector2(sc_w, 0.0)
+		_site_card_panel.reset_size()
 		_site_card_panel.remove_meta(UIMotion.META_BASE_POS)
 	if _acq_card_panel != null:
 		var ac_w: float = 432.0
-		var ac_h: float = 316.0
 		_acq_card_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		_acq_card_panel.position = Vector2(maxf(20.0, vw - ac_w - 20.0), 68.0)
-		_acq_card_panel.size = Vector2(ac_w, ac_h)
+		_acq_card_panel.custom_minimum_size = Vector2(ac_w, 0.0)
+		_acq_card_panel.size = Vector2(ac_w, 0.0)
+		_acq_card_panel.reset_size()
 		_acq_card_panel.remove_meta(UIMotion.META_BASE_POS)
 	if _npc_fleet_card != null:
 		var nc_w: float = 272.0
-		var nc_h: float = 152.0
 		_npc_fleet_card.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_npc_fleet_card.custom_minimum_size = Vector2(nc_w, 0.0)
+		_npc_fleet_card.size = Vector2(nc_w, 0.0)
+		_npc_fleet_card.reset_size()
+		var nc_h: float = maxf(116.0, _npc_fleet_card.get_combined_minimum_size().y)
 		_npc_fleet_card.position = Vector2(20.0, maxf(96.0, vh - nc_h - 128.0))
-		_npc_fleet_card.size = Vector2(nc_w, nc_h)
 		_npc_fleet_card.remove_meta(UIMotion.META_BASE_POS)
 
 
@@ -1460,7 +1465,7 @@ func refresh() -> void:
 		var t_bed_2: int = int(ci.get("total_beds", 0))
 		pop_bed_txt = "%s／%s 床" % [_session.format_int_comma(t_pop_2), _session.format_int_comma(t_bed_2)] if t_bed_2 > 0 else _session.format_int_comma(t_pop_2)
 		liv_state_txt = String(liv_b.get("banner_state_text", "歷史情報"))
-	_banner_sub.text = "%s　%s　港稅 %s　人口 %s　民心 %s" % [
+	_banner_sub.text = "%s · %s · 港稅 %s · 人口 %s · 民心 %s" % [
 		wall_lbl,
 		String(ci.get("depth_label_zh", "")),
 		eff_tax_txt,
@@ -2024,6 +2029,7 @@ func _build_g17b_toolbar() -> void:
 	var hs_pair: Dictionary = _make_single_build_card(p_hs, "BtnPickHousing", "City_Ming_Res_Inner_v1_2x2", "本號民居", "依選址分區自動建宅")
 	_build_house_card_btn = hs_pair["btn"] as Button
 	_build_house_sub_lbl = hs_pair["sub"] as Label
+	_build_house_tier_badge = hs_pair["tier_badge"] as Label
 	_build_house_card_btn.pressed.connect(func() -> void: select_build_item("housing", ""))
 	var hs_note := Label.new()
 	hs_note.text = "甲區內城建為大院，乙區外城建為商宅，丙區鄉郊建為瓦舍；點選空地立即立起竹棚，道路免費相連。"
@@ -2137,13 +2143,28 @@ func _make_single_build_card(parent: Control, btn_name: String, asset_key: Strin
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(vb)
 
+	var thb := HBoxContainer.new()
+	thb.add_theme_constant_override("separation", 6)
+	thb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(thb)
+
 	var tl := Label.new()
 	tl.text = title
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tl.add_theme_font_override("font", _tb.bold_font())
 	tl.add_theme_font_size_override("font_size", 14)
 	tl.add_theme_color_override("font_color", Color("#2B2623"))
 	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb.add_child(tl)
+	thb.add_child(tl)
+
+	var tier_badge := Label.new()
+	tier_badge.text = ""
+	tier_badge.visible = false
+	tier_badge.add_theme_font_override("font", _tb.bold_font())
+	tier_badge.add_theme_font_size_override("font_size", 12)
+	tier_badge.add_theme_color_override("font_color", Color("#8E261E"))
+	tier_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	thb.add_child(tier_badge)
 
 	var sl := Label.new()
 	sl.text = sub_txt
@@ -2153,7 +2174,7 @@ func _make_single_build_card(parent: Control, btn_name: String, asset_key: Strin
 	sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tb.apply_numeric_font(sl)
 	vb.add_child(sl)
-	return {"btn": btn, "title": tl, "sub": sl, "icon": ico}
+	return {"btn": btn, "title": tl, "sub": sl, "icon": ico, "tier_badge": tier_badge}
 
 
 func _build_wall_card_slot(project_type: String, default_title: String) -> void:
@@ -2375,6 +2396,15 @@ func _refresh_build_toolbar() -> void:
 	_last_build_catalog = _session.city_build_catalog_for_port(_city_id)
 	_policy_badge_lbl.text = String(_last_build_catalog.get("policy_label_zh", "工坊：城內外皆可"))
 
+	var req_prop_tier: int = 2
+	var lacks_prop_tier: bool = false
+	var st_info: Dictionary = _session.player_circle_standing_info(_city_id)
+	if bool(st_info.get("enabled", false)) and _session.world() != null and _session.world().polity_governance() != null:
+		var pg_cfg: Dictionary = _session.world().polity_governance().call("config") as Dictionary
+		req_prop_tier = int(pg_cfg.get("min_tier_for_property", 2))
+		lacks_prop_tier = int(st_info.get("tier", 0)) < req_prop_tier
+	var tier_zh_lbl: String = "需二階商引" if req_prop_tier == 2 else ("需%d階商引" % req_prop_tier)
+
 	var wh: Dictionary = _last_build_catalog.get("warehouse", {}) as Dictionary
 	var has_wh: bool = bool(wh.get("already_exists", false))
 	_build_wh_sub_lbl.text = "已設棧，點擊定位" if has_wh else ("規費 %s" % String(wh.get("cash_cost_text", "—")))
@@ -2384,6 +2414,10 @@ func _refresh_build_toolbar() -> void:
 	_build_house_sub_lbl.text = "規費 %s · %d 日" % [String(hs.get("cash_cost_text", "—")), int(hs.get("build_days", 10))]
 	_build_house_card_btn.disabled = false
 	_build_house_card_btn.tooltip_text = String(hs.get("reason", "")) if not bool(hs.get("can_build", false)) else "選擇後點擊城內空地規劃民居"
+	if _build_house_tier_badge != null:
+		_build_house_tier_badge.text = tier_zh_lbl
+		_build_house_tier_badge.visible = lacks_prop_tier
+	_build_house_card_btn.modulate = Color(1.0, 1.0, 1.0, 0.82 if lacks_prop_tier else (1.0 if bool(hs.get("can_build", false)) else 0.72))
 
 	# M7-3 池化更新工坊卡片
 	var ws_arr: Array = _last_build_catalog.get("workshops", []) as Array
@@ -2415,7 +2449,7 @@ func _refresh_build_toolbar() -> void:
 					String(wd.get("cash_cost_text", "—"))
 				)
 				var b_ws: Button = pair["btn"] as Button
-				b_ws.custom_minimum_size = Vector2(224.0, 82.0)
+				b_ws.custom_minimum_size = Vector2(252.0, 82.0)
 				var cap_gid: String = gid
 				b_ws.pressed.connect(func() -> void: select_build_item("workshop", cap_gid))
 				_build_ws_cards[gid] = pair
@@ -2427,9 +2461,13 @@ func _refresh_build_toolbar() -> void:
 			b3.show()
 			var ind_tag: String = "輕工" if bool(wd3.get("is_light_industry", false)) else "重工"
 			(rec["sub"] as Label).text = "%s · %s" % [ind_tag, String(wd3.get("cash_cost_text", "—"))]
+			var ws_tier_badge: Label = rec.get("tier_badge", null) as Label
+			if ws_tier_badge != null:
+				ws_tier_badge.text = tier_zh_lbl
+				ws_tier_badge.visible = lacks_prop_tier
 			b3.tooltip_text = String(wd3.get("reason", "")) if not bool(wd3.get("can_build", false)) else "選擇後點擊城內合法空地落位"
 			var sel_ok: bool = (_armed_kind == "workshop" and _armed_sub_id == gid3)
-			b3.modulate = Color(1.06, 1.04, 0.92, 1.0) if sel_ok else Color(1.0, 1.0, 1.0, 1.0 if bool(wd3.get("can_build", false)) else 0.65)
+			b3.modulate = Color(1.06, 1.04, 0.92, 1.0) if sel_ok else Color(1.0, 1.0, 1.0, 0.82 if lacks_prop_tier else (1.0 if bool(wd3.get("can_build", false)) else 0.65))
 
 	# 城防築城分頁
 	_last_wall_data = _session.inspect_city_wall_projects(_city_id)

@@ -1027,7 +1027,7 @@ func _refresh_port_preview() -> void:
 	for idx in range(_port_specs_flow.get_child_count() - 1, -1, -1):
 		var ch: Node = _port_specs_flow.get_child(idx)
 		_port_specs_flow.remove_child(ch)
-		ch.free()
+		ch.queue_free()
 
 	var specs: Array = pd.get("specialty_goods", []) as Array
 	if specs.is_empty():

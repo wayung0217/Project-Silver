@@ -65,9 +65,11 @@ const NOTICE_FEED_TOP_GAP_PX: float = 14.0
 const COMBAT_TAG_LEFT_PX: float = 16.0
 
 const DRAG_CLICK_THRESHOLD_PX: float = 6.0
+const RIGHT_CLICK_DRAG_THRESHOLD_PX: float = 18.0
 const ZOOM_STEP_FACTOR: float = 1.12
 const MSEC_PER_SEC: float = 1000.0
 const TOAST_DURATION_SEC: float = 2.8
+const OPENING_TOAST_DURATION_SEC: float = 8.0
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -165,10 +167,21 @@ func _ready() -> void:
 	_build_scene_nodes()
 	_apply_loaded_view_state()
 	_last_autosave_day = maxi(0, _current_world_day())
+	var is_brand_new_game: bool = (
+		_session != null
+		and _session.is_ready()
+		and _session.world() != null
+		and _session.world().current_tick() == 0
+		and (_session.view_state_hints().get("camera", {}) as Dictionary).is_empty()
+	)
+	if is_brand_new_game:
+		_session.set_sim_speed(0)
 	_top_bar.set_view_mode(_view_mode)
 	_top_bar.refresh(_session)
 	if _fleet_sidebar != null:
 		_fleet_sidebar.refresh()
+	if is_brand_new_game:
+		show_toast("已於開局首日暫停整備：可先進港市採買特產、右鍵點擊外港（或點港口卡「派船前往」）啟航，按空白鍵開始推進時間", OPENING_TOAST_DURATION_SEC)
 	AudioSvc.enter_world_playlist_static()
 
 
@@ -213,6 +226,8 @@ func _build_scene_nodes() -> void:
 	hud_root.add_child(_port_info_popup)
 	_port_info_popup.setup(_session, _assets, _tb)
 	_port_info_popup.enter_city_requested.connect(enter_city_view)
+	_port_info_popup.depart_requested.connect(_on_popup_depart_requested)
+	_port_info_popup.market_requested.connect(_on_popup_market_requested)
 	_port_info_popup.fleet_selected_requested.connect(_on_popup_fleet_selected)
 	_port_info_popup.popup_closed.connect(_on_port_info_popup_closed)
 
@@ -721,7 +736,7 @@ func _hide_toast() -> void:
 		_toast_panel.visible = false
 
 
-func show_toast(msg: String) -> void:
+func show_toast(msg: String, duration_sec: float = TOAST_DURATION_SEC) -> void:
 	_last_toast_message = msg
 	if _toast_lbl == null or _toast_panel == null:
 		return
@@ -743,6 +758,13 @@ func show_toast(msg: String) -> void:
 		_toast_panel.offset_top = 14.0
 		_toast_panel.offset_bottom = 48.0
 		_toast_panel.custom_minimum_size = Vector2(320.0, 32.0)
+	elif _view_mode == VIEW_CITY:
+		_tb.style_ebony_plaque_banner(_toast_panel, 22, 10)
+		_toast_panel.offset_left = -300.0 - sb_w * 0.5
+		_toast_panel.offset_right = 300.0 - sb_w * 0.5
+		_toast_panel.offset_top = top_h + 94.0
+		_toast_panel.offset_bottom = top_h + 94.0
+		_toast_panel.custom_minimum_size = Vector2(460.0, 44.0)
 	else:
 		_tb.style_ebony_plaque_banner(_toast_panel, 22, 10)
 		_toast_panel.offset_left = -280.0 - sb_w * 0.5
@@ -752,7 +774,8 @@ func show_toast(msg: String) -> void:
 		_toast_panel.custom_minimum_size = Vector2(460.0, 44.0)
 	_toast_lbl.text = msg
 	_toast_panel.visible = true
-	_toast_timer = TOAST_DURATION_SEC
+	_toast_panel.move_to_front()
+	_toast_timer = maxf(0.5, duration_sec)
 
 
 func _process(delta: float) -> void:
@@ -1005,11 +1028,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				AudioSvc.play_sfx_static(HOVER_PORT_SFX_ID)
 			_update_urgent_hover_card(_map_canvas.find_urgent_seal_at_pos(local_mouse))
 		if _pointer_down:
-			if mm.position.distance_to(_pointer_down_screen) > DRAG_CLICK_THRESHOLD_PX:
+			var drag_thr: float = RIGHT_CLICK_DRAG_THRESHOLD_PX if _pointer_button == MOUSE_BUTTON_RIGHT else DRAG_CLICK_THRESHOLD_PX
+			if mm.position.distance_to(_pointer_down_screen) > drag_thr:
 				_pointer_dragged = true
 			if not _dragging_node_id.is_empty() and _calibration_mode:
 				_map_canvas.set_node_position(_dragging_node_id, _map_canvas.get_local_mouse_position())
-			elif _pointer_dragged and _camera != null:
+			elif _pointer_dragged and _pointer_button != MOUSE_BUTTON_RIGHT and _camera != null:
 				var screen_delta: Vector2 = mm.position - _pointer_last_screen
 				_set_camera_position(_camera.position - screen_delta / _camera.zoom.x)
 			_pointer_last_screen = mm.position
@@ -1120,6 +1144,18 @@ func _check_player_fleet_arrival_sfx() -> void:
 	_last_player_fleet_statuses = next_statuses
 
 
+func _sync_hud_overlay_positions() -> void:
+	var top_h: float = float(_assets.hud_topbar_height())
+	var in_city: bool = (_view_mode == VIEW_CITY)
+	if _combat_tag != null:
+		_combat_tag.offset_left = 20.0 if in_city else COMBAT_TAG_LEFT_PX
+		_combat_tag.offset_top = (top_h + 94.0) if in_city else (top_h + NOTICE_FEED_TOP_GAP_PX)
+	if _notice_feed != null:
+		var feed_top: float = (top_h + 62.0) if in_city else (top_h + NOTICE_FEED_TOP_GAP_PX)
+		_notice_feed.offset_top = feed_top
+		_notice_feed.offset_bottom = feed_top + float((NotificationFeed.BANNER_H_PX + NotificationFeed.BANNER_GAP_PX) * (NotificationFeed.VISIBLE_MAX + 1))
+
+
 func enter_city_view(city_id: String) -> void:
 	if city_id.is_empty():
 		return
@@ -1135,6 +1171,7 @@ func enter_city_view(city_id: String) -> void:
 		_map_canvas.set_hovered_node("")
 	_view_mode = VIEW_CITY
 	_current_city_id = city_id
+	_sync_hud_overlay_positions()
 	if _map_canvas != null:
 		_map_canvas.visible = false
 	if _city_view_slot != null:
@@ -1150,6 +1187,7 @@ func return_to_seamap() -> void:
 	close_active_modal()
 	_view_mode = VIEW_SEAMAP
 	_current_city_id = ""
+	_sync_hud_overlay_positions()
 	if _city_view_slot != null:
 		_city_view_slot.visible = false
 	if _map_canvas != null:
@@ -1187,6 +1225,8 @@ func open_port_info_popup(port_id: String) -> void:
 		return
 	if _view_mode != VIEW_SEAMAP:
 		return
+	if _fleet_sidebar != null:
+		_port_info_popup.set_selected_fleet_id(_fleet_sidebar.selected_fleet_id())
 	_port_info_popup.open_for_port(port_id)
 
 
@@ -1198,6 +1238,18 @@ func close_port_info_popup() -> void:
 func _on_port_info_popup_closed() -> void:
 	if _map_canvas != null:
 		_map_canvas.set_selected_node("")
+
+
+func _on_popup_depart_requested(port_id: String) -> void:
+	if port_id.is_empty():
+		return
+	handle_map_right_click(port_id)
+
+
+func _on_popup_market_requested(port_id: String) -> void:
+	if port_id.is_empty():
+		return
+	handle_map_right_click(port_id)
 
 
 func _on_popup_fleet_selected(fleet_id: String) -> void:
@@ -1768,6 +1820,8 @@ func _on_shipyard_fleet_sync(fleet_id: String) -> void:
 
 
 func _on_fleet_sidebar_selected(fleet_id: String) -> void:
+	if _port_info_popup != null:
+		_port_info_popup.set_selected_fleet_id(fleet_id)
 	if _active_modal_id == MODAL_MARKET_TRADE:
 		_market_context["fleet_id"] = fleet_id
 		if _market_modal != null and _market_modal.visible:

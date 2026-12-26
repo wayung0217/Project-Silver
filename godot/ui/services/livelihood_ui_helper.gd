@@ -259,7 +259,7 @@ static func build_class_livelihood_rows(
 			if cnt <= 0:
 				status_tag = "暫無居民"
 				status_tone = "muted"
-				line3_text = "必需（%d）　消費（%d）　暫無入住" % [nec_tot, bon_tot]
+				line3_text = "必需（%d） · 消費（%d） · 暫無入住" % [nec_tot, bon_tot]
 			elif not missing_nec_names.is_empty():
 				any_live_shortage = true
 				line3_alert = true
@@ -270,15 +270,15 @@ static func build_class_livelihood_rows(
 				else:
 					status_tag = "匱乏下滑"
 				status_tone = "danger"
-				line3_text = "必需缺：%s　消費（%d／%d）" % ["、".join(missing_nec_names), bon_ok_cnt, bon_tot]
+				line3_text = "必需缺：%s · 消費（%d／%d）" % ["、".join(missing_nec_names), bon_ok_cnt, bon_tot]
 			elif sat_score >= mig_th:
 				status_tag = "遷入晉升"
 				status_tone = "good"
-				line3_text = "必需（%d／%d）全齊　消費（%d／%d）　上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
+				line3_text = "必需（%d／%d）全齊 · 消費（%d／%d） · 上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
 			else:
 				status_tag = "安穩"
 				status_tone = "normal"
-				line3_text = "必需（%d／%d）全齊　消費（%d／%d）　上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
+				line3_text = "必需（%d／%d）全齊 · 消費（%d／%d） · 上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
 		elif fog_tier == 2:
 			status_tag = "%d 日前" % maxi(0, age_days)
 			status_tone = "muted"
@@ -319,7 +319,7 @@ static func build_class_livelihood_rows(
 
 	var banner_state_text: String = "未探明"
 	var banner_state_tone: String = "muted"
-	var housing_mig_note: String = "民心不足 %d　暫停遷入" % mig_th
+	var housing_mig_note: String = "民心不足 %d · 暫停遷入" % mig_th
 	if fog_tier == 1:
 		if any_live_shortage:
 			banner_state_text = "匱乏跌落"
@@ -335,11 +335,11 @@ static func build_class_livelihood_rows(
 			banner_state_tone = "normal"
 
 		if is_full:
-			housing_mig_note = "滿床阻斷遷入　宜建新宅"
+			housing_mig_note = "滿床阻斷遷入 · 宜建新宅"
 		elif poor_score_live >= mig_th:
 			housing_mig_note = "流民遷入中"
 		else:
-			housing_mig_note = "民心不足 %d　暫停遷入" % mig_th
+			housing_mig_note = "民心不足 %d · 暫停遷入" % mig_th
 	elif fog_tier == 2:
 		banner_state_text = "%d 日前" % maxi(0, age_days)
 		banner_state_tone = "muted"

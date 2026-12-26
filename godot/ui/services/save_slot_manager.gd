@@ -261,6 +261,7 @@ func _write_global_text_atomic(g_dir: String, g_target: String, content: String,
 func _build_meta_dict(session: GameSession, slot_id: String, is_auto: bool, clean_lbl: String, save_kind: String, use_unix: int, hdr: Dictionary) -> Dictionary:
 	var time_str: String = Time.get_datetime_string_from_unix_time(use_unix, false).replace("T", " ")
 	var home_id: String = String(hdr.get("home_port_id", session.player_home_port_id()))
+	var raw_day_index: int = maxi(0, int(hdr.get("day_index", session.world().current_day())))
 	return {
 		"slot_id": slot_id,
 		"is_auto": is_auto,
@@ -275,7 +276,8 @@ func _build_meta_dict(session: GameSession, slot_id: String, is_auto: bool, clea
 		"home_port_id": home_id,
 		"home_port_name_zh": session.node_name_zh(home_id),
 		"era_date_text": session.format_era_date_short(),
-		"day_index": int(hdr.get("day_index", session.world().current_day())),
+		"day_index": raw_day_index,
+		"day_display": raw_day_index + 1,
 		"tick_index": int(hdr.get("tick_index", session.world().current_tick())),
 		"ticks_per_day": int(hdr.get("ticks_per_day", 24)),
 		"money_scale": int(hdr.get("money_scale", session.money_scale())),

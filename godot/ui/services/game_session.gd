@@ -6703,6 +6703,13 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 
 	var mkt: Market = sim.market()
 	var bo_book: BuyOrders = sim.buy_order_book()
+	var cur_tick_sy: int = _world.current_tick()
+	var local_wh_sy: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	var docked_ok_fleets_sy: Array = []
+	for fl_v_sy in docked_player_fleets_at(city_id):
+		var fl_sy: Fleet.FleetInstance = fl_v_sy
+		if not fl_sy.is_repairing(cur_tick_sy):
+			docked_ok_fleets_sy.append(fl_sy)
 	var player_orders: Array = []
 	var other_orders_cnt: int = 0
 	for o_v in _world.list_shipbuilding_orders(city_id, null, null):
@@ -6723,6 +6730,7 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 		var mat_rows: Array = []
 		var tot_req_raw: int = 0
 		var tot_rec_raw: int = 0
+		var can_supply_local_o: bool = false
 		for gid_v in mat_keys:
 			var gid: String = String(gid_v)
 			var rq: int = int(req_map[gid])
@@ -6730,14 +6738,27 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 			var rem_q: int = maxi(0, rq - rc)
 			tot_req_raw += rq
 			tot_rec_raw += rc
+			var bo_id_str: String = ""
 			var bo_px_txt: String = "—"
+			var bo_rem_raw: int = 0
 			if bo_ids.has(gid):
 				var bo_id: String = String(bo_ids[gid])
 				if bo_book != null and bo_book.has_order(bo_id):
 					var bo: Dictionary = bo_book.get_order(bo_id)
+					bo_id_str = bo_id
+					bo_rem_raw = int(bo.get("remaining_qty_raw", 0))
 					var eff_bf: Array = BuyOrders.effective_buy_order_unit_price(bo, mkt)
 					if not eff_bf.is_empty():
 						bo_px_txt = "%s 兩" % format_frac_decimal(eff_bf, HUD_SILVER_DECIMALS)
+			var local_fl_q: int = 0
+			for fl_sy_v in docked_ok_fleets_sy:
+				var fl_sy2: Fleet.FleetInstance = fl_sy_v
+				local_fl_q += fl_sy2.cargo_hold.quantity_of(gid)
+			var local_wh_q: int = local_wh_sy.quantity_of(gid) if local_wh_sy != null else 0
+			var local_avail_q: int = local_fl_q + local_wh_q
+			if st_s == Shipbuilding.STATUS_GATHERING_MATERIALS and rem_q > 0 and bo_rem_raw > 0 and local_avail_q > 0:
+				can_supply_local_o = true
+			var sp_ports: PackedStringArray = _specialty_ports_for_good(gid, city_id)
 			var bp_val: int = (rc * BASIS_POINTS_DEN) / rq if rq > 0 else BASIS_POINTS_DEN
 			mat_rows.append({
 				"good_id": gid,
@@ -6748,7 +6769,13 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 				"required_text": format_qty_raw(rq, 0),
 				"received_text": format_qty_raw(rc, 0),
 				"ratio_bp": bp_val,
+				"buy_order_id": bo_id_str,
 				"buy_order_price_text": bo_px_txt,
+				"specialty_ports_text": "、".join(sp_ports),
+				"local_fleet_qty_raw": local_fl_q,
+				"local_warehouse_qty_raw": local_wh_q,
+				"local_available_qty_raw": local_avail_q,
+				"local_available_text": format_qty_raw(local_avail_q, 0),
 			})
 		var prepaid_o_raw: int = int(o.get("prepaid_price_raw", 0))
 		var spent_o_raw: int = int(o.get("spent_material_cost_raw", 0))
@@ -6782,6 +6809,7 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 			"can_cancel": can_cancel,
 			"cancel_block_reason": cancel_block_reason,
 			"can_claim": st_s == Shipbuilding.STATUS_READY_FOR_PICKUP,
+			"can_supply_local": can_supply_local_o,
 			"material_rows": mat_rows,
 			"total_mat_bp": (tot_rec_raw * BASIS_POINTS_DEN) / tot_req_raw if tot_req_raw > 0 else BASIS_POINTS_DEN,
 		})
@@ -6913,6 +6941,219 @@ func execute_shipyard_claim_order(order_id: String, target_fleet_id: Variant = n
 	else:
 		res["message"] = "新船「%s」已竣工領取，併入 %s" % [ship_name_zh(st_id), f_name]
 	return res
+
+
+func _specialty_ports_for_good(good_id: String, exclude_city_id: String = "") -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	if good_id.is_empty():
+		return out
+	var cids: Array = _city_specialty_ids.keys()
+	cids.sort()
+	for cid_v in cids:
+		var cid: String = String(cid_v)
+		if cid == exclude_city_id:
+			continue
+		var sp_arr: Array = _city_specialty_ids[cid] as Array
+		if sp_arr.has(good_id):
+			out.append(node_name_zh(cid))
+	return out
+
+
+func execute_shipyard_supply_order_materials(city_id: String, order_id: String) -> Dictionary:
+	if _world == null or city_id.is_empty() or order_id.is_empty():
+		return {"ok": false, "error": "ValueError", "message": "無效交料參數"}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": "KeyError", "message": "找不到指定港口"}
+	var mkt: Market = sim.market()
+	var bo_book: BuyOrders = sim.buy_order_book()
+	if mkt == null or bo_book == null:
+		return {"ok": false, "error": "RuntimeError", "message": "本港市場尚未初始化"}
+
+	var target_order: Dictionary = {}
+	for o_v in _world.list_shipbuilding_orders(city_id, null, null):
+		var od: Dictionary = o_v
+		if String(od.get("order_id", "")) == order_id:
+			target_order = od
+			break
+	if target_order.is_empty():
+		return {"ok": false, "error": "KeyError", "message": "找不到指定造船訂單"}
+	if not _is_player_owner_acct(target_order.get("buyer_account", []) as Array):
+		return {"ok": false, "error": "ValueError", "message": "僅可為本號造船訂單交料"}
+	if String(target_order.get("status", "")) != Shipbuilding.STATUS_GATHERING_MATERIALS:
+		return {"ok": false, "error": "ValueError", "message": "該訂單非備料中狀態"}
+
+	var cur_tick: int = _world.current_tick()
+	var round_idx: int = _world.active_round_index()
+	var req_map: Dictionary = target_order.get("physical_required_raw", {}) as Dictionary
+	var rec_map: Dictionary = target_order.get("physical_received_raw", {}) as Dictionary
+	var bo_ids: Dictionary = target_order.get("buy_order_ids_by_good", {}) as Dictionary
+	var mat_keys: Array = req_map.keys()
+	mat_keys.sort()
+
+	var docked_fleets: Array = []
+	for fl_v in docked_player_fleets_at(city_id):
+		var fl: Fleet.FleetInstance = fl_v
+		if not fl.is_repairing(cur_tick):
+			docked_fleets.append(fl)
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	var pa_ref: Array = player_account_ref()
+	var seller_idx: int = mkt.ledger.find_account(Ledger.AccountType.PLAYER, _player_id)
+
+	var total_delivered_raw: int = 0
+	var total_proceeds_raw: int = 0
+	var delivered_parts: PackedStringArray = PackedStringArray()
+
+	for gid_v in mat_keys:
+		var gid: String = String(gid_v)
+		var rem_need: int = maxi(0, int(req_map[gid]) - int(rec_map.get(gid, 0)))
+		if rem_need <= 0 or not bo_ids.has(gid):
+			continue
+		var bo_id: String = String(bo_ids[gid])
+		if not bo_book.has_order(bo_id):
+			continue
+		var bo_info: Dictionary = bo_book.get_order(bo_id)
+		var bo_rem: int = int(bo_info.get("remaining_qty_raw", 0))
+		var left_raw: int = mini(rem_need, bo_rem)
+		if left_raw <= 0:
+			continue
+		var delivered_good_raw: int = 0
+
+		# 1. 優先由停泊本港且未維修中之我方船艙交貨（直接走模擬核心原子交貨流程）
+		for fl_v2 in docked_fleets:
+			if left_raw <= 0:
+				break
+			var fl2: Fleet.FleetInstance = fl_v2
+			var avail_fl: int = fl2.cargo_hold.quantity_of(gid)
+			var send_q: int = mini(left_raw, avail_fl)
+			if send_q <= 0:
+				continue
+			Int128Math.clear_error()
+			var d_res: Dictionary = sim.deliver_fleet_to_buy_order(fl2, bo_id, send_q, round_idx)
+			if not bool(d_res.get("ok", false)):
+				Int128Math.take_error()
+				continue
+			var q_d: Dictionary = d_res.get("quote", {}) as Dictionary
+			var actual_q: int = int(q_d.get("qty_raw", send_q))
+			var gross_r: int = int(q_d.get("gross_amount_raw", 0))
+			var tax_r: int = int(q_d.get("city_tax_raw", 0)) + int(q_d.get("gov_tax_raw", 0))
+			delivered_good_raw += actual_q
+			total_delivered_raw += actual_q
+			total_proceeds_raw += (gross_r - tax_r)
+			left_raw -= actual_q
+
+		# 2. 餘缺由本港本號商棧現貨賣入同一張船塢收購單（嚴守金錢、貨物與會計 0 raw 守恆）
+		if left_raw > 0 and wh != null and seller_idx >= 0 and bo_book.has_order(bo_id):
+			var avail_wh: int = wh.quantity_of(gid)
+			var wh_q: int = mini(left_raw, avail_wh)
+			if wh_q > 0:
+				var cur_bo: Dictionary = bo_book.get_order(bo_id)
+				var buyer_ref: Array = cur_bo.get("owner_account", []) as Array
+				var buyer_type: int = Ledger.ACCOUNT_TYPE_VALUES.find(String(buyer_ref[0])) if buyer_ref.size() == 2 else -1
+				var buyer_idx: int = mkt.ledger.find_account(buyer_type, String(buyer_ref[1])) if buyer_type >= 0 else -1
+				if buyer_idx >= 0 and not (buyer_ref[0] == pa_ref[0] and buyer_ref[1] == pa_ref[1]):
+					Int128Math.clear_error()
+					var quote_w: Dictionary = bo_book.quote_delivery(bo_id, wh_q, mkt, pa_ref)
+					if not quote_w.is_empty() and Int128Math.last_error == "":
+						var gross_w: int = int(quote_w.get("gross_amount_raw", 0))
+						var city_tax_w: int = int(quote_w.get("city_tax_raw", 0))
+						var gov_tax_w: int = int(quote_w.get("gov_tax_raw", 0))
+						var specs: Array = []
+						if gross_w > 0:
+							specs.append(Ledger.make_spec(
+								Ledger.MoneyFlowCategory.MARKET_TRADE,
+								buyer_idx,
+								seller_idx,
+								gross_w,
+								Ledger.ExpenseNature.PASSIVE,
+								BuyOrders.MEMO_BUY_ORDER + bo_id + BuyOrders.MEMO_SEP + gid
+							))
+						if city_tax_w > 0:
+							specs.append(Ledger.make_spec(
+								Ledger.MoneyFlowCategory.TRADE_TAX,
+								seller_idx,
+								mkt.city_tax_idx,
+								city_tax_w,
+								Ledger.ExpenseNature.PASSIVE,
+								BuyOrders.MEMO_CITY_TAX + bo_id + BuyOrders.MEMO_SEP + gid
+							))
+						if gov_tax_w > 0:
+							specs.append(Ledger.make_spec(
+								Ledger.MoneyFlowCategory.TRADE_TAX,
+								seller_idx,
+								mkt.gov_idx,
+								gov_tax_w,
+								Ledger.ExpenseNature.PASSIVE,
+								BuyOrders.MEMO_GOV_TAX + bo_id + BuyOrders.MEMO_SEP + gid
+							))
+						mkt.ledger.transfer_atomic(round_idx, specs)
+						if Int128Math.last_error == "":
+							var wd: Array = wh.withdraw_with_accounting(gid, wh_q)
+							if not wd.is_empty() and Int128Math.last_error == "":
+								var seller_cogs_w: int = int(wd[1])
+								var s_res: Dictionary = _world._on_shipbuilding_buy_order_delivery(order_id, gid, wh_q, gross_w)
+								if Int128Math.last_error == "":
+									sim.record_shipbuilding_consumed(gid, wh_q)
+									bo_book.reduce_order(bo_id, wh_q)
+									var pg_v: Variant = mkt.polity_governance()
+									if pg_v != null and bool((pg_v as Object).call("enabled")):
+										var base_tax_eq: int = FixedPoint.money_apply_rate(
+											gross_w,
+											mkt.trade_tax_rate[0],
+											mkt.trade_tax_rate[1],
+											FixedPoint.MoneyRounding.CITY_RECEIVES
+										)
+										if Int128Math.last_error != "":
+											Int128Math.take_error()
+										elif base_tax_eq > 0:
+											(pg_v as Object).call("record_contribution", city_id, pa_ref, base_tax_eq, "buy_order_city_or_ship")
+									var all_ev: Array = []
+									if s_res.has("accounting_events"):
+										all_ev.append_array(s_res["accounting_events"] as Array)
+									all_ev.append({
+										"kind": BuyOrders.EVENT_BUY_ORDER_DELIVERY,
+										"order_purpose_is_construction": false,
+										"order_purpose_is_shipbuilding": true,
+										"buyer_account": [String(buyer_ref[0]), String(buyer_ref[1])],
+										"seller_account": [String(pa_ref[0]), String(pa_ref[1])],
+										"fleet_id": null,
+										"city_account": [Ledger.ACCOUNT_TYPE_VALUES[mkt.ledger.account_type_of(mkt.city_tax_idx)], mkt.ledger.account_entity_of(mkt.city_tax_idx)],
+										"gov_account": [Ledger.ACCOUNT_TYPE_VALUES[mkt.ledger.account_type_of(mkt.gov_idx)], mkt.ledger.account_entity_of(mkt.gov_idx)],
+										"gross_amount_raw": gross_w,
+										"city_tax_raw": city_tax_w,
+										"gov_tax_raw": gov_tax_w,
+										"seller_cogs_raw": seller_cogs_w,
+										"construction_kind": null,
+									})
+									_world.accounting_engine().consume_events(all_ev)
+									mkt.ledger.assert_conservation()
+									delivered_good_raw += wh_q
+									total_delivered_raw += wh_q
+									total_proceeds_raw += (gross_w - city_tax_w - gov_tax_w)
+						else:
+							Int128Math.take_error()
+					else:
+						Int128Math.take_error()
+
+		if delivered_good_raw > 0:
+			delivered_parts.append("%s（%s）" % [good_name_zh(gid), format_qty_raw(delivered_good_raw, 0)])
+
+	if total_delivered_raw <= 0:
+		return {
+			"ok": false,
+			"delivered_qty_raw": 0,
+			"total_proceeds_raw": 0,
+			"message": "本港停泊船艙與商棧內暫無此造船單所需缺料",
+		}
+	return {
+		"ok": true,
+		"delivered_qty_raw": total_delivered_raw,
+		"total_proceeds_raw": total_proceeds_raw,
+		"message": "已交付船塢收購單：%s，實收淨額 %s 兩" % [
+			"、".join(delivered_parts),
+			format_money_raw(total_proceeds_raw, HUD_SILVER_DECIMALS),
+		],
+	}
 
 
 func build_shipyard_fleet_ops_data(city_id: String, selected_fleet_id: String = "") -> Dictionary:

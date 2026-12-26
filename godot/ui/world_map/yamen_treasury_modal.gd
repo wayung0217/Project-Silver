@@ -1190,7 +1190,7 @@ func _render_page_treasury(yd: Dictionary, is_polity: bool = false) -> void:
 			for idx in range(_donate_btns_box.get_child_count() - 1, -1, -1):
 				var ch: Node = _donate_btns_box.get_child(idx)
 				_donate_btns_box.remove_child(ch)
-				ch.free()
+				ch.queue_free()
 			_donate_buttons.clear()
 			_donate_btn_styles.clear()
 			_donate_keys = new_dkeys.duplicate()
@@ -1616,7 +1616,7 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 				for idx in range(_tax_btns_box.get_child_count() - 1, -1, -1):
 					var ch: Node = _tax_btns_box.get_child(idx)
 					_tax_btns_box.remove_child(ch)
-					ch.free()
+					ch.queue_free()
 				_tax_buttons.clear()
 				_tax_btn_styles.clear()
 				_tax_keys = new_tkeys_p.duplicate()
@@ -1676,7 +1676,7 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 				for idx in range(_lr_btns_box.get_child_count() - 1, -1, -1):
 					var ch_w: Node = _lr_btns_box.get_child(idx)
 					_lr_btns_box.remove_child(ch_w)
-					ch_w.free()
+					ch_w.queue_free()
 				_lr_buttons.clear()
 				_lr_btn_styles.clear()
 				_lr_keys = new_wkeys.duplicate()
@@ -1745,7 +1745,7 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 				for idx in range(_tax_btns_box.get_child_count() - 1, -1, -1):
 					var ch: Node = _tax_btns_box.get_child(idx)
 					_tax_btns_box.remove_child(ch)
-					ch.free()
+					ch.queue_free()
 				_tax_buttons.clear()
 				_tax_btn_styles.clear()
 				_tax_keys = new_tkeys.duplicate()
@@ -1813,7 +1813,7 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 		for idx in range(_proj_cards_box.get_child_count() - 1, -1, -1):
 			var ch: Node = _proj_cards_box.get_child(idx)
 			_proj_cards_box.remove_child(ch)
-			ch.free()
+			ch.queue_free()
 		_project_cards.clear()
 		_project_card_caches.clear()
 		_project_start_buttons.clear()

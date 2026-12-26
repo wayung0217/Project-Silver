@@ -15,10 +15,12 @@ const BigFrac = preload("res://core/num/big_frac.gd")
 const Ledger = preload("res://core/economy/ledger.gd")
 const Warehouse = preload("res://core/economy/warehouse.gd")
 const Market = preload("res://core/economy/market.gd")
+const Construction = preload("res://core/economy/construction.gd")
 const SeaChart = preload("res://core/world/sea_chart.gd")
 const CargoHold = preload("res://core/shipping/cargo_hold.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 const HullRepairManager = preload("res://core/shipping/hull_repair_manager.gd")
+const Shipbuilding = preload("res://core/shipping/shipbuilding.gd")
 
 ## 錯誤識別常數（與 Python 例外類別名稱 1:1 對齊）。
 const ERR_VALUE: String = "ValueError"
@@ -649,6 +651,7 @@ class RouteController extends RefCounted:
 	var _last_executed_arrived_tick: int = NO_ARRIVED_TICK
 	var _last_sell_executed_arrived_tick: int = NO_ARRIVED_TICK
 	var _last_buy_executed_arrived_tick: int = NO_ARRIVED_TICK
+	var _last_loop_checked_arrived_tick: int = NO_ARRIVED_TICK
 	var _route_name: String = ""
 	var _activated_day: int = UNSET_ACTIVATED_DAY
 	var _max_recent_logs: int = DEFAULT_MAX_RECENT_LOGS
@@ -808,6 +811,9 @@ class RouteController extends RefCounted:
 	func last_buy_executed_arrived_tick() -> int:
 		return _last_buy_executed_arrived_tick
 
+	func last_loop_checked_arrived_tick() -> int:
+		return _last_loop_checked_arrived_tick
+
 	func route_name() -> String:
 		return _route_name
 
@@ -859,6 +865,12 @@ class RouteController extends RefCounted:
 			_pause_alerts = _pause_alerts.slice(_pause_alerts.size() - MAX_PAUSE_ALERTS)
 
 	func resume() -> void:
+		if _last_pause_reason == PAUSE_REASON_EMPTY_LOOPS \
+				and _last_sell_executed_arrived_tick != NO_ARRIVED_TICK \
+				and _last_sell_executed_arrived_tick == _last_buy_executed_arrived_tick:
+			_last_loop_checked_arrived_tick = _last_buy_executed_arrived_tick
+		_consecutive_empty_loops = 0
+		_last_pause_reason = ""
 		_enabled = true
 
 	func record_loop_trade_qty(qty_raw: int) -> void:
@@ -908,6 +920,9 @@ class RouteController extends RefCounted:
 	func mark_executed_for_arrival(arrived_tick: int) -> void:
 		_last_executed_arrived_tick = arrived_tick
 
+	func mark_loop_checked_for_arrival(arrived_tick: int) -> void:
+		_last_loop_checked_arrived_tick = arrived_tick
+
 	func advance_to_next_stop() -> String:
 		_current_stop_index = (_current_stop_index + 1) % _stops.size()
 		return (_stops[_current_stop_index] as Dictionary)["port_id"]
@@ -931,6 +946,7 @@ class RouteController extends RefCounted:
 			"last_executed_arrived_tick": _last_executed_arrived_tick,
 			"last_sell_executed_arrived_tick": _last_sell_executed_arrived_tick,
 			"last_buy_executed_arrived_tick": _last_buy_executed_arrived_tick,
+			"last_loop_checked_arrived_tick": _last_loop_checked_arrived_tick,
 			"route_name": _route_name,
 			"activated_day": _activated_day,
 			"max_recent_logs": _max_recent_logs,
@@ -993,6 +1009,7 @@ class RouteController extends RefCounted:
 		ctrl._last_executed_arrived_tick = int(st["last_executed_arrived_tick"])
 		ctrl._last_sell_executed_arrived_tick = int(st["last_sell_executed_arrived_tick"])
 		ctrl._last_buy_executed_arrived_tick = int(st["last_buy_executed_arrived_tick"])
+		ctrl._last_loop_checked_arrived_tick = int(st.get("last_loop_checked_arrived_tick", NO_ARRIVED_TICK))
 		ctrl._route_name = String(st.get("route_name", ""))
 		ctrl._activated_day = int(st.get("activated_day", UNSET_ACTIVATED_DAY))
 		ctrl._max_recent_logs = maxi(1, int(st.get("max_recent_logs", DEFAULT_MAX_RECENT_LOGS)))
@@ -1543,6 +1560,57 @@ static func _query_known_market_view(
 	return {"known": false, "tier": "fog"}
 
 
+static func _construction_shortfall_raw(
+		world_ref: Object,
+		port_id: String,
+		player_id: String,
+		good_id: String,
+		owner_type_str: String = "player") -> int:
+	if world_ref == null or port_id.is_empty() or player_id.is_empty() or good_id.is_empty():
+		return 0
+	var total_shortfall: int = 0
+	if world_ref.has_method("get_city"):
+		var city_sim: Variant = world_ref.call("get_city", port_id)
+		if city_sim is Object and (city_sim as Object).has_method("construction_manager"):
+			var cm_v: Variant = (city_sim as Object).call("construction_manager")
+			if cm_v is Object and (cm_v as Object).has_method("active_projects"):
+				var projs: Array = (cm_v as Object).call("active_projects") as Array
+				for p_v in projs:
+					if not (p_v is Dictionary):
+						continue
+					var proj: Dictionary = p_v as Dictionary
+					if String(proj.get("status", "")) != Construction.STATUS_GATHERING_MATERIALS:
+						continue
+					if not _is_player_owner_ref(proj.get("owner_account", null), player_id, owner_type_str):
+						continue
+					total_shortfall += maxi(0, Construction.project_shortfall_of(proj, good_id))
+	if world_ref.has_method("list_shipbuilding_orders"):
+		var orders_v: Variant = world_ref.call(
+			"list_shipbuilding_orders",
+			port_id,
+			[owner_type_str, player_id],
+			Shipbuilding.STATUS_GATHERING_MATERIALS
+		)
+		if orders_v is Array:
+			for o_v in (orders_v as Array):
+				if not (o_v is Dictionary):
+					continue
+				var order: Dictionary = o_v as Dictionary
+				if String(order.get("status", "")) != Shipbuilding.STATUS_GATHERING_MATERIALS:
+					continue
+				if String(order.get("port_id", "")) != port_id:
+					continue
+				if not _is_player_owner_ref(order.get("buyer_account", null), player_id, owner_type_str):
+					continue
+				var req_d: Dictionary = order.get("physical_required_raw", {}) as Dictionary
+				var recv_d: Dictionary = order.get("physical_received_raw", {}) as Dictionary
+				var req_q: int = int(req_d.get(good_id, 0))
+				var recv_q: int = int(recv_d.get(good_id, 0))
+				if req_q > recv_q:
+					total_shortfall += (req_q - recv_q)
+	return total_shortfall
+
+
 static func _compute_unload_target_info(
 		world_ref: Object,
 		dst_port_id: String,
@@ -1553,14 +1621,34 @@ static func _compute_unload_target_info(
 		rules: Dictionary,
 		owner_type_str: String = "player") -> Dictionary:
 	var ws_daily_bf: Array = _workshop_daily_need_raw_bf(world_ref, dst_port_id, player_id, good_id, owner_type_str)
-	if BigFrac.sign_of(ws_daily_bf) > 0:
-		var days: int = maxi(0, int(rules["workshop_unload_target_days"]))
-		var ws_tgt: int = BigFrac.ceil_int(BigFrac.mul(ws_daily_bf, BigFrac.from_int(days)))
-		return {"target_raw": maxi(target_stock_raw, ws_tgt), "has_workshop": true, "ws_days_target_raw": ws_tgt}
+	var has_ws: bool = BigFrac.sign_of(ws_daily_bf) > 0
+	var build_short_raw: int = _construction_shortfall_raw(world_ref, dst_port_id, player_id, good_id, owner_type_str)
+	if has_ws or build_short_raw > 0:
+		var ws_tgt: int = 0
+		if has_ws:
+			var days: int = maxi(0, int(rules["workshop_unload_target_days"]))
+			ws_tgt = BigFrac.ceil_int(BigFrac.mul(ws_daily_bf, BigFrac.from_int(days)))
+		var demand_tgt: int = ws_tgt + build_short_raw
+		return {
+			"target_raw": maxi(target_stock_raw, demand_tgt),
+			"has_workshop": has_ws,
+			"ws_days_target_raw": ws_tgt,
+			"build_shortfall_raw": build_short_raw,
+		}
 	if target_stock_raw > 0:
-		return {"target_raw": target_stock_raw, "has_workshop": false, "ws_days_target_raw": 0}
+		return {
+			"target_raw": target_stock_raw,
+			"has_workshop": false,
+			"ws_days_target_raw": 0,
+			"build_shortfall_raw": 0,
+		}
 	var def_units: int = maxi(0, int(rules["transit_warehouse_default_target_qty"]))
-	return {"target_raw": def_units * qty_scale, "has_workshop": false, "ws_days_target_raw": 0}
+	return {
+		"target_raw": def_units * qty_scale,
+		"has_workshop": false,
+		"ws_days_target_raw": 0,
+		"build_shortfall_raw": 0,
+	}
 
 
 static func _get_player_wh_qty_raw(
@@ -1596,6 +1684,7 @@ static func _compute_reserved_for_warehouse(
 	var cur_pid: String = String((stops[cur_stop_idx] as Dictionary)["port_id"])
 	var reserved: Dictionary = {}
 	var blocked: Dictionary = {}
+	var seen_auto_wh_pairs: Dictionary = {}
 
 	for step in range(1, n):
 		var idx: int = (cur_stop_idx + step) % n
@@ -1620,6 +1709,10 @@ static func _compute_reserved_for_warehouse(
 					var need_f: int = _effective_fixed_qty_raw(act)
 					reserved[gid] = mini(in_hold_raw, int(reserved.get(gid, 0)) + need_f)
 				else:
+					var pair_key: String = "%s\t%s" % [dst_pid, gid]
+					if seen_auto_wh_pairs.has(pair_key):
+						continue
+					seen_auto_wh_pairs[pair_key] = true
 					var tgt_ov: int = int(act.get("target_stock_raw", 0))
 					if tgt_ov <= 0 and fill_v != null:
 						tgt_ov = int(fill_v)
@@ -1752,6 +1845,7 @@ static func _compute_downstream_auto_need(
 
 	if not explicit_dests.is_empty():
 		var seen_mkt_pids: Dictionary = {}
+		var seen_auto_wh_pids: Dictionary = {}
 		for pair_v in explicit_dests:
 			var pair: Array = pair_v as Array
 			var dst_pid: String = String(pair[0])
@@ -1760,6 +1854,7 @@ static func _compute_downstream_auto_need(
 			if at == ACTION_UNLOAD_TO_WAREHOUSE:
 				var gap_w: int = 0
 				var has_ws: bool = false
+				var build_short_raw: int = 0
 				var m_str: String = String(act.get("mode", ACTION_MODE_LEGACY))
 				if m_str == ACTION_MODE_FIXED:
 					gap_w = _effective_fixed_qty_raw(act)
@@ -1769,15 +1864,19 @@ static func _compute_downstream_auto_need(
 					gap_w = BigFrac.ceil_int(BigFrac.mul(BigFrac.div(cap_bf, unit_bf), BigFrac.from_int(qty_scale)))
 					has_ws = BigFrac.sign_of(_workshop_daily_need_raw_bf(world_ref, dst_pid, player_id, good_id, owner_type_str)) > 0
 				else:
+					if seen_auto_wh_pids.has(dst_pid):
+						continue
+					seen_auto_wh_pids[dst_pid] = true
 					var tgt_ov: int = int(act.get("target_stock_raw", 0))
 					if tgt_ov <= 0 and act.get("fill_up_to_qty_raw", null) != null:
 						tgt_ov = int(act["fill_up_to_qty_raw"])
 					var t_info: Dictionary = _compute_unload_target_info(world_ref, dst_pid, player_id, good_id, tgt_ov, qty_scale, rules, owner_type_str)
 					has_ws = bool(t_info["has_workshop"])
+					build_short_raw = int(t_info.get("build_shortfall_raw", 0))
 					var dst_wh_raw: int = _get_player_wh_qty_raw(world_ref, dst_pid, player_id, good_id, cur_wh, cur_port_id, owner_type_str)
 					gap_w = maxi(0, int(t_info["target_raw"]) - dst_wh_raw)
 				acc["wh_part_raw"] = int(acc["wh_part_raw"]) + gap_w
-				if has_ws and gap_w > 0:
+				if (has_ws or build_short_raw > 0) and gap_w > 0:
 					acc["ws_gap_raw"] = int(acc["ws_gap_raw"]) + gap_w
 				acc["total_need_raw"] = int(acc["total_need_raw"]) + gap_w
 			elif at == ACTION_SELL_TO_MARKET:
@@ -2321,8 +2420,13 @@ static func compute_stop_plan(
 				est_raw = mini(in_hold_raw, maxi(0, target_raw - wh_raw))
 				var tgt_u: int = (target_raw + qty_scale - 1) / qty_scale
 				var wh_u: int = wh_raw / qty_scale
-				if bool(t_info["has_workshop"]):
+				var has_build_s: bool = int(t_info.get("build_shortfall_raw", 0)) > 0
+				if bool(t_info["has_workshop"]) and has_build_s:
+					reason_zh = "補足本港工坊 %d 日原料與在建工地／造船缺料（目標 %d 件，現存 %d 件）" % [int(rules["workshop_unload_target_days"]), tgt_u, wh_u]
+				elif bool(t_info["has_workshop"]):
 					reason_zh = "補足本港工坊 %d 日原料水位（目標 %d 件，現存 %d 件）" % [int(rules["workshop_unload_target_days"]), tgt_u, wh_u]
+				elif has_build_s:
+					reason_zh = "補足本港在建工地／造船缺料（目標 %d 件，現存 %d 件）" % [tgt_u, wh_u]
 				else:
 					reason_zh = "補足本港轉運商棧水位（目標 %d 件，現存 %d 件）" % [tgt_u, wh_u]
 		elif atype == ACTION_SELL_TO_MARKET:
@@ -2514,7 +2618,22 @@ static func execute_player_auto_route_at_port(
 	var all_events: Array = []
 	var target_port: String = auto_route.current_target_port_id()
 
-	# 若船隊停靠在非目標站（例如剛切回自動航線），先檢查是否須出紅線／自動修船或已達停泊出港條件
+	var reserve_floor_raw: int = maxi(0, auto_route.account_cash_reserve_floor_raw())
+	var run_crew_refill: Callable = func() -> void:
+		if tavern_manager == null or world_ref == null:
+			return
+		if not bool(tavern_manager.call("enabled")):
+			return
+		var mode: String = auto_route.crew_refill_mode()
+		if mode == CREW_REFILL_MIN and fleet.total_crew < fleet.total_min_crew:
+			tavern_manager.call("recruit_sailors", world_ref, fleet.fleet_id, fleet.total_min_crew - fleet.total_crew, "", round_index, 0)
+		elif mode == CREW_REFILL_MAX:
+			if fleet.total_crew < fleet.total_min_crew:
+				tavern_manager.call("recruit_sailors", world_ref, fleet.fleet_id, fleet.total_min_crew - fleet.total_crew, "", round_index, 0)
+			if fleet.total_crew < fleet.total_max_crew:
+				tavern_manager.call("recruit_sailors", world_ref, fleet.fleet_id, fleet.total_max_crew - fleet.total_crew, "", round_index, reserve_floor_raw)
+
+	# 若船隊停靠在非目標站（例如剛切回自動航線），先檢查是否須出紅線／自動修船、缺員自動補員或已達停泊出港條件
 	if port_id != target_port:
 		if l4b_active:
 			var hull_cfg: Dictionary = hull_repair_manager.config
@@ -2526,11 +2645,15 @@ static func execute_player_auto_route_at_port(
 				if stage4_active and not fleet.is_repairing(current_tick):
 					auto_route.pause_with_alert(PAUSE_REASON_STUCK_HULL, port_id, current_tick, round_index)
 				return {"ok": true, "records": [], "next_port_id": null, "accounting_events": all_events}
+		if not fleet.has_min_crew_to_depart:
+			run_crew_refill.call()
+			if stage4_active and not fleet.has_min_crew_to_depart:
+				auto_route.pause_with_alert(PAUSE_REASON_STUCK_CREW, port_id, current_tick, round_index)
+				return {"ok": true, "records": [], "next_port_id": null, "accounting_events": all_events}
 		if current_tick >= fleet.earliest_departure_tick(port_min_stay_ticks):
 			return {"ok": true, "records": [], "next_port_id": target_port, "accounting_events": all_events}
 		return {"ok": true, "records": [], "next_port_id": null, "accounting_events": all_events}
 
-	var reserve_floor_raw: int = maxi(0, auto_route.account_cash_reserve_floor_raw())
 	var records: Array = []
 	var sold_goods_this_call: Dictionary = {}
 	var run_action: Callable = func(
@@ -2712,14 +2835,7 @@ static func execute_player_auto_route_at_port(
 			return
 		if not bool(tavern_manager.call("enabled")):
 			return
-		var mode: String = auto_route.crew_refill_mode()
-		if mode == CREW_REFILL_MIN and fleet.total_crew < fleet.total_min_crew:
-			tavern_manager.call("recruit_sailors", world_ref, fleet.fleet_id, fleet.total_min_crew - fleet.total_crew, "", round_index, 0)
-		elif mode == CREW_REFILL_MAX:
-			if fleet.total_crew < fleet.total_min_crew:
-				tavern_manager.call("recruit_sailors", world_ref, fleet.fleet_id, fleet.total_min_crew - fleet.total_crew, "", round_index, 0)
-			if fleet.total_crew < fleet.total_max_crew:
-				tavern_manager.call("recruit_sailors", world_ref, fleet.fleet_id, fleet.total_max_crew - fleet.total_crew, "", round_index, reserve_floor_raw)
+		run_crew_refill.call()
 		if auto_route.auto_refill_armory() and fleet.armory_pts < fleet.armory_pts_cap:
 			tavern_manager.call("supply_fleet_armory", world_ref, fleet.fleet_id, 0, auto_route.armory_max_price_raw(), round_index, reserve_floor_raw)
 
@@ -2828,7 +2944,8 @@ static func execute_player_auto_route_at_port(
 	if not fleet.is_repairing(current_tick) and can_depart_hull:
 		if current_tick >= fleet.earliest_departure_tick(port_min_stay_ticks):
 			var is_loop_end: bool = (auto_route.current_stop_index() + 1) % auto_route.stops().size() == 0
-			if is_loop_end:
+			if is_loop_end and auto_route.last_loop_checked_arrived_tick() != arrived:
+				auto_route.mark_loop_checked_for_arrival(arrived)
 				if auto_route.complete_loop_check(port_id, current_tick, round_index):
 					return {"ok": true, "records": records, "next_port_id": null, "accounting_events": all_events}
 			next_port = auto_route.advance_to_next_stop()

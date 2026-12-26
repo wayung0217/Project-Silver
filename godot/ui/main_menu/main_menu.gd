@@ -368,7 +368,7 @@ func refresh_continue_state() -> void:
 			UIMotion.sync_button_state(btn_cont)
 		if _continue_summary_lbl != null:
 			var firm_s: String = String(_latest_save_meta.get("firm_name", "大明海商"))
-			var day_i: int = int(_latest_save_meta.get("day_index", 1))
+			var day_i: int = int(_latest_save_meta.get("day_display", maxi(0, int(_latest_save_meta.get("day_index", 0))) + 1))
 			var home_s: String = String(_latest_save_meta.get("home_port_name_zh", "香港"))
 			_continue_summary_lbl.text = "最近存檔：%s · 第%d日（%s）" % [firm_s, day_i, home_s]
 			_continue_summary_lbl.visible = true

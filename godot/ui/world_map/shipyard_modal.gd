@@ -105,6 +105,7 @@ var _catalog_keys: Array = []
 var _catalog_cards: Dictionary = {}
 var _order_cards: Dictionary = {}
 var _cancel_order_buttons: Dictionary = {}
+var _order_supply_local_buttons: Dictionary = {}
 var _claim_new_buttons: Dictionary = {}
 var _claim_into_buttons: Dictionary = {}
 var _claim_target_opts: Dictionary = {}
@@ -1064,6 +1065,7 @@ func _render_page_build(ov: Dictionary) -> void:
 			_clear_children(_orders_list_box)
 			_order_cards.clear()
 			_cancel_order_buttons.clear()
+			_order_supply_local_buttons.clear()
 			_claim_new_buttons.clear()
 			_claim_into_buttons.clear()
 			_claim_target_opts.clear()
@@ -1094,6 +1096,7 @@ func _render_page_build(ov: Dictionary) -> void:
 		_clear_children(_orders_list_box)
 		_order_cards.clear()
 		_cancel_order_buttons.clear()
+		_order_supply_local_buttons.clear()
 		_claim_new_buttons.clear()
 		_claim_into_buttons.clear()
 		_claim_target_opts.clear()
@@ -1194,7 +1197,15 @@ func _render_page_build(ov: Dictionary) -> void:
 				m_bar.setup(_assets, _tb, UIPhysicalBar.MODE_PROGRESS, 0, "0%", "", 14, false, 44)
 				m_vb.add_child(m_bar)
 
-				mat_rows_c.append({"mg_lbl": mg_lbl, "mq_lbl": mq_lbl, "m_bar": m_bar})
+				var m_hint_lbl := Label.new()
+				m_hint_lbl.visible = false
+				m_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				m_hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				m_hint_lbl.add_theme_font_size_override("font_size", 12)
+				m_hint_lbl.add_theme_color_override("font_color", INK_BRONZE)
+				m_vb.add_child(m_hint_lbl)
+
+				mat_rows_c.append({"mg_lbl": mg_lbl, "mq_lbl": mq_lbl, "m_bar": m_bar, "m_hint_lbl": m_hint_lbl})
 
 			var bld_wrap := HBoxContainer.new()
 			bld_wrap.add_theme_constant_override("separation", 8)
@@ -1253,6 +1264,19 @@ func _render_page_build(ov: Dictionary) -> void:
 			)
 			claim_hb.add_child(btn_into)
 
+			var btn_sup_loc := Button.new()
+			btn_sup_loc.name = "BtnSupplyOrderLocal_%s" % oid
+			btn_sup_loc.text = "從本港船艙／商棧交料"
+			btn_sup_loc.visible = false
+			btn_sup_loc.custom_minimum_size = Vector2(170.0, 34.0)
+			btn_sup_loc.add_theme_font_size_override("font_size", 13)
+			btn_sup_loc.tooltip_text = "將停港船艙或本號商棧持有的缺料直接出售交入船塢收購單，加速開工"
+			_tb.style_primary_button(btn_sup_loc, [10, 4], "compact")
+			UIMotion.attach_button_feedback(btn_sup_loc)
+			var cap_oid_sup: String = oid
+			btn_sup_loc.pressed.connect(func() -> void: _supply_order_local(cap_oid_sup))
+			footer_hb.add_child(btn_sup_loc)
+
 			var cxl_spacer := Control.new()
 			cxl_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			cxl_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1263,6 +1287,7 @@ func _render_page_build(ov: Dictionary) -> void:
 			btn_cxl.size_flags_horizontal = Control.SIZE_SHRINK_END
 			btn_cxl.custom_minimum_size = Vector2(210.0, 34.0)
 			btn_cxl.add_theme_font_size_override("font_size", 14)
+			btn_cxl.tooltip_text = "尚未排上船台開工前可隨時解約，退還未購料款與工錢（已購實體建材不退）"
 			_tb.style_danger_button(btn_cxl, [12, 4], "compact")
 			UIMotion.attach_button_feedback(btn_cxl)
 			_tb.apply_numeric_font(btn_cxl)
@@ -1289,6 +1314,7 @@ func _render_page_build(ov: Dictionary) -> void:
 				"btn_new": btn_new,
 				"opt_t": opt_t,
 				"btn_into": btn_into,
+				"btn_sup_loc": btn_sup_loc,
 				"btn_cxl": btn_cxl,
 				"blk_cxl": blk_cxl,
 				"last_can_claim": can_claim,
@@ -1309,6 +1335,9 @@ func _render_page_build(ov: Dictionary) -> void:
 		var can_claim2: bool = bool(o2.get("can_claim", false))
 		var can_cancel2: bool = bool(o2.get("can_cancel", false))
 		var o_status2: String = String(o2.get("status", ""))
+		var is_gathering2: bool = (o_status2 == Shipbuilding.STATUS_GATHERING_MATERIALS)
+		var is_pending_or_gathering2: bool = is_gathering2 or (o_status2 == Shipbuilding.STATUS_PENDING)
+		var can_sup_loc2: bool = is_gathering2 and bool(o2.get("can_supply_local", false))
 		var oc: Dictionary = _order_row_cards[oid2]
 
 		(oc["ttl_lbl"] as Label).text = "第 %d 單 · %s" % [o_i2 + 1, String(o2.get("ship_type_name_zh", ""))]
@@ -1337,6 +1366,17 @@ func _render_page_build(ov: Dictionary) -> void:
 			var m_pct2: int = clampi(int(mr2.get("ratio_bp", 0)) / 100, 0, 100)
 			mq_lbl2.add_theme_color_override("font_color", INK_PROFIT if m_pct2 >= 100 else INK_LOSS)
 			(mrc["m_bar"] as UIPhysicalBar).set_value(m_pct2, "%d%%" % m_pct2, "備料進度 %d%%" % m_pct2)
+			var m_hint_lbl2: Label = mrc["m_hint_lbl"]
+			var rem_raw2: int = int(mr2.get("remaining_raw", 0))
+			if is_pending_or_gathering2 and rem_raw2 > 0:
+				var sp_ports_txt: String = String(mr2.get("specialty_ports_text", "")).strip_edges()
+				if not sp_ports_txt.is_empty():
+					m_hint_lbl2.text = "缺料提示：船塢已於本港掛出收購單，自特產港（%s）購回賣入本港市場即可自動撥入開工" % sp_ports_txt
+				else:
+					m_hint_lbl2.text = "缺料提示：船塢已於本港掛出收購單，購回缺料賣入本港市場即可自動撥入開工"
+				m_hint_lbl2.visible = true
+			else:
+				m_hint_lbl2.visible = false
 
 		var is_bld: bool = (o_status2 == Shipbuilding.STATUS_BUILDING)
 		(oc["bld_wrap"] as HBoxContainer).visible = is_bld
@@ -1349,9 +1389,17 @@ func _render_page_build(ov: Dictionary) -> void:
 			(oc["b_bar"] as UIPhysicalBar).set_value(b_pct, "%d%%" % b_pct, "施工進度 %d%%" % b_pct)
 
 		var claim_hb2: HBoxContainer = oc["claim_hb"]
+		var btn_sup_loc2: Button = oc["btn_sup_loc"]
 		var btn_cxl2: Button = oc["btn_cxl"]
 		var blk_cxl2: Label = oc["blk_cxl"]
 		claim_hb2.visible = can_claim2
+		btn_sup_loc2.visible = (not can_claim2) and can_sup_loc2
+		if btn_sup_loc2.visible:
+			btn_sup_loc2.disabled = false
+			UIMotion.sync_button_state(btn_sup_loc2)
+			_order_supply_local_buttons[oid2] = btn_sup_loc2
+		else:
+			_order_supply_local_buttons.erase(oid2)
 		btn_cxl2.visible = (not can_claim2) and can_cancel2
 		blk_cxl2.visible = (not can_claim2) and (not can_cancel2)
 
@@ -1368,6 +1416,7 @@ func _render_page_build(ov: Dictionary) -> void:
 			_cancel_order_buttons.erase(oid2)
 		elif can_cancel2:
 			btn_cxl2.text = "退單（退 %s）" % String(o2.get("refund_est_text", "0.00 兩"))
+			btn_cxl2.tooltip_text = "尚未排上船台開工前可隨時解約，退還未購料款與工錢（已購實體建材不退）"
 			UIMotion.sync_button_state(btn_cxl2)
 			_cancel_order_buttons[oid2] = btn_cxl2
 			_claim_new_buttons.erase(oid2)
@@ -2200,6 +2249,21 @@ func order_ship(ship_type_id: String) -> Dictionary:
 	AudioSvc.play_sfx_static("SFX_Stamp_Seal" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
 	refresh()
 	world_state_mutated.emit(String(res.get("message", res.get("error", ""))))
+	return res
+
+
+func _supply_order_local(order_id: String) -> Dictionary:
+	if _session == null or not _session.is_ready() or _city_id.is_empty() or order_id.is_empty():
+		return {"ok": false, "error": "船塢未就緒"}
+	var res: Dictionary = _session.execute_shipyard_supply_order_materials(_city_id, order_id)
+	var msg: String = String(res.get("message", res.get("error", "")))
+	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Cargo_Load")
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+	refresh()
+	if not msg.is_empty():
+		world_state_mutated.emit(msg)
 	return res
 
 

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
 
+from silver_sim.construction import ConstructionStatus
 from silver_sim.fixed_point import Money, Quantity
 from silver_sim.fleet import (
     Fleet,
@@ -30,6 +31,7 @@ from silver_sim.ledger import AccountId, AccountType, Ledger
 from silver_sim.market import CityMarket
 from silver_sim.pricing import FiveBandPriceModel
 from silver_sim.sea_chart import SeaChart
+from silver_sim.shipbuilding import ShipbuildingStatus
 from silver_sim.warehouse import Warehouse, WarehouseId, WarehouseOwnerType
 
 
@@ -556,6 +558,7 @@ class PlayerAutoRoute:
         self._last_executed_arrived_tick: int | None = None
         self._last_sell_executed_arrived_tick: int | None = None
         self._last_buy_executed_arrived_tick: int | None = None
+        self._last_loop_checked_arrived_tick: int | None = None
         self._current_loop_trade_qty_raw: int = 0
         self._consecutive_empty_loops: int = 0
         self._last_pause_reason: str = ""
@@ -690,6 +693,10 @@ class PlayerAutoRoute:
     def last_buy_executed_arrived_tick(self) -> int | None:
         return self._last_buy_executed_arrived_tick
 
+    @property
+    def last_loop_checked_arrived_tick(self) -> int | None:
+        return self._last_loop_checked_arrived_tick
+
     def pause(self) -> None:
         self._enabled = False
 
@@ -713,6 +720,17 @@ class PlayerAutoRoute:
             self._pause_alerts = self._pause_alerts[-20:]
 
     def resume(self) -> None:
+        if (
+            self._last_pause_reason == PAUSE_REASON_EMPTY_LOOPS
+            and self._last_sell_executed_arrived_tick is not None
+            and self._last_sell_executed_arrived_tick
+            == self._last_buy_executed_arrived_tick
+        ):
+            self._last_loop_checked_arrived_tick = (
+                self._last_buy_executed_arrived_tick
+            )
+        self._consecutive_empty_loops = 0
+        self._last_pause_reason = ""
         self._enabled = True
 
     def record_loop_trade_qty(self, qty_raw: int) -> None:
@@ -785,6 +803,9 @@ class PlayerAutoRoute:
 
     def mark_executed_for_arrival(self, arrived_tick: int) -> None:
         self._last_executed_arrived_tick = arrived_tick
+
+    def mark_loop_checked_for_arrival(self, arrived_tick: int) -> None:
+        self._last_loop_checked_arrived_tick = arrived_tick
 
     def advance_to_next_stop(self) -> str:
         self._current_stop_index = (self._current_stop_index + 1) % len(self._stops)
@@ -1235,6 +1256,71 @@ def _query_known_market_view(
     return {"known": False, "tier": "fog"}
 
 
+def _construction_shortfall_raw(
+    world_ref: object | None,
+    port_id: str,
+    player_id: str,
+    good_id: str,
+    qty_scale: int,
+    owner_account_type: AccountType = AccountType.PLAYER,
+) -> int:
+    """讀取本號第一方私帳：本港在建集料中之自家工地／住宅與造船訂單對指定建材之未補齊缺口（raw）。"""
+    if world_ref is None or not port_id or not player_id or not good_id:
+        return 0
+    total_shortfall = 0
+    get_city = getattr(world_ref, "get_city", None)
+    if callable(get_city):
+        try:
+            city_sim = get_city(port_id)
+        except Exception:
+            city_sim = None
+        if city_sim is not None:
+            cm = getattr(city_sim, "construction_manager", None)
+            if cm is not None:
+                active_fn = getattr(cm, "active_projects", None)
+                projects = active_fn() if callable(active_fn) else ()
+                for proj in projects:
+                    if getattr(proj, "status", None) is not ConstructionStatus.GATHERING_MATERIALS:
+                        continue
+                    owner = getattr(proj, "owner_account", None)
+                    if (
+                        owner is None
+                        or getattr(owner, "account_type", None) is not owner_account_type
+                        or getattr(owner, "entity_id", "") != player_id
+                    ):
+                        continue
+                    short_fn = getattr(proj, "shortfall_of", None)
+                    if callable(short_fn):
+                        sq = short_fn(good_id, qty_scale)
+                        total_shortfall += max(0, int(sq.raw if hasattr(sq, "raw") else sq))
+    list_orders_fn = getattr(world_ref, "list_shipbuilding_orders", None)
+    if callable(list_orders_fn):
+        try:
+            orders = list_orders_fn(
+                port_id=port_id,
+                buyer_account=AccountId(owner_account_type, player_id),
+                status=ShipbuildingStatus.GATHERING_MATERIALS,
+            )
+        except Exception:
+            orders = ()
+        for order in orders:
+            if getattr(order, "status", None) is not ShipbuildingStatus.GATHERING_MATERIALS:
+                continue
+            if getattr(order, "port_id", "") != port_id:
+                continue
+            buyer = getattr(order, "buyer_account", None)
+            if (
+                buyer is None
+                or getattr(buyer, "account_type", None) is not owner_account_type
+                or getattr(buyer, "entity_id", "") != player_id
+            ):
+                continue
+            rem_fn = getattr(order, "remaining_material_raw", None)
+            if callable(rem_fn):
+                total_shortfall += max(0, int(rem_fn(good_id)))
+    return total_shortfall
+
+
 def _compute_unload_target_raw(
     world_ref: object | None,
     dst_port_id: str,
@@ -1244,19 +1330,30 @@ def _compute_unload_target_raw(
     qty_scale: int,
     rules: Mapping[str, int],
     owner_account_type: AccountType = AccountType.PLAYER,
-) -> tuple[int, bool, int]:
-    """回傳 (target_raw, has_workshop, ws_days_target_raw)。"""
+) -> tuple[int, bool, int, int]:
+    """回傳 (target_raw, has_workshop, ws_days_target_raw, build_shortfall_raw)。"""
     ws_daily_raw = _workshop_daily_need_raw(
         world_ref, dst_port_id, player_id, good_id, owner_account_type
     )
-    if ws_daily_raw > 0:
-        days = max(0, int(rules["workshop_unload_target_days"]))
-        ws_tgt = _ceil_fraction_to_int(ws_daily_raw * Fraction(days, 1))
-        return (max(int(target_stock_raw), ws_tgt), True, ws_tgt)
+    build_short_raw = _construction_shortfall_raw(
+        world_ref, dst_port_id, player_id, good_id, qty_scale, owner_account_type
+    )
+    if ws_daily_raw > 0 or build_short_raw > 0:
+        ws_tgt = 0
+        if ws_daily_raw > 0:
+            days = max(0, int(rules["workshop_unload_target_days"]))
+            ws_tgt = _ceil_fraction_to_int(ws_daily_raw * Fraction(days, 1))
+        demand_tgt = ws_tgt + build_short_raw
+        return (
+            max(int(target_stock_raw), demand_tgt),
+            ws_daily_raw > 0,
+            ws_tgt,
+            build_short_raw,
+        )
     if int(target_stock_raw) > 0:
-        return (int(target_stock_raw), False, 0)
+        return (int(target_stock_raw), False, 0, 0)
     default_units = max(0, int(rules["transit_warehouse_default_target_qty"]))
-    return (default_units * qty_scale, False, 0)
+    return (default_units * qty_scale, False, 0, 0)
 
 
 def _get_player_warehouse_qty_raw(
@@ -1295,6 +1392,7 @@ def _compute_reserved_for_warehouse(
     cur_pid = stops[cur_stop_idx].port_id
     reserved: dict[str, int] = {}
     blocked_goods: set[str] = set()
+    seen_auto_wh_pairs: set[tuple[str, str]] = set()
 
     for step in range(1, n):
         idx = (cur_stop_idx + step) % n
@@ -1321,12 +1419,16 @@ def _compute_reserved_for_warehouse(
                     need = act.effective_fixed_qty_raw()
                     reserved[gid] = min(in_hold_raw, reserved.get(gid, 0) + need)
                 else:
+                    pair = (dst_pid, gid)
+                    if pair in seen_auto_wh_pairs:
+                        continue
+                    seen_auto_wh_pairs.add(pair)
                     tgt_override = (
                         act.target_stock_raw
                         if act.target_stock_raw > 0
                         else (act.fill_up_to_qty_raw or 0)
                     )
-                    tgt_raw, _, _ = _compute_unload_target_raw(
+                    tgt_raw, _, _, _ = _compute_unload_target_raw(
                         world_ref, dst_pid, player_id, gid, tgt_override, qty_scale, rules,
                         owner_account_type,
                     )
@@ -1475,9 +1577,11 @@ def _compute_downstream_auto_need_raw(
 
     if explicit_dests:
         seen_market_pids: set[str] = set()
+        seen_auto_wh_pids: set[str] = set()
         for dst_pid, act in explicit_dests:
             if act.action_type is AutoRouteActionType.UNLOAD_TO_WAREHOUSE:
                 has_ws = False
+                build_short_raw = 0
                 if act.mode == ACTION_MODE_FIXED:
                     gap = act.effective_fixed_qty_raw()
                     has_ws = _workshop_daily_need_raw(
@@ -1491,12 +1595,15 @@ def _compute_downstream_auto_need_raw(
                         world_ref, dst_pid, player_id, good_id, owner_account_type
                     ) > 0
                 else:
+                    if dst_pid in seen_auto_wh_pids:
+                        continue
+                    seen_auto_wh_pids.add(dst_pid)
                     tgt_override = (
                         act.target_stock_raw
                         if act.target_stock_raw > 0
                         else (act.fill_up_to_qty_raw or 0)
                     )
-                    tgt_raw, has_ws, _ = _compute_unload_target_raw(
+                    tgt_raw, has_ws, _, build_short_raw = _compute_unload_target_raw(
                         world_ref, dst_pid, player_id, good_id, tgt_override, qty_scale, rules,
                         owner_account_type,
                     )
@@ -1506,7 +1613,7 @@ def _compute_downstream_auto_need_raw(
                     )
                     gap = max(0, tgt_raw - dst_wh_raw)
                 wh_part_raw += gap
-                if has_ws and gap > 0:
+                if (has_ws or build_short_raw > 0) and gap > 0:
                     ws_gap_raw += gap
                 total_need_raw += gap
             elif act.action_type is AutoRouteActionType.SELL_TO_MARKET:
@@ -1661,7 +1768,7 @@ def _compute_expected_freed_slots(
                 freed = min(avail, act.effective_fixed_qty_raw())
             else:
                 tgt_ov = act.target_stock_raw if act.target_stock_raw > 0 else (act.fill_up_to_qty_raw or 0)
-                tgt_raw, _, _ = _compute_unload_target_raw(
+                tgt_raw, _, _, _ = _compute_unload_target_raw(
                     world_ref, dst_pid, player_id, gid, tgt_ov, qty_scale, rules,
                     owner_account_type,
                 )
@@ -2081,7 +2188,7 @@ def compute_auto_route_stop_plan(
                     if act.target_stock_raw > 0
                     else (act.fill_up_to_qty_raw or 0)
                 )
-                target_raw, has_ws, _ = _compute_unload_target_raw(
+                target_raw, has_ws, _, build_short_raw = _compute_unload_target_raw(
                     world_ref, cur_pid, player_id, gid, tgt_override, qty_scale, rules,
                     owner_account_type,
                 )
@@ -2089,9 +2196,14 @@ def compute_auto_route_stop_plan(
                 est_raw = min(in_hold_raw, gap)
                 tgt_u = (target_raw + qty_scale - 1) // qty_scale
                 wh_u = wh_raw // qty_scale
-                if has_ws:
+                if has_ws and build_short_raw > 0:
+                    days = int(rules["workshop_unload_target_days"])
+                    reason_zh = f"補足本港工坊 {days} 日原料與在建工地／造船缺料（目標 {tgt_u} 件，現存 {wh_u} 件）"
+                elif has_ws:
                     days = int(rules["workshop_unload_target_days"])
                     reason_zh = f"補足本港工坊 {days} 日原料水位（目標 {tgt_u} 件，現存 {wh_u} 件）"
+                elif build_short_raw > 0:
+                    reason_zh = f"補足本港在建工地／造船缺料（目標 {tgt_u} 件，現存 {wh_u} 件）"
                 else:
                     reason_zh = f"補足本港轉運商棧水位（目標 {tgt_u} 件，現存 {wh_u} 件）"
 
@@ -2319,7 +2431,44 @@ def execute_player_auto_route_at_port(
 
     target_port = auto_route.current_target_port_id
 
-    # 若船隊停靠在非目標站（例如剛切回自動航線），先檢查是否須強制出紅線或滿足停泊／出塢時間
+    reserve_floor_raw = max(0, auto_route.account_cash_reserve_floor_raw)
+
+    def _run_crew_refill() -> None:
+        if tavern_manager is None or world_ref is None:
+            return
+        if not bool(getattr(tavern_manager, "enabled", False)):
+            return
+        mode = auto_route.crew_refill_mode
+        if mode == CREW_REFILL_MIN and fleet.total_crew < fleet.total_min_crew:
+            need = fleet.total_min_crew - fleet.total_crew
+            getattr(tavern_manager, "recruit_sailors")(
+                world_ref,
+                fleet.fleet_id,
+                need,
+                round_index=round_index,
+                cash_reserve_floor_raw=0,
+            )
+        elif mode == CREW_REFILL_MAX:
+            if fleet.total_crew < fleet.total_min_crew:
+                need_min = fleet.total_min_crew - fleet.total_crew
+                getattr(tavern_manager, "recruit_sailors")(
+                    world_ref,
+                    fleet.fleet_id,
+                    need_min,
+                    round_index=round_index,
+                    cash_reserve_floor_raw=0,
+                )
+            if fleet.total_crew < fleet.total_max_crew:
+                need_extra = fleet.total_max_crew - fleet.total_crew
+                getattr(tavern_manager, "recruit_sailors")(
+                    world_ref,
+                    fleet.fleet_id,
+                    need_extra,
+                    round_index=round_index,
+                    cash_reserve_floor_raw=reserve_floor_raw,
+                )
+
+    # 若船隊停靠在非目標站（例如剛切回自動航線），先檢查是否須強制出紅線、缺員自動補員或滿足停泊／出塢時間
     if port_id != target_port:
         if l4b_active and hull_repair_manager is not None:
             hull_cfg = hull_repair_manager.config
@@ -2370,6 +2519,13 @@ def execute_player_auto_route_at_port(
                         PAUSE_REASON_STUCK_HULL, port_id, current_tick, round_index
                     )
                 return ((), None)
+        if not fleet.has_min_crew_to_depart:
+            _run_crew_refill()
+            if stage4_active and not fleet.has_min_crew_to_depart:
+                auto_route.pause_with_alert(
+                    PAUSE_REASON_STUCK_CREW, port_id, current_tick, round_index
+                )
+                return ((), None)
         if current_tick >= fleet.earliest_departure_tick(port_min_stay_ticks):
             return ((), target_port)
         return ((), None)
@@ -2378,7 +2534,6 @@ def execute_player_auto_route_at_port(
     money_scale = fleet.cargo_hold.money_scale
     zero_qty = Quantity.zero(qty_scale)
     zero_money = Money.zero(money_scale)
-    reserve_floor_raw = max(0, auto_route.account_cash_reserve_floor_raw)
     records: list[AutoRouteActionRecord] = []
     sold_goods_this_call: set[str] = set()
 
@@ -2708,35 +2863,7 @@ def execute_player_auto_route_at_port(
         if not bool(getattr(tavern_manager, "enabled", False)):
             return
         # ① 酒館自動補員
-        mode = auto_route.crew_refill_mode
-        if mode == CREW_REFILL_MIN and fleet.total_crew < fleet.total_min_crew:
-            need = fleet.total_min_crew - fleet.total_crew
-            getattr(tavern_manager, "recruit_sailors")(
-                world_ref,
-                fleet.fleet_id,
-                need,
-                round_index=round_index,
-                cash_reserve_floor_raw=0,
-            )
-        elif mode == CREW_REFILL_MAX:
-            if fleet.total_crew < fleet.total_min_crew:
-                need_min = fleet.total_min_crew - fleet.total_crew
-                getattr(tavern_manager, "recruit_sailors")(
-                    world_ref,
-                    fleet.fleet_id,
-                    need_min,
-                    round_index=round_index,
-                    cash_reserve_floor_raw=0,
-                )
-            if fleet.total_crew < fleet.total_max_crew:
-                need_extra = fleet.total_max_crew - fleet.total_crew
-                getattr(tavern_manager, "recruit_sailors")(
-                    world_ref,
-                    fleet.fleet_id,
-                    need_extra,
-                    round_index=round_index,
-                    cash_reserve_floor_raw=reserve_floor_raw,
-                )
+        _run_crew_refill()
         # ② 軍械自動補給（先免稅撥用商棧，再依單價上限與保命底金買市場）
         if auto_route.auto_refill_armory and fleet.armory_pts < fleet.armory_pts_cap:
             getattr(tavern_manager, "supply_fleet_armory")(
@@ -2906,7 +3033,8 @@ def execute_player_auto_route_at_port(
     ):
         if current_tick >= fleet.earliest_departure_tick(port_min_stay_ticks):
             is_loop_end = (auto_route.current_stop_index + 1) % len(auto_route.stops) == 0
-            if is_loop_end:
+            if is_loop_end and auto_route.last_loop_checked_arrived_tick != fleet.arrived_tick:
+                auto_route.mark_loop_checked_for_arrival(fleet.arrived_tick)
                 paused = auto_route.complete_loop_check(port_id, current_tick, round_index)
                 if paused:
                     return (tuple(records), None)

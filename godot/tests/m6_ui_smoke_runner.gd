@@ -545,7 +545,8 @@ func _phase_b1_popup_toast_and_market() -> void:
 		var f_box: Control = p_ctrls["fleets_box"] as Control
 		var btn_enter: Button = p_ctrls["btn_enter_city"] as Button
 		_assert_true(btn_enter.get_global_rect().position.y >= f_box.get_global_rect().end.y - 1.0, "Gate1: 進城鈕應位於駐港船隊列表下方")
-		_assert_true(btn_enter.size.y >= 36.0 and btn_enter.size.x >= 260.0, "Gate1: 進城鈕應為全寬長鈕")
+		var btn_row: Control = btn_enter.get_parent() as Control
+		_assert_true(btn_enter.size.y >= 36.0 and btn_enter.size.x >= 100.0 and btn_row != null and btn_row.size.x >= 260.0, "Gate1: 進城鈕應位於全寬雙鈕行動列內")
 		_assert_eq_str(btn_enter.text, "進入城內", "Gate1: 進城鈕文字應為 進入城內")
 		(p_ctrls["btn_close"] as Button).pressed.emit()
 

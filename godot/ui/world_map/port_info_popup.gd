@@ -6,6 +6,8 @@ extends PanelContainer
 ## 4. 駐港船隊改換升級版暗底嵌銅主副牌，全數採用「性質（數字）」表述並清零 ×N。
 
 signal enter_city_requested(port_id: String)
+signal depart_requested(port_id: String)
+signal market_requested(port_id: String)
 signal fleet_selected_requested(fleet_id: String)
 signal popup_closed()
 
@@ -15,9 +17,10 @@ const UIMotion = preload("res://ui/services/ui_motion.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
+const Fleet = preload("res://core/shipping/fleet.gd")
 
 const POPUP_PAD_PX: int = 18
-const ENTER_BTN_HEIGHT: float = 38.0
+const ENTER_BTN_HEIGHT: float = 36.0
 const PLAYER_BADGE_H: float = 34.0
 const MERCHANT_BADGE_H: float = 28.0
 
@@ -25,9 +28,12 @@ var _session: GameSession = null
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
 var _port_id: String = ""
+var _selected_fleet_id: String = ""
 
 var _plaque: UIPlaqueHeader = null
 var _title_lbl: Label = null
+var _btn_depart: Button = null
+var _btn_market: Button = null
 var _btn_enter_city: Button = null
 var _btn_close: Button = null
 var _gov_lbl: Label = null
@@ -162,10 +168,45 @@ func _build_ui() -> void:
 	_fleets_box.add_theme_constant_override("separation", 6)
 	root_vb.add_child(_fleets_box)
 
-	# 5. 唯一主行動鈕：進入城內
+	# 5. 底部行動列（依選中船隊是否泊靠本港顯示「派船前往（右鍵）」或「港市交易」，並排「進入城內」）
 	var bot_div := UIInkDivider.new()
 	bot_div.setup(_assets, 8, 2)
 	root_vb.add_child(bot_div)
+
+	var act_row := HBoxContainer.new()
+	act_row.name = "PortActionRow"
+	act_row.add_theme_constant_override("separation", 6)
+	root_vb.add_child(act_row)
+
+	_btn_depart = Button.new()
+	_btn_depart.name = "BtnDepartToPort"
+	_btn_depart.text = "派船前往（右鍵）"
+	_btn_depart.visible = false
+	_btn_depart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_depart.custom_minimum_size = Vector2(0.0, ENTER_BTN_HEIGHT)
+	_btn_depart.focus_mode = Control.FOCUS_NONE
+	_btn_depart.clip_text = true
+	_btn_depart.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_btn_depart.add_theme_font_override("font", _tb.bold_font())
+	_btn_depart.add_theme_font_size_override("font_size", 14)
+	_tb.style_primary_button(_btn_depart, [6, 4], "compact")
+	UIMotion.attach_button_feedback(_btn_depart)
+	_btn_depart.pressed.connect(_on_depart_pressed)
+	act_row.add_child(_btn_depart)
+
+	_btn_market = Button.new()
+	_btn_market.name = "BtnOpenPortMarket"
+	_btn_market.text = "港市交易"
+	_btn_market.visible = false
+	_btn_market.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_market.custom_minimum_size = Vector2(0.0, ENTER_BTN_HEIGHT)
+	_btn_market.focus_mode = Control.FOCUS_NONE
+	_btn_market.add_theme_font_override("font", _tb.bold_font())
+	_btn_market.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_btn_market, [6, 4], "compact")
+	UIMotion.attach_button_feedback(_btn_market)
+	_btn_market.pressed.connect(_on_market_pressed)
+	act_row.add_child(_btn_market)
 
 	_btn_enter_city = Button.new()
 	_btn_enter_city.name = "BtnEnterCity"
@@ -174,11 +215,11 @@ func _build_ui() -> void:
 	_btn_enter_city.custom_minimum_size = Vector2(0.0, ENTER_BTN_HEIGHT)
 	_btn_enter_city.focus_mode = Control.FOCUS_NONE
 	_btn_enter_city.add_theme_font_override("font", _tb.bold_font())
-	_btn_enter_city.add_theme_font_size_override("font_size", 15)
-	_tb.style_primary_button(_btn_enter_city, [10, 4], "regular")
+	_btn_enter_city.add_theme_font_size_override("font_size", 14)
+	_tb.style_primary_button(_btn_enter_city, [6, 4], "compact")
 	UIMotion.attach_button_feedback(_btn_enter_city)
 	_btn_enter_city.pressed.connect(_on_enter_city_pressed)
-	root_vb.add_child(_btn_enter_city)
+	act_row.add_child(_btn_enter_city)
 
 
 func _add_clean_section_header(parent: Control, title_txt: String, ink_col: Color) -> void:
@@ -225,7 +266,32 @@ func _clear_children(container: Node) -> void:
 	for idx in range(container.get_child_count() - 1, -1, -1):
 		var ch: Node = container.get_child(idx)
 		container.remove_child(ch)
-		ch.free()
+		ch.queue_free()
+
+
+func set_selected_fleet_id(fleet_id: String) -> void:
+	if _selected_fleet_id != fleet_id:
+		_selected_fleet_id = fleet_id
+		_last_render_sig = ""
+		if visible:
+			refresh()
+
+
+func _resolve_selected_fleet_docked_port() -> String:
+	if _session == null or not _session.is_ready() or _session.world() == null:
+		return ""
+	var fid: String = _selected_fleet_id
+	var reg = _session.world().fleet_registry()
+	var fl = reg.get_fleet(fid) if not fid.is_empty() else null
+	if fl == null:
+		var all_pf: Array = _session.all_player_fleets()
+		if not all_pf.is_empty():
+			fl = all_pf[0]
+	if fl == null or fl.current_port_id == null:
+		return ""
+	if fl.status != Fleet.STATUS_DOCKED:
+		return ""
+	return String(fl.current_port_id)
 
 
 func open_for_port(port_id: String) -> void:
@@ -377,6 +443,7 @@ func refresh() -> void:
 	var p_fleets: Array = data.get("docked_player_fleets", [])
 	var m_cnt: int = int(data.get("docked_merchant_count", -1))
 
+	var sel_docked_port: String = _resolve_selected_fleet_docked_port()
 	var urg_sig: PackedStringArray = PackedStringArray()
 	for u_v in urgents:
 		if urg_sig.size() >= 5:
@@ -386,6 +453,7 @@ func refresh() -> void:
 		_port_id, city_zh, "1" if can_enter else "0", intel_status_txt,
 		str(urgents.size()), ";".join(urg_sig), "1" if has_wh else "0", "1" if is_mayor else "0",
 		gtitle_zh, gov_txt, circle_txt, depth_txt, tax_txt, pop_txt, sy_txt, st_txt, str(m_cnt),
+		sel_docked_port,
 	])
 	for sg_v in specs:
 		var sg_d: Dictionary = sg_v as Dictionary
@@ -432,9 +500,24 @@ func refresh() -> void:
 			})
 		_plaque.set_status_icons(status_icons, 22)
 
+	var fleet_at_this_port: bool = (not sel_docked_port.is_empty() and sel_docked_port == _port_id)
+	var fleet_at_other_port: bool = (not sel_docked_port.is_empty() and sel_docked_port != _port_id)
+	if _btn_depart != null:
+		_btn_depart.visible = fleet_at_other_port
+		_btn_depart.disabled = false
+		_btn_depart.tooltip_text = "派當前選中船隊自%s啟航前往%s" % [_session.node_name_zh(sel_docked_port), city_zh] if fleet_at_other_port else ""
+	if _btn_market != null:
+		_btn_market.visible = fleet_at_this_port or (not fleet_at_other_port and has_wh)
+		_btn_market.disabled = false
+		_btn_market.tooltip_text = "開啟%s港市雙價交易" % city_zh
 	_btn_enter_city.text = "進入城內"
 	_btn_enter_city.disabled = not can_enter
 	_btn_enter_city.tooltip_text = "" if can_enter else "須有本號船隊停泊或已設商棧方可進入城內"
+	if fleet_at_other_port:
+		_tb.style_secondary_button(_btn_enter_city, [6, 4], "compact")
+	else:
+		_tb.style_primary_button(_btn_enter_city, [6, 4], "compact")
+	UIMotion.sync_button_state(_btn_enter_city)
 	_gov_lbl.text = gov_txt
 	if _circle_lbl != null:
 		_circle_lbl.text = circle_txt
@@ -495,6 +578,16 @@ func _on_enter_city_pressed() -> void:
 		enter_city_requested.emit(_port_id)
 
 
+func _on_depart_pressed() -> void:
+	if not _port_id.is_empty():
+		depart_requested.emit(_port_id)
+
+
+func _on_market_pressed() -> void:
+	if not _port_id.is_empty():
+		market_requested.emit(_port_id)
+
+
 func get_controls() -> Dictionary:
 	return {
 		"plaque": _plaque,
@@ -505,6 +598,8 @@ func get_controls() -> Dictionary:
 		"pop_label": _pop_lbl,
 		"shipyard_label": _shipyard_lbl,
 		"fleets_box": _fleets_box,
+		"btn_depart": _btn_depart,
+		"btn_market": _btn_market,
 		"btn_enter_city": _btn_enter_city,
 		"btn_close": _btn_close,
 	}

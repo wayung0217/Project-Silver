@@ -106,6 +106,7 @@ var _lbl_loop_days: Label = null
 var _lbl_loop_wages: Label = null
 var _lbl_loop_lighterage: Label = null
 var _lbl_loop_avg_net: Label = null
+var _lbl_lighterage_warn: Label = null
 var _btn_templates: Button = null
 var _btn_save: Button = null
 var _btn_toggle: Button = null
@@ -114,6 +115,7 @@ var _edit_tpl_name: LineEdit = null
 var _opt_tpl_pick: OptionButton = null
 var _btn_tpl_save: Button = null
 var _btn_tpl_apply: Button = null
+var _btn_tpl_shuttle: Button = null
 
 # 右欄三分頁
 var _tab_bar: UITabBar = null
@@ -487,6 +489,12 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_lbl_loop_lighterage = _make_metric_cell(grid, "單圈駁船規費", "0.00 兩")
 	_lbl_loop_avg_net = _make_metric_cell(grid, "近期趟均淨利", "尚無實績")
 
+	_lbl_lighterage_warn = _make_label("", 12, INK_LOSS)
+	_lbl_lighterage_warn.name = "LblLighterageWarning"
+	_lbl_lighterage_warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lbl_lighterage_warn.visible = false
+	bvb.add_child(_lbl_lighterage_warn)
+
 	# 4. 內嵌航線範本展開卡（點擊「航線範本」切換顯示）
 	_template_box = PanelContainer.new()
 	_template_box.name = "TemplateDrawerBox"
@@ -496,6 +504,10 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	var tvb := VBoxContainer.new()
 	tvb.add_theme_constant_override("separation", 6)
 	_template_box.add_child(tvb)
+	_btn_tpl_shuttle = _make_btn("BtnApplyShuttleTemplate", "一鍵套用雙港往返範本", 0.0, 30.0, true, _on_apply_shuttle_template_pressed)
+	_btn_tpl_shuttle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_tpl_shuttle.tooltip_text = "快速建立包含買賣動作的雙港往返循環航線，套用後可再微調"
+	tvb.add_child(_btn_tpl_shuttle)
 	var t_save_row := HBoxContainer.new()
 	t_save_row.add_theme_constant_override("separation", 6)
 	tvb.add_child(t_save_row)
@@ -1232,9 +1244,10 @@ func _collect_draft_warnings() -> PackedStringArray:
 
 
 func _sync_toggle_guard_and_pause_status(data: Dictionary) -> void:
+	var enough_stops: bool = _draft_stops.size() >= AutoRoute.MIN_ROUTE_STOPS
+	var enough_acts: bool = _draft_total_action_count() > 0
+	var guardrail_msg: String = ""
 	if _btn_toggle != null:
-		var enough_stops: bool = _draft_stops.size() >= AutoRoute.MIN_ROUTE_STOPS
-		var enough_acts: bool = _draft_total_action_count() > 0
 		if _draft_enabled:
 			_btn_toggle.text = "暫停巡航"
 			_btn_toggle.disabled = false
@@ -1243,15 +1256,22 @@ func _sync_toggle_guard_and_pause_status(data: Dictionary) -> void:
 			_btn_toggle.text = "啟用自動巡航"
 			var can_en: bool = enough_stops and enough_acts
 			_btn_toggle.disabled = not can_en
-			if not enough_stops:
-				_btn_toggle.tooltip_text = "請至少排入 2 個停靠港"
+			if not enough_stops and not enough_acts:
+				guardrail_msg = "待完成設定：請至少排入 2 個停靠港，並於任一站點加入買賣或裝卸動作"
+				_btn_toggle.tooltip_text = guardrail_msg
+			elif not enough_stops:
+				guardrail_msg = "待完成設定：請至少排入 2 個停靠港"
+				_btn_toggle.tooltip_text = guardrail_msg
 			elif not enough_acts:
-				_btn_toggle.tooltip_text = "請至少在任一站點設定 1 項買賣或裝卸動作"
+				guardrail_msg = "待完成設定：請至少在任一站點設定 1 項買賣或裝卸動作"
+				_btn_toggle.tooltip_text = guardrail_msg
 			else:
 				_btn_toggle.tooltip_text = "儲存設定並啟用自動循環巡航"
 	var pause_zh: String = String(data.get("last_pause_reason_zh", "")).strip_edges()
 	var is_actually_enabled: bool = bool(data.get("enabled", false))
-	if not is_actually_enabled and not pause_zh.is_empty():
+	if not _draft_enabled and not guardrail_msg.is_empty():
+		_set_status(guardrail_msg, true)
+	elif not is_actually_enabled and not pause_zh.is_empty():
 		_set_status("已暫停（%s）" % pause_zh, true)
 	elif not _dirty and is_actually_enabled:
 		_set_status("已啟用", false)
@@ -1266,10 +1286,20 @@ func _render_loop_metrics() -> void:
 	var lm: Dictionary = _session.compute_auto_route_loop_metrics(_fleet_id, pids)
 	var days: int = int(lm.get("loop_total_days", -1))
 	var has_lt_delay: bool = bool(lm.get("has_lighterage_delay", false))
+	var lt_fee_raw: int = int(lm.get("loop_lighterage_fee_raw", 0))
+	var lt_fee_txt: String = _session.format_money_raw(lt_fee_raw, 2)
 	var wages_txt: String = "%s 兩" % _session.format_money_raw(int(lm.get("loop_sailor_wages_raw", 0)), 2)
 	_lbl_loop_days.text = "待排航線" if days < 0 else ("%d 日" % days)
 	_lbl_loop_wages.text = wages_txt
-	_lbl_loop_lighterage.text = "%s 兩" % _session.format_money_raw(int(lm.get("loop_lighterage_fee_raw", 0)), 2)
+	_lbl_loop_lighterage.text = "%s 兩" % lt_fee_txt
+	_lbl_loop_lighterage.add_theme_color_override("font_color", INK_LOSS if lt_fee_raw > 0 else INK_DARK)
+	if _lbl_lighterage_warn != null:
+		if lt_fee_raw > 0:
+			_lbl_lighterage_warn.text = "深吃水大船停靠淺港每趟須付駁船費 %s 兩（短途低價貨易倒貼，宜滿載高價貨或改派淺水鳥船／沙船）" % lt_fee_txt
+			_lbl_lighterage_warn.visible = true
+		else:
+			_lbl_lighterage_warn.text = ""
+			_lbl_lighterage_warn.visible = false
 	if _lbl_map_summary_days != null:
 		if days < 0:
 			_lbl_map_summary_days.text = "單圈總航程：待排航線"
@@ -2363,6 +2393,14 @@ func _on_reset_pnl_pressed() -> void:
 		_set_status(String(r.get("error", "重置失敗")), true)
 
 
+func _on_apply_shuttle_template_pressed() -> void:
+	apply_shuttle_template()
+	var enough_stops: bool = _draft_stops.size() >= AutoRoute.MIN_ROUTE_STOPS
+	var enough_acts: bool = _draft_total_action_count() > 0
+	if enough_stops and enough_acts:
+		_set_status("已套用雙港往返範本，可檢視排程後點擊「啟用自動巡航」", false)
+
+
 func apply_shuttle_template(port_a: String = "", port_b: String = "", good_ab: String = "", good_ba: String = "") -> void:
 	var pa: String = port_a if not port_a.is_empty() else String(_last_data.get("default_port_id", ""))
 	var pb: String = port_b
@@ -2383,6 +2421,7 @@ func apply_shuttle_template(port_a: String = "", port_b: String = "", good_ab: S
 	_render_schedule_tab()
 	_render_loop_metrics()
 	_render_map_tab()
+	_sync_toggle_guard_and_pause_status(_last_data)
 
 
 func add_stop(port_id: String = "") -> void:
@@ -2466,7 +2505,13 @@ func save_draft(force_enable: Variant = null, preserve_pnl: bool = true) -> Dict
 	_draft_enabled = target_en
 	_reload_from_session(true)
 	var base_msg: String = String(r.get("message", "已儲存自動航線"))
-	if not warns.is_empty():
+	if not target_en:
+		var draft_msg: String = "已儲存航線草稿（目前為暫停狀態，點擊「啟用自動巡航」即可出航）"
+		if not warns.is_empty():
+			_set_status("%s（提醒：%s）" % [draft_msg, "；".join(warns)], true)
+		else:
+			_set_status(draft_msg, false)
+	elif not warns.is_empty():
 		_set_status("%s（提醒：%s）" % [base_msg, "；".join(warns)], true)
 	else:
 		_set_status(base_msg, false)

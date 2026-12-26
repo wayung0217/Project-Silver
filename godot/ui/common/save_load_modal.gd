@@ -364,7 +364,7 @@ func _render_tabs_and_rows() -> void:
 	for idx in range(_rows_box.get_child_count() - 1, -1, -1):
 		var ch: Node = _rows_box.get_child(idx)
 		_rows_box.remove_child(ch)
-		ch.free()
+		ch.queue_free()
 	_row_widgets.clear()
 
 	var list: Array = _manual_slots if _active_tab == TAB_MANUAL else _auto_slots
@@ -438,13 +438,14 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 	else:
 		var tpd: int = maxi(1, int(rec.get("ticks_per_day", 24)))
 		var hour_in_day: int = maxi(0, int(rec.get("tick_index", 0))) % tpd
+		var display_day: int = int(rec.get("day_display", maxi(0, int(rec.get("day_index", 0))) + 1))
 		top_lbl.text = String(rec.get("save_label", slot_title))
 		top_lbl.add_theme_color_override("font_color", INK_DARK)
 		sub_lbl.text = "商號：%s · 母港：%s · %s 第%d日 %02d:00 · 存於 %s" % [
 			String(rec.get("firm_name", "大明海商")),
 			String(rec.get("home_port_name_zh", "-")),
 			String(rec.get("era_date_text", "")),
-			int(rec.get("day_index", 0)),
+			display_day,
 			hour_in_day,
 			String(rec.get("saved_time_text", "")),
 		]

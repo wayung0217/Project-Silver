@@ -276,7 +276,7 @@ func _clear_children(container: Node) -> void:
 	for idx in range(container.get_child_count() - 1, -1, -1):
 		var ch: Node = container.get_child(idx)
 		container.remove_child(ch)
-		ch.free()
+		ch.queue_free()
 
 
 func _sanitize_fleet_label(raw_lbl: String) -> String:
@@ -346,6 +346,14 @@ func _build_page_overview(parent: Control) -> void:
 	_non_op_note_lbl.add_theme_color_override("font_color", INK_SUB)
 	_themes.apply_numeric_font(_non_op_note_lbl)
 	sv.add_child(_non_op_note_lbl)
+
+	var tax_basis_lbl := Label.new()
+	tax_basis_lbl.name = "TaxBasisNoteLabel"
+	tax_basis_lbl.text = "口徑說明：營業收入與貨物成本均為不含稅淨額；買賣商稅統一列支於營業費用「貿易港稅」。"
+	tax_basis_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tax_basis_lbl.add_theme_font_size_override("font_size", 12)
+	tax_basis_lbl.add_theme_color_override("font_color", INK_SUB)
+	sv.add_child(tax_basis_lbl)
 
 	var dept_div := UIInkDivider.new()
 	dept_div.setup(_assets, 6, 0)
@@ -563,8 +571,6 @@ func refresh() -> void:
 		"%s · 帳房財務總冊" % _session.player_display_name(),
 		_session.format_jiajing_datetime()
 	)
-	if _active_tab < TAB_MERCHANTS:
-		_last_report_data = _session.build_accounting_report_data()
 	_sync_tab_visibility()
 	_render_active_page()
 
@@ -588,8 +594,9 @@ func _render_active_page() -> void:
 	if _active_tab == TAB_GAZETTE:
 		_render_gazette_page()
 		return
-	if _last_report_data.is_empty():
-		_last_report_data = _session.build_accounting_report_data()
+	if _session == null or not _session.is_ready():
+		return
+	_last_report_data = _session.build_accounting_report_data()
 	if _last_report_data.is_empty():
 		return
 	_render_overview_page()

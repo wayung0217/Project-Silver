@@ -1,5 +1,5 @@
 extends Control
-## G8C 批次二「10. 城市信息彈窗」（嚴守 940×704 基準矩形與 safe_inset >= 34）：
+## G8C 批次二「10. 城情總覽彈窗」（嚴守 940×704 基準矩形與 safe_inset >= 34）：
 ## 1. 換裝 UI_Panel_Drawer_Main、UIPlaqueHeader（古銅關閉方扣，零括號熱鍵）、UIInkDivider、
 ##    UIPaperGridFrame（朱絲欄宣紙內框）、UIBeadGauge（算珠量表）與 UIMotion；
 ## 2. 移除 [城][民][產][建] 單字方印與 ColorRect 比例條／LED 燈號，統一改為高對比墨色與算珠；
@@ -99,7 +99,7 @@ func _build_ui() -> void:
 
 	# 置頂烏木嵌銅標題木匾（含港口地標徽章與古銅關閉方扣）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "城市信息", "地方風物與商港規模", true, true)
+	_plaque.setup(_assets, _tb, "城情總覽", "地方風物與商港規模", true, true)
 	_plaque.close_requested.connect(close_modal)
 	root_vb.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()

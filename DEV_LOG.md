@@ -2030,3 +2030,32 @@
 ### 誠實觀察與待雲端 CI 補驗
 - `8:42` 與 Godot `m5_1080` 在 Day 1,080 單日快照為 `rich=0`（`elite` 分別達 `672` 與 `129`），預設開局 `12:42`（`rich=61`）與 `8:101`（`rich=2`）四階層皆 `> 0`；經使用者確認此平衡點保留了跨洋 T3 航線的真實稀缺性，不放寬門檻、直接收官。
 - 全庫 `22` 場景 `132` 張視覺大滿貫與完整 CI 交由單次 `git push` 後之 GitHub Actions 自動把關。
+
+---
+
+## 2026-12-26｜G30A 黑盒盲測 P0/P1/關鍵 P2 缺陷與互動斷點修復
+
+### 本階段完成內容（分支 `G30A-Playtest-P0-P1-UX-And-AutoRoute-Hotfix`，基於 `2a9fc22`）
+- **Slice 1（P0 閃退清零與存檔日數對齊）**：將 `save_load_modal.gd` 與全 `godot/ui/` 所有同步 `.free()`（共 12 處，含 `new_game_setup_modal.gd`、`accounting_modal.gd`、`dev_console_panel.gd`、`fleet_sidebar.gd`、`market_trade_modal.gd`、`port_info_popup.gd`、`yamen_treasury_modal.gd`）全數改為 `remove_child()` + `queue_free()`，根除按鈕自我銷毀引發之 `SIGSEGV (signal 11)`；`save_slot_manager.gd` 保留 0-based `day_index` 並新增 1-based `day_display`，`save_load_modal.gd` 與 `main_menu.gd` 統一顯示與頂欄一致之 `第1日` 起算日數（舊檔自動回退 `day_index + 1`）。
+- **Slice 2（P1 自動航線雙端 1:1 修正與介面防呆）**：`src/silver_sim/auto_route.py` 與 `godot/core/shipping/auto_route.gd` 同步完成：
+  1. `resume()` 重置 `_consecutive_empty_loops = 0` 與 `_last_pause_reason = ""`，並以獨立 `_last_loop_checked_arrived_tick` 防止末站連空暫停恢復後對同一趟舊停泊重複計圈秒停；
+  2. `port_id != target_port` 分支缺員時先執行酒館自動補員，仍不足且啟用 Stage 4 則明確觸發 `PAUSE_REASON_STUCK_CREW` 告警；
+  3. `ACTION_MODE_AUTO` 卸入商棧與上游買入納入本港自家 `GATHERING_MATERIALS` 在建工地與造船訂單缺料（扣既有商棧庫存，去重不重複配額）；
+  4. `auto_route_modal.gd` 補齊禁用原因提示、儲存草稿狀態提醒、可隨時點擊之「一鍵套用雙港往返範本」鈕，以及深船淺港駁船警示（`INK_LOSS` 高對比）。
+- **Slice 3（P1 新手首牆與造船補料閉環）**：`port_info_popup.gd` 新增並排「派船前往（右鍵）」／「港市交易」＋「進入城內」（三鈕統一 `14px`），`world_map_screen.gd` 放寬右鍵抖動容錯（`18px` 且右鍵不拖曳平移海圖）；新局進場預設暫停（`speed = 0`）並顯示 8 秒整備提示；`departure_confirm_popup.gd` 強化淺港駁船警示；`game_session.gd` 與 `shipyard_modal.gd` 新增缺料特產港指引（含剛下單 `pending` 態即刻顯示）、本港停泊船艙／商棧一鍵直供交料 `execute_shipyard_supply_order_materials()`（守恆 `0 raw`）與退單 Tooltip。
+- **Slice 4（P2 介面減法、快取修復與正體化）**：修復 `accounting_modal.gd` 切回分頁髒快取並補齊不含稅口徑說明；`market_trade_modal.gd` 三價並列收斂為含稅實付／實收總額與折合單價優先、邊際市價變動退為次要小字並附積分計價 Tooltip；`city_interior_view.gd` 營建卡正面標註「需二階商引」、自適應右欄卡片高度，並於 `world_map_screen.gd` 下移城內橫幅／Toast 避免遮擋 `_banner_sub`；清零 `city_info_modal.gd`（`城情總覽`）、`macro_stats_table_view.gd`（`公私情報對照`）與 `city_interior_view.gd`（`雙重城垣`）簡體字及修復 `livelihood_ui_helper.gd` 分隔符。
+
+### 驗證過程中發現並修正的真實問題（誠實記錄）
+- 執行 `g30a_playtest_hotfix_smoke.gd` 時抓出 `port_info_popup.gd` 漏補 `const Fleet = preload("res://core/shipping/fleet.gd")` 編譯錯誤，以及剛下單 `pending` 狀態尚未進入 `gathering_materials` 時玩家看不到缺料提示；已分別補齊 preload 與擴大提示顯示條件。
+- 執行 `run_visual_gate.sh --enforce` 第一批時抓出 `port_info_popup.gd` 三顆互動鈕字級 `13px < 14px` 下限與 `auto_route_modal.gd` 駁船警示 `INK_AMBER` 對比 `4.11:1 < 4.5:1`；已分別升至 `14px` 與改用 `INK_LOSS` 並通過第二批全綠覆檢。
+- 更新 `m6_ui_smoke_runner.gd` 的 `Gate1: PortInfoPopup` 寬度斷言以對齊 G30A 雙鈕並排設計。
+
+### 已執行並通過的測試
+- **Python 全量回歸**：`PYTHONPATH=src pytest -q` **`371 passed in 408.47s`**（含新增 `tests/test_g30a_autoroute_fixes.py` 4 項專項測試）。
+- **黃金基準與嚴格 JSON**：`gen_godot_golden.py --check`（31 份 OK）、Godot `golden_runner.gd` **`409,387` 項檢查 `0 diff`**、`check_strict_json.gd` **`20/20 PASS`**。
+- **Godot 無頭煙霧測試**：`g30a_playtest_hotfix_smoke.gd` **PASS**、`g7b_batch3_autoroute_ui_smoke.gd` **PASS**、`g12_trade_map_and_ledger_ux_smoke.gd` **`161/161 PASS`**、`m6_ui_smoke_runner.gd` **PASS（`redlines=0`）**。
+- **雙解析度三態視覺 X 光閘門與資產審計**：`save_load, shipyard, accounting`（18/18 PASS）＋覆檢 `world_map_hud, auto_route, market_trade, city_interior, city_info, main_menu, new_game_setup`（**`42/42 PASS`, `xray_defects=0`, `flat=0`, `blacklist=0`, `kv_gt3=0`, `偏色=0.00%`**），合計 10 場景 60 張快照並已以 `view_file` 親眼檢視實機截圖與 `_xray.png`；`godot/assets/art/` 維持 **`351 / 351` 張 PNG**、`0` 慘白殘邊；全 `godot/ui/` `.free()` = `0`、非 Big5／`信息`／`双` = `0`；保護路徑 `docs/reports/**` 與 `.github/**` 零改動。
+
+### 未完成／待雲端補驗項目
+- `g6b_batch2_ui_saveload_smoke.gd` 與 `g7a_batch2_shipyard_ui_smoke.gd` 單跑於本機 120 秒逾時未完成（`m6_ui_smoke_runner.gd` 已涵蓋其整合流程並通過）；`g20_playtest_polish_and_ui_subtraction_smoke.gd` 第 105 行在既有舊測試中觸發 `Invalid call 'String' constructor`（與本批改動無關，未修改舊檔）。
+- 其餘未修改場景之全庫 22 場景 132 張視覺大滿貫與完整 CI 交由單次推送後之 GitHub Actions 把關。

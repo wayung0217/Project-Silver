@@ -558,7 +558,7 @@ func _clear_children(container: Node) -> void:
 	for idx in range(container.get_child_count() - 1, -1, -1):
 		var ch: Node = container.get_child(idx)
 		container.remove_child(ch)
-		ch.free()
+		ch.queue_free()
 
 
 func _ensure_valid_selected_fleet() -> void:
