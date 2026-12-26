@@ -337,6 +337,12 @@ from silver_sim.warehouse import (
     WarehouseRegistry,
     is_private_merchant_owner_type,
 )
+from silver_sim.warehouse_keeper import (
+    KeeperGoodRule,
+    WarehouseKeeper,
+    WarehouseKeeperConfig,
+    parse_warehouse_keeper_config,
+)
 from silver_sim.world import (
     CityExpansionStepHandler,
     CrewWagePaymentRecord,
@@ -633,8 +639,11 @@ __all__ = [
     "VoyageState",
     "Warehouse",
     "WarehouseId",
+    "WarehouseKeeper",
+    "WarehouseKeeperConfig",
     "WarehouseOwnerType",
     "WarehouseRegistry",
+    "KeeperGoodRule",
     "WorkshopDemandSpec",
     "WorkshopGroupPnLBucket",
     "WorkshopLaborState",
@@ -693,6 +702,7 @@ __all__ = [
     "parse_property_acquisition_config",
     "parse_strict_bool",
     "parse_strict_int",
+    "parse_warehouse_keeper_config",
     "plan_trade_route",
     "property_acquisition",
     "PropertyAcquisitionConfig",

@@ -29,6 +29,7 @@ const TraderIntel = preload("res://core/shipping/trader_intel.gd")
 const BrokerIntel = preload("res://core/shipping/broker_intel.gd")
 const BrokerMacroStats = preload("res://core/shipping/broker_macro_stats.gd")
 const SeaChart = preload("res://core/world/sea_chart.gd")
+const CityGrid = preload("res://core/world/city_grid.gd")
 const PortProjects = preload("res://core/world/port_projects.gd")
 const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
 const WorldBuilder = preload("res://core/world/world_builder.gd")
@@ -6073,6 +6074,7 @@ func build_warehouse_modal_data(city_id: String, selected_fleet_id: String = "")
 			"workshop_done_count": w_done,
 			"workshop_building_count": w_bld,
 			"workshop_text": "%d / %d" % [w_done, w_bld],
+			"keeper_active_count": int(_world.warehouse_keeper().call("active_rule_count", cid_p)) if (_world != null and _world.warehouse_keeper() != null) else 0,
 		})
 
 	var has_docked_local: bool = not docked_fleets.is_empty()
@@ -6275,6 +6277,7 @@ func execute_build_player_workshop(city_id: String, good_id: String) -> Dictiona
 		res["message"] = String(res.get("message", _translate_shipyard_err(String(res.get("error", "")), "立項興建工坊失敗")))
 		return res
 	refresh_port_tiers()
+	_auto_enable_keeper_for_workshop(city_id, good_id)
 	var proj: Dictionary = res.get("project", {}) as Dictionary
 	var q: Dictionary = res.get("quote", {}) as Dictionary
 	res["project_id"] = String(proj.get("project_id", ""))
@@ -13533,6 +13536,8 @@ func place_city_building_at(
 			res_p["message"] = String(res_p.get("message", city_grid_error_zh(err_p)))
 			return res_p
 		refresh_port_tiers()
+		if kind == "workshop":
+			_auto_enable_keeper_for_workshop(city_id, sub_id)
 		var proj: Dictionary = res_p.get("project", {}) as Dictionary
 		var q_p: Dictionary = res_p.get("quote", {}) as Dictionary
 		var rcnt_p: int = (res_p.get("auto_road_cells", []) as Array).size()
@@ -14121,6 +14126,8 @@ func execute_property_acquisition(city_id: String, property_kind: String, target
 		else _world.execute_housing_acquisition(buyer_ref, city_id, target_id)
 	)
 	if bool(res.get("ok", false)):
+		if property_kind == "workshop":
+			_auto_enable_keeper_for_workshop(city_id, String(preview.get("good_id", "")))
 		var price_txt: String = "%s 兩" % format_money_raw(int(res.get("final_price_raw", 0)), HUD_SILVER_DECIMALS)
 		res["message"] = "已斥資 %s 完成過戶：%s" % [price_txt, String(preview.get("title_zh", "產業"))]
 		res["title_zh"] = String(preview.get("title_zh", "產業"))
@@ -14131,3 +14138,667 @@ func execute_property_acquisition(city_id: String, property_kind: String, target
 	return res
 
 
+# =============================================================================
+# G31A：大航海家式商棧掌櫃託管、一鍵派船採購缺料、工坊損益預覽與可建地高亮
+# =============================================================================
+
+func _keeper_recipe_input_goods(city_id: String, output_good_id: String) -> Array:
+	var out: Array = []
+	if _world == null or output_good_id.is_empty():
+		return out
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return out
+	var sim_cfg: Dictionary = sim.config()
+	var recipes: Array = sim_cfg.get("recipes", []) as Array
+	var seen: Dictionary = {}
+	for r_v in recipes:
+		var rd: Dictionary = r_v if (r_v is Dictionary) else {}
+		if rd.is_empty():
+			continue
+		if String(rd.get("output_good_id", "")) != output_good_id:
+			continue
+		var inputs: Variant = rd.get("inputs", {})
+		if inputs is Dictionary:
+			for ig_v in (inputs as Dictionary):
+				var ig: String = String(ig_v)
+				if not ig.is_empty() and not seen.has(ig):
+					seen[ig] = true
+					out.append(ig)
+		elif inputs is Array:
+			for pair_v in (inputs as Array):
+				if pair_v is Array and (pair_v as Array).size() >= 1:
+					var ig2: String = String((pair_v as Array)[0])
+					if not ig2.is_empty() and not seen.has(ig2):
+						seen[ig2] = true
+						out.append(ig2)
+	if out.is_empty():
+		var build_opts: Dictionary = _world.list_player_buildable_workshops(player_account_ref(), city_id)
+		if bool(build_opts.get("ok", false)):
+			for opt_v in (build_opts.get("options", []) as Array):
+				var od: Dictionary = opt_v
+				if String(od.get("output_good_id", "")) == output_good_id:
+					for pair_v2 in (od.get("full_input_demands", []) as Array):
+						if pair_v2 is Array and (pair_v2 as Array).size() >= 1:
+							var ig3: String = String((pair_v2 as Array)[0])
+							if not ig3.is_empty() and not seen.has(ig3):
+								seen[ig3] = true
+								out.append(ig3)
+	out.sort()
+	return out
+
+
+func _auto_enable_keeper_for_workshop(city_id: String, output_good_id: String) -> void:
+	if _world == null or city_id.is_empty() or output_good_id.is_empty():
+		return
+	var wk: Variant = _world.warehouse_keeper()
+	if wk == null:
+		return
+	var in_goods: Array = _keeper_recipe_input_goods(city_id, output_good_id)
+	(wk as Object).call("on_player_workshop_acquired_or_started", _world, city_id, in_goods, output_good_id)
+
+
+func _parse_taels_text_to_raw(raw_text: String) -> Dictionary:
+	var cleaned: String = raw_text.strip_edges().replace(",", "").replace("，", "").replace("兩", "").strip_edges()
+	if cleaned.is_empty():
+		return {"ok": true, "raw": 0}
+	var p_res: Dictionary = parse_price_limit_text_to_big_frac(cleaned)
+	if not bool(p_res.get("ok", false)):
+		return {"ok": false, "error": String(p_res.get("error", "金額格式不正確"))}
+	var bf_v: Variant = p_res.get("big_frac", null)
+	if bf_v == null:
+		return {"ok": true, "raw": 0}
+	var bf: Array = bf_v as Array
+	var m_scale: int = maxi(1, money_scale())
+	var raw_val: int = Pricing.big_frac_to_money_raw(bf, m_scale, FixedPoint.MoneyRounding.CITY_PAYS)
+	if raw_val < 0:
+		return {"ok": false, "error": "金額不可為負數"}
+	return {"ok": true, "raw": raw_val}
+
+
+func build_warehouse_keeper_ui_data(city_id: String, only_relevant: bool = false) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化"}
+	var wk: Variant = _world.warehouse_keeper()
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if wk == null or sim == null:
+		return {"ok": false, "error": "商棧掌櫃尚未初始化或找不到指定港口"}
+	var wk_obj: Object = wk as Object
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	var has_wh: bool = (wh != null)
+	var qs: int = maxi(1, qty_scale())
+	var m_scale: int = maxi(1, money_scale())
+	var pa_ref: Array = player_account_ref()
+	var cash_raw: int = _read_ledger_account_balance_raw(pa_ref)
+	var floor_raw: int = int(wk_obj.call("cash_reserve_floor_raw"))
+	var cfg: Dictionary = wk_obj.call("config") as Dictionary
+	var buf_days: int = int(cfg.get("auto_input_buffer_days", 2))
+	var wk_enabled: bool = bool(wk_obj.call("enabled"))
+
+	var active_ws_count: int = 0
+	for ws_v in sim.workshops():
+		var ws: SingleCitySimulation.WorkshopState = ws_v
+		if ws.owner_account == pa_ref and (not ws.is_mothballed) and ws.active_workers > 0 and ws.effective_max_workers() > 0:
+			active_ws_count += 1
+
+	var shortfall_good_count: int = 0
+	var rows: Array = []
+	for g_v in _active_goods_list:
+		var gm: Dictionary = g_v
+		var gid: String = String(gm.get("good_id", ""))
+		if gid.is_empty():
+			continue
+		var rule: Dictionary = wk_obj.call("get_rule", city_id, gid) as Dictionary
+		var metrics: Dictionary = wk_obj.call("compute_city_good_metrics", _world, city_id, gid) as Dictionary
+		var stock_raw: int = int(metrics.get("stock_raw", 0))
+		var d_in_raw: int = int(metrics.get("daily_input_raw", 0))
+		var d_out_raw: int = int(metrics.get("daily_output_raw", 0))
+		var sf_raw: int = int(metrics.get("build_shortfall_raw", 0))
+		if sf_raw > 0:
+			shortfall_good_count += 1
+		var buy_en: bool = bool(rule.get("buy_enabled", false))
+		var sell_en: bool = bool(rule.get("sell_enabled", false))
+		var is_rel: bool = (stock_raw > 0 or d_in_raw > 0 or d_out_raw > 0 or sf_raw > 0 or buy_en or sell_en)
+		if only_relevant and not is_rel:
+			continue
+
+		var mkt_px_raw: int = int(metrics.get("market_price_raw", 0))
+		var auto_tgt_raw: int = int(metrics.get("auto_target_buy_raw", 0))
+		var auto_keep_raw: int = int(metrics.get("auto_keep_sell_raw", 0))
+		var auto_buy_max_raw: int = int(metrics.get("auto_max_buy_price_raw", 0))
+		var auto_sell_min_raw: int = int(metrics.get("auto_min_sell_price_raw", 0))
+		var buy_q_mode: String = String(rule.get("buy_qty_mode", "auto"))
+		var buy_p_mode: String = String(rule.get("buy_price_mode", "auto"))
+		var sell_k_mode: String = String(rule.get("sell_keep_mode", "auto"))
+		var sell_p_mode: String = String(rule.get("sell_price_mode", "auto"))
+		var buy_custom_tgt_raw: int = int(rule.get("buy_custom_target_raw", 0))
+		var buy_custom_px_raw: int = int(rule.get("buy_custom_max_price_raw", 0))
+		var sell_custom_keep_raw: int = int(rule.get("sell_custom_keep_raw", 0))
+		var sell_custom_px_raw: int = int(rule.get("sell_custom_min_price_raw", 0))
+		var eff_min_sell_raw: int = sell_custom_px_raw if sell_p_mode == "custom" else auto_sell_min_raw
+		var below_be_hold: bool = sell_en and (
+			(sell_p_mode == "auto" and auto_sell_min_raw <= 0 and d_out_raw <= 0 and stock_raw > 0)
+			or (eff_min_sell_raw > 0 and mkt_px_raw < eff_min_sell_raw)
+		)
+
+		rows.append({
+			"good_id": gid,
+			"good_name_zh": good_name_zh(gid),
+			"stock_raw": stock_raw,
+			"stock_units": stock_raw / qs,
+			"daily_input_raw": d_in_raw,
+			"daily_input_text": format_qty_raw(d_in_raw, 0),
+			"daily_output_raw": d_out_raw,
+			"daily_output_text": format_qty_raw(d_out_raw, 0),
+			"build_shortfall_raw": sf_raw,
+			"build_shortfall_text": format_qty_raw((sf_raw + qs - 1) / qs * qs, 0) if sf_raw > 0 else "0",
+			"is_relevant": is_rel,
+			"market_price_raw": mkt_px_raw,
+			"market_price_text": format_money_raw(mkt_px_raw, HUD_SILVER_DECIMALS),
+			"buy_enabled": buy_en,
+			"buy_qty_mode": buy_q_mode,
+			"buy_custom_target_units": buy_custom_tgt_raw / qs,
+			"auto_target_buy_units": (auto_tgt_raw + qs - 1) / qs if auto_tgt_raw > 0 else 0,
+			"buy_price_mode": buy_p_mode,
+			"buy_custom_max_price_text": format_money_raw(buy_custom_px_raw, HUD_SILVER_DECIMALS),
+			"auto_max_buy_price_text": format_money_raw(auto_buy_max_raw, HUD_SILVER_DECIMALS),
+			"auto_max_buy_price_raw": auto_buy_max_raw,
+			"sell_enabled": sell_en,
+			"sell_keep_mode": sell_k_mode,
+			"sell_custom_keep_units": sell_custom_keep_raw / qs,
+			"auto_keep_sell_units": (auto_keep_raw + qs - 1) / qs if auto_keep_raw > 0 else 0,
+			"sell_price_mode": sell_p_mode,
+			"sell_custom_min_price_text": format_money_raw(sell_custom_px_raw, HUD_SILVER_DECIMALS),
+			"auto_min_sell_price_text": format_money_raw(auto_sell_min_raw, HUD_SILVER_DECIMALS),
+			"auto_min_sell_price_raw": auto_sell_min_raw,
+			"below_breakeven_hold": below_be_hold,
+			"user_touched": bool(rule.get("user_touched", false)),
+		})
+
+	return {
+		"ok": true,
+		"city_id": city_id,
+		"city_name_zh": node_name_zh(city_id),
+		"has_warehouse": has_wh,
+		"enabled": wk_enabled,
+		"active_workshop_count": active_ws_count,
+		"shortfall_good_count": shortfall_good_count,
+		"cash_raw": cash_raw,
+		"cash_text": format_money_raw(cash_raw, HUD_SILVER_DECIMALS),
+		"cash_reserve_floor_raw": floor_raw,
+		"cash_reserve_floor_text": format_money_raw(floor_raw, HUD_SILVER_DECIMALS),
+		"buffer_days": buf_days,
+		"money_scale": m_scale,
+		"rows": rows,
+	}
+
+
+func set_warehouse_keeper_rule(city_id: String, good_id: String, patch: Dictionary) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化", "message": "世界尚未初始化"}
+	var wk: Variant = _world.warehouse_keeper()
+	if wk == null:
+		return {"ok": false, "error": "商棧掌櫃尚未初始化", "message": "商棧掌櫃尚未初始化"}
+	var qs: int = maxi(1, qty_scale())
+	var core_patch: Dictionary = {}
+	if patch.has("buy_enabled"):
+		core_patch["buy_enabled"] = bool(patch["buy_enabled"])
+	if patch.has("buy_qty_mode"):
+		var bqm: String = String(patch["buy_qty_mode"])
+		core_patch["buy_qty_mode"] = "custom" if bqm == "custom" else "auto"
+	if patch.has("buy_custom_target_units"):
+		core_patch["buy_custom_target_raw"] = maxi(0, int(patch["buy_custom_target_units"])) * qs
+	if patch.has("buy_price_mode"):
+		var bpm: String = String(patch["buy_price_mode"])
+		core_patch["buy_price_mode"] = "custom" if bpm == "custom" else "auto"
+	if patch.has("buy_custom_max_price_text"):
+		var bp_res: Dictionary = _parse_taels_text_to_raw(String(patch["buy_custom_max_price_text"]))
+		if not bool(bp_res.get("ok", false)):
+			var err_b: String = String(bp_res.get("error", "買價上限格式錯誤"))
+			return {"ok": false, "error": err_b, "message": err_b}
+		core_patch["buy_custom_max_price_raw"] = int(bp_res["raw"])
+	if patch.has("sell_enabled"):
+		core_patch["sell_enabled"] = bool(patch["sell_enabled"])
+	if patch.has("sell_keep_mode"):
+		var skm: String = String(patch["sell_keep_mode"])
+		core_patch["sell_keep_mode"] = "custom" if skm == "custom" else "auto"
+	if patch.has("sell_custom_keep_units"):
+		core_patch["sell_custom_keep_raw"] = maxi(0, int(patch["sell_custom_keep_units"])) * qs
+	if patch.has("sell_price_mode"):
+		var spm: String = String(patch["sell_price_mode"])
+		core_patch["sell_price_mode"] = "custom" if spm == "custom" else "auto"
+	if patch.has("sell_custom_min_price_text"):
+		var sp_res: Dictionary = _parse_taels_text_to_raw(String(patch["sell_custom_min_price_text"]))
+		if not bool(sp_res.get("ok", false)):
+			var err_s: String = String(sp_res.get("error", "賣價下限格式錯誤"))
+			return {"ok": false, "error": err_s, "message": err_s}
+		core_patch["sell_custom_min_price_raw"] = int(sp_res["raw"])
+	(wk as Object).call("set_rule", city_id, good_id, core_patch, true)
+	var msg: String = "已更新%s「%s」掌櫃託管規則" % [node_name_zh(city_id), good_name_zh(good_id)]
+	return {"ok": true, "error": "", "message": msg}
+
+
+func set_warehouse_keeper_cash_floor(floor_taels_text: String) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化", "message": "世界尚未初始化"}
+	var wk: Variant = _world.warehouse_keeper()
+	if wk == null:
+		return {"ok": false, "error": "商棧掌櫃尚未初始化", "message": "商棧掌櫃尚未初始化"}
+	var p_res: Dictionary = _parse_taels_text_to_raw(floor_taels_text)
+	if not bool(p_res.get("ok", false)):
+		var err_m: String = String(p_res.get("error", "庫銀底線格式錯誤"))
+		return {"ok": false, "error": err_m, "message": err_m}
+	var raw_v: int = maxi(0, int(p_res["raw"]))
+	(wk as Object).call("set_cash_reserve_floor_raw", raw_v)
+	var txt: String = format_money_raw(raw_v, HUD_SILVER_DECIMALS)
+	return {"ok": true, "error": "", "cash_reserve_floor_raw": raw_v, "cash_reserve_floor_text": txt, "message": "已將全局庫銀保護底線設為 %s 兩" % txt}
+
+
+func apply_warehouse_keeper_workshop_defaults(city_id: String) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化", "message": "世界尚未初始化", "updated_count": 0}
+	var wk: Variant = _world.warehouse_keeper()
+	if wk == null:
+		return {"ok": false, "error": "商棧掌櫃尚未初始化", "message": "商棧掌櫃尚未初始化", "updated_count": 0}
+	var cnt: int = int((wk as Object).call("apply_workshop_defaults_for_city", _world, city_id, true))
+	var msg: String = (
+		"已依%s在職工坊套用預設託管（更新 %d 項）" % [node_name_zh(city_id), cnt]
+		if cnt > 0
+		else "%s目前無在職工坊可套用預設託管" % node_name_zh(city_id)
+	)
+	return {"ok": true, "error": "", "updated_count": cnt, "message": msg}
+
+
+func _shortest_route_total_frac(origin: String, destination: String) -> PackedInt64Array:
+	if _world == null or origin.is_empty() or destination.is_empty() or origin == destination:
+		return PackedInt64Array()
+	var sc: SeaChart = _world.sea_chart()
+	var sr: Dictionary = sc.shortest_route(origin, destination)
+	if not bool(sr.get("ok", false)):
+		return PackedInt64Array()
+	var rt_v: Variant = sr.get("route", null)
+	if not (rt_v is Dictionary):
+		return PackedInt64Array()
+	var tot_v: Variant = (rt_v as Dictionary).get("total", null)
+	if tot_v is PackedInt64Array:
+		return tot_v as PackedInt64Array
+	return PackedInt64Array()
+
+
+func _find_best_specialty_source_port(target_city_id: String, good_id: String) -> String:
+	if _world == null or good_id.is_empty():
+		return ""
+	var sc: SeaChart = _world.sea_chart()
+	var best_pid: String = ""
+	var best_dist: PackedInt64Array = PackedInt64Array()
+	var port_ids: Array = sc.list_port_ids()
+	port_ids.sort()
+	for pid_v in port_ids:
+		var pid: String = String(pid_v)
+		if pid == target_city_id:
+			continue
+		var sp_ids: Array = _city_specialty_ids.get(pid, []) as Array
+		if not sp_ids.has(good_id):
+			continue
+		var dist_if: PackedInt64Array = _shortest_route_total_frac(target_city_id, pid)
+		if dist_if.is_empty():
+			continue
+		if best_pid.is_empty() or IntFrac.cmp(dist_if, best_dist) < 0:
+			best_dist = dist_if
+			best_pid = pid
+	return best_pid
+
+
+func _build_procurement_source_plan(target_city_id: String, needed_materials_units: Dictionary) -> Array:
+	var plan: Array = []
+	if _world == null or needed_materials_units.is_empty():
+		return plan
+	var gids: Array = needed_materials_units.keys()
+	gids.sort()
+	for gid_v in gids:
+		var gid: String = String(gid_v)
+		var qty_u: int = int(needed_materials_units[gid_v])
+		if qty_u <= 0:
+			continue
+		var src_pid: String = _find_best_specialty_source_port(target_city_id, gid)
+		if src_pid.is_empty():
+			continue
+		var dist_if: PackedInt64Array = _shortest_route_total_frac(target_city_id, src_pid)
+		var dist_num: int = int(dist_if[0]) if not dist_if.is_empty() else 999999
+		var dist_den: int = int(dist_if[1]) if dist_if.size() >= 2 else 1
+		plan.append({
+			"city_id": src_pid,
+			"city_name_zh": node_name_zh(src_pid),
+			"good_id": gid,
+			"good_name_zh": good_name_zh(gid),
+			"qty_units": qty_u,
+			"dist_if": dist_if,
+			"dist": dist_num / maxi(1, dist_den),
+		})
+	plan.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var da: PackedInt64Array = a.get("dist_if", PackedInt64Array()) as PackedInt64Array
+		var db: PackedInt64Array = b.get("dist_if", PackedInt64Array()) as PackedInt64Array
+		if not da.is_empty() and not db.is_empty():
+			var c: int = IntFrac.cmp(da, db)
+			if c != 0:
+				return c < 0
+		var ca: String = String(a.get("city_id", ""))
+		var cb: String = String(b.get("city_id", ""))
+		if ca != cb:
+			return ca < cb
+		return String(a.get("good_id", "")) < String(b.get("good_id", ""))
+	)
+	return plan
+
+
+func list_procurement_dispatch_options(target_city_id: String, needed_materials_units: Dictionary) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化"}
+	var has_wh: bool = _world.has_player_warehouse(target_city_id, _player_id)
+	var parts: Array = []
+	var gids: Array = needed_materials_units.keys()
+	gids.sort()
+	for gid_v in gids:
+		var qu: int = int(needed_materials_units[gid_v])
+		if qu > 0:
+			parts.append("%s（%d）" % [good_name_zh(String(gid_v)), qu])
+	var src_plan: Array = _build_procurement_source_plan(target_city_id, needed_materials_units)
+	var cur_tick: int = _world.current_tick()
+	var fleets_out: Array = []
+	for fl_v in _world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if fl.owner_account_ref != player_account_ref():
+			continue
+		var loc_txt: String = "航行中"
+		if fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null:
+			loc_txt = "%s（停泊）" % node_name_zh(String(fl.current_port_id))
+		elif fl.destination_port_id != null:
+			loc_txt = "駛往%s" % node_name_zh(String(fl.destination_port_id))
+		var ar_v: Variant = _world.get_player_auto_route(fl.fleet_id)
+		var has_ar: bool = (ar_v != null)
+		var ar_name: String = ""
+		if has_ar:
+			var ar_info: Dictionary = _world.inspect_player_auto_route(fl.fleet_id)
+			ar_name = String(ar_info.get("route_name", ""))
+		var can_assign: bool = true
+		var rsn: String = ""
+		if fl.is_repairing(cur_tick):
+			can_assign = false
+			rsn = "船隊維修中"
+		elif not IntFrac.is_valid(fl.total_cargo_capacity) or IntFrac.cmp(fl.total_cargo_capacity, IntFrac.zero()) <= 0:
+			can_assign = false
+			rsn = "無可用貨艙"
+		elif src_plan.is_empty():
+			can_assign = false
+			rsn = "查無可用特產採購港"
+		fleets_out.append({
+			"fleet_id": fl.fleet_id,
+			"display_name": fleet_display_name(fl),
+			"location_text": loc_txt,
+			"current_route_name": ar_name,
+			"has_active_route": has_ar,
+			"can_assign": can_assign,
+			"reason": rsn,
+		})
+	return {
+		"ok": true,
+		"target_city_id": target_city_id,
+		"target_city_name_zh": node_name_zh(target_city_id),
+		"target_has_warehouse": has_wh,
+		"needed_summary_text": "、".join(parts) if not parts.is_empty() else "無缺料",
+		"source_plan": src_plan,
+		"fleets": fleets_out,
+	}
+
+
+func assign_fleet_procurement_route(
+		fleet_id: String,
+		target_city_id: String,
+		needed_materials_units: Dictionary,
+		purpose_label: String = "營建備料") -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化", "message": "世界尚未初始化"}
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "找不到指定船隊", "message": "找不到指定船隊"}
+	var src_plan: Array = _build_procurement_source_plan(target_city_id, needed_materials_units)
+	if src_plan.is_empty():
+		return {"ok": false, "error": "查無可用特產採購港", "message": "查無可用特產採購港"}
+
+	# Backup existing route into saved templates without losing player setup
+	var backup_tpl_name: String = ""
+	var prev_ar: Variant = _world.get_player_auto_route(fleet_id)
+	if prev_ar != null:
+		var prev_spec: Dictionary = build_fleet_auto_route_ui_data(fleet_id)
+		var prev_stops: Array = prev_spec.get("stops", []) as Array
+		if prev_stops.size() >= AutoRoute.MIN_ROUTE_STOPS:
+			backup_tpl_name = "備料前原線・%s" % fleet_display_name(fl)
+			save_auto_route_template(backup_tpl_name, prev_spec)
+
+	# Group actions by source port preserving shortest-distance visit order
+	var stop_order: Array = []
+	var actions_by_port: Dictionary = {}
+	for entry_v in src_plan:
+		var entry: Dictionary = entry_v
+		var pid: String = String(entry["city_id"])
+		var gid: String = String(entry["good_id"])
+		var qu: int = int(entry["qty_units"])
+		if not actions_by_port.has(pid):
+			actions_by_port[pid] = []
+			stop_order.append(pid)
+		(actions_by_port[pid] as Array).append({
+			"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
+			"good_id": gid,
+			"mode": AutoRoute.ACTION_MODE_FIXED,
+			"qty_units": qu,
+			"price_limit_text": "",
+		})
+
+	var ui_stops: Array = []
+	var stop_names: Array = []
+	var target_has_wh: bool = _world.has_player_warehouse(target_city_id, _player_id)
+	for pid_v in stop_order:
+		var pid_s: String = String(pid_v)
+		ui_stops.append({
+			"port_id": pid_s,
+			"actions": actions_by_port[pid_s],
+		})
+		stop_names.append(node_name_zh(pid_s))
+
+	var return_actions: Array = []
+	var gids_ret: Array = needed_materials_units.keys()
+	gids_ret.sort()
+	for gid_r_v in gids_ret:
+		var gid_r: String = String(gid_r_v)
+		var qu_r: int = int(needed_materials_units[gid_r_v])
+		if qu_r <= 0:
+			continue
+		if target_has_wh:
+			return_actions.append({
+				"action_type": AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE,
+				"good_id": gid_r,
+				"mode": AutoRoute.ACTION_MODE_FULL,
+				"unlimited_qty": true,
+			})
+		else:
+			return_actions.append({
+				"action_type": AutoRoute.ACTION_SELL_TO_MARKET,
+				"good_id": gid_r,
+				"mode": AutoRoute.ACTION_MODE_FULL,
+				"unlimited_qty": true,
+				"price_limit_text": "",
+			})
+
+	ui_stops.append({
+		"port_id": target_city_id,
+		"actions": return_actions,
+	})
+	var route_spec: Dictionary = {
+		"route_name": "%s・%s" % [purpose_label, node_name_zh(target_city_id)],
+		"enabled": true,
+		"auto_repair_enabled": true,
+		"stops": ui_stops,
+	}
+	var save_res: Dictionary = execute_save_player_auto_route(fleet_id, route_spec)
+	if not bool(save_res.get("ok", false)):
+		return save_res
+
+	var src_txt: String = "、".join(stop_names)
+	var msg: String = ""
+	if not backup_tpl_name.is_empty():
+		msg = "已自動備份原航線至範本並派往%s採購缺料；貨卸%s商棧後工地與船塢將每日自動領料" % [src_txt, node_name_zh(target_city_id)]
+	else:
+		msg = "已指派%s前往%s採購缺料；貨卸%s商棧後工地與船塢將每日自動領料" % [fleet_display_name(fl), src_txt, node_name_zh(target_city_id)]
+	if not target_has_wh:
+		msg = msg.replace("貨卸%s商棧後工地與船塢將每日自動領料" % node_name_zh(target_city_id), "返抵%s後將自動賣入急單市集" % node_name_zh(target_city_id))
+	return {
+		"ok": true,
+		"error": "",
+		"message": msg,
+		"backup_template_name": backup_tpl_name,
+		"stop_names": stop_names,
+	}
+
+
+func estimate_workshop_build_profitability(city_id: String, good_id: String) -> Dictionary:
+	if _world == null or not is_ready() or city_id.is_empty() or good_id.is_empty():
+		return {"ok": false, "error": "世界尚未初始化"}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {"ok": false, "error": "找不到指定港口"}
+	var res_opts: Dictionary = _world.list_player_buildable_workshops(player_account_ref(), city_id)
+	var opt: Dictionary = {}
+	if bool(res_opts.get("ok", false)):
+		for ov in (res_opts.get("options", []) as Array):
+			var od: Dictionary = ov
+			if String(od.get("output_good_id", "")) == good_id:
+				opt = od
+				break
+	if opt.is_empty():
+		return {"ok": false, "error": "查無對應工坊配方"}
+
+	var mkt: Market = sim.market()
+	var pa_ref: Array = player_account_ref()
+	var m_scale: int = maxi(1, money_scale())
+	var qs: int = maxi(1, qty_scale())
+	var out_raw: int = int(opt.get("full_output_qty_raw", 0))
+	var wcls: int = int(opt.get("worker_class", Settlement.ResidentClass.POOR))
+	var req_workers: int = int(opt.get("max_workers", DEFAULT_WORKSHOP_WORKERS))
+	var lr_raw: int = int(opt.get("daily_land_rent_raw", 0))
+
+	var t_eff_if: PackedInt64Array = mkt.effective_trade_tax_rate(pa_ref)
+	var t_eff_bf: Array = BigFrac.from_int_frac(t_eff_if) if not t_eff_if.is_empty() else BigFrac.zero()
+	var out_px_if: PackedInt64Array = mkt.current_price(good_id)
+	var out_px_bf: Array = BigFrac.from_int_frac(out_px_if) if not out_px_if.is_empty() else BigFrac.zero()
+	var rev_bf: Array = BigFrac.mul(BigFrac.make_ints(out_raw, qs), out_px_bf)
+
+	var inp_cost_bf: Array = BigFrac.zero()
+	for pair_v in (opt.get("full_input_demands", []) as Array):
+		if pair_v is Array and (pair_v as Array).size() >= 2:
+			var ig: String = String((pair_v as Array)[0])
+			var iq_raw: int = int((pair_v as Array)[1])
+			var ig_px_if: PackedInt64Array = mkt.current_price(ig)
+			var ig_px_bf: Array = BigFrac.from_int_frac(ig_px_if) if not ig_px_if.is_empty() else BigFrac.zero()
+			inp_cost_bf = BigFrac.add(inp_cost_bf, BigFrac.mul(BigFrac.make_ints(iq_raw, qs), ig_px_bf))
+	var inp_taxed_bf: Array = BigFrac.mul(inp_cost_bf, BigFrac.add(BigFrac.one(), t_eff_bf))
+
+	var sim_cfg: Dictionary = sim.config()
+	var wages_map: Dictionary = sim_cfg.get("wages_by_class", {}) as Dictionary
+	var w_unit_v: Variant = wages_map.get(wcls, wages_map.get(str(wcls), null))
+	var w_unit_bf: Array = BigFrac.zero()
+	if w_unit_v is Array and (w_unit_v as Array).size() == 2:
+		w_unit_bf = w_unit_v as Array
+	elif w_unit_v is PackedInt64Array and not (w_unit_v as PackedInt64Array).is_empty():
+		w_unit_bf = BigFrac.from_int_frac(w_unit_v as PackedInt64Array)
+	elif w_unit_v is int:
+		w_unit_bf = BigFrac.make_ints(int(w_unit_v), m_scale)
+	var wage_bf: Array = BigFrac.mul(BigFrac.from_int(req_workers), w_unit_bf)
+	var rent_bf: Array = BigFrac.make_ints(lr_raw, m_scale)
+	var net_bf: Array = BigFrac.sub(BigFrac.sub(BigFrac.sub(rev_bf, inp_taxed_bf), wage_bf), rent_bf)
+	var net_raw: int = Pricing.big_frac_to_money_raw(net_bf, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+	var is_prof: bool = (net_raw >= 0)
+	var abs_txt: String = format_money_raw(absi(net_raw), HUD_SILVER_DECIMALS)
+
+	# Compute idle available workers for the required resident class
+	var pops: Dictionary = sim.populations()
+	var pop_cnt: int = int(pops.get(wcls, 0))
+	var l_per_res: int = maxi(1, int(sim_cfg.get("labor_per_employable_resident", 1)))
+	var total_labor: int = pop_cnt * l_per_res
+	var used_labor: int = 0
+	for ws_v in sim.workshops():
+		var ws: SingleCitySimulation.WorkshopState = ws_v
+		if not ws.is_mothballed and ws.worker_class == wcls:
+			used_labor += ws.active_workers
+	var idle_w: int = maxi(0, total_labor - used_labor)
+	var wcls_zh: String = String(WORKER_CLASS_NAMES.get(wcls, "平民"))
+	var has_enough: bool = (idle_w >= req_workers)
+	var sum_txt: String = (
+		"本地現價日淨利：約 +%s 兩／日" % abs_txt
+		if is_prof
+		else "本地現價日虧 -%s 兩（須外運或待漲）" % abs_txt
+	)
+	return {
+		"ok": true,
+		"daily_net_raw": net_raw,
+		"daily_net_text": ("+" if is_prof else "-") + abs_txt,
+		"is_profitable": is_prof,
+		"worker_class": str(wcls),
+		"worker_class_zh": wcls_zh,
+		"required_workers": req_workers,
+		"idle_workers": idle_w,
+		"has_enough_workers": has_enough,
+		"summary_text": sum_txt,
+		"labor_text": "需%s %d 人（本港閒置 %d 人）" % [wcls_zh, req_workers, idle_w],
+	}
+
+
+func list_valid_build_placements(
+		city_id: String,
+		kind: String,
+		sub_id: String = "",
+		_facing: String = "sw") -> Array:
+	var out: Array = []
+	if _world == null or not is_ready() or city_id.is_empty() or kind.is_empty():
+		return out
+	var g: Variant = _world.city_grid_of(city_id)
+	if g == null:
+		return out
+	var grid: CityGrid.PortCityGridState = g as CityGrid.PortCityGridState
+	if grid == null:
+		return out
+	var eff_good: String = sub_id if kind == "workshop" else ""
+	if kind == "warehouse":
+		var wq: Dictionary = _world.quote_establish_player_warehouse(player_account_ref(), city_id)
+		if bool(wq.get("already_exists", false)):
+			return out
+	elif kind == "workshop":
+		var sim_w: SingleCitySimulation = _world.get_city(city_id)
+		if sim_w == null or not sim_w.specialty_goods().has(eff_good):
+			return out
+
+	var tpl: Dictionary = grid.template
+	var cols: int = int(tpl.get("cols", 0))
+	var rows: int = int(tpl.get("rows", 0))
+	var rules_d: Dictionary = grid.rules
+	var policy: String = String(rules_d.get("workshop_zone_policy", "all_zones"))
+	var light_goods: Dictionary = tpl.get("light_industry_goods", {}) as Dictionary
+	var ws_stage: int = grid.wall_stage
+	var w: int = 2
+	var h: int = 2
+	for gy in range(rows - h + 1):
+		for gx in range(cols - w + 1):
+			var valid: bool = true
+			for dy in range(h):
+				for dx in range(w):
+					if not grid.is_cell_blocked_for_building(gx + dx, gy + dy).is_empty():
+						valid = false
+						break
+					var cz: String = CityGrid.zone_of_cell(tpl, gx + dx, gy + dy)
+					if not CityGrid.is_workshop_allowed_in_zone(kind, eff_good, cz, ws_stage, policy, light_goods):
+						valid = false
+						break
+				if not valid:
+					break
+			if valid:
+				out.append({"gx": gx, "gy": gy, "w": w, "h": h})
+	return out

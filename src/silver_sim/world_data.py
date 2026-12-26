@@ -837,6 +837,7 @@ class EconomyRulesData:
     official_staple_service_raw: Mapping[str, Any] | None = None
     rival_tycoon_raw: Mapping[str, Any] | None = None
     property_acquisition_raw: Mapping[str, Any] | None = None
+    warehouse_keeper_raw: Mapping[str, Any] | None = None
     auto_route: AutoRouteRulesData | None = None
     trader_ai_perf: TraderAIPerfRulesData | None = None
     save_retention: SaveRetentionRulesData | None = None
@@ -1905,6 +1906,7 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         official_staple_service_raw=raw.get("official_staple_service"),
         rival_tycoon_raw=raw.get("rival_tycoon"),
         property_acquisition_raw=raw.get("property_acquisition"),
+        warehouse_keeper_raw=raw.get("warehouse_keeper"),
         auto_route=_parse_auto_route_rules(raw.get("auto_route")),
         trader_ai_perf=_parse_trader_ai_perf_rules(raw.get("trader_ai_perf")),
         save_retention=_parse_save_retention_rules(raw.get("save_retention")),
@@ -6686,8 +6688,16 @@ def build_world_from_data(
     )
 
     from silver_sim.property_acquisition import parse_property_acquisition_config
+    from silver_sim.warehouse_keeper import (
+        WarehouseKeeper,
+        parse_warehouse_keeper_config,
+    )
 
     property_acq_cfg = parse_property_acquisition_config(rules.property_acquisition_raw)
+    warehouse_keeper_cfg = parse_warehouse_keeper_config(rules.warehouse_keeper_raw)
+    warehouse_keeper = WarehouseKeeper(
+        warehouse_keeper_cfg, money_scale=rules.money_scale
+    )
 
     world = MultiCityWorld(
         config=world_cfg,
@@ -6716,6 +6726,7 @@ def build_world_from_data(
         rival_fleet_evolver=rival_fleet_evolver,
         rival_tycoon_director=rival_tycoon_director,
         rival_build_catalog=rival_build_catalog,
+        warehouse_keeper=warehouse_keeper,
         trader_display_names=trader_display_names,
         property_acquisition_config=property_acq_cfg,
         housing_cash_cost_ratio=h_cash_ratio,

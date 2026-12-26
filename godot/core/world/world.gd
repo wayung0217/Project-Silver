@@ -259,6 +259,7 @@ var _broker_macro_stats: BrokerMacroStats = null
 var _official_staple_service: Variant = null
 var _rival_fleet_evolver: Variant = null
 var _rival_tycoon_director: Variant = null
+var _warehouse_keeper: Variant = null
 var _trader_display_names: Dictionary = {}
 var _trader_actor_tiers: Dictionary = {}
 var _official_staple_trader_ids_map: Dictionary = {}
@@ -767,6 +768,14 @@ func rival_tycoon_director() -> Variant:
 
 func set_rival_tycoon_director(d: Variant) -> void:
 	_rival_tycoon_director = d
+
+
+func warehouse_keeper() -> Variant:
+	return _warehouse_keeper
+
+
+func set_warehouse_keeper(k: Variant) -> void:
+	_warehouse_keeper = k
 
 
 func official_staple_trader_ids_map() -> Dictionary:
@@ -3489,6 +3498,13 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 			var sim_d: SingleCitySimulation = _cities[cid_d] as SingleCitySimulation
 			_merge_raw_map(construction_raw, sim_d.consume_pending_construction_consumed())
 
+	if _warehouse_keeper != null and bool((_warehouse_keeper as Object).call("enabled")):
+		(_warehouse_keeper as Object).call("on_day_end", self, day_index, _current_tick)
+		for cid_wk in _city_ids:
+			var sim_wk: SingleCitySimulation = _cities[cid_wk] as SingleCitySimulation
+			_merge_raw_map(shipbuilding_raw, sim_wk.consume_pending_shipbuilding_consumed())
+			_merge_raw_map(construction_raw, sim_wk.consume_pending_construction_consumed())
+
 	# Step 11b：散商動態擴編週期巡檢（G26 啟用 rival_fleet_evolver 時接管）＋ L2 商會顧問日終週檢
 	if _rival_fleet_evolver != null and bool((_rival_fleet_evolver as Object).call("enabled")):
 		var t_rfe: int = Time.get_ticks_usec() if track_time else 0
@@ -3926,6 +3942,7 @@ func export_save_state() -> Dictionary:
 		"official_staple_service": (_official_staple_service as Object).call("to_save_dict") if _official_staple_service != null else null,
 		"rival_fleet_evolver": (_rival_fleet_evolver as Object).call("to_save_dict") if _rival_fleet_evolver != null else null,
 		"rival_tycoon_director": (_rival_tycoon_director as Object).call("to_save_dict") if _rival_tycoon_director != null else null,
+		"warehouse_keeper": (_warehouse_keeper as Object).call("to_save_dict") if _warehouse_keeper != null else null,
 		"trader_display_names": _trader_display_names.duplicate(),
 		"trader_actor_tiers": _trader_actor_tiers.duplicate(),
 	}
@@ -4034,6 +4051,8 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 		(_rival_fleet_evolver as Object).call("restore_save_dict", st["rival_fleet_evolver"] as Dictionary)
 	if _rival_tycoon_director != null and st.get("rival_tycoon_director", null) is Dictionary:
 		(_rival_tycoon_director as Object).call("restore_save_dict", st["rival_tycoon_director"] as Dictionary)
+	if _warehouse_keeper != null and st.get("warehouse_keeper", null) is Dictionary:
+		(_warehouse_keeper as Object).call("restore_save_dict", st["warehouse_keeper"] as Dictionary)
 	_sync_warehouses_cache()
 	if st.get("trader_display_names", null) is Dictionary:
 		_trader_display_names = (st["trader_display_names"] as Dictionary).duplicate()

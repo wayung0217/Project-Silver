@@ -2531,6 +2531,66 @@
       "unit": "布林",
       "status": "規格已定",
       "source": "G29B"
+    },
+    "warehouse_keeper.enabled": {
+      "purpose": "是否啟用玩家商棧掌櫃每日自動補料、自動售出與船塢自動交料引擎",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.default_cash_reserve_floor": {
+      "purpose": "玩家商棧自動買入之全局庫銀保護底線（所有分號共用，低於底線時暫停一切自動買料；自動賣貨不受此限）",
+      "unit": "銀兩（十進位字串）",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_input_buffer_days": {
+      "purpose": "自動買入補料與自動賣出保留之自家在職工坊原料安全天數",
+      "unit": "日（整數）",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.include_local_build_shortfall_in_auto_qty": {
+      "purpose": "自動目標底倉與自動賣出保留量是否納入本港自家在建工地與造船訂單之未補齊缺料",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_buy_workshop_max_base_ratio": {
+      "purpose": "自家工坊原料自動買價上限相對於商品基準價之封頂倍數",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_buy_construction_max_base_ratio": {
+      "purpose": "純在建工地或造船缺料（無在職工坊消耗時）自動買價上限相對於商品基準價之倍數",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_buy_stockpile_max_base_ratio": {
+      "purpose": "非工坊原料亦非在建缺料之純囤貨自動買價上限相對於商品基準價之倍數",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_sell_consignment_min_margin_ratio": {
+      "purpose": "非本港自家工坊產出之寄售貨自動賣出最低毛利率加成",
+      "unit": "比率（十進位字串）",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_enable_on_player_workshop_start": {
+      "purpose": "玩家於本港新建或收購工坊時，若對應原料與成品尚未經玩家手動調整，是否自動啟用自動補料與保本自動售出",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_supply_local_shipbuilding_from_warehouse": {
+      "purpose": "每日日終結算時，是否自動將玩家本港商棧超出工坊原料安全保留量之建材原子交入玩家本港 GATHERING_MATERIALS 造船急單",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G31A"
     }
   },
   "maritime_network": {
@@ -3079,5 +3139,17 @@
     "public_control_premium": "1.00",
     "hostile_rival_control_premium": "1.30",
     "protect_incumbent_governor_assets": true
+  },
+  "warehouse_keeper": {
+    "enabled": true,
+    "default_cash_reserve_floor": "5000",
+    "auto_input_buffer_days": 2,
+    "include_local_build_shortfall_in_auto_qty": true,
+    "auto_buy_workshop_max_base_ratio": "1.35",
+    "auto_buy_construction_max_base_ratio": "1.20",
+    "auto_buy_stockpile_max_base_ratio": "0.85",
+    "auto_sell_consignment_min_margin_ratio": "0.05",
+    "auto_enable_on_player_workshop_start": true,
+    "auto_supply_local_shipbuilding_from_warehouse": true
   }
 }

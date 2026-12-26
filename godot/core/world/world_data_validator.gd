@@ -759,6 +759,8 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 		)
 		if not BigFrac.eq(hl_sum, one_bf):
 			_push_issue(issues, CODE_RULE_INVALID, "rules.harbor_lighterage 預設四方分流比例總和須為 1，實際為 %s" % _fmt_bf(hl_sum))
+	if rules.get("warehouse_keeper_raw", null) != null and not (rules["warehouse_keeper_raw"] is Dictionary):
+		_push_issue(issues, CODE_RULE_INVALID, "rules.warehouse_keeper 須為 JSON 物件")
 	var _unused_zero := zero_bf
 
 

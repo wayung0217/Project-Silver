@@ -110,6 +110,8 @@ class CityWorldCanvas extends Control:
 	var _snapshot: Dictionary = {}
 	var _grid_overlay_visible: bool = false
 	var _preview_plan: Dictionary = {}
+	var _valid_placements: Array = []
+	var _valid_cell_set: Dictionary = {}
 	var _hovered_bldg_id: String = ""
 	var _origin_x: float = 1600.0
 	var _origin_y: float = -488.0
@@ -181,6 +183,26 @@ class CityWorldCanvas extends Control:
 
 	func preview_plan() -> Dictionary:
 		return _preview_plan
+
+	func set_valid_placements(placements: Array) -> void:
+		_valid_placements = placements.duplicate(true)
+		_valid_cell_set.clear()
+		for p_v in _valid_placements:
+			if not (p_v is Dictionary):
+				continue
+			var p: Dictionary = p_v
+			var gx0: int = int(p.get("gx", 0))
+			var gy0: int = int(p.get("gy", 0))
+			var pw: int = maxi(1, int(p.get("w", 2)))
+			var ph: int = maxi(1, int(p.get("h", 2)))
+			for dy in range(ph):
+				for dx in range(pw):
+					var ck: int = ((gy0 + dy) << 16) | ((gx0 + dx) & 0xFFFF)
+					_valid_cell_set[ck] = true
+		queue_redraw()
+
+	func get_valid_placements() -> Array:
+		return _valid_placements
 
 	func set_hovered_building(bid: String) -> void:
 		if _hovered_bldg_id != bid:
@@ -749,10 +771,31 @@ class CityWorldCanvas extends Control:
 			for j in range(0, _rows + 1):
 				draw_line(grid_to_world(0.0, float(j)), grid_to_world(float(_cols), float(j)), gc, 1.0)
 
+		if not _valid_cell_set.is_empty():
+			var valid_fill := Color(0.32, 0.62, 0.50, 0.09)
+			var valid_edge := Color(0.28, 0.56, 0.40, 0.80)
+			for ck_v in _valid_cell_set.keys():
+				var ck: int = int(ck_v)
+				var vgx: int = ck & 0xFFFF
+				var vgy: int = ck >> 16
+				var p0: Vector2 = grid_to_world(float(vgx), float(vgy))
+				var p1: Vector2 = grid_to_world(float(vgx + 1), float(vgy))
+				var p2: Vector2 = grid_to_world(float(vgx + 1), float(vgy + 1))
+				var p3: Vector2 = grid_to_world(float(vgx), float(vgy + 1))
+				draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), valid_fill)
+				if not _valid_cell_set.has(((vgy - 1) << 16) | (vgx & 0xFFFF)):
+					draw_line(p0, p1, valid_edge, 1.8, true)
+				if not _valid_cell_set.has((vgy << 16) | ((vgx + 1) & 0xFFFF)):
+					draw_line(p1, p2, valid_edge, 1.8, true)
+				if not _valid_cell_set.has(((vgy + 1) << 16) | (vgx & 0xFFFF)):
+					draw_line(p2, p3, valid_edge, 1.8, true)
+				if not _valid_cell_set.has((vgy << 16) | ((vgx - 1) & 0xFFFF)):
+					draw_line(p3, p0, valid_edge, 1.8, true)
+
 		if not _preview_plan.is_empty():
 			var ok_p: bool = bool(_preview_plan.get("ok", false))
-			var fill_p := Color(0.24, 0.62, 0.44, 0.32) if ok_p else Color(0.72, 0.24, 0.20, 0.36)
-			var stroke_p := Color(0.32, 0.80, 0.56, 0.92) if ok_p else Color(0.88, 0.30, 0.24, 0.92)
+			var fill_p := Color(0.18, 0.76, 0.44, 0.36) if ok_p else Color(0.76, 0.22, 0.18, 0.40)
+			var stroke_p := Color(0.18, 0.90, 0.48, 0.98) if ok_p else Color(0.95, 0.24, 0.20, 0.98)
 			var pgx: int = int(_preview_plan.get("gx", 0))
 			var pgy: int = int(_preview_plan.get("gy", 0))
 			var pw: int = int(_preview_plan.get("w", 2))
@@ -765,7 +808,7 @@ class CityWorldCanvas extends Control:
 			])
 			draw_colored_polygon(poly, fill_p)
 			var poly_line := PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]])
-			draw_polyline(poly_line, stroke_p, 2.5, true)
+			draw_polyline(poly_line, stroke_p, 3.0, true)
 			if ok_p:
 				var ghost_road_set: Dictionary = {}
 				for rc_v in _preview_plan.get("auto_road_cells", []):
@@ -918,6 +961,7 @@ var _armed_sub_id: String = ""
 var _armed_facing: String = "SW"
 var _last_hover_cell: Vector2i = Vector2i(-999, -999)
 var _last_preview_plan: Dictionary = {}
+var _valid_placements_cache: Array = []
 var _last_build_catalog: Dictionary = {}
 var _last_wall_data: Dictionary = {}
 
@@ -953,6 +997,16 @@ var _site_status_lbl: Label = null
 var _site_mat_rows: Array = []
 var _site_btn_supply_wh: Button = null
 var _site_btn_supply_fl: Button = null
+var _site_supply_hint_lbl: Label = null
+var _site_btn_procure: Button = null
+var _site_procure_panel: PanelContainer = null
+var _site_procure_plan_lbl: Label = null
+var _site_procure_fleet_opt: OptionButton = null
+var _site_procure_confirm_btn: Button = null
+var _site_procure_close_btn: Button = null
+var _site_procure_open: bool = false
+var _site_procure_needed_units: Dictionary = {}
+var _site_procure_plan_cache: Dictionary = {}
 var _site_feedback_lbl: Label = null
 
 var _acq_card_panel: PanelContainer = null
@@ -1382,13 +1436,13 @@ func _apply_camera_transform() -> void:
 func _layout_floating_panels(vw: float, vh: float) -> void:
 	if _build_toolbar_panel != null:
 		var tb_w: float = maxf(640.0, vw - 40.0)
-		var tb_h: float = 160.0
+		var tb_h: float = 224.0
 		_build_toolbar_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		_build_toolbar_panel.position = Vector2(20.0, maxf(80.0, vh - tb_h - 16.0))
 		_build_toolbar_panel.size = Vector2(tb_w, tb_h)
 		_build_toolbar_panel.remove_meta(UIMotion.META_BASE_POS)
 	if _site_card_panel != null:
-		var sc_w: float = 342.0
+		var sc_w: float = 368.0
 		_site_card_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		_site_card_panel.position = Vector2(maxf(20.0, vw - sc_w - 20.0), 68.0)
 		_site_card_panel.custom_minimum_size = Vector2(sc_w, 0.0)
@@ -1478,6 +1532,7 @@ func refresh() -> void:
 	_refresh_quay_fleets()
 	if _build_mode:
 		_refresh_build_toolbar()
+		_refresh_valid_placements_overlay()
 	if not _active_site_id.is_empty() and _site_card_panel != null and _site_card_panel.visible:
 		_refresh_site_card()
 	if not _active_acq_target_id.is_empty() and _acq_card_panel != null and _acq_card_panel.visible:
@@ -1917,9 +1972,9 @@ func _build_g17b_toolbar() -> void:
 	_build_toolbar_panel = PanelContainer.new()
 	_build_toolbar_panel.name = "CityBuildToolbar"
 	_build_toolbar_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	_build_toolbar_panel.position = Vector2(20.0, 840.0)
-	_build_toolbar_panel.size = Vector2(1520.0, 160.0)
-	_build_toolbar_panel.custom_minimum_size = Vector2(0.0, 152.0)
+	_build_toolbar_panel.position = Vector2(20.0, 776.0)
+	_build_toolbar_panel.size = Vector2(1520.0, 224.0)
+	_build_toolbar_panel.custom_minimum_size = Vector2(0.0, 216.0)
 	_build_toolbar_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_toolbar_panel.hide()
 	_tb.style_framed_parchment_box(_build_toolbar_panel, 14, 10)
@@ -2174,7 +2229,25 @@ func _make_single_build_card(parent: Control, btn_name: String, asset_key: Strin
 	sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tb.apply_numeric_font(sl)
 	vb.add_child(sl)
-	return {"btn": btn, "title": tl, "sub": sl, "icon": ico, "tier_badge": tier_badge}
+
+	var pl := Label.new()
+	pl.visible = false
+	pl.add_theme_font_size_override("font_size", 12)
+	pl.add_theme_color_override("font_color", Color("#2C6E49"))
+	pl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tb.apply_numeric_font(pl)
+	vb.add_child(pl)
+
+	var ll := Label.new()
+	ll.visible = false
+	ll.add_theme_font_size_override("font_size", 12)
+	ll.add_theme_color_override("font_color", Color("#5C4938"))
+	ll.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tb.apply_numeric_font(ll)
+	vb.add_child(ll)
+	return {"btn": btn, "title": tl, "sub": sl, "profit": pl, "labor": ll, "icon": ico, "tier_badge": tier_badge}
 
 
 func _build_wall_card_slot(project_type: String, default_title: String) -> void:
@@ -2219,14 +2292,15 @@ func _build_wall_card_slot(project_type: String, default_title: String) -> void:
 
 	var btn_vb := VBoxContainer.new()
 	btn_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_vb.custom_minimum_size = Vector2(204.0, 0.0)
 	btn_vb.add_theme_constant_override("separation", 4)
 	hb.add_child(btn_vb)
 
 	var btn_start := Button.new()
 	btn_start.name = "BtnStartWall_%s" % project_type
 	btn_start.text = "捐資立項"
-	btn_start.custom_minimum_size = Vector2(96.0, 28.0)
-	btn_start.add_theme_font_size_override("font_size", 12)
+	btn_start.custom_minimum_size = Vector2(108.0, 32.0)
+	btn_start.add_theme_font_size_override("font_size", 14)
 	_tb.style_compact_primary_button(btn_start, [8, 3])
 	UIMotion.attach_button_feedback(btn_start)
 	var cap_pt: String = project_type
@@ -2234,14 +2308,14 @@ func _build_wall_card_slot(project_type: String, default_title: String) -> void:
 	btn_vb.add_child(btn_start)
 
 	var sup_hb := HBoxContainer.new()
-	sup_hb.add_theme_constant_override("separation", 4)
+	sup_hb.add_theme_constant_override("separation", 6)
 	btn_vb.add_child(sup_hb)
 
 	var btn_wh := Button.new()
 	btn_wh.name = "BtnWallSupplyWh_%s" % project_type
 	btn_wh.text = "商棧直供"
-	btn_wh.custom_minimum_size = Vector2(74.0, 26.0)
-	btn_wh.add_theme_font_size_override("font_size", 12)
+	btn_wh.custom_minimum_size = Vector2(96.0, 32.0)
+	btn_wh.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(btn_wh, [6, 2], "full")
 	UIMotion.attach_button_feedback(btn_wh)
 	btn_wh.pressed.connect(func() -> void: _on_wall_supply_pressed(cap_pt, "warehouse"))
@@ -2250,16 +2324,26 @@ func _build_wall_card_slot(project_type: String, default_title: String) -> void:
 	var btn_fl := Button.new()
 	btn_fl.name = "BtnWallSupplyFl_%s" % project_type
 	btn_fl.text = "船隊直供"
-	btn_fl.custom_minimum_size = Vector2(74.0, 26.0)
-	btn_fl.add_theme_font_size_override("font_size", 12)
+	btn_fl.custom_minimum_size = Vector2(96.0, 32.0)
+	btn_fl.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(btn_fl, [6, 2], "full")
 	UIMotion.attach_button_feedback(btn_fl)
 	btn_fl.pressed.connect(func() -> void: _on_wall_supply_pressed(cap_pt, "fleet"))
 	sup_hb.add_child(btn_fl)
 
+	var supply_hint_lbl := Label.new()
+	supply_hint_lbl.name = "WallSupplyDisabledHint_%s" % project_type
+	supply_hint_lbl.visible = false
+	supply_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	supply_hint_lbl.custom_minimum_size = Vector2(198.0, 0.0)
+	supply_hint_lbl.add_theme_font_size_override("font_size", 12)
+	supply_hint_lbl.add_theme_color_override("font_color", Color("#5C4938"))
+	btn_vb.add_child(supply_hint_lbl)
+
 	_wall_card_nodes[project_type] = {
 		"title": tl, "sub": sub,
 		"btn_start": btn_start, "btn_wh": btn_wh, "btn_fl": btn_fl,
+		"supply_hint_lbl": supply_hint_lbl,
 	}
 
 
@@ -2267,8 +2351,8 @@ func _build_g17b_site_card() -> void:
 	_site_card_panel = PanelContainer.new()
 	_site_card_panel.name = "CityConstructionSiteCard"
 	_site_card_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	_site_card_panel.position = Vector2(1198.0, 68.0)
-	_site_card_panel.size = Vector2(342.0, 244.0)
+	_site_card_panel.position = Vector2(1172.0, 68.0)
+	_site_card_panel.size = Vector2(368.0, 260.0)
 	_site_card_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_site_card_panel.hide()
 	_tb.style_framed_parchment_box(_site_card_panel, 14, 10)
@@ -2307,8 +2391,8 @@ func _build_g17b_site_card() -> void:
 	btn_x.name = "BtnCloseSiteCard"
 	btn_x.text = "關"
 	btn_x.tooltip_text = "關閉工地詳情"
-	btn_x.custom_minimum_size = Vector2(32.0, 28.0)
-	btn_x.add_theme_font_size_override("font_size", 12)
+	btn_x.custom_minimum_size = Vector2(36.0, 32.0)
+	btn_x.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(btn_x, [6, 2], "full")
 	btn_x.pressed.connect(close_site_card)
 	UIMotion.attach_button_feedback(btn_x)
@@ -2357,8 +2441,8 @@ func _build_g17b_site_card() -> void:
 	_site_btn_supply_wh.name = "BtnSiteSupplyWarehouse"
 	_site_btn_supply_wh.text = "從本號商棧直供"
 	_site_btn_supply_wh.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_site_btn_supply_wh.custom_minimum_size = Vector2(0.0, 32.0)
-	_site_btn_supply_wh.add_theme_font_size_override("font_size", 12)
+	_site_btn_supply_wh.custom_minimum_size = Vector2(0.0, 34.0)
+	_site_btn_supply_wh.add_theme_font_size_override("font_size", 14)
 	_tb.style_compact_primary_button(_site_btn_supply_wh, [8, 4])
 	_site_btn_supply_wh.pressed.connect(func() -> void: _on_site_supply_pressed("warehouse"))
 	UIMotion.attach_button_feedback(_site_btn_supply_wh)
@@ -2368,12 +2452,94 @@ func _build_g17b_site_card() -> void:
 	_site_btn_supply_fl.name = "BtnSiteSupplyFleet"
 	_site_btn_supply_fl.text = "從停港船隊直供"
 	_site_btn_supply_fl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_site_btn_supply_fl.custom_minimum_size = Vector2(0.0, 32.0)
-	_site_btn_supply_fl.add_theme_font_size_override("font_size", 12)
+	_site_btn_supply_fl.custom_minimum_size = Vector2(0.0, 34.0)
+	_site_btn_supply_fl.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(_site_btn_supply_fl, [8, 4], "full")
 	_site_btn_supply_fl.pressed.connect(func() -> void: _on_site_supply_pressed("fleet"))
 	UIMotion.attach_button_feedback(_site_btn_supply_fl)
 	btn_hb.add_child(_site_btn_supply_fl)
+
+	_site_supply_hint_lbl = Label.new()
+	_site_supply_hint_lbl.name = "SiteSupplyDisabledHint"
+	_site_supply_hint_lbl.visible = false
+	_site_supply_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_site_supply_hint_lbl.add_theme_font_size_override("font_size", 12)
+	_site_supply_hint_lbl.add_theme_color_override("font_color", Color("#5C4938"))
+	vb.add_child(_site_supply_hint_lbl)
+
+	_site_btn_procure = Button.new()
+	_site_btn_procure.name = "BtnSiteProcureMaterials"
+	_site_btn_procure.text = "指派船隊採購缺料"
+	_site_btn_procure.visible = false
+	_site_btn_procure.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_site_btn_procure.custom_minimum_size = Vector2(0.0, 34.0)
+	_site_btn_procure.add_theme_font_size_override("font_size", 14)
+	_site_btn_procure.tooltip_text = "查看系統擬定的缺料採購航程，並指派一艘我方船隊前往採辦運回本港"
+	_tb.style_secondary_button(_site_btn_procure, [10, 4], "full")
+	_site_btn_procure.pressed.connect(func() -> void: _toggle_site_procure_panel())
+	UIMotion.attach_button_feedback(_site_btn_procure)
+	vb.add_child(_site_btn_procure)
+
+	_site_procure_panel = PanelContainer.new()
+	_site_procure_panel.name = "SiteProcurePanel"
+	_site_procure_panel.visible = false
+	_site_procure_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_site_procure_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, Color(0.94, 0.90, 0.82, 1.0)))
+	vb.add_child(_site_procure_panel)
+
+	var p_vb := VBoxContainer.new()
+	p_vb.add_theme_constant_override("separation", 6)
+	_site_procure_panel.add_child(p_vb)
+
+	_site_procure_plan_lbl = Label.new()
+	_site_procure_plan_lbl.name = "SiteProcurePlanLabel"
+	_site_procure_plan_lbl.text = "採購計畫：查詢中……"
+	_site_procure_plan_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_site_procure_plan_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_site_procure_plan_lbl.add_theme_font_size_override("font_size", 12)
+	_site_procure_plan_lbl.add_theme_color_override("font_color", Color("#2B2623"))
+	_tb.apply_numeric_font(_site_procure_plan_lbl)
+	p_vb.add_child(_site_procure_plan_lbl)
+
+	_site_procure_fleet_opt = OptionButton.new()
+	_site_procure_fleet_opt.name = "OptSiteProcureFleet"
+	_site_procure_fleet_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_site_procure_fleet_opt.custom_minimum_size = Vector2(0.0, 34.0)
+	_site_procure_fleet_opt.add_theme_font_size_override("font_size", 14)
+	_tb.apply_numeric_font(_site_procure_fleet_opt)
+	p_vb.add_child(_site_procure_fleet_opt)
+
+	var p_btn_hb := HBoxContainer.new()
+	p_btn_hb.add_theme_constant_override("separation", 8)
+	p_vb.add_child(p_btn_hb)
+
+	_site_procure_close_btn = Button.new()
+	_site_procure_close_btn.name = "BtnSiteProcureClose"
+	_site_procure_close_btn.text = "收起"
+	_site_procure_close_btn.custom_minimum_size = Vector2(72.0, 34.0)
+	_site_procure_close_btn.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_site_procure_close_btn, [10, 4], "full")
+	_site_procure_close_btn.pressed.connect(func() -> void: _set_site_procure_panel_open(false))
+	UIMotion.attach_button_feedback(_site_procure_close_btn)
+	p_btn_hb.add_child(_site_procure_close_btn)
+
+	_site_procure_confirm_btn = Button.new()
+	_site_procure_confirm_btn.name = "BtnSiteProcureConfirm"
+	_site_procure_confirm_btn.text = "確認派出備料"
+	_site_procure_confirm_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_site_procure_confirm_btn.custom_minimum_size = Vector2(0.0, 34.0)
+	_site_procure_confirm_btn.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_primary_button(_site_procure_confirm_btn, [10, 4])
+	_site_procure_confirm_btn.pressed.connect(func() -> void: _confirm_site_procure_dispatch())
+	UIMotion.attach_button_feedback(_site_procure_confirm_btn)
+	p_btn_hb.add_child(_site_procure_confirm_btn)
+
+	_site_procure_fleet_opt.item_selected.connect(func(sel_i: int) -> void:
+		var ok_sel: bool = sel_i >= 0 and (not _site_procure_fleet_opt.disabled) and (not _site_procure_fleet_opt.is_item_disabled(sel_i))
+		var cached_ok: bool = bool(_site_procure_plan_cache.get("ok", false))
+		_site_procure_confirm_btn.disabled = (not cached_ok) or (not ok_sel)
+		UIMotion.sync_button_state(_site_procure_confirm_btn)
+	)
 
 	_site_feedback_lbl = Label.new()
 	_site_feedback_lbl.text = ""
@@ -2451,7 +2617,7 @@ func _refresh_build_toolbar() -> void:
 					String(wd.get("cash_cost_text", "—"))
 				)
 				var b_ws: Button = pair["btn"] as Button
-				b_ws.custom_minimum_size = Vector2(252.0, 82.0)
+				b_ws.custom_minimum_size = Vector2(316.0, 114.0)
 				var cap_gid: String = gid
 				b_ws.pressed.connect(func() -> void: select_build_item("workshop", cap_gid))
 				_build_ws_cards[gid] = pair
@@ -2463,6 +2629,31 @@ func _refresh_build_toolbar() -> void:
 			b3.show()
 			var ind_tag: String = "輕工" if bool(wd3.get("is_light_industry", false)) else "重工"
 			(rec["sub"] as Label).text = "%s · %s" % [ind_tag, String(wd3.get("cash_cost_text", "—"))]
+			var prof_lbl: Label = rec.get("profit", null) as Label
+			var lab_lbl: Label = rec.get("labor", null) as Label
+			if _session.has_method("estimate_workshop_build_profitability"):
+				var est: Dictionary = _session.estimate_workshop_build_profitability(_city_id, gid3)
+				if bool(est.get("ok", false)):
+					if prof_lbl != null:
+						var sum_txt: String = String(est.get("summary_text", ""))
+						prof_lbl.text = sum_txt
+						prof_lbl.add_theme_color_override("font_color", Color("#2C6E49") if bool(est.get("is_profitable", false)) else Color("#A03328"))
+						prof_lbl.visible = not sum_txt.is_empty()
+					if lab_lbl != null:
+						var lab_txt: String = String(est.get("labor_text", ""))
+						lab_lbl.text = lab_txt
+						lab_lbl.add_theme_color_override("font_color", Color("#5C4938") if bool(est.get("has_enough_workers", true)) else Color("#A03328"))
+						lab_lbl.visible = not lab_txt.is_empty()
+				else:
+					if prof_lbl != null:
+						prof_lbl.visible = false
+					if lab_lbl != null:
+						lab_lbl.visible = false
+			else:
+				if prof_lbl != null:
+					prof_lbl.visible = false
+				if lab_lbl != null:
+					lab_lbl.visible = false
 			var ws_tier_badge: Label = rec.get("tier_badge", null) as Label
 			if ws_tier_badge != null:
 				ws_tier_badge.text = tier_zh_lbl
@@ -2502,13 +2693,20 @@ func _refresh_build_toolbar() -> void:
 		b_st.tooltip_text = String(pr.get("start_disabled_reason", "")) if b_st.disabled else String(pr.get("benefit_summary", "發起捐資立項"))
 		UIMotion.sync_button_state(b_st)
 		var b_wh: Button = wn["btn_wh"] as Button
+		var wh_dis_r: String = String(pr.get("warehouse_disabled_reason", ""))
 		b_wh.disabled = not bool(pr.get("can_supply_warehouse", false))
-		b_wh.tooltip_text = String(pr.get("warehouse_disabled_reason", "")) if b_wh.disabled else "自本號商棧免稅直供缺料"
+		b_wh.tooltip_text = wh_dis_r if b_wh.disabled else "自本號商棧免稅直供缺料"
 		UIMotion.sync_button_state(b_wh)
 		var b_fl: Button = wn["btn_fl"] as Button
+		var fl_dis_r: String = String(pr.get("fleet_disabled_reason", ""))
 		b_fl.disabled = not bool(pr.get("can_supply_fleet", false))
-		b_fl.tooltip_text = String(pr.get("fleet_disabled_reason", "")) if b_fl.disabled else "自停港船隊免稅直供缺料"
+		b_fl.tooltip_text = fl_dis_r if b_fl.disabled else "自停港船隊免稅直供缺料"
 		UIMotion.sync_button_state(b_fl)
+		var w_hint_lbl: Label = wn.get("supply_hint_lbl", null) as Label
+		if w_hint_lbl != null:
+			var w_hint_txt: String = _compose_supply_disabled_hint(not b_wh.disabled, wh_dis_r, not b_fl.disabled, fl_dis_r)
+			w_hint_lbl.text = w_hint_txt
+			w_hint_lbl.visible = not w_hint_txt.is_empty()
 
 
 func _on_warehouse_card_pressed() -> void:
@@ -2560,6 +2758,67 @@ func _on_wall_supply_pressed(project_type: String, source: String) -> void:
 		world_state_mutated.emit(String(res.get("message", res.get("error", "直供失敗"))))
 
 
+static func _compose_supply_disabled_hint(can_wh: bool, wh_reason: String, can_fl: bool, fl_reason: String) -> String:
+	if can_wh and can_fl:
+		return ""
+	var rw: String = wh_reason.strip_edges()
+	var rf: String = fl_reason.strip_edges()
+	if (not can_wh) and (not can_fl):
+		if rw.is_empty():
+			rw = "本港商棧無缺口建材"
+		if rf.is_empty():
+			rf = "目前無停港船隊可卸料"
+		if rw == rf:
+			return "提示：%s" % rw
+		return "提示：商棧：%s・船隊：%s" % [rw, rf]
+	if not can_wh:
+		return "提示：商棧直供不可用（%s）" % (rw if not rw.is_empty() else "本港商棧無缺口建材")
+	return "提示：船隊直供不可用（%s）" % (rf if not rf.is_empty() else "目前無停港船隊可卸料")
+
+
+static func _format_procurement_plan_text(opts: Dictionary) -> String:
+	var target_name: String = String(opts.get("target_city_name_zh", ""))
+	var source_plan: Array = opts.get("source_plan", []) as Array
+	if source_plan.is_empty():
+		var need_sum: String = String(opts.get("needed_summary_text", ""))
+		if not need_sum.is_empty():
+			return "採購計畫：尚缺 %s（暫無合適特產採購港）" % need_sum
+		return "採購計畫：目前無可用採購路線"
+	var port_order: Array = []
+	var port_items: Dictionary = {}
+	for sp_v in source_plan:
+		var sp: Dictionary = sp_v
+		var cname: String = String(sp.get("city_name_zh", sp.get("city_id", "")))
+		var gname: String = String(sp.get("good_name_zh", sp.get("good_id", "")))
+		var qty: int = int(sp.get("qty_units", 0))
+		if cname.is_empty() or gname.is_empty() or qty <= 0:
+			continue
+		if not port_items.has(cname):
+			port_order.append(cname)
+			port_items[cname] = PackedStringArray()
+		(port_items[cname] as PackedStringArray).append("%s %d" % [gname, qty])
+	if port_order.is_empty():
+		return "採購計畫：目前無可用採購路線"
+	var segments: PackedStringArray = PackedStringArray()
+	for pn_v in port_order:
+		var pn: String = String(pn_v)
+		segments.append("%s（%s）" % [pn, "、".join(port_items[pn] as PackedStringArray)])
+	var arrow_tail: String = (" → %s" % target_name) if not target_name.is_empty() else ""
+	return "採購計畫：%s%s" % [" → ".join(segments), arrow_tail]
+
+
+func _calc_site_needed_units(mats: Array) -> Dictionary:
+	var out: Dictionary = {}
+	var qs: int = maxi(1, _session.qty_scale()) if _session != null else 1
+	for m_v in mats:
+		var m: Dictionary = m_v
+		var gid: String = String(m.get("good_id", ""))
+		var sq: int = int(m.get("shortfall_raw", maxi(0, int(m.get("required_raw", 0)) - int(m.get("delivered_raw", 0)))))
+		if not gid.is_empty() and sq > 0:
+			out[gid] = int((sq + qs - 1) / qs)
+	return out
+
+
 func _refresh_site_card() -> void:
 	if _session == null or _city_id.is_empty() or _active_site_id.is_empty():
 		close_site_card()
@@ -2570,6 +2829,7 @@ func _refresh_site_card() -> void:
 		return
 	_site_title_lbl.text = String(info.get("title_zh", "營建工地"))
 	_site_owner_lbl.text = String(info.get("owner_label_zh", "地方坊肆"))
+	var st_code: String = String(info.get("status", ""))
 	var st_lbl: String = String(info.get("status_label_zh", "籌料備建中"))
 	var rem_d: int = int(info.get("remaining_days", 0))
 	var tot_d: int = int(info.get("total_days", 1))
@@ -2589,12 +2849,141 @@ func _refresh_site_card() -> void:
 			row_c.hide()
 	var can_wh: bool = bool(info.get("can_supply_warehouse", false))
 	var can_fl: bool = bool(info.get("can_supply_fleet", false))
+	var wh_dis_r: String = String(info.get("warehouse_disabled_reason", ""))
+	var fl_dis_r: String = String(info.get("fleet_disabled_reason", ""))
 	_site_btn_supply_wh.disabled = not can_wh
-	_site_btn_supply_wh.tooltip_text = String(info.get("warehouse_disabled_reason", "")) if not can_wh else "自本號商棧免稅直供缺料"
+	_site_btn_supply_wh.tooltip_text = wh_dis_r if not can_wh else "自本號商棧免稅直供缺料"
 	UIMotion.sync_button_state(_site_btn_supply_wh)
 	_site_btn_supply_fl.disabled = not can_fl
-	_site_btn_supply_fl.tooltip_text = String(info.get("fleet_disabled_reason", "")) if not can_fl else ("自 %s 免稅直供缺料" % String(info.get("supply_fleet_name_zh", "停港船隊")))
+	_site_btn_supply_fl.tooltip_text = fl_dis_r if not can_fl else ("自 %s 免稅直供缺料" % String(info.get("supply_fleet_name_zh", "停港船隊")))
 	UIMotion.sync_button_state(_site_btn_supply_fl)
+	if _site_supply_hint_lbl != null:
+		var hint_txt: String = _compose_supply_disabled_hint(can_wh, wh_dis_r, can_fl, fl_dis_r)
+		_site_supply_hint_lbl.text = hint_txt
+		_site_supply_hint_lbl.visible = not hint_txt.is_empty()
+	var needed_units: Dictionary = _calc_site_needed_units(mats) if st_code == "GATHERING_MATERIALS" else {}
+	var can_procure: bool = (st_code == "GATHERING_MATERIALS") and bool(info.get("is_player_owned", false)) and (not bool(info.get("fog_masked", false))) and (not needed_units.is_empty())
+	_site_procure_needed_units = needed_units if can_procure else {}
+	if not can_procure:
+		_site_procure_open = false
+	if _site_btn_procure != null:
+		_site_btn_procure.visible = can_procure
+		_site_btn_procure.text = "收起備料指派" if _site_procure_open else "指派船隊採購缺料"
+		UIMotion.sync_button_state(_site_btn_procure)
+	if _site_procure_panel != null:
+		_site_procure_panel.visible = can_procure and _site_procure_open
+		if _site_procure_panel.visible:
+			_refresh_site_procure_panel()
+	if _site_card_panel != null:
+		_site_card_panel.reset_size()
+
+
+func _toggle_site_procure_panel() -> void:
+	_set_site_procure_panel_open(not _site_procure_open)
+
+
+func _set_site_procure_panel_open(open_state: bool) -> void:
+	_site_procure_open = open_state
+	if _site_btn_procure != null:
+		_site_btn_procure.text = "收起備料指派" if open_state else "指派船隊採購缺料"
+	if _site_procure_panel != null:
+		_site_procure_panel.visible = open_state
+		if open_state:
+			_refresh_site_procure_panel()
+	if _site_card_panel != null:
+		_site_card_panel.reset_size()
+
+
+func _refresh_site_procure_panel() -> void:
+	if _site_procure_plan_lbl == null or _site_procure_fleet_opt == null or _site_procure_confirm_btn == null:
+		return
+	if _session == null or not _session.is_ready() or _city_id.is_empty():
+		_site_procure_plan_lbl.text = "採購計畫：港口未就緒"
+		_site_procure_confirm_btn.disabled = true
+		UIMotion.sync_button_state(_site_procure_confirm_btn)
+		return
+	if not _session.has_method("list_procurement_dispatch_options"):
+		_site_procure_plan_lbl.text = "採購計畫：目前版本尚未啟用船隊備料派班"
+		ThemeBuilder.sync_option_button_items(_site_procure_fleet_opt, [], "", "暫無可用船隊")
+		_site_procure_confirm_btn.disabled = true
+		UIMotion.sync_button_state(_site_procure_confirm_btn)
+		return
+	if _site_procure_needed_units.is_empty():
+		_site_procure_plan_lbl.text = "採購計畫：本工地已無缺料"
+		ThemeBuilder.sync_option_button_items(_site_procure_fleet_opt, [], "", "無須派船")
+		_site_procure_confirm_btn.disabled = true
+		UIMotion.sync_button_state(_site_procure_confirm_btn)
+		return
+	var opts: Dictionary = _session.list_procurement_dispatch_options(_city_id, _site_procure_needed_units)
+	_site_procure_plan_cache = opts
+	_site_procure_plan_lbl.text = _format_procurement_plan_text(opts)
+	var fleets: Array = opts.get("fleets", []) as Array
+	var fl_entries: Array = []
+	var has_assignable: bool = false
+	for fl_v in fleets:
+		var fl: Dictionary = fl_v
+		var fid: String = String(fl.get("fleet_id", ""))
+		var dname: String = String(fl.get("display_name", fid))
+		var loc_txt: String = String(fl.get("location_text", "未知水域"))
+		var has_rt: bool = bool(fl.get("has_active_route", false))
+		var rt_name: String = String(fl.get("current_route_name", ""))
+		var rt_lbl: String = rt_name if (has_rt and not rt_name.is_empty()) else "閒置"
+		var can_a: bool = bool(fl.get("can_assign", false))
+		var reason: String = String(fl.get("reason", ""))
+		var entry_lbl: String = "%s（%s・%s）" % [dname, loc_txt, rt_lbl]
+		if not can_a and not reason.is_empty():
+			entry_lbl += "・%s" % reason
+		if can_a:
+			has_assignable = true
+		fl_entries.append({
+			"meta": fid,
+			"label": entry_lbl,
+			"disabled": not can_a,
+		})
+	var prev_fid: String = ""
+	if _site_procure_fleet_opt.selected >= 0 and not _site_procure_fleet_opt.disabled:
+		prev_fid = String(_site_procure_fleet_opt.get_item_metadata(_site_procure_fleet_opt.selected))
+	ThemeBuilder.sync_option_button_items(_site_procure_fleet_opt, fl_entries, prev_fid, "暫無可用船隊")
+	if not _site_procure_fleet_opt.disabled and _site_procure_fleet_opt.item_count > 0:
+		if _site_procure_fleet_opt.selected < 0 or _site_procure_fleet_opt.is_item_disabled(_site_procure_fleet_opt.selected):
+			for fi in range(_site_procure_fleet_opt.item_count):
+				if not _site_procure_fleet_opt.is_item_disabled(fi):
+					_site_procure_fleet_opt.select(fi)
+					break
+	var ok_opts: bool = bool(opts.get("ok", false))
+	var sel_valid: bool = _site_procure_fleet_opt.selected >= 0 and (not _site_procure_fleet_opt.disabled) and (not _site_procure_fleet_opt.is_item_disabled(_site_procure_fleet_opt.selected))
+	_site_procure_confirm_btn.disabled = (not ok_opts) or (not has_assignable) or (not sel_valid)
+	UIMotion.sync_button_state(_site_procure_confirm_btn)
+
+
+func _confirm_site_procure_dispatch() -> Dictionary:
+	if _session == null or not _session.is_ready() or _city_id.is_empty() or _active_site_id.is_empty():
+		return {"ok": false, "error": "港口未就緒"}
+	if not _session.has_method("assign_fleet_procurement_route"):
+		return {"ok": false, "error": "目前尚未啟用船隊備料派班"}
+	var fid: String = ""
+	if _site_procure_fleet_opt != null and _site_procure_fleet_opt.selected >= 0 and not _site_procure_fleet_opt.disabled:
+		fid = String(_site_procure_fleet_opt.get_item_metadata(_site_procure_fleet_opt.selected))
+	if fid.is_empty():
+		_site_feedback_lbl.add_theme_color_override("font_color", Color("#8E261E"))
+		_site_feedback_lbl.text = "請先選擇一艘可用船隊"
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		return {"ok": false, "error": "未選擇船隊"}
+	var res: Dictionary = _session.assign_fleet_procurement_route(fid, _city_id, _site_procure_needed_units, "營建備料")
+	var msg: String = String(res.get("message", res.get("error", "")))
+	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
+		_site_procure_open = false
+		_site_feedback_lbl.add_theme_color_override("font_color", Color("#26593C"))
+		_site_feedback_lbl.text = msg if not msg.is_empty() else "已派出船隊採購缺料"
+		refresh()
+		world_state_mutated.emit(_site_feedback_lbl.text)
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		_site_feedback_lbl.add_theme_color_override("font_color", Color("#8E261E"))
+		_site_feedback_lbl.text = msg if not msg.is_empty() else "指派備料失敗"
+		world_state_mutated.emit(_site_feedback_lbl.text)
+	return res
 
 
 func _on_site_supply_pressed(source: String) -> void:
@@ -2643,7 +3032,7 @@ func _position_ghost_tooltip(cursor_local: Vector2) -> void:
 	var card_sz: Vector2 = _ghost_tooltip_card.get_combined_minimum_size()
 	var vw: float = size.x if size.x > 100.0 else 1560.0
 	var vh: float = size.y if size.y > 100.0 else 1016.0
-	var max_y: float = vh - (190.0 if _build_mode else 16.0) - card_sz.y
+	var max_y: float = vh - (256.0 if _build_mode else 16.0) - card_sz.y
 	var px: float = clampf(cursor_local.x + 18.0, 16.0, maxf(16.0, vw - card_sz.x - 16.0))
 	var py: float = clampf(cursor_local.y + 18.0, 16.0, maxf(16.0, max_y))
 	_ghost_tooltip_card.position = Vector2(px, py)
@@ -2651,6 +3040,18 @@ func _position_ghost_tooltip(cursor_local: Vector2) -> void:
 
 
 # ================================================================ G17B 公開 API
+
+func _refresh_valid_placements_overlay() -> void:
+	if _world_canvas == null:
+		return
+	if (not _build_mode) or _armed_kind.is_empty() or _session == null or _city_id.is_empty() or (not _session.has_method("list_valid_build_placements")):
+		_valid_placements_cache = []
+		_world_canvas.set_valid_placements([])
+		return
+	var valid_list: Array = _session.list_valid_build_placements(_city_id, _armed_kind, _armed_sub_id, _armed_facing.to_lower())
+	_valid_placements_cache = valid_list
+	_world_canvas.set_valid_placements(valid_list)
+
 
 func set_build_mode(enabled: bool) -> void:
 	_build_mode = enabled
@@ -2669,6 +3070,7 @@ func set_build_mode(enabled: bool) -> void:
 		_hover_card.hide()
 		_sync_rotate_button_label()
 		_refresh_build_toolbar()
+		_refresh_valid_placements_overlay()
 		_layout_floating_panels(size.x if size.x > 100.0 else 1560.0, size.y if size.y > 100.0 else 1016.0)
 		if _build_toolbar_panel != null:
 			UIMotion.open_drawer(_build_toolbar_panel, false)
@@ -2691,8 +3093,10 @@ func get_build_facing() -> String:
 func set_build_facing(facing: String) -> void:
 	_armed_facing = "SE" if facing.strip_edges().to_upper() == "SE" else "SW"
 	_sync_rotate_button_label()
-	if _build_mode and not _armed_kind.is_empty() and _last_hover_cell.x >= 0 and _last_hover_cell.y >= 0:
-		preview_grid_cell(_last_hover_cell.x, _last_hover_cell.y)
+	if _build_mode and not _armed_kind.is_empty():
+		_refresh_valid_placements_overlay()
+		if _last_hover_cell.x >= 0 and _last_hover_cell.y >= 0:
+			preview_grid_cell(_last_hover_cell.x, _last_hover_cell.y)
 
 
 func rotate_build_facing() -> String:
@@ -2727,6 +3131,7 @@ func select_build_item(kind: String, sub_id: String = "") -> void:
 	_last_hover_cell = Vector2i(-999, -999)
 	if _build_mode:
 		_refresh_build_toolbar()
+		_refresh_valid_placements_overlay()
 
 
 func clear_build_selection() -> void:
@@ -2734,6 +3139,9 @@ func clear_build_selection() -> void:
 	_armed_sub_id = ""
 	_last_hover_cell = Vector2i(-999, -999)
 	_last_preview_plan = {}
+	_valid_placements_cache = []
+	if _world_canvas != null:
+		_world_canvas.set_valid_placements([])
 	clear_preview_placement()
 	if _ghost_tooltip_card != null:
 		_ghost_tooltip_card.hide()
@@ -2807,6 +3215,9 @@ func open_site_card(site_id: String) -> Dictionary:
 		return info
 	close_acquisition_card()
 	_active_site_id = site_id
+	_site_procure_open = false
+	if _site_procure_panel != null:
+		_site_procure_panel.visible = false
 	if _site_feedback_lbl != null:
 		_site_feedback_lbl.text = ""
 	_refresh_site_card()
@@ -2818,6 +3229,9 @@ func open_site_card(site_id: String) -> Dictionary:
 
 func close_site_card() -> void:
 	_active_site_id = ""
+	_site_procure_open = false
+	if _site_procure_panel != null:
+		_site_procure_panel.visible = false
 	if _site_card_panel != null:
 		_site_card_panel.remove_meta(UIMotion.META_BASE_POS)
 		UIMotion.close_drawer(_site_card_panel, true)
@@ -3322,4 +3736,6 @@ func get_build_controls() -> Dictionary:
 		"site_card": _site_card_panel,
 		"site_supply_wh_btn": _site_btn_supply_wh,
 		"site_supply_fl_btn": _site_btn_supply_fl,
+		"site_supply_hint_lbl": _site_supply_hint_lbl,
+		"site_procure_btn": _site_btn_procure,
 	}

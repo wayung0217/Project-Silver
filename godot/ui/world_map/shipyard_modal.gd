@@ -106,6 +106,10 @@ var _catalog_cards: Dictionary = {}
 var _order_cards: Dictionary = {}
 var _cancel_order_buttons: Dictionary = {}
 var _order_supply_local_buttons: Dictionary = {}
+var _order_procure_buttons: Dictionary = {}
+var _order_procure_open_ids: Dictionary = {}
+var _order_procure_needed_map: Dictionary = {}
+var _order_procure_plan_cache: Dictionary = {}
 var _claim_new_buttons: Dictionary = {}
 var _claim_into_buttons: Dictionary = {}
 var _claim_target_opts: Dictionary = {}
@@ -1066,6 +1070,10 @@ func _render_page_build(ov: Dictionary) -> void:
 			_order_cards.clear()
 			_cancel_order_buttons.clear()
 			_order_supply_local_buttons.clear()
+			_order_procure_buttons.clear()
+			_order_procure_open_ids.clear()
+			_order_procure_needed_map.clear()
+			_order_procure_plan_cache.clear()
 			_claim_new_buttons.clear()
 			_claim_into_buttons.clear()
 			_claim_target_opts.clear()
@@ -1097,6 +1105,9 @@ func _render_page_build(ov: Dictionary) -> void:
 		_order_cards.clear()
 		_cancel_order_buttons.clear()
 		_order_supply_local_buttons.clear()
+		_order_procure_buttons.clear()
+		_order_procure_needed_map.clear()
+		_order_procure_plan_cache.clear()
 		_claim_new_buttons.clear()
 		_claim_into_buttons.clear()
 		_claim_target_opts.clear()
@@ -1264,18 +1275,108 @@ func _render_page_build(ov: Dictionary) -> void:
 			)
 			claim_hb.add_child(btn_into)
 
+			var gather_actions_hb := HBoxContainer.new()
+			gather_actions_hb.visible = false
+			gather_actions_hb.add_theme_constant_override("separation", 8)
+			vb.add_child(gather_actions_hb)
+
 			var btn_sup_loc := Button.new()
 			btn_sup_loc.name = "BtnSupplyOrderLocal_%s" % oid
 			btn_sup_loc.text = "從本港船艙／商棧交料"
 			btn_sup_loc.visible = false
-			btn_sup_loc.custom_minimum_size = Vector2(170.0, 34.0)
-			btn_sup_loc.add_theme_font_size_override("font_size", 13)
+			btn_sup_loc.custom_minimum_size = Vector2(186.0, 34.0)
+			btn_sup_loc.add_theme_font_size_override("font_size", 14)
 			btn_sup_loc.tooltip_text = "將停港船艙或本號商棧持有的缺料直接出售交入船塢收購單，加速開工"
 			_tb.style_primary_button(btn_sup_loc, [10, 4], "compact")
 			UIMotion.attach_button_feedback(btn_sup_loc)
 			var cap_oid_sup: String = oid
 			btn_sup_loc.pressed.connect(func() -> void: _supply_order_local(cap_oid_sup))
-			footer_hb.add_child(btn_sup_loc)
+			gather_actions_hb.add_child(btn_sup_loc)
+
+			var btn_procure := Button.new()
+			btn_procure.name = "BtnProcureOrder_%s" % oid
+			btn_procure.text = "指派船隊採購缺料"
+			btn_procure.visible = false
+			btn_procure.custom_minimum_size = Vector2(160.0, 34.0)
+			btn_procure.add_theme_font_size_override("font_size", 14)
+			btn_procure.tooltip_text = "查看系統擬定的缺料採購航程，並指派一艘我方船隊前往採辦運回本港"
+			_tb.style_secondary_button(btn_procure, [10, 4], "compact")
+			UIMotion.attach_button_feedback(btn_procure)
+			var cap_oid_proc: String = oid
+			btn_procure.pressed.connect(func() -> void: _toggle_order_procure_panel(cap_oid_proc))
+			gather_actions_hb.add_child(btn_procure)
+
+			var procure_panel := PanelContainer.new()
+			procure_panel.name = "OrderProcurePanel_%s" % oid
+			procure_panel.visible = false
+			procure_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			procure_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, Color(0.94, 0.90, 0.82, 1.0)))
+			vb.add_child(procure_panel)
+
+			var proc_vb := VBoxContainer.new()
+			proc_vb.add_theme_constant_override("separation", 6)
+			procure_panel.add_child(proc_vb)
+
+			var proc_plan_lbl := Label.new()
+			proc_plan_lbl.name = "OrderProcurePlanLabel_%s" % oid
+			proc_plan_lbl.text = "採購計畫：查詢中……"
+			proc_plan_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			proc_plan_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			proc_plan_lbl.add_theme_font_size_override("font_size", 12)
+			proc_plan_lbl.add_theme_color_override("font_color", INK_DARK)
+			_tb.apply_numeric_font(proc_plan_lbl)
+			proc_vb.add_child(proc_plan_lbl)
+
+			var proc_fleet_opt := OptionButton.new()
+			proc_fleet_opt.name = "OptProcureFleet_%s" % oid
+			proc_fleet_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			proc_fleet_opt.custom_minimum_size = Vector2(0.0, 34.0)
+			proc_fleet_opt.add_theme_font_size_override("font_size", 14)
+			_tb.apply_numeric_font(proc_fleet_opt)
+			proc_vb.add_child(proc_fleet_opt)
+
+			var proc_btn_hb := HBoxContainer.new()
+			proc_btn_hb.add_theme_constant_override("separation", 8)
+			proc_vb.add_child(proc_btn_hb)
+
+			var proc_sp := Control.new()
+			proc_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			proc_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			proc_btn_hb.add_child(proc_sp)
+
+			var proc_close_btn := Button.new()
+			proc_close_btn.name = "BtnProcureClose_%s" % oid
+			proc_close_btn.text = "收起"
+			proc_close_btn.custom_minimum_size = Vector2(72.0, 34.0)
+			proc_close_btn.add_theme_font_size_override("font_size", 14)
+			_tb.style_secondary_button(proc_close_btn, [10, 4], "compact")
+			UIMotion.attach_button_feedback(proc_close_btn)
+			proc_close_btn.pressed.connect(func() -> void: _set_order_procure_panel_open(cap_oid_proc, false))
+			proc_btn_hb.add_child(proc_close_btn)
+
+			var proc_confirm_btn := Button.new()
+			proc_confirm_btn.name = "BtnProcureConfirm_%s" % oid
+			proc_confirm_btn.text = "確認派出備料"
+			proc_confirm_btn.custom_minimum_size = Vector2(132.0, 34.0)
+			proc_confirm_btn.add_theme_font_size_override("font_size", 14)
+			_tb.style_primary_button(proc_confirm_btn, [10, 4], "compact")
+			UIMotion.attach_button_feedback(proc_confirm_btn)
+			proc_confirm_btn.pressed.connect(func() -> void: _confirm_order_procure_dispatch(cap_oid_proc))
+			proc_btn_hb.add_child(proc_confirm_btn)
+			proc_fleet_opt.item_selected.connect(func(sel_i: int) -> void:
+				var ok_sel: bool = sel_i >= 0 and (not proc_fleet_opt.disabled) and (not proc_fleet_opt.is_item_disabled(sel_i))
+				var cached_ok: bool = bool((_order_procure_plan_cache.get(cap_oid_proc, {}) as Dictionary).get("ok", false))
+				proc_confirm_btn.disabled = (not cached_ok) or (not ok_sel)
+				UIMotion.sync_button_state(proc_confirm_btn)
+			)
+
+			var proc_msg_lbl := Label.new()
+			proc_msg_lbl.name = "OrderProcureMsgLabel_%s" % oid
+			proc_msg_lbl.visible = false
+			proc_msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			proc_msg_lbl.add_theme_font_size_override("font_size", 12)
+			proc_msg_lbl.add_theme_color_override("font_color", INK_LOSS)
+			proc_vb.add_child(proc_msg_lbl)
 
 			var cxl_spacer := Control.new()
 			cxl_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1314,7 +1415,15 @@ func _render_page_build(ov: Dictionary) -> void:
 				"btn_new": btn_new,
 				"opt_t": opt_t,
 				"btn_into": btn_into,
+				"gather_actions_hb": gather_actions_hb,
 				"btn_sup_loc": btn_sup_loc,
+				"btn_procure": btn_procure,
+				"procure_panel": procure_panel,
+				"proc_plan_lbl": proc_plan_lbl,
+				"proc_fleet_opt": proc_fleet_opt,
+				"proc_confirm_btn": proc_confirm_btn,
+				"proc_close_btn": proc_close_btn,
+				"proc_msg_lbl": proc_msg_lbl,
 				"btn_cxl": btn_cxl,
 				"blk_cxl": blk_cxl,
 				"last_can_claim": can_claim,
@@ -1389,10 +1498,20 @@ func _render_page_build(ov: Dictionary) -> void:
 			(oc["b_bar"] as UIPhysicalBar).set_value(b_pct, "%d%%" % b_pct, "施工進度 %d%%" % b_pct)
 
 		var claim_hb2: HBoxContainer = oc["claim_hb"]
+		var gather_actions_hb2: HBoxContainer = oc["gather_actions_hb"]
 		var btn_sup_loc2: Button = oc["btn_sup_loc"]
+		var btn_procure2: Button = oc["btn_procure"]
+		var procure_panel2: PanelContainer = oc["procure_panel"]
 		var btn_cxl2: Button = oc["btn_cxl"]
 		var blk_cxl2: Label = oc["blk_cxl"]
 		claim_hb2.visible = can_claim2
+		var needed_units2: Dictionary = _calc_order_needed_units(o2) if is_gathering2 else {}
+		if is_gathering2 and not needed_units2.is_empty():
+			_order_procure_needed_map[oid2] = needed_units2
+		else:
+			_order_procure_needed_map.erase(oid2)
+			_order_procure_open_ids.erase(oid2)
+		var can_procure2: bool = (not can_claim2) and is_gathering2 and (not needed_units2.is_empty())
 		btn_sup_loc2.visible = (not can_claim2) and can_sup_loc2
 		if btn_sup_loc2.visible:
 			btn_sup_loc2.disabled = false
@@ -1400,6 +1519,20 @@ func _render_page_build(ov: Dictionary) -> void:
 			_order_supply_local_buttons[oid2] = btn_sup_loc2
 		else:
 			_order_supply_local_buttons.erase(oid2)
+		btn_procure2.visible = can_procure2
+		if can_procure2:
+			btn_procure2.disabled = false
+			btn_procure2.text = "收起備料指派" if bool(_order_procure_open_ids.get(oid2, false)) else "指派船隊採購缺料"
+			UIMotion.sync_button_state(btn_procure2)
+			_order_procure_buttons[oid2] = btn_procure2
+		else:
+			_order_procure_buttons.erase(oid2)
+		gather_actions_hb2.visible = btn_sup_loc2.visible or btn_procure2.visible
+		if can_procure2 and bool(_order_procure_open_ids.get(oid2, false)):
+			procure_panel2.visible = true
+			_refresh_order_procure_panel(oid2, oc)
+		else:
+			procure_panel2.visible = false
 		btn_cxl2.visible = (not can_claim2) and can_cancel2
 		blk_cxl2.visible = (not can_claim2) and (not can_cancel2)
 
@@ -2264,6 +2397,177 @@ func _supply_order_local(order_id: String) -> Dictionary:
 	refresh()
 	if not msg.is_empty():
 		world_state_mutated.emit(msg)
+	return res
+
+
+func _calc_order_needed_units(order_dict: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	var qs: int = maxi(1, _session.qty_scale()) if _session != null else 1
+	for mr_v in (order_dict.get("material_rows", []) as Array):
+		var mr: Dictionary = mr_v
+		var rem_raw: int = int(mr.get("remaining_raw", 0))
+		var gid: String = String(mr.get("good_id", ""))
+		if not gid.is_empty() and rem_raw > 0:
+			out[gid] = int((rem_raw + qs - 1) / qs)
+	return out
+
+
+static func _format_procurement_plan_text(opts: Dictionary) -> String:
+	var target_name: String = String(opts.get("target_city_name_zh", ""))
+	var source_plan: Array = opts.get("source_plan", []) as Array
+	if source_plan.is_empty():
+		var need_sum: String = String(opts.get("needed_summary_text", ""))
+		if not need_sum.is_empty():
+			return "採購計畫：尚缺 %s（暫無合適特產採購港）" % need_sum
+		return "採購計畫：目前無可用採購路線"
+	var port_order: Array = []
+	var port_items: Dictionary = {}
+	for sp_v in source_plan:
+		var sp: Dictionary = sp_v
+		var cname: String = String(sp.get("city_name_zh", sp.get("city_id", "")))
+		var gname: String = String(sp.get("good_name_zh", sp.get("good_id", "")))
+		var qty: int = int(sp.get("qty_units", 0))
+		if cname.is_empty() or gname.is_empty() or qty <= 0:
+			continue
+		if not port_items.has(cname):
+			port_order.append(cname)
+			port_items[cname] = PackedStringArray()
+		(port_items[cname] as PackedStringArray).append("%s %d" % [gname, qty])
+	if port_order.is_empty():
+		return "採購計畫：目前無可用採購路線"
+	var segments: PackedStringArray = PackedStringArray()
+	for pn_v in port_order:
+		var pn: String = String(pn_v)
+		segments.append("%s（%s）" % [pn, "、".join(port_items[pn] as PackedStringArray)])
+	var arrow_tail: String = (" → %s" % target_name) if not target_name.is_empty() else ""
+	return "採購計畫：%s%s" % [" → ".join(segments), arrow_tail]
+
+
+func _toggle_order_procure_panel(order_id: String) -> void:
+	var next_open: bool = not bool(_order_procure_open_ids.get(order_id, false))
+	_set_order_procure_panel_open(order_id, next_open)
+
+
+func _set_order_procure_panel_open(order_id: String, open_state: bool) -> void:
+	_order_procure_open_ids[order_id] = open_state
+	if not _order_row_cards.has(order_id):
+		return
+	var oc: Dictionary = _order_row_cards[order_id]
+	var panel: PanelContainer = oc.get("procure_panel", null) as PanelContainer
+	var btn_proc: Button = oc.get("btn_procure", null) as Button
+	if btn_proc != null:
+		btn_proc.text = "收起備料指派" if open_state else "指派船隊採購缺料"
+	if panel != null:
+		panel.visible = open_state
+		if open_state:
+			_refresh_order_procure_panel(order_id, oc)
+	call_deferred("_snap_build_scrolls")
+
+
+func _refresh_order_procure_panel(order_id: String, oc: Dictionary) -> void:
+	var plan_lbl: Label = oc["proc_plan_lbl"] as Label
+	var opt_fl: OptionButton = oc["proc_fleet_opt"] as OptionButton
+	var btn_cfm: Button = oc["proc_confirm_btn"] as Button
+	var msg_lbl: Label = oc["proc_msg_lbl"] as Label
+	msg_lbl.visible = false
+	msg_lbl.text = ""
+	if _session == null or not _session.is_ready() or _city_id.is_empty():
+		plan_lbl.text = "採購計畫：船塢未就緒"
+		btn_cfm.disabled = true
+		UIMotion.sync_button_state(btn_cfm)
+		return
+	if not _session.has_method("list_procurement_dispatch_options"):
+		plan_lbl.text = "採購計畫：目前版本尚未啟用船隊備料派班"
+		ThemeBuilder.sync_option_button_items(opt_fl, [], "", "暫無可用船隊")
+		btn_cfm.disabled = true
+		UIMotion.sync_button_state(btn_cfm)
+		return
+	var needed_units: Dictionary = _order_procure_needed_map.get(order_id, {}) as Dictionary
+	if needed_units.is_empty():
+		plan_lbl.text = "採購計畫：本單已無缺料"
+		ThemeBuilder.sync_option_button_items(opt_fl, [], "", "無須派船")
+		btn_cfm.disabled = true
+		UIMotion.sync_button_state(btn_cfm)
+		return
+	var opts: Dictionary = _session.list_procurement_dispatch_options(_city_id, needed_units)
+	_order_procure_plan_cache[order_id] = opts
+	plan_lbl.text = _format_procurement_plan_text(opts)
+	var fleets: Array = opts.get("fleets", []) as Array
+	var fl_entries: Array = []
+	var has_assignable: bool = false
+	for fl_v in fleets:
+		var fl: Dictionary = fl_v
+		var fid: String = String(fl.get("fleet_id", ""))
+		var dname: String = String(fl.get("display_name", fid))
+		var loc_txt: String = String(fl.get("location_text", "未知水域"))
+		var has_rt: bool = bool(fl.get("has_active_route", false))
+		var rt_name: String = String(fl.get("current_route_name", ""))
+		var rt_lbl: String = rt_name if (has_rt and not rt_name.is_empty()) else "閒置"
+		var can_a: bool = bool(fl.get("can_assign", false))
+		var reason: String = String(fl.get("reason", ""))
+		var entry_lbl: String = "%s（%s・%s）" % [dname, loc_txt, rt_lbl]
+		if not can_a and not reason.is_empty():
+			entry_lbl += "・%s" % reason
+		if can_a:
+			has_assignable = true
+		fl_entries.append({
+			"meta": fid,
+			"label": entry_lbl,
+			"disabled": not can_a,
+		})
+	var prev_fid: String = _selected_opt_meta(opt_fl)
+	ThemeBuilder.sync_option_button_items(opt_fl, fl_entries, prev_fid, "暫無可用船隊")
+	if not opt_fl.disabled and opt_fl.item_count > 0:
+		if opt_fl.selected < 0 or opt_fl.is_item_disabled(opt_fl.selected):
+			for fi in range(opt_fl.item_count):
+				if not opt_fl.is_item_disabled(fi):
+					opt_fl.select(fi)
+					break
+	var ok_opts: bool = bool(opts.get("ok", false))
+	var sel_valid: bool = false
+	if opt_fl.selected >= 0 and not opt_fl.disabled:
+		sel_valid = not opt_fl.is_item_disabled(opt_fl.selected)
+	btn_cfm.disabled = (not ok_opts) or (not has_assignable) or (not sel_valid)
+	UIMotion.sync_button_state(btn_cfm)
+	if not ok_opts:
+		var err_txt: String = String(opts.get("error", opts.get("message", "")))
+		if not err_txt.is_empty():
+			msg_lbl.text = err_txt
+			msg_lbl.add_theme_color_override("font_color", INK_LOSS)
+			msg_lbl.visible = true
+
+
+func _confirm_order_procure_dispatch(order_id: String) -> Dictionary:
+	if _session == null or not _session.is_ready() or _city_id.is_empty() or not _order_row_cards.has(order_id):
+		return {"ok": false, "error": "船塢未就緒"}
+	if not _session.has_method("assign_fleet_procurement_route"):
+		return {"ok": false, "error": "目前尚未啟用船隊備料派班"}
+	var oc: Dictionary = _order_row_cards[order_id]
+	var opt_fl: OptionButton = oc["proc_fleet_opt"] as OptionButton
+	var msg_lbl: Label = oc["proc_msg_lbl"] as Label
+	var fid: String = _selected_opt_meta(opt_fl)
+	if fid.is_empty() or opt_fl.disabled:
+		msg_lbl.text = "請先選擇一艘可用船隊"
+		msg_lbl.add_theme_color_override("font_color", INK_LOSS)
+		msg_lbl.visible = true
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		return {"ok": false, "error": "未選擇船隊"}
+	var needed_units: Dictionary = _order_procure_needed_map.get(order_id, {}) as Dictionary
+	var res: Dictionary = _session.assign_fleet_procurement_route(fid, _city_id, needed_units, "造船備料")
+	var msg: String = String(res.get("message", res.get("error", "")))
+	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
+		_order_procure_open_ids[order_id] = false
+		refresh()
+		if not msg.is_empty():
+			world_state_mutated.emit(msg)
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		msg_lbl.text = msg if not msg.is_empty() else "指派備料失敗"
+		msg_lbl.add_theme_color_override("font_color", INK_LOSS)
+		msg_lbl.visible = true
+		if not msg.is_empty():
+			world_state_mutated.emit(msg)
 	return res
 
 

@@ -249,6 +249,7 @@ class MultiCityWorld:
         rival_fleet_evolver=None,
         rival_tycoon_director=None,
         rival_build_catalog=None,
+        warehouse_keeper=None,
         trader_display_names: Mapping[str, str] | None = None,
         property_acquisition_config=None,
         housing_cash_cost_ratio: Fraction | None = None,
@@ -312,6 +313,7 @@ class MultiCityWorld:
         self._rival_fleet_evolver = rival_fleet_evolver
         self._rival_tycoon_director = rival_tycoon_director
         self._rival_build_catalog = rival_build_catalog
+        self._warehouse_keeper = warehouse_keeper
         self._property_acquisition_config = (
             property_acquisition_config
             if property_acquisition_config is not None
@@ -681,6 +683,13 @@ class MultiCityWorld:
 
     def set_rival_build_catalog(self, catalog) -> None:
         self._rival_build_catalog = catalog
+
+    @property
+    def warehouse_keeper(self):
+        return self._warehouse_keeper
+
+    def set_warehouse_keeper(self, keeper) -> None:
+        self._warehouse_keeper = keeper
 
     def get_merchant_warehouse(
         self, owner_type: WarehouseOwnerType, city_id: str, owner_id: str
@@ -1611,6 +1620,18 @@ class MultiCityWorld:
                 for gid, val in pending_const_dir.items():
                     if val > 0:
                         construction_raw[gid] = construction_raw.get(gid, 0) + val
+
+        if self._warehouse_keeper is not None and self._warehouse_keeper.enabled:
+            self._warehouse_keeper.on_day_end(self, day_index, self._current_tick)
+            for cid in self._city_ids:
+                pending_const_wk = self._cities[cid].consume_pending_construction_consumed()
+                for gid, val in pending_const_wk.items():
+                    if val > 0:
+                        construction_raw[gid] = construction_raw.get(gid, 0) + val
+                pending_sb_wk = self._cities[cid].consume_pending_shipbuilding_consumed()
+                for gid, val in pending_sb_wk.items():
+                    if val > 0:
+                        shipbuilding_raw[gid] = shipbuilding_raw.get(gid, 0) + val
 
         # §7.3：散商極簡動態擴編檢視（於當日船員日薪結算後、金錢守恆核對前執行）
         if self._rival_fleet_evolver is not None and self._rival_fleet_evolver.config.enabled:

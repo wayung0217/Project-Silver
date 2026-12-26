@@ -1557,6 +1557,13 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 					rt_raw_d, rival_doctrines, rival_home_ports, eff_r_preset, city_circles_sel
 				)
 				world.set_rival_tycoon_director(rival_director)
+	var warehouse_keeper: Variant = null
+	var WKScript = load("res://core/economy/warehouse_keeper.gd")
+	if WKScript != null:
+		var wk_raw_v: Variant = rules.get("warehouse_keeper_raw", {})
+		var wk_raw_d: Dictionary = wk_raw_v as Dictionary if wk_raw_v is Dictionary else {}
+		warehouse_keeper = WKScript.new(wk_raw_d, money_scale, qty_scale)
+		world.set_warehouse_keeper(warehouse_keeper)
 	world.set_trader_meta(trader_display_names, trader_actor_tiers)
 	world.ensure_city_grids_initialized(rules.get("city_grid", {}) as Dictionary if rules.get("city_grid", null) is Dictionary else {})
 
@@ -1588,6 +1595,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"official_staple_service": official_staple_svc,
 			"rival_fleet_evolver": rival_evolver,
 			"rival_tycoon_director": rival_director,
+			"warehouse_keeper": warehouse_keeper,
 			"trader_display_names": trader_display_names,
 			"trader_actor_tiers": trader_actor_tiers,
 			"rival_count": selected_rivals.size(),

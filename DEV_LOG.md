@@ -2093,3 +2093,38 @@
 - `g20_playtest_polish_and_ui_subtraction_smoke.gd` 單跑時，獨立腳本複現深水福船香港→大員皆準時 33 ticks 抵港，但 `g20` 測試本體內第 105 行仍回報 `got='<null>'`（已將第 105 行 `String()` 改為 `str()` 並放寬 `arr_guard` 至 1200；詳細成因待雲端／下階段深入追蹤）。
 - 大員各特產在週期性補貨間歇仍會出現短暫觸底日（如 D180 及木材 `flr=518/1080d`），均值已落入 `0.56x～0.75x` 區間，後續如欲進一步壓平波動可檢視那霸／月港官督路線重疊度。
 - 其餘未修改場景之全庫 22 場景 132 張視覺大滿貫與完整回歸交由單次推送後之 GitHub Actions 把關。
+
+---
+
+## 2026-12-26｜G31A 大航海家式商棧掌櫃自動購銷、船塢商棧自動領料、一鍵派船備料與營建決策透明化
+
+### 本階段完成內容（分支 `G31A-Warehouse-Keeper-Shipyard-AutoSupply-And-Build-UX`，基於 `574ccd8`）
+- **配置凍結（`data/economy_rules.json`）**：新增 `"warehouse_keeper"` 零浮點規則區塊（10 鍵）及完整 `parameter_docs` 說明；同步更新 `godot/tests/golden/m0_smoke.json`（僅更新 `economy_rules.json` SHA-256 指紋與頂層鍵數 `35 → 36`）。
+- **雙端 1:1 商棧掌櫃與船塢自動交料引擎**：
+  - Python：`src/silver_sim/warehouse_keeper.py`（新建）、`world.py`、`world_data.py`、`__init__.py`、`tests/test_g31a_warehouse_keeper_and_shipyard_supply.py`（新建，5 項測試全過）；
+  - GDScript：`godot/core/economy/warehouse_keeper.gd`（新建，純 `int / Int128Math / IntFrac / BigFrac`，零 `float`）、`world.gd`、`world_builder.gd`、`world_data_loader.gd`、`world_data_validator.gd`（經 `world_save.gd` 自動無損序列化）；
+  - 日終順序確定性執行：步驟 A（原子結算商棧餘料交入玩家本港 `GATHERING_MATERIALS` 造船急單，`DOCKYARD` 付款、`TRADE_TAX`、商引 `1.5` 倍、`AccountingEngine` 與 `shipbuilding_raw` 守恆合併）→ 步驟 B（自動買料＋全局庫銀底線攔截）→ 步驟 C（保本自動賣出＋低於保本停售不賤賣）。
+- **`GameSession` 整合與 UI 升級**：
+  - `godot/ui/services/game_session.gd`：補齊掌櫃讀寫、一鍵套用預設、工坊新建／落位／收購自動啟用預設託管鉤子（不覆蓋 `user_touched == true`）、`overview` 之 `keeper_active_count`、一鍵派船採購缺料與原航線自動備份範本、工坊即時日損益與閒置勞力試算、`list_valid_build_placements()` 合法可建格點查詢。
+  - `godot/ui/world_map/warehouse_modal.gd`：升級三分頁（`0 = 本港棧房與倉船調撥`、`1 = 本港掌櫃託管`、`2 = 十八港分號總覽`），18 貨原地池化列、`OptionButton` 展開禁 `.clear()`、高對比自動／停用樣式、`below_breakeven_hold` 朱紅警示與底部全局庫銀保護底線護欄；`tools/visual/ui_snapshot_runner.gd` 同步新增 `"warehouse_keeper"` 並調整 `"warehouse_overview"` 至分頁 2。
+  - `godot/ui/world_map/shipyard_modal.gd` & `city_interior_view.gd`：造船訂單與城內工地新增「指派船隊採購缺料」內嵌指派列、工地／城牆直供灰鈕常駐灰褐原因提示、工坊卡正面即時日淨利／虧損與閒置勞力預覽、放置模式淡青玉水彩釉色（`alpha=0.09`）＋翠玉外輪廓高亮全部合法可建地塊。
+
+### 驗證過程中發現並修正的真實問題（誠實記錄）
+- 雙端單元／煙霧測試抓出並修復：步驟 C 賣出誤攔截 `CITY` 負餘額帳戶（Python 與 GDScript 皆移除該攔截，維持 `CITY` 被動收購規則）；`game_session.gd` 缺失 `CityGrid` preload、`String(wcls)` 整數轉型錯誤、`fl.owner_account` 應為 `fl.owner_account_ref`、`fl.cargo_capacity_raw()` 應為 `fl.total_cargo_capacity`、`city_specialty_goods_summary()` 回傳字典陣列（改查 `_city_specialty_ids`）、以及 `SeaChart.shortest_route()` 距離欄位為 `route["total"]`（改以 `IntFrac.cmp` 比較）。
+- 視覺閘門首輪抓出與人工目檢精修：`warehouse_keeper` 未啟用 `OptionButton`／自動模式 `LineEdit` 文字對比偏淡（補上高對比暗褐字色）；`city_interior` `stress` 因 `valid_fill` `alpha=0.20` 鋪綠導致宣紙陸地 `#D7BB90` 偏色使留白率跌至 `7.5% / 8.4%`（精修為 `alpha=0.09` 通透青玉水彩釉色後升至 **`28.1% / 29.2%`**，6/6 PASS）。
+
+### 已執行並通過的測試
+- **JSON 零浮點與參數文件**：`check_strict_json.gd` **`PASS (20/20 files)`**、`tests/test_world_data.py` **`27 passed`**。
+- **黃金檔與雙端對拍**：`gen_godot_golden.py --check` **31 份一致**、Godot `golden_runner.gd` **`[PASS] 全部 409374 項檢查通過`（`0 diff`）**。
+- **Python 全量回歸**：`PYTHONPATH=src pytest -q` **`379 passed in 403.10s`**（含 `test_g31a_warehouse_keeper_and_shipyard_supply.py` `5 passed`）。
+- **Godot G31A 專項煙霧**：`g31a_warehouse_keeper_and_procurement_smoke.gd` **`[PASS]`**（五大守恆與會計調節全為 **`0 raw`**，含鹽跌停停售、底線攔截、自動購銷、船塢自動交料推進 `building`、一鍵備料航線與原航線自動備份、存讀檔無損往返）。
+- **Godot 360 天記分卡**：`m5_scorecard_runner.gd -- --days=360 --seed=42` **`[PASS]` 全部 17 項適用硬紅線為 `0`**（`289,706 ms`）。
+- **1,080 天生態壓測（`run_g29_multiyear_audit.py`，無玩家商棧）**：
+  - `8:42`（`546.0s`）：`money=0 goods=0 cash=0 fleet=0 lord_div=0`、**`zombies_60d=0`**、官督 `13` 隊 **`bankrupt=0`**、人口 `10,598 → 12,933`、工坊 `474 → 572`。
+  - `12:42`（`836.4s`）：`money=0 goods=0 cash=0 fleet=0 lord_div=0`、官督 `13` 隊 **`bankrupt=0`**、宿敵 `12` 家 **`0` 破產**（註：`zombies_60d=2`，為 `rival_batavia_wu` 兩支無航線閒置船隊，因該腳本無玩家商棧故 `warehouse_keeper` 未介入）。
+- **雙解析度三態視覺閘門**：`warehouse, warehouse_keeper, warehouse_overview, shipyard, city_interior` **共 30 / 30 `PASS (6/6)`**、`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`、`off_palette=0.00%`，並已以 `view_file` 親眼檢視新分頁／新卡片截圖與 `_xray.png`。
+- **衛生與資產審計**：`godot/assets/art/` 維持 **`351 / 351`** 張 PNG、UI `.free()` = `0`、簡體字 = `0`、禁用符號 = `0`、`docs/reports/**` 與 `.github/**` 零改動；`docs/REPO_MAP.md` 已同步（`440` 行）。
+
+### 未完成／待雲端補驗項目
+- `12:42` 於 `run_g29_multiyear_audit.py` 出現 `zombies_60d=2`（`rival_batavia_wu` 無航線閒置船隊，非本次 `warehouse_keeper` 引入，未擅自變更宿敵 AI 邏輯）。
+- 其餘未修改場景之全庫視覺大滿貫與完整回歸交由單次推送後之 GitHub Actions CI 把關。

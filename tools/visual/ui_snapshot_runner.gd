@@ -41,6 +41,7 @@ const ALL_SCENES: Array[String] = [
 	"shipyard_repair",
 	"shipyard_projects",
 	"warehouse",
+	"warehouse_keeper",
 	"warehouse_overview",
 	"player_housing",
 	"player_workshop",
@@ -767,8 +768,10 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 			ws.call("open_shipyard_modal", home_port, fleet_id, 2)
 		"warehouse":
 			ws.call("open_warehouse_modal", home_port, fleet_id, 0)
-		"warehouse_overview":
+		"warehouse_keeper":
 			ws.call("open_warehouse_modal", home_port, fleet_id, 1)
+		"warehouse_overview":
+			ws.call("open_warehouse_modal", home_port, fleet_id, 2)
 		"player_housing", "residence":
 			ws.call("open_exclusive_modal", "city_housing", {"city_id": home_port})
 		"player_workshop", "workshop":
