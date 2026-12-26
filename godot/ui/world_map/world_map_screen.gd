@@ -21,6 +21,7 @@ const FleetSidebar = preload("res://ui/world_map/fleet_sidebar.gd")
 const CityInteriorView = preload("res://ui/world_map/city_interior_view.gd")
 const MarketTradeModal = preload("res://ui/world_map/market_trade_modal.gd")
 const AccountingModal = preload("res://ui/world_map/accounting_modal.gd")
+const Accounting = preload("res://core/economy/accounting.gd")
 const CityInfoModal = preload("res://ui/world_map/city_info_modal.gd")
 const PlayerHousingModal = preload("res://ui/world_map/player_housing_modal.gd")
 const PlayerWorkshopModal = preload("res://ui/world_map/player_workshop_modal.gd")
@@ -117,6 +118,15 @@ var _last_accounting_refresh_day: int = -1
 var _saved_speed_before_sys_menu: int = -1
 var _last_autosave_day: int = 0
 var _last_auto_route_preview_sig: String = ""
+var _guide_bar: PanelContainer = null
+var _guide_step_lbls: Array = []
+var _guide_close_btn: Button = null
+var _guide_active: bool = false
+var _guide_dismissed: bool = false
+var _guide_home_start_pts: int = 0
+var _guide_step_done: Array[bool] = [false, false, false, false]
+var _guide_departed_once: bool = false
+var _guide_built_once: bool = false
 
 var _view_mode: String = VIEW_SEAMAP
 var _current_city_id: String = ""
@@ -182,6 +192,7 @@ func _ready() -> void:
 		_fleet_sidebar.refresh()
 	if is_brand_new_game:
 		show_toast("已於開局首日暫停整備：可先進港市採買特產、右鍵點擊外港（或點港口卡「派船前往」）啟航，按空白鍵開始推進時間", OPENING_TOAST_DURATION_SEC)
+		_activate_first_voyage_guide()
 	AudioSvc.enter_world_playlist_static()
 
 
@@ -412,6 +423,7 @@ func _build_scene_nodes() -> void:
 	_build_urgent_hover_card(hud_root)
 	_build_toast_banner(hud_root, top_h, sb_w)
 	_build_stage2_hud(hud_root, top_h, sb_w)
+	_build_first_voyage_guide(hud_root, top_h)
 
 
 func _build_stage2_hud(hud_root: Control, top_h: float, sb_w: float) -> void:
@@ -1072,6 +1084,7 @@ func _focus_camera_on_node(node_id: String) -> void:
 
 func _on_drawer_world_mutated(status_msg: String) -> void:
 	refresh_ui()
+	_refresh_first_voyage_guide()
 	if _active_modal_id == MODAL_DANGER_WARNING and _session != null and _session.is_ready() and _fleet_sidebar != null:
 		var sel_fid: String = _fleet_sidebar.selected_fleet_id()
 		var fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(sel_fid) if not sel_fid.is_empty() else null
@@ -1547,7 +1560,7 @@ func toggle_accounting_modal() -> void:
 
 const CAMERA_FOCUS_SEC: float = 0.35
 const HOVER_PORT_SFX_ID: String = "SFX_UI_TabWood"
-const URGENT_CARD_W_PX: int = 380
+const URGENT_CARD_W_PX: int = 440
 const URGENT_CARD_MAX_ROWS: int = 6
 const URGENT_CARD_FADE_SEC: float = 0.12
 const URGENT_CARD_GAP_PX: float = 10.0
@@ -1605,16 +1618,18 @@ func _update_urgent_hover_card(port_id: String) -> void:
 		var lbl: Label = _urgent_card_rows[i]
 		if i < mini(rows.size(), URGENT_CARD_MAX_ROWS):
 			var rd: Dictionary = rows[i]
-			lbl.text = "%s　收購 %s　尚需 %s　%s · %s" % [
+			var m_txt: String = String(rd.get("standing_mult_text", ""))
+			var m_part: String = ("　%s" % m_txt) if not m_txt.is_empty() else ""
+			lbl.text = "%s　收購 %s　%s%s　%s · %s" % [
 				String(rd.get("name_zh", "")), String(rd.get("unit_price_text", "")), String(rd.get("qty_text", "")),
-				String(rd.get("issuer_text", "")), String(rd.get("days_text", "")),
+				m_part, String(rd.get("issuer_text", "")), String(rd.get("days_text", "")),
 			]
 			lbl.visible = true
 		elif i == URGENT_CARD_MAX_ROWS and rows.size() > URGENT_CARD_MAX_ROWS:
 			lbl.text = "另有 %d 筆急單" % (rows.size() - URGENT_CARD_MAX_ROWS)
 			lbl.visible = true
 		elif i == 0 and rows.is_empty():
-			lbl.text = "本號船隊或商棧未駐留此港，急單明細尚無即時情報" if not bool(data.get("live", false)) else "目前無有效急單"
+			lbl.text = "本號船隊或商棧未駐留此港，急單明細尚無即時情報" if not bool(data.get("live", false)) else "本港目前無待辦急單"
 			lbl.visible = true
 		else:
 			lbl.visible = false
@@ -2174,7 +2189,10 @@ func confirm_pending_departure() -> Dictionary:
 	var route_np: Array = _session.fleet_active_route_node_path(fl)
 	if _map_canvas != null and not route_np.is_empty():
 		_map_canvas.set_highlighted_route(route_np, true)
+	if dest_id != _session.player_home_port_id():
+		_guide_departed_once = true
 	refresh_ui()
+	_refresh_first_voyage_guide()
 	var voy_ticks: int = int(pv.get("voyage_ticks", 0))
 	var dep_msg: String = "%s 已拔錨%s%s（預計航程 %s）" % [
 		_session.fleet_display_name(fl),
@@ -2283,6 +2301,8 @@ func open_system_menu() -> void:
 		if _top_bar != null:
 			_top_bar.refresh(_session)
 	if _system_menu_modal != null:
+		if _session != null and _session.is_ready():
+			_system_menu_modal.set_world_seed(_session.effective_seed())
 		_system_menu_modal.open_modal()
 
 
@@ -2577,6 +2597,189 @@ func _on_dev_advance_days_requested(days: int) -> void:
 		show_toast("開發者測試：已快進 +%d 日（%d ticks）" % [days, completed])
 	else:
 		show_toast("快進中斷：%s" % err_msg)
+
+
+const GUIDE_BOTTOM_MARGIN_PX: float = 14.0
+const GUIDE_DONE_COLOR := Color("#EAD09E")
+const GUIDE_TODO_COLOR := Color("#EDE4D3")
+
+
+func _build_first_voyage_guide(hud_root: Control, _top_h: float) -> void:
+	var sb_w: float = float(_assets.fleet_sidebar_width()) if _assets != null else 320.0
+	_guide_bar = PanelContainer.new()
+	_guide_bar.name = "FirstVoyageGuideBar"
+	_guide_bar.visible = false
+	_guide_bar.anchor_left = 0.5
+	_guide_bar.anchor_right = 0.5
+	_guide_bar.anchor_top = 1.0
+	_guide_bar.anchor_bottom = 1.0
+	_guide_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_guide_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_guide_bar.offset_left = -sb_w * 0.5
+	_guide_bar.offset_right = -sb_w * 0.5
+	_guide_bar.offset_top = -(GUIDE_BOTTOM_MARGIN_PX + 40.0)
+	_guide_bar.offset_bottom = -GUIDE_BOTTOM_MARGIN_PX
+	_guide_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tb.style_ebony_plaque_banner(_guide_bar, 14, 7)
+	hud_root.add_child(_guide_bar)
+	if _modal_stage != null:
+		hud_root.move_child(_guide_bar, _modal_stage.get_index())
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 12)
+	_guide_bar.add_child(hb)
+
+	_guide_step_lbls.clear()
+	for i in range(4):
+		var lbl := Label.new()
+		lbl.name = "FirstVoyageStep_%d" % (i + 1)
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 12)
+		lbl.add_theme_color_override("font_color", GUIDE_TODO_COLOR)
+		hb.add_child(lbl)
+		_guide_step_lbls.append(lbl)
+
+	_guide_close_btn = Button.new()
+	_guide_close_btn.name = "BtnCloseFirstVoyageGuide"
+	_guide_close_btn.text = "✕"
+	_guide_close_btn.tooltip_text = "關閉初航引導"
+	_guide_close_btn.custom_minimum_size = Vector2(28.0, 26.0)
+	_guide_close_btn.focus_mode = Control.FOCUS_NONE
+	_guide_close_btn.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_guide_close_btn, [4, 2], "compact")
+	UIMotion.attach_button_feedback(_guide_close_btn)
+	_guide_close_btn.pressed.connect(dismiss_first_voyage_guide)
+	hb.add_child(_guide_close_btn)
+
+
+func _activate_first_voyage_guide() -> void:
+	if _guide_dismissed or _guide_bar == null or _session == null or not _session.is_ready():
+		return
+	_guide_active = true
+	_guide_step_done = [false, false, false, false]
+	_guide_departed_once = false
+	_guide_built_once = false
+	var home_pid: String = _session.player_home_port_id()
+	var st: Dictionary = _session.player_circle_standing_info(home_pid)
+	_guide_home_start_pts = int(st.get("reputation_points", 0))
+	_guide_bar.modulate.a = 1.0
+	_guide_bar.visible = true
+	_refresh_first_voyage_guide()
+
+
+func _refresh_first_voyage_guide() -> void:
+	if not _guide_active or _guide_dismissed or _guide_bar == null or _session == null or not _session.is_ready():
+		return
+	var w: World = _session.world()
+	if w == null:
+		return
+	var home_pid: String = _session.player_home_port_id()
+	var st: Dictionary = _session.player_circle_standing_info(home_pid)
+	var th_d: Dictionary = st.get("tier_thresholds_points", {}) as Dictionary
+	var t2_pts: int = int(th_d.get("2", th_d.get(2, 350)))
+	var prop_tier: int = 2
+	if w.polity_governance() != null:
+		var pg_cfg: Dictionary = w.polity_governance().call("config") as Dictionary
+		prop_tier = int(pg_cfg.get("min_tier_for_property", 2))
+	var cur_pts: int = int(st.get("reputation_points", 0))
+	var cur_tier: int = int(st.get("tier", 0))
+
+	# Step 1: 艙內或商棧有貨，或有市集買入
+	var has_cargo_or_wh: bool = false
+	var has_auto_route: bool = false
+	var has_left_home: bool = _guide_departed_once
+	for fl_v in _session.all_player_fleets():
+		var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+		if fl == null:
+			continue
+		if not fl.cargo_hold.list_goods().is_empty():
+			has_cargo_or_wh = true
+		if fl.current_port_id != null and str(fl.current_port_id) != home_pid:
+			has_left_home = true
+		var ar = w.get_player_auto_route(fl.fleet_id)
+		if ar != null:
+			has_auto_route = true
+	var p_ref: Array = _session.player_account_ref()
+	for cid_v in w.list_city_ids():
+		var cid: String = String(cid_v)
+		var pwh = w.get_player_warehouse(cid, _session.player_id())
+		if pwh != null and not pwh.list_goods().is_empty():
+			has_cargo_or_wh = true
+		var sim_c = w.get_city(cid)
+		if sim_c != null and sim_c.construction_manager() != null:
+			for proj_v in sim_c.construction_manager().list_projects():
+				if proj_v is Dictionary:
+					var ow: Variant = (proj_v as Dictionary).get("owner_account", [])
+					if ow is Array and (ow as Array).size() >= 2 and String(ow[0]) == String(p_ref[0]) and String(ow[1]) == String(p_ref[1]):
+						_guide_built_once = true
+	var has_sold: bool = false
+	var acc_eng: Accounting = w.accounting_engine()
+	if acc_eng != null:
+		var pb: Accounting.PnLBucket = acc_eng.account_bucket_of(p_ref)
+		if pb != null:
+			if pb.trade_tax_raw > 0 or pb.cogs_raw > 0:
+				has_cargo_or_wh = true
+			if pb.sales_revenue_raw > 0:
+				has_sold = true
+			if pb.capex_housing_raw > 0 or pb.capex_workshop_raw > 0:
+				_guide_built_once = true
+
+	if has_cargo_or_wh:
+		_guide_step_done[0] = true
+	if has_left_home or has_sold:
+		_guide_step_done[1] = true
+	if has_auto_route or cur_pts > _guide_home_start_pts:
+		_guide_step_done[2] = true
+	if cur_tier >= prop_tier or _guide_built_once:
+		_guide_step_done[3] = true
+
+	var step_texts: Array[String] = [
+		"1. 點選母港「港市交易」買入特產",
+		"2. 點選外港「派船前往」賣貨賺取價差",
+		"3. 設定「自動航線」或交付急單累積商引",
+		"4. 達二階商引（%s 點）進城興建工坊或民居" % _session.format_int_comma(t2_pts),
+	]
+	var all_done: bool = true
+	for i in range(mini(_guide_step_lbls.size(), 4)):
+		var lbl: Label = _guide_step_lbls[i] as Label
+		var done: bool = _guide_step_done[i]
+		if not done:
+			all_done = false
+		lbl.text = "%s %s" % ["●" if done else "○", step_texts[i]]
+		lbl.add_theme_color_override("font_color", GUIDE_DONE_COLOR if done else GUIDE_TODO_COLOR)
+
+	if all_done:
+		_guide_active = false
+		if UIMotion.is_instant():
+			_guide_bar.visible = false
+		else:
+			var tw: Tween = _guide_bar.create_tween()
+			tw.tween_property(_guide_bar, "modulate:a", 0.0, 0.35)
+			tw.tween_callback(func() -> void:
+				if _guide_bar != null:
+					_guide_bar.visible = false
+			)
+
+
+func dismiss_first_voyage_guide() -> void:
+	_guide_dismissed = true
+	_guide_active = false
+	if _guide_bar != null:
+		_guide_bar.visible = false
+
+
+func get_first_voyage_guide_bar() -> Control:
+	return _guide_bar
+
+
+func first_voyage_guide_state() -> Dictionary:
+	return {
+		"active": _guide_active,
+		"dismissed": _guide_dismissed,
+		"visible": _guide_bar != null and _guide_bar.visible,
+		"steps_done": _guide_step_done.duplicate(),
+	}
+
 
 
 

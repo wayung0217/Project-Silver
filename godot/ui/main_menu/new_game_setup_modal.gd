@@ -555,6 +555,7 @@ func _build_ui() -> void:
 	_seed_edit.name = "InputWorldSeed"
 	_seed_edit.custom_minimum_size = Vector2(150.0, 34.0)
 	_seed_edit.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_seed_edit.select_all_on_focus = true
 	_seed_edit.add_theme_font_size_override("font_size", 14)
 	_tb.apply_bold_numeric_font(_seed_edit)
 	seed_row.add_child(_seed_edit)

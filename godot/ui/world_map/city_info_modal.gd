@@ -43,6 +43,8 @@ var _beds_badge_lbl: Label = null
 var _pop_cards_grid: GridContainer = null
 var _specialty_box: VBoxContainer = null
 var _bldg_tiles_box: HBoxContainer = null
+var _growth_guide_panel: PanelContainer = null
+var _growth_guide_lbl: Label = null
 
 
 func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
@@ -136,6 +138,22 @@ func _build_ui() -> void:
 	_tax_badge_lbl = _make_kpi_card(kpi_row, "貿易港稅", "—", "CityTaxBadge")
 	_pop_badge_lbl = _make_kpi_card(kpi_row, "常住人口", "0 人", "CityTotalPopBadge")
 	_beds_badge_lbl = _make_kpi_card(kpi_row, "住宅床位", "—", "CityBedsBadge")
+
+	# 本港養城要務動態指引條（不佔過多高度，嚴守 940×704 零溢位）
+	_growth_guide_panel = PanelContainer.new()
+	_growth_guide_panel.name = "CityGrowthGuideBanner"
+	_growth_guide_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_growth_guide_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 5, CARD_BAMBOO_TINT))
+	root_vb.add_child(_growth_guide_panel)
+
+	_growth_guide_lbl = Label.new()
+	_growth_guide_lbl.name = "CityGrowthGuideLabel"
+	_growth_guide_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_growth_guide_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_growth_guide_lbl.add_theme_font_override("font", _tb.bold_font())
+	_growth_guide_lbl.add_theme_font_size_override("font_size", 12)
+	_growth_guide_lbl.add_theme_color_override("font_color", INK_DARK)
+	_growth_guide_panel.add_child(_growth_guide_lbl)
 
 	# 中段雙聯素底朱絲框
 	var mid_split := HBoxContainer.new()
@@ -339,6 +357,15 @@ func refresh() -> void:
 		_beds_badge_lbl.add_theme_color_override("font_color", Color("#9A2B22") if is_full else INK_DARK)
 		_beds_badge_lbl.tooltip_text = ("全城床位已滿，流民無法遷入，宜興建新宅" if is_full else ("全城空置 %s 床，可供新移民入住" % _session.format_int_comma(v_beds)))
 
+	var gg: Dictionary = d.get("growth_guide", {}) as Dictionary
+	if _growth_guide_panel != null and _growth_guide_lbl != null:
+		var gg_txt: String = String(gg.get("headline", ""))
+		var gg_tone: String = String(gg.get("tone", "normal"))
+		_growth_guide_panel.visible = not gg_txt.is_empty()
+		_growth_guide_lbl.text = gg_txt
+		_growth_guide_lbl.tooltip_text = gg_txt
+		_growth_guide_lbl.add_theme_color_override("font_color", _tone_color_parchment(gg_tone))
+
 	_clear_children(_pop_cards_grid)
 	var liv_rows: Array = liv.get("class_rows", []) as Array
 	if liv_rows.is_empty():
@@ -352,18 +379,21 @@ func refresh() -> void:
 		var line3_txt: String = String(cr.get("line3_text", "未探明（親訪或設棧後解鎖）"))
 		var line3_alert: bool = bool(cr.get("line3_alert", false))
 		var tip_txt: String = String(cr.get("tooltip_text", ""))
+		var proc_lines: PackedStringArray = cr.get("procurement_lines", PackedStringArray()) as PackedStringArray
+		if line3_alert and not proc_lines.is_empty():
+			line3_txt = String(proc_lines[0])
 
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		card.tooltip_text = tip_txt
-		card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, CARD_BAMBOO_TINT))
+		card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 5, CARD_BAMBOO_TINT))
 		_pop_cards_grid.add_child(card)
 
 		var cvb := VBoxContainer.new()
 		cvb.alignment = BoxContainer.ALIGNMENT_CENTER
 		cvb.mouse_filter = Control.MOUSE_FILTER_PASS
-		cvb.add_theme_constant_override("separation", 4)
+		cvb.add_theme_constant_override("separation", 3)
 		card.add_child(cvb)
 
 		# 第 1 行：階層名 人數（佔比%） ＋ 右側狀態短籤
@@ -400,10 +430,10 @@ func refresh() -> void:
 		var bar_pct: int = clampi((sat_score * 100) / sat_max, 0, 100) if sat_score >= 0 else 0
 		var bar_txt: String = ("民心 %d／%d" % [sat_score, sat_max]) if sat_score >= 0 else "未探明"
 		var sat_bar := UIPhysicalBar.new()
-		sat_bar.setup(_assets, _tb, UIPhysicalBar.MODE_PROGRESS, bar_pct, bar_txt, tip_txt, 16, false, 96)
+		sat_bar.setup(_assets, _tb, UIPhysicalBar.MODE_PROGRESS, bar_pct, bar_txt, tip_txt, 15, false, 96)
 		cvb.add_child(sat_bar)
 
-		# 第 3 行：單行必需品／消費品／上限或迷霧提示（裁剪防換行撐破）
+		# 第 3 行：單行必需品日耗與產地指引（完整多品項清單置於卡片 Tooltip）
 		var c_l3 := Label.new()
 		c_l3.text = line3_txt
 		c_l3.clip_text = true

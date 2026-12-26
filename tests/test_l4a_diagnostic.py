@@ -432,7 +432,7 @@ def test_long_horizon_seed_records_initial_snapshot_and_archetype_summaries() ->
 
     short_days = 2
     seed_val = 42
-    expected_init_pop = 10840
+    expected_init_pop = 10598  # G30B：大員減配後初始總人口
     expected_init_ships = 25
     expected_archetype_count = 3
     report = run_long_horizon_seed(

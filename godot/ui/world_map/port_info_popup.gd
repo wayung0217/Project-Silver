@@ -436,9 +436,11 @@ func refresh() -> void:
 	var pop_txt: String = String(data.get("population_text", "未探明")) if can_enter else "未探明"
 	var sy_txt: String = String(data.get("shipyard_tier_zh", "小型船塢"))
 	var st_txt: String = ""
+	var st_tip: String = ""
 	if _standing_lbl != null:
 		var st_info: Dictionary = _session.player_circle_standing_info(_port_id)
-		st_txt = "%s（%s）" % [String(st_info.get("tier_name_zh", "無階")), String(st_info.get("effective_tax_pct_text", tax_txt))]
+		st_txt = String(st_info.get("progress_text", "%s（%s）" % [String(st_info.get("tier_name_zh", "無階")), String(st_info.get("effective_tax_pct_text", tax_txt))]))
+		st_tip = String(st_info.get("standing_formula_tooltip", ""))
 	var specs: Array = data.get("specialty_goods", []) as Array
 	var p_fleets: Array = data.get("docked_player_fleets", [])
 	var m_cnt: int = int(data.get("docked_merchant_count", -1))
@@ -452,7 +454,7 @@ func refresh() -> void:
 	var sig_parts: PackedStringArray = PackedStringArray([
 		_port_id, city_zh, "1" if can_enter else "0", intel_status_txt,
 		str(urgents.size()), ";".join(urg_sig), "1" if has_wh else "0", "1" if is_mayor else "0",
-		gtitle_zh, gov_txt, circle_txt, depth_txt, tax_txt, pop_txt, sy_txt, st_txt, str(m_cnt),
+		gtitle_zh, gov_txt, circle_txt, depth_txt, tax_txt, pop_txt, sy_txt, st_txt, st_tip, str(m_cnt),
 		sel_docked_port,
 	])
 	for sg_v in specs:
@@ -480,10 +482,13 @@ func refresh() -> void:
 			var tip_cap: int = mini(urgents.size(), 5)
 			for ui in range(tip_cap):
 				var ud: Dictionary = urgents[ui] as Dictionary
-				tip_lines.append("・%s 尚需 %s 件（收購 %s 兩）" % [
+				var m_lbl: String = String(ud.get("standing_mult_text", ""))
+				var m_sfx: String = (" · %s" % m_lbl) if not m_lbl.is_empty() else ""
+				tip_lines.append("・%s 尚缺 %s 件（收購 %s 兩/件%s）" % [
 					String(ud.get("name_zh", "")),
 					String(ud.get("qty_text", "0")),
 					String(ud.get("unit_price_text", "0.00")),
+					m_sfx,
 				])
 			if urgents.size() > tip_cap:
 				tip_lines.append("・另有 %d 項急單" % (urgents.size() - tip_cap))
@@ -527,6 +532,9 @@ func refresh() -> void:
 	_shipyard_lbl.text = sy_txt
 	if _standing_lbl != null:
 		_standing_lbl.text = st_txt
+		_standing_lbl.tooltip_text = st_tip
+		if _standing_lbl.get_parent() != null and _standing_lbl.get_parent().get_parent() is Control:
+			(_standing_lbl.get_parent().get_parent() as Control).tooltip_text = st_tip
 	if _spec_row != null:
 		for si in range(specs.size()):
 			var sg: Dictionary = specs[si] as Dictionary

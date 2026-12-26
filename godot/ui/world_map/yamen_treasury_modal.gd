@@ -1310,9 +1310,18 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 			rev_rem,
 			_session.format_int_comma(min_pts),
 		]
-		_prestige_summary_lbl.text = "本號商引階級：%s（%s 點）\n減稅優惠：%s · 本港實質港稅：%s\n現任商首港口：%s" % [
-			String(st_info.get("tier_name_zh", "商旅")),
-			_session.format_int_comma(int(st_info.get("reputation_points", 0))),
+		var st_prog: String = String(st_info.get("progress_text", "%s（%s 點）" % [String(st_info.get("tier_name_zh", "商旅")), _session.format_int_comma(int(st_info.get("reputation_points", 0)))]))
+		var st_next_pts: int = int(st_info.get("next_tier_points", -1))
+		var st_need_pts: int = int(st_info.get("points_to_next", 0))
+		var st_need_suffix: String = ("（距下一階尚差 %s 點）" % _session.format_int_comma(st_need_pts)) if st_next_pts >= 0 else "（已達最高階）"
+		var taels_per_pt: int = int(st_info.get("trade_taels_per_point_int", 0))
+		var cw_txt_d: Dictionary = st_info.get("contribution_weights_text", {}) as Dictionary
+		var w_cs_t: String = String(cw_txt_d.get("buy_order_city_or_ship", "1.5"))
+		var w_or_t: String = String(cw_txt_d.get("buy_order_official_routine", "2.0"))
+		var w_oe_t: String = String(cw_txt_d.get("buy_order_official_emergency", "4.0"))
+		_prestige_summary_lbl.text = "本號商引階級：%s%s\n減稅優惠：%s · 本港實質港稅：%s\n現任商首港口：%s" % [
+			st_prog,
+			st_need_suffix,
 			String(st_info.get("discount_pct_text", "0%")),
 			String(st_info.get("effective_tax_pct_text", yd.get("trade_tax_text", "2%"))),
 			"、".join(m_cities) if not m_cities.is_empty() else "尚無",
@@ -1335,8 +1344,8 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 		var has_wh: bool = bool(yd.get("has_warehouse", false))
 		var r_don: Dictionary = _contrib_rows["don"]
 		((r_don["labels"] as Array)[0] as Label).text = "商圈商引階級"
-		((r_don["labels"] as Array)[1] as Label).text = String(st_info.get("tier_name_zh", "商旅"))
-		((r_don["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(st_info.get("reputation_points", 0)))
+		((r_don["labels"] as Array)[1] as Label).text = st_prog
+		((r_don["labels"] as Array)[2] as Label).text = ("尚差 %s 點" % _session.format_int_comma(st_need_pts)) if st_next_pts >= 0 else "已滿階"
 		(r_don["panel"] as PanelContainer).visible = true
 
 		var r_tax: Dictionary = _contrib_rows["tax"]
@@ -1364,7 +1373,15 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 		(r_proj["panel"] as PanelContainer).visible = true
 
 		_contrib_total_lbl.text = "本港商首考核點數：%s 點" % _session.format_int_comma(int(st_info.get("port_contribution_points", 0)))
-		_contrib_hint_lbl.text = String(yd.get("register_disabled_reason", "本港由商圈依商引與貢獻定期委任商首。"))
+		var earn_guide: String = (
+			("本港市集每買賣約 %s 兩獲 +1 點商引；城建與船塢急單 %s 倍、官府常規採辦 %s 倍、官府救荒急單 %s 倍。" % [
+				_session.format_int_comma(taels_per_pt), w_cs_t, w_or_t, w_oe_t
+			])
+			if taels_per_pt > 0
+			else ("城建與船塢急單 %s 倍、官府常規採辦 %s 倍、官府救荒急單 %s 倍。" % [w_cs_t, w_or_t, w_oe_t])
+		)
+		_contrib_hint_lbl.text = earn_guide
+		_contrib_hint_lbl.tooltip_text = String(st_info.get("standing_formula_tooltip", ""))
 	else:
 		var term: Dictionary = yd.get("mayor_term", {}) as Dictionary
 		var elec: Dictionary = yd.get("election", {}) as Dictionary

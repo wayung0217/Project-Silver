@@ -505,3 +505,250 @@ static func compute_local_good_consumption_breakdown(
 		"affected_classes_zh": affected_nec_zh,
 		"urgent_livelihood_text": urgent_livelihood_text,
 	}
+
+
+const SUPPLY_GUIDE_DAYS: int = 15
+const BED_SATURATION_WARN_PCT: int = 90
+const MAX_ORIGIN_NAMES: int = 3
+
+
+static func _format_raw_1dec(raw_val: int, qty_scale: int) -> String:
+	var qs: int = maxi(1, qty_scale)
+	var scaled_10: int = (maxi(0, raw_val) * 10 + qs / 2) / qs
+	var whole: int = scaled_10 / 10
+	var frac: int = scaled_10 % 10
+	return "%d.%d" % [whole, frac]
+
+
+static func specialty_origin_ports_for_good(bundle: Dictionary, good_id: String, exclude_city_id: String = "") -> Array:
+	var out: Array = []
+	var wm: Dictionary = bundle.get("world_map", {}) as Dictionary
+	var cities: Array = wm.get("cities", []) as Array
+	for c_v in cities:
+		if not (c_v is Dictionary):
+			continue
+		var c: Dictionary = c_v as Dictionary
+		var cid: String = String(c.get("city_id", ""))
+		if cid.is_empty() or cid == exclude_city_id:
+			continue
+		var specs: Array = c.get("specialty_goods", []) as Array
+		if specs.has(good_id):
+			out.append({"city_id": cid, "name_zh": String(c.get("name_zh_tw", cid))})
+	return out
+
+
+static func build_city_growth_action_guide(
+		session: Object,
+		sim: Object,
+		bundle: Dictionary,
+		liv: Dictionary,
+		city_id: String,
+		qty_scale: int,
+		owner_intel_snaps: Dictionary,
+		cur_tick: int,
+		ticks_per_day: int) -> Dictionary:
+	var fog_tier: int = int(liv.get("fog_tier", 3))
+	if fog_tier != 1 or sim == null:
+		return {
+			"tone": "muted",
+			"headline": "未駐留即時情報：派船停泊或設立本號商棧後，即可檢視缺貨日耗、建議運補量與養城指引。",
+			"pending_housing": {"total_count": 0, "gathering_count": 0, "building_count": 0, "pending_beds": 0, "summary_text": ""},
+			"good_advice_by_id": {},
+		}
+	var th: Dictionary = liv.get("thresholds", {}) as Dictionary
+	var mig_th: int = int(th.get("migration_threshold", 60))
+	var leave_th: int = int(th.get("leave_threshold", 30))
+	var sat_max: int = int(th.get("sat_max", 100))
+	var t_pop: int = int(liv.get("total_pop", 0))
+	var t_beds: int = int(liv.get("total_beds", 0))
+	var tpd: int = maxi(1, ticks_per_day)
+	var qs_i: int = maxi(1, qty_scale)
+
+	# 1. 盤點在建民居工地（待料／施工中與竣工新增床位）
+	var pend_gather: int = 0
+	var pend_build: int = 0
+	var pend_beds: int = 0
+	var cm_v: Variant = sim.call("construction_manager") if sim.has_method("construction_manager") else null
+	if cm_v != null and cm_v.has_method("list_projects"):
+		for p_v in (cm_v.call("list_projects") as Array):
+			if not (p_v is Dictionary):
+				continue
+			var p: Dictionary = p_v as Dictionary
+			if String(p.get("kind", "")) != "housing":
+				continue
+			var pst: String = String(p.get("status", ""))
+			if pst == "completed":
+				continue
+			if pst == "gathering_materials":
+				pend_gather += 1
+			elif pst == "building":
+				pend_build += 1
+			var h_spec: Dictionary = p.get("housing_spec", {}) as Dictionary
+			pend_beds += int(h_spec.get("beds", 0))
+	var pend_tot: int = pend_gather + pend_build
+	var pend_txt: String = ""
+	if pend_tot > 0:
+		var phase_parts: PackedStringArray = PackedStringArray()
+		if pend_gather > 0:
+			phase_parts.append("待料 %d" % pend_gather)
+		if pend_build > 0:
+			phase_parts.append("施工中 %d" % pend_build)
+		pend_txt = "在建民居 %d 棟（%s，竣工後 +%d 床）" % [pend_tot, "／".join(phase_parts), pend_beds]
+
+	# 2. 收集各階層未滿足之必需品與晉升消費品，動態計算全城日耗、15 日補給量、公開產地與已知最低價情報（嚴守迷霧）
+	var cons_root: Dictionary = bundle.get("consumption", {}) as Dictionary
+	var nec_map: Dictionary = cons_root.get("necessity_shortage_penalties", {}) as Dictionary
+	var bon_map: Dictionary = cons_root.get("consumer_good_bonuses", {}) as Dictionary
+	var sat_snap: Dictionary = resolve_consumption_satisfied_map(sim, bundle, qs_i)
+	var pops: Dictionary = sim.call("populations") as Dictionary
+	var advice_by_good: Dictionary = {}
+	var missing_nec_ids: Array = []
+	var any_below_mig: bool = false
+	var any_below_leave: bool = false
+
+	var class_rows: Array = liv.get("class_rows", []) as Array
+	for cr_v in class_rows:
+		var cr: Dictionary = cr_v as Dictionary
+		var cls_i: int = int(cr.get("class_id", 0))
+		var pcnt: int = int(pops.get(cls_i, 0))
+		if pcnt <= 0:
+			continue
+		var sat_sc: int = int(cr.get("sat_score", mig_th))
+		if sat_sc < mig_th:
+			any_below_mig = true
+		if sat_sc < leave_th:
+			any_below_leave = true
+		var ck: String = String(cr.get("class_key", ""))
+		var cls_sat_row: Dictionary = sat_snap.get(ck, {}) as Dictionary
+		var check_keys: Array = []
+		for nk_v in _class_table(nec_map, cls_i).keys():
+			var ng: String = String(nk_v)
+			if not bool(cls_sat_row.get(ng, false)):
+				if not missing_nec_ids.has(ng):
+					missing_nec_ids.append(ng)
+				if not check_keys.has(ng):
+					check_keys.append(ng)
+		for bk_v in _class_table(bon_map, cls_i).keys():
+			var bg: String = String(bk_v)
+			if not bool(cls_sat_row.get(bg, false)) and not check_keys.has(bg):
+				check_keys.append(bg)
+
+		var extra_lines: PackedStringArray = PackedStringArray()
+		for gid_v in check_keys:
+			var gid: String = String(gid_v)
+			if not advice_by_good.has(gid):
+				var brk: Dictionary = compute_local_good_consumption_breakdown(sim, bundle, gid, qs_i, 0, true, 0)
+				var tot_daily_raw: int = int(brk["resident_daily_raw"]) + int(brk["workshop_daily_raw"])
+				var restock_qty: int = (tot_daily_raw * SUPPLY_GUIDE_DAYS + qs_i - 1) / qs_i
+				if tot_daily_raw > 0 and restock_qty <= 0:
+					restock_qty = 1
+				var origs: Array = specialty_origin_ports_for_good(bundle, gid, city_id)
+				if origs.is_empty():
+					origs = specialty_origin_ports_for_good(bundle, gid, "")
+				var orig_names: PackedStringArray = PackedStringArray()
+				for oi in range(mini(origs.size(), MAX_ORIGIN_NAMES)):
+					orig_names.append(String((origs[oi] as Dictionary)["name_zh"]))
+				var orig_str: String = "、".join(orig_names) if not orig_names.is_empty() else "暫無公開產地"
+
+				# 牙行已知最低價情報（嚴格遵守 observed_tick > 0 迷霧規則）
+				var best_intel_txt: String = ""
+				var best_px_bf: Array = []
+				var best_cid: String = ""
+				var best_age: int = 0
+				for scid_v in owner_intel_snaps.keys():
+					var scid: String = String(scid_v)
+					if scid == city_id:
+						continue
+					var snap_obj: Object = owner_intel_snaps[scid_v] as Object
+					if snap_obj == null:
+						continue
+					var obs_tick: int = int(snap_obj.get("observed_tick"))
+					if obs_tick <= 0:
+						continue
+					var prices_v: Variant = snap_obj.get("spot_prices")
+					if not (prices_v is Dictionary) or not (prices_v as Dictionary).has(gid):
+						continue
+					var px_v: Variant = (prices_v as Dictionary)[gid]
+					var px_bf: Array = _parse_raw_rate(px_v)
+					if BigFrac.sign_of(px_bf) <= 0:
+						continue
+					if best_px_bf.is_empty() or BigFrac.cmp(px_bf, best_px_bf) < 0:
+						best_px_bf = px_bf
+						best_cid = scid
+						best_age = maxi(0, (cur_tick - obs_tick) / tpd)
+				if not best_px_bf.is_empty() and session != null:
+					var best_nm: String = String(session.call("node_name_zh", best_cid)) if session.has_method("node_name_zh") else best_cid
+					var px_fmt: String = String(session.call("format_frac_decimal", best_px_bf, 2)) if session.has_method("format_frac_decimal") else ""
+					best_intel_txt = "｜已知低價：%s %s 兩（%d日前）" % [best_nm, px_fmt, best_age]
+
+				var g_zh: String = good_name_fallback(session, gid)
+				var line_txt: String = "%s：全城日耗 %s 件（%d 日補給約 %d 件）｜特產產地：%s%s" % [
+					g_zh,
+					_format_raw_1dec(tot_daily_raw, qs_i),
+					SUPPLY_GUIDE_DAYS,
+					restock_qty,
+					orig_str,
+					best_intel_txt,
+				]
+				advice_by_good[gid] = {
+					"good_id": gid,
+					"name_zh": g_zh,
+					"daily_raw": tot_daily_raw,
+					"daily_text": _format_raw_1dec(tot_daily_raw, qs_i),
+					"restock_15d_qty": restock_qty,
+					"origin_names": orig_names,
+					"origin_text": orig_str,
+					"best_intel_text": best_intel_txt,
+					"line_text": line_txt,
+				}
+			extra_lines.append(String((advice_by_good[gid] as Dictionary)["line_text"]))
+		if not extra_lines.is_empty():
+			var prev_tip: String = String(cr.get("tooltip_text", ""))
+			cr["tooltip_text"] = ("%s\n\n補給指引：\n%s" % [prev_tip, "\n".join(extra_lines)]) if not prev_tip.is_empty() else ("\n".join(extra_lines))
+			cr["procurement_lines"] = extra_lines
+
+	# 3. 動態產生一句最關鍵之養城要務指引條
+	var tone: String = "good"
+	var headline: String = ""
+	if any_below_mig or not missing_nec_ids.is_empty():
+		tone = "danger"
+		var g_names: PackedStringArray = PackedStringArray()
+		var o_names: PackedStringArray = PackedStringArray()
+		for mg_v in missing_nec_ids:
+			var mg_id: String = String(mg_v)
+			if advice_by_good.has(mg_id):
+				var ad: Dictionary = advice_by_good[mg_id] as Dictionary
+				g_names.append(String(ad["name_zh"]))
+				for on_s in (ad["origin_names"] as PackedStringArray):
+					if not o_names.has(on_s) and o_names.size() < MAX_ORIGIN_NAMES:
+						o_names.append(on_s)
+		var g_part: String = ("【%s】" % "、".join(g_names)) if not g_names.is_empty() else "民生必需品"
+		var o_part: String = ("〔%s〕" % "、".join(o_names)) if not o_names.is_empty() else "外埠特產港"
+		var leave_note: String = ("（已及外逃線 %d）" % leave_th) if any_below_leave else ""
+		headline = "民生緊缺%s：自%s運補%s入市，民心達 %d 即止外流" % [leave_note, o_part, g_part, mig_th]
+		if not pend_txt.is_empty():
+			headline = "%s｜%s" % [headline, pend_txt]
+	elif t_beds > 0 and t_pop * 100 >= t_beds * BED_SATURATION_WARN_PCT:
+		tone = "amber"
+		headline = "床位趨近飽和：進城開啟「營建 → 立民居」（需二階商引，備齊磚瓦與木材竣工後生效）即可擴增床位上限、吸納外埠移民"
+		if not pend_txt.is_empty():
+			headline = "%s｜%s" % [headline, pend_txt]
+	else:
+		tone = "good"
+		headline = "民生安穩遷入中：持續供應高階消費品（滿意度達 %d）並興建高階工坊提供職缺，即可帶動居民階層晉升" % sat_max
+		if not pend_txt.is_empty():
+			headline = "%s｜%s" % [headline, pend_txt]
+
+	return {
+		"tone": tone,
+		"headline": headline,
+		"pending_housing": {
+			"total_count": pend_tot,
+			"gathering_count": pend_gather,
+			"building_count": pend_build,
+			"pending_beds": pend_beds,
+			"summary_text": pend_txt,
+		},
+		"good_advice_by_id": advice_by_good,
+		"supply_guide_days": SUPPLY_GUIDE_DAYS,
+	}

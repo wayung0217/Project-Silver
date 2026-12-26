@@ -39,6 +39,7 @@ var _confirm_dim: ColorRect = null
 var _confirm_card: PanelContainer = null
 var _confirm_plaque: UIPlaqueHeader = null
 var _confirm_body_lbl: Label = null
+var _world_seed_lbl: Label = null
 
 
 func setup(p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
@@ -156,6 +157,16 @@ func _build_ui() -> void:
 	_audio_grid = UIAudioSettingsGrid.new()
 	_audio_grid.setup(_assets, _tb, null, true)
 	btn_list.add_child(_audio_grid)
+
+	_world_seed_lbl = Label.new()
+	_world_seed_lbl.name = "WorldSeedLabel"
+	_world_seed_lbl.text = ""
+	_world_seed_lbl.visible = false
+	_world_seed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_world_seed_lbl.add_theme_font_size_override("font_size", 12)
+	_world_seed_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_world_seed_lbl)
+	_root_vbox.add_child(_world_seed_lbl)
 
 	_build_confirm_overlay()
 
@@ -312,3 +323,18 @@ func get_root_vbox() -> VBoxContainer:
 
 func get_audio_grid() -> UIAudioSettingsGrid:
 	return _audio_grid
+
+
+func set_world_seed(seed_val: int) -> void:
+	if _world_seed_lbl == null:
+		return
+	if seed_val >= 0:
+		_world_seed_lbl.text = "世界種子：%d" % seed_val
+		_world_seed_lbl.visible = true
+	else:
+		_world_seed_lbl.text = ""
+		_world_seed_lbl.visible = false
+
+
+func get_world_seed_label() -> Label:
+	return _world_seed_lbl

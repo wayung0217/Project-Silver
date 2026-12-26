@@ -2542,7 +2542,7 @@
   },
   "polity_governance": {
     "enabled": true,
-    "standing_points_divisor_taels": "10",
+    "standing_points_divisor_taels": "6",
     "starting_home_circle_tier": 1,
     "tier_thresholds_points": {
       "0": 0,

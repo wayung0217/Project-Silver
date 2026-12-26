@@ -670,7 +670,7 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
         for ws in city.workshops:
             out_gid = recipes_map[ws.recipe_id].output_good_id
             world_ws_counts[out_gid] = world_ws_counts.get(out_gid, 0) + 1
-    assert world_ws_counts["rice"] == 90
+    assert world_ws_counts["rice"] == 83  # G30B：大員米坊 15→7、崖州補 1（保留 1.29x 全圖餘裕）
     assert world_ws_counts["salt"] == 30
     assert world_ws_counts["bricks"] == 15
     assert world_ws_counts["cloth"] == 15
@@ -1609,9 +1609,9 @@ def test_g19_5x_opening_economy_and_half_sailor_wage() -> None:
             if ws.recipe_id in ("ws_weapons", "ws_cannons", "ws_tung_oil"):
                 special_counts[ws.recipe_id] = special_counts.get(ws.recipe_id, 0) + 1
 
-    assert sum(pop_by_class.values()) == 10840
+    assert sum(pop_by_class.values()) == 10598  # G30B：大員減配 18 座工坊，分散 7 座（淨減 11×22=242 貧民）
     assert pop_by_class == {
-        ResidentClass.POOR: 8810,
+        ResidentClass.POOR: 8568,
         ResidentClass.MIDDLE: 1130,
         ResidentClass.ELITE: 310,
         ResidentClass.RICH: 590,
@@ -1627,7 +1627,7 @@ def test_g19_5x_opening_economy_and_half_sailor_wage() -> None:
     assert outer_housing_buildings == 178
     assert hk_housing_counts == (11, 7)
     assert total_beds == 17550
-    assert total_workshops == 485
+    assert total_workshops == 474  # G30B：485 - 11 = 474
     assert special_counts == {"ws_weapons": 2, "ws_cannons": 2, "ws_tung_oil": 6}
 
     ships_by_id = {st.ship_type_id: st for st in bundle.ship_types}

@@ -2945,6 +2945,31 @@ func is_polity_governance_active() -> bool:
 	return _world != null and _world.polity_governance() != null and _world.polity_governance().enabled()
 
 
+func _int_tier_to_zh(tier_val: int) -> String:
+	match tier_val:
+		1:
+			return "一"
+		2:
+			return "二"
+		3:
+			return "三"
+		_:
+			return str(tier_val)
+
+
+func _format_standing_weight_text(raw_v: Variant, fallback: String) -> String:
+	var bf: Array = []
+	if raw_v is Array and BigFrac.is_valid(raw_v as Array):
+		bf = raw_v as Array
+	elif raw_v is String and not String(raw_v).is_empty():
+		bf = BigFrac.from_variant(String(raw_v))
+	elif typeof(raw_v) == TYPE_INT:
+		bf = BigFrac.from_int(int(raw_v))
+	if bf.is_empty():
+		return fallback
+	return format_frac_decimal(bf, 1)
+
+
 func player_circle_standing_info(city_id: String) -> Dictionary:
 	var circle_id: String = city_trade_circle_id(city_id)
 	var circle_zh: String = city_trade_circle_name_zh(city_id)
@@ -2973,10 +2998,14 @@ func player_circle_standing_info(city_id: String) -> Dictionary:
 	var pts: int = int(pg.call("standing_points", pa_ref, circle_id))
 	var contrib_pts: int = int(pg.call("port_contribution_points", pa_ref, city_id))
 	var cfg: Dictionary = pg.call("config") as Dictionary
-	var thresh: Dictionary = cfg.get("tier_thresholds_points", {"0": 0, "1": 50, "2": 350, "3": 1200}) as Dictionary
+	var thresh: Dictionary = cfg.get("tier_thresholds_points", {"0": 0, "1": 50, "2": 350, "3": 700}) as Dictionary
+	var t0_pts: int = int(thresh.get(0, thresh.get("0", 0)))
+	var t1_pts: int = int(thresh.get(1, thresh.get("1", 50)))
+	var t2_pts: int = int(thresh.get(2, thresh.get("2", 350)))
+	var t3_pts: int = int(thresh.get(3, thresh.get("3", 700)))
 	var next_pts: int = -1
 	if tier < 3:
-		next_pts = int(thresh.get(str(tier + 1), -1))
+		next_pts = int(thresh.get(tier + 1, thresh.get(str(tier + 1), -1)))
 	var pts_to_next: int = maxi(0, next_pts - pts) if next_pts >= 0 else 0
 	var gov_holder: Variant = pg.call("governor_of_city", city_id)
 	var is_gov: bool = false
@@ -2985,7 +3014,12 @@ func player_circle_standing_info(city_id: String) -> Dictionary:
 	var sim: SingleCitySimulation = _world.get_city(city_id)
 	var eff_tax_txt: String = base_tax_txt
 	var disc_zh: String = "原稅"
+	var base_tax_bf: Array = BigFrac.zero()
 	if sim != null:
+		if sim.market() != null:
+			var btr_if: PackedInt64Array = sim.market().trade_tax_rate
+			if btr_if.size() >= 2:
+				base_tax_bf = BigFrac.from_int_frac(btr_if)
 		var eff_bf: Array = pg.call("effective_trade_tax_rate", city_id, pa_ref) as Array
 		if not eff_bf.is_empty():
 			var eff_pct_bf: Array = BigFrac.mul(eff_bf, BigFrac.from_int(100))
@@ -3003,16 +3037,61 @@ func player_circle_standing_info(city_id: String) -> Dictionary:
 				disc_zh = "八折"
 			else:
 				disc_zh = "原稅"
+	var div_bf: Array = cfg.get("standing_points_divisor_taels", []) as Array
+	if div_bf.is_empty():
+		div_bf = BigFrac.make_ints(int(pg.call("divisor_raw")), maxi(1, money_scale()))
+	var div_txt: String = _format_trimmed_big_frac(div_bf, 2)
+	var taels_per_pt: int = 0
+	if BigFrac.sign_of(base_tax_bf) > 0 and BigFrac.sign_of(div_bf) > 0:
+		taels_per_pt = BigFrac.round_half_to_even_int(BigFrac.div(div_bf, base_tax_bf))
+	var cw_cfg: Dictionary = cfg.get("contribution_weights", {}) as Dictionary
+	var w_cs_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_city_or_ship", null), "1.5")
+	var w_or_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_routine", null), "2.0")
+	var w_oe_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_emergency", null), "4.0")
+	var short_tier_names: Array[String] = ["無階", "一階", "二階", "三階"]
 	var t_idx: int = clampi(tier, 0, STANDING_TIER_NAMES_ZH.size() - 1)
+	var short_tier_zh: String = short_tier_names[t_idx]
+	var progress_txt: String = ("%s（%s／%s）" % [short_tier_zh, format_int_comma(pts), format_int_comma(next_pts)]) if next_pts >= 0 else ("%s（%s）" % [short_tier_zh, format_int_comma(pts)])
+	var prop_tier: int = int(cfg.get("min_tier_for_property", 2))
+	var gov_tier: int = int(cfg.get("min_tier_for_governor", 3))
+	var tip_lines: PackedStringArray = PackedStringArray()
+	tip_lines.append("%s商引：%s（%s 點）" % [circle_zh, STANDING_TIER_NAMES_ZH[t_idx], format_int_comma(pts)])
+	tip_lines.append("本港實質港稅：%s（基礎 %s，%s）" % [eff_tax_txt, base_tax_txt, disc_zh])
+	if next_pts >= 0:
+		tip_lines.append("距離下一階（%s 點）尚差 %s 點" % [format_int_comma(next_pts), format_int_comma(pts_to_next)])
+	else:
+		tip_lines.append("已達本商圈最高商引階級")
+	tip_lines.append("權限門檻：%s階（%s 點）購地建工坊與民居、產權收購、訂造戰艦；%s階（%s 點）競選特許商首" % [
+		_int_tier_to_zh(prop_tier),
+		format_int_comma(t2_pts),
+		_int_tier_to_zh(gov_tier),
+		format_int_comma(t3_pts),
+	])
+	if taels_per_pt > 0:
+		tip_lines.append("獲取換算：本港市集每買賣約 %s 兩獲 +1 點（基準除數 %s 兩）" % [format_int_comma(taels_per_pt), div_txt])
+	else:
+		tip_lines.append("獲取換算：依本港基礎港稅折算（基準除數 %s 兩獲 +1 點）" % div_txt)
+	tip_lines.append("急單加成：城建與船塢急單 %s 倍、官府常規採辦 %s 倍、官府救荒急單 %s 倍" % [w_cs_txt, w_or_txt, w_oe_txt])
 	return {
 		"enabled": true,
 		"circle_id": circle_id,
 		"circle_name_zh": circle_zh,
 		"tier": tier,
 		"tier_name_zh": STANDING_TIER_NAMES_ZH[t_idx],
+		"short_tier_name_zh": short_tier_zh,
 		"reputation_points": pts,
 		"next_tier_points": next_pts,
 		"points_to_next": pts_to_next,
+		"progress_text": progress_txt,
+		"tier_thresholds_points": {"0": t0_pts, "1": t1_pts, "2": t2_pts, "3": t3_pts},
+		"standing_points_divisor_taels_text": div_txt,
+		"trade_taels_per_point_int": taels_per_pt,
+		"contribution_weights_text": {
+			"buy_order_city_or_ship": w_cs_txt,
+			"buy_order_official_routine": w_or_txt,
+			"buy_order_official_emergency": w_oe_txt,
+		},
+		"standing_formula_tooltip": "\n".join(tip_lines),
 		"base_tax_pct_text": base_tax_txt,
 		"effective_tax_pct_text": eff_tax_txt,
 		"tax_discount_zh": disc_zh,
@@ -3258,6 +3337,49 @@ func port_has_active_buy_orders(city_id: String) -> bool:
 	return false
 
 
+func _classify_urgent_order_meta(o: Dictionary, w_cs_txt: String, w_or_txt: String, w_oe_txt: String) -> Dictionary:
+	var purpose: String = String(o.get("purpose", ""))
+	var owner_v: Variant = o.get("owner_account", [])
+	var owner_type: String = ""
+	if owner_v is Array and (owner_v as Array).size() >= 1:
+		owner_type = String((owner_v as Array)[0])
+	var issuer: String = "官府"
+	var mult_label: String = ""
+	var rank: int = 0
+	if purpose == BuyOrders.PURPOSE_CONSTRUCTION:
+		if owner_type == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]:
+			issuer = "公庫城建"
+		elif owner_type == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
+			issuer = "商號營建"
+		elif owner_type == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+			issuer = "本號營建"
+		else:
+			issuer = "城建"
+		mult_label = "商引 %s 倍" % w_cs_txt
+		rank = 1
+	elif purpose == BuyOrders.PURPOSE_SHIPBUILDING:
+		issuer = "造船"
+		mult_label = "商引 %s 倍" % w_cs_txt
+		rank = 1
+	elif purpose == BuyOrders.PURPOSE_OFFICIAL_PROCUREMENT:
+		var pk_str: String = String(o.get("procurement_kind", "")) if o.get("procurement_kind", null) != null else ""
+		if pk_str == "disaster_relief" or pk_str == "defense_mobilization":
+			issuer = "官府救荒" if pk_str == "disaster_relief" else "官府防務"
+			mult_label = "救荒商引 %s 倍" % w_oe_txt
+			rank = 3
+		else:
+			issuer = "官府採辦"
+			mult_label = "商引 %s 倍" % w_or_txt
+			rank = 2
+	elif purpose == BuyOrders.PURPOSE_DEFENSE or purpose == BuyOrders.PURPOSE_RELIEF:
+		issuer = "官府救荒" if purpose == BuyOrders.PURPOSE_RELIEF else "官府防務"
+		mult_label = "救荒商引 %s 倍" % w_oe_txt
+		rank = 3
+	elif purpose == BuyOrders.PURPOSE_PLAYER_ORDER:
+		issuer = "本號委託"
+	return {"issuer": issuer, "mult_label": mult_label, "rank": rank}
+
+
 func port_active_buy_orders_summary(city_id: String) -> Array:
 	var out: Array = []
 	if _world == null:
@@ -3268,6 +3390,13 @@ func port_active_buy_orders_summary(city_id: String) -> Array:
 	var bo_book: BuyOrders = sim.buy_order_book()
 	if bo_book == null or bo_book.is_empty():
 		return out
+	var cw_cfg: Dictionary = {}
+	if is_polity_governance_active():
+		var pg_cfg: Dictionary = _world.polity_governance().call("config") as Dictionary
+		cw_cfg = pg_cfg.get("contribution_weights", {}) as Dictionary
+	var w_cs_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_city_or_ship", null), "1.5")
+	var w_or_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_routine", null), "2.0")
+	var w_oe_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_emergency", null), "4.0")
 	var mkt: Market = sim.market()
 	var agg_by_good: Dictionary = {}
 	var ordered_gids: Array = []
@@ -3281,11 +3410,14 @@ func port_active_buy_orders_summary(city_id: String) -> Array:
 		var eff_bf: Array = BuyOrders.effective_buy_order_unit_price(o, mkt)
 		if eff_bf.is_empty():
 			eff_bf = BigFrac.from_int_frac(mkt.current_price(gid))
+		var meta: Dictionary = _classify_urgent_order_meta(o, w_cs_txt, w_or_txt, w_oe_txt)
 		if not agg_by_good.has(gid):
 			agg_by_good[gid] = {
 				"good_id": gid,
 				"remaining_qty_raw": rem_raw,
 				"unit_price_bf": eff_bf,
+				"standing_mult_text": String(meta["mult_label"]),
+				"mult_rank": int(meta["rank"]),
 			}
 			ordered_gids.append(gid)
 		else:
@@ -3293,6 +3425,9 @@ func port_active_buy_orders_summary(city_id: String) -> Array:
 			rec["remaining_qty_raw"] = int(rec["remaining_qty_raw"]) + rem_raw
 			if BigFrac.cmp(eff_bf, rec["unit_price_bf"] as Array) > 0:
 				rec["unit_price_bf"] = eff_bf
+			if int(meta["rank"]) > int(rec["mult_rank"]):
+				rec["mult_rank"] = int(meta["rank"])
+				rec["standing_mult_text"] = String(meta["mult_label"])
 	Int128Math.clear_error()
 	for gid_v in ordered_gids:
 		var gid: String = String(gid_v)
@@ -3301,6 +3436,7 @@ func port_active_buy_orders_summary(city_id: String) -> Array:
 		var q_txt: String = format_qty_raw(int(rec["remaining_qty_raw"]), 0)
 		var px_bf: Array = rec["unit_price_bf"]
 		var px_txt: String = format_frac_decimal(px_bf, HUD_SILVER_DECIMALS)
+		var mult_txt: String = String(rec.get("standing_mult_text", ""))
 		out.append({
 			"good_id": gid,
 			"name_zh": nm_zh,
@@ -3308,6 +3444,7 @@ func port_active_buy_orders_summary(city_id: String) -> Array:
 			"qty_text": q_txt,
 			"unit_price_bf": px_bf,
 			"unit_price_text": px_txt,
+			"standing_mult_text": mult_txt,
 			"display_text": "%s（%s）· %s 兩" % [nm_zh, q_txt, px_txt],
 		})
 	return out
@@ -3342,6 +3479,13 @@ func port_urgent_hover_card_data(city_id: String) -> Dictionary:
 		return out
 	var mkt: Market = sim.market()
 	var cur_day: int = int(_world.current_day())
+	var cw_cfg: Dictionary = {}
+	if is_polity_governance_active():
+		var pg_cfg: Dictionary = _world.polity_governance().call("config") as Dictionary
+		cw_cfg = pg_cfg.get("contribution_weights", {}) as Dictionary
+	var w_cs_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_city_or_ship", null), "1.5")
+	var w_or_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_routine", null), "2.0")
+	var w_oe_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_emergency", null), "4.0")
 	var rows: Array = []
 	Int128Math.clear_error()
 	for o_v in bo_book.list_active_orders():
@@ -3353,25 +3497,7 @@ func port_urgent_hover_card_data(city_id: String) -> Dictionary:
 		var eff_bf: Array = BuyOrders.effective_buy_order_unit_price(o, mkt)
 		if eff_bf.is_empty():
 			eff_bf = BigFrac.from_int_frac(mkt.current_price(gid))
-		var purpose: String = String(o.get("purpose", ""))
-		var owner_v: Variant = o.get("owner_account", [])
-		var owner_type: String = ""
-		if owner_v is Array and (owner_v as Array).size() >= 1:
-			owner_type = String((owner_v as Array)[0])
-		var issuer: String = "官府"
-		if purpose == BuyOrders.PURPOSE_CONSTRUCTION:
-			if owner_type == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]:
-				issuer = "公庫城建"
-			elif owner_type == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
-				issuer = "商號營建"
-			elif owner_type == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
-				issuer = "本號營建"
-			else:
-				issuer = "城建"
-		elif purpose == BuyOrders.PURPOSE_SHIPBUILDING:
-			issuer = "造船"
-		elif purpose == BuyOrders.PURPOSE_PLAYER_ORDER:
-			issuer = "本號委託"
+		var meta: Dictionary = _classify_urgent_order_meta(o, w_cs_txt, w_or_txt, w_oe_txt)
 		var exp_v: Variant = o.get("expires_day", null)
 		var days_text: String = "長期"
 		if exp_v != null:
@@ -3379,9 +3505,10 @@ func port_urgent_hover_card_data(city_id: String) -> Dictionary:
 		rows.append({
 			"good_id": gid,
 			"name_zh": good_name_zh(gid),
-			"unit_price_text": "%s 兩" % format_frac_decimal(eff_bf, HUD_SILVER_DECIMALS),
-			"qty_text": "%s 件" % format_qty_raw(rem_raw, 0),
-			"issuer_text": issuer,
+			"unit_price_text": "%s 兩/件" % format_frac_decimal(eff_bf, HUD_SILVER_DECIMALS),
+			"qty_text": "尚缺 %s 件" % format_qty_raw(rem_raw, 0),
+			"issuer_text": String(meta["issuer"]),
+			"standing_mult_text": String(meta["mult_label"]),
 			"days_text": days_text,
 		})
 	Int128Math.clear_error()
@@ -4766,20 +4893,24 @@ func build_city_info_data(city_id: String) -> Dictionary:
 	var is_live: bool = has_live_port_access(city_id)
 	var fog_tier: int = 1 if is_live else 3
 	var intel_snap: TraderIntel.CityMarketIntel = null
+	var owner_snaps_all: Dictionary = {}
 	var age_days: int = 0
+	var bi_v: Variant = _built.get("broker_intel", null)
+	if bi_v is BrokerIntel:
+		owner_snaps_all = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
+	var tpd_info: int = maxi(1, int(_world.config().get("ticks_per_day", 24)))
 	if not is_live:
-		var bi_v: Variant = _built.get("broker_intel", null)
-		if bi_v is BrokerIntel:
-			var owner_snaps: Dictionary = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
-			var cand: TraderIntel.CityMarketIntel = owner_snaps.get(city_id, null) as TraderIntel.CityMarketIntel
-			if cand != null and cand.observed_tick > 0:
-				intel_snap = cand
-				fog_tier = 2
-				var tpd: int = maxi(1, int(_world.config().get("ticks_per_day", 24)))
-				age_days = maxi(0, (_world.current_tick() - cand.observed_tick) / tpd)
+		var cand: TraderIntel.CityMarketIntel = owner_snaps_all.get(city_id, null) as TraderIntel.CityMarketIntel
+		if cand != null and cand.observed_tick > 0:
+			intel_snap = cand
+			fog_tier = 2
+			age_days = maxi(0, (_world.current_tick() - cand.observed_tick) / tpd_info)
 
 	var liv: Dictionary = LivelihoodUIHelper.build_class_livelihood_rows(
 		self, sim, _bundle, fog_tier, intel_snap, age_days, qty_scale()
+	)
+	var growth_guide: Dictionary = LivelihoodUIHelper.build_city_growth_action_guide(
+		self, sim, _bundle, liv, city_id, qty_scale(), owner_snaps_all, _world.current_tick(), tpd_info
 	)
 	var eff_pop: int = int(liv.get("total_pop", total_pop))
 	var eff_beds: int = int(liv.get("total_beds", sim.total_beds()))
@@ -4835,6 +4966,7 @@ func build_city_info_data(city_id: String) -> Dictionary:
 		"vacant_beds": eff_vacant,
 		"is_full": eff_full,
 		"livelihood": liv,
+		"growth_guide": growth_guide,
 		"class_rows": class_rows,
 		"specialties": _city_active_specialties_snapshot(city_id, mkt),
 		"building_counts": {

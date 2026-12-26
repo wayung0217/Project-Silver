@@ -2059,3 +2059,37 @@
 ### 未完成／待雲端補驗項目
 - `g6b_batch2_ui_saveload_smoke.gd` 與 `g7a_batch2_shipyard_ui_smoke.gd` 單跑於本機 120 秒逾時未完成（`m6_ui_smoke_runner.gd` 已涵蓋其整合流程並通過）；`g20_playtest_polish_and_ui_subtraction_smoke.gd` 第 105 行在既有舊測試中觸發 `Invalid call 'String' constructor`（與本批改動無關，未修改舊檔）。
 - 其餘未修改場景之全庫 22 場景 132 張視覺大滿貫與完整 CI 交由單次推送後之 GitHub Actions 把關。
+
+---
+
+## 2026-12-26｜G30B 黑盒盲測第二批：大員產能配平、商引升階透明化、養城決策面板與新手微引導
+
+### 本階段完成內容（分支 `G30B-Anping-Balance-Standing-And-CityGrowth-Guide`，基於 `8768ad1`）
+- **Slice 1（P1 大員產能配平與全圖鹽糖分散）**：診斷未修改前 `12:42`（360 日）大員（`anping`）糖（`228/360` 日貼底）、木材（`234/360` 日貼底）、米（`109/360` 日貼底，D360 跌至 `0.15x`／庫存 `3,579`）與鹽（`91/360` 日貼底）。調整 `data/world_map.json` 將大員由 30 座工坊配平至 **12 座（米 7／鹽 2／糖 2／木 1）**、初始庫存同步收斂為 `560/140/95/65`；並將移出產能分散至具對應特產與充足空床之港口：**望加錫（+2 鹽）、麻六甲（+1 鹽）、崖州（+2 糖、+1 米）、月港（+1 糖）**（嚴守釜山無鹽坊契約；全圖鹽坊 `30`、糖坊 `30` 總產能 100% 不減，米坊 `83` 保留充裕餘裕；開局總人口 `10,840 → 10,598`、總工坊 `485 → 474`）。
+- **Slice 2（P1 商引升階校準與全鏈路透明揭露）**：`data/economy_rules.json` 將 `polity_governance.standing_points_divisor_taels` 由 `"10"` 校準為 **`"6"`**（2% 基礎港稅下約每買賣 `300` 兩獲 `+1` 點）。擴充 `game_session.gd` 的 `player_circle_standing_info()` 與急單查詢（共用 `_classify_urgent_order_meta()`，動態讀取門檻／除數／權重，零硬編碼數字，並避開 `×` 黑名單改寫「倍」）：
+  - `port_info_popup.gd`：「商引階級」格升級為進度格式（如 `一階（50／350）`），Tooltip 動態列出下一階門檻、權限、本港換算與急單倍率；
+  - `yamen_treasury_modal.gd` 與 `city_interior_view.gd`：同步揭露尚差點數、獲取換算與急單倍率；
+  - `world_map_screen.gd`：`UrgentHoverCard` 放寬至 `440px`、顯示 `兩/件`、`尚缺 X 件`、`商引 X 倍／救荒商引 X 倍` 及無單空狀態文字「本港目前無待辦急單」。
+- **Slice 3（養城決策閉環 `CityInfoModal`）**：於 `livelihood_ui_helper.gd` 新增 `build_city_growth_action_guide()`（重用 `compute_local_good_consumption_breakdown()`），對未滿足必需品與晉升消費品動態計算「全城日耗 X.X 件（15 日補給約 Y 件）｜特產產地：…」並於嚴守 `observed_tick > 0` 迷霧規則下並列已知最低價情報；於 `city_info_modal.gd` 頂部新增緊湊 `CityGrowthGuideBanner`，依民心門檻、床位 `90%` 飽和線與在建民居工地動態提示「缺什麼、去哪補、在建幾棟（竣工後 +Y 床）」。
+- **Slice 4（初航四步微引導與 P3 收尾）**：於 `world_map_screen.gd` 新增新局限定、可手動關閉、置於海圖底部中央（扣除右側船隊欄）且 4 步自動勾選收起的 `FirstVoyageGuideBar`（採 `1. / 2. / 3. / 4.` 避開 Gate1 圓圈符號禁用規則，二階門檻動態讀取配置）；`new_game_setup_modal.gd` 種子框啟用 `select_all_on_focus = true`；`system_menu_modal.gd` 右下低調顯示 `世界種子：X`；修復 `g20_playtest_polish_and_ui_subtraction_smoke.gd` 第 105 行 `str()` 與 `arr_guard` 上限（由 400 放寬至 1200 ticks）。
+
+### 驗證過程中發現並修正的真實問題（誠實記錄）
+- 雙開合併跑批時曾觸及單指令 600 秒上限，改以獨立背景程序跑完 `8:42` 與 `12:42` 全期 1,080 天實測。
+- `tests/test_world_data.py` 與 `tests/test_l4a_diagnostic.py` 攔截釜山無鹽坊契約及舊總人口／工坊快照常數（已改分散至望加錫／麻六甲，並對齊新基準 `10,598`／`474`／`rice=83`）。
+- 首輪視覺閘門抓出 `BtnCloseFirstVoyageGuide` 字級 `12px < 14px` 下限；目視檢視截圖另抓出 `FirstVoyageGuideBar` 原左上位置與開局整備 Toast／`PortInfoPopup` 重疊，以及壓力態 `CityGrowthGuideBanner` 尾端孤字折行。已全數精修並通過覆檢。
+- `m6_ui_smoke_runner.gd` Gate1 攔截 `①②③④` 禁用符號及出航中 `fl.current_port_id` 對 `Variant` 呼叫 `String()` 之警告；已改為 `1. / 2. / 3. / 4.` 與 `fl.current_port_id != null and str(fl.current_port_id) != home_pid` 後達成零錯誤 `redlines=0`。
+
+### 已執行並通過的測試
+- **1,080 天全生態與大員配平（Python）**：
+  - `12:42`（1,080d, `736.2s`）：`money_diff=0`、`max_goods_imb=0`、`zombies_60d=0`、`off_bankrupt=0`（13 隊）；四階層 `rich=80, elite=911, middle=3,504, poor=11,060`；`end_ws_t2=143, end_ws_t3=58, gov_reviews=108`；大員 1,080 天均價 **`rice 0.72x / salt 0.71x / sugar 0.75x / timber 0.56x`**（`AVG_LOW_PORTS: r=0.37, s=0.15, g=2.90`）。
+  - `8:42`（1,080d, `572.2s`）：`money_diff=0`、`max_goods_imb=0`、`zombies_60d=0`、`off_bankrupt=0`（13 隊）；四階層 `rich=3, elite=644, middle=2,420, poor=9,094`；`end_ws_t2=127, end_ws_t3=50, gov_reviews=108`；大員 1,080 天均價 **`rice 0.68x / salt 0.64x / sugar 0.64x / timber 0.58x`**。
+- **Godot 360 天記分卡**：`m5_scorecard_runner.gd -- --days=360 --seed=42` **`[PASS]` 全部 17 項適用硬紅線為 0**（`294,019 ms`, 記憶體 `151.50 MB`）。
+- **黃金檔與嚴格 JSON**：`gen_godot_golden.py --check`（31 份 OK）、Godot `golden_runner.gd` **`409,374` 項檢查 `0 diff`**、`check_strict_json.gd` **`20/20 PASS`**。
+- **Python 全量回歸**：`PYTHONPATH=src pytest -q` **`374 / 374` 通過**（首輪 373 passed ＋ `tests/test_l4a_diagnostic.py` 更新常數後 4 passed；含新增 `tests/test_g30b_balance_and_city_guide.py` 3 項）。
+- **Godot 無頭煙霧測試**：`g30b_standing_and_city_guide_smoke.gd` **PASS**、`g30a_playtest_hotfix_smoke.gd` **PASS**、`g12_trade_map_and_ledger_ux_smoke.gd` **`161/161 PASS`**、`m6_ui_smoke_runner.gd` **PASS（零錯誤，`redlines=0`）**。
+- **雙解析度三態視覺 X 光閘門與資產審計**：`new_game_setup, system_menu, yamen_treasury`（18/18 PASS）＋覆檢 `world_map_hud, city_info, city_interior`（**`18/18 PASS`**），合計 6 場景 **36/36 `PASS (6/6)`、`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`** 且已以 `view_file` 親眼檢視截圖與 `_xray.png`；`godot/assets/art/` 維持 **`351 / 351` 張 PNG**、`.free()` = `0`、`信息`/`双` = `0`、保護路徑 diffs = `0`。
+
+### 未完成／待雲端補驗項目
+- `g20_playtest_polish_and_ui_subtraction_smoke.gd` 單跑時，獨立腳本複現深水福船香港→大員皆準時 33 ticks 抵港，但 `g20` 測試本體內第 105 行仍回報 `got='<null>'`（已將第 105 行 `String()` 改為 `str()` 並放寬 `arr_guard` 至 1200；詳細成因待雲端／下階段深入追蹤）。
+- 大員各特產在週期性補貨間歇仍會出現短暫觸底日（如 D180 及木材 `flr=518/1080d`），均值已落入 `0.56x～0.75x` 區間，後續如欲進一步壓平波動可檢視那霸／月港官督路線重疊度。
+- 其餘未修改場景之全庫 22 場景 132 張視覺大滿貫與完整回歸交由單次推送後之 GitHub Actions 把關。

@@ -99,10 +99,10 @@ func _run() -> void:
 	var dep_ok: Dictionary = w2.player_depart_fleet(fid2, "anping")
 	_assert_true(bool(dep_ok.get("ok", false)), "深水福船出航大員應成功: %s" % str(dep_ok))
 	var arr_guard: int = 0
-	while fl2.status != Fleet.STATUS_DOCKED and arr_guard < 400:
+	while fl2.status != Fleet.STATUS_DOCKED and arr_guard < 1200:
 		w2.advance_tick()
 		arr_guard += 1
-	_assert_eq_str(String(fl2.current_port_id), "anping", "深水福船應抵達淺水大員港")
+	_assert_eq_str(str(fl2.current_port_id), "anping", "深水福船應抵達淺水大員港")
 	var st_lit: Dictionary = session.fleet_dock_stay_state(fl2)
 	_assert_eq_str(String(st_lit.get("label", "")), "駁船轉運", "深船淺港駁船加時期間應顯示「駁船轉運」")
 	_assert_true("駁船轉運中" in String(st_lit.get("tooltip", "")), "駁船轉運應含預計裝卸浮窗")

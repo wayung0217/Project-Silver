@@ -2411,9 +2411,11 @@ func _refresh_build_toolbar() -> void:
 	_build_wh_card_btn.tooltip_text = String(wh.get("reason", "")) if not bool(wh.get("can_build", false)) else "選擇後點擊城內空地落位商棧"
 
 	var hs: Dictionary = _last_build_catalog.get("housing", {}) as Dictionary
+	var st_tip: String = String(st_info.get("standing_formula_tooltip", ""))
 	_build_house_sub_lbl.text = "規費 %s · %d 日" % [String(hs.get("cash_cost_text", "—")), int(hs.get("build_days", 10))]
 	_build_house_card_btn.disabled = false
-	_build_house_card_btn.tooltip_text = String(hs.get("reason", "")) if not bool(hs.get("can_build", false)) else "選擇後點擊城內空地規劃民居"
+	var hs_base_tip: String = String(hs.get("reason", "")) if not bool(hs.get("can_build", false)) else "選擇後點擊城內空地規劃民居"
+	_build_house_card_btn.tooltip_text = ("%s\n\n%s" % [hs_base_tip, st_tip]) if (lacks_prop_tier and not st_tip.is_empty()) else hs_base_tip
 	if _build_house_tier_badge != null:
 		_build_house_tier_badge.text = tier_zh_lbl
 		_build_house_tier_badge.visible = lacks_prop_tier
@@ -2465,7 +2467,8 @@ func _refresh_build_toolbar() -> void:
 			if ws_tier_badge != null:
 				ws_tier_badge.text = tier_zh_lbl
 				ws_tier_badge.visible = lacks_prop_tier
-			b3.tooltip_text = String(wd3.get("reason", "")) if not bool(wd3.get("can_build", false)) else "選擇後點擊城內合法空地落位"
+			var ws_base_tip: String = String(wd3.get("reason", "")) if not bool(wd3.get("can_build", false)) else "選擇後點擊城內合法空地落位"
+			b3.tooltip_text = ("%s\n\n%s" % [ws_base_tip, st_tip]) if (lacks_prop_tier and not st_tip.is_empty()) else ws_base_tip
 			var sel_ok: bool = (_armed_kind == "workshop" and _armed_sub_id == gid3)
 			b3.modulate = Color(1.06, 1.04, 0.92, 1.0) if sel_ok else Color(1.0, 1.0, 1.0, 0.82 if lacks_prop_tier else (1.0 if bool(wd3.get("can_build", false)) else 0.65))
 
