@@ -404,7 +404,7 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
 
     # 驗證 G26 三層海貿底座：13 支官督民生沙船 ＋ 12 家傳奇宿敵鳥船（25 支母港歸屬船隊）
     fleets = world.fleet_registry.list_fleets()
-    assert len(fleets) == 25
+    assert len(fleets) == 33
     bound_ids = {
         fl_d.fleet_id
         for tr_d in bundle.world_map.traders
@@ -413,7 +413,7 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     }
     home_bound = [fl for fl in fleets if fl.fleet_id in bound_ids]
     free_fleets = [fl for fl in fleets if fl.fleet_id not in bound_ids]
-    assert len(home_bound) == 25
+    assert len(home_bound) == 33
     assert len(free_fleets) == 0
     assert all(fl.home_port_id == fl.current_port_id for fl in home_bound)
 
@@ -650,7 +650,7 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
         for ws in cities["hoian"].workshops
         if recipes_map[ws.recipe_id].output_good_id == "rice"
     ]
-    assert len(hoian_rice) == 15
+    assert len(hoian_rice) == 12
 
     busan = cities["busan"]
     assert "salt" in busan.specialty_goods
@@ -670,8 +670,8 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
         for ws in city.workshops:
             out_gid = recipes_map[ws.recipe_id].output_good_id
             world_ws_counts[out_gid] = world_ws_counts.get(out_gid, 0) + 1
-    assert world_ws_counts["rice"] == 83  # G30B：大員米坊 15→7、崖州補 1（保留 1.29x 全圖餘裕）
-    assert world_ws_counts["salt"] == 30
+    assert world_ws_counts["rice"] == 64  # G33：10,598 人全鏈配平
+    assert world_ws_counts["salt"] == 29
     assert world_ws_counts["bricks"] == 15
     assert world_ws_counts["cloth"] == 15
     assert world_ws_counts["weapons"] == 2
@@ -955,11 +955,12 @@ def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
     total_init_cash = Fraction(0, 1)
     for tr in bundle.world_map.traders:
         if tr.actor_tier == "official_staple":
-            assert tr.initial_cash == Fraction(40000, 1)
+            expected_off_cash = Fraction(270000, 1) if len(tr.fleets[0].ships) == 3 else Fraction(180000, 1)
+            assert tr.initial_cash == expected_off_cash
         else:
             assert tr.initial_cash == Fraction(20000, 1)
         total_init_cash += tr.initial_cash
-    assert total_init_cash == Fraction(760000, 1)
+    assert total_init_cash == Fraction(4200000, 1)
 
     built = build_world_from_data(bundle)
     assert (
@@ -1159,7 +1160,7 @@ def test_l4a_v11_zero_floats_archetypes_and_metadata_completeness() -> None:
 
     raw_map = json.loads((data_dir / "world_map.json").read_text(encoding="utf-8"))
     traders_raw = raw_map["traders"]
-    assert len(traders_raw) == 25
+    assert len(traders_raw) == 33
     arch_counts: dict[str, int] = {}
     allowed_arch = {a.value for a in MerchantArchetype}
     for entry in traders_raw:
@@ -1168,7 +1169,7 @@ def test_l4a_v11_zero_floats_archetypes_and_metadata_completeness() -> None:
         assert isinstance(arch_val, str) and arch_val in allowed_arch
         arch_counts[arch_val] = arch_counts.get(arch_val, 0) + 1
     assert arch_counts == {
-        "regional_staple": 16,
+        "regional_staple": 24,
         "trunk_merchant": 6,
         "venture_arbitrageur": 3,
     }
@@ -1611,24 +1612,24 @@ def test_g19_5x_opening_economy_and_half_sailor_wage() -> None:
 
     assert sum(pop_by_class.values()) == 10598  # G30B：大員減配 18 座工坊，分散 7 座（淨減 11×22=242 貧民）
     assert pop_by_class == {
-        ResidentClass.POOR: 8568,
-        ResidentClass.MIDDLE: 1130,
-        ResidentClass.ELITE: 310,
-        ResidentClass.RICH: 590,
+        ResidentClass.POOR: 7798,
+        ResidentClass.MIDDLE: 1920,
+        ResidentClass.ELITE: 530,
+        ResidentClass.RICH: 350,
     }
     assert hk_pop == {
-        ResidentClass.POOR: 245,
-        ResidentClass.MIDDLE: 120,
-        ResidentClass.ELITE: 40,
-        ResidentClass.RICH: 40,
+        ResidentClass.POOR: 233,
+        ResidentClass.MIDDLE: 250,
+        ResidentClass.ELITE: 63,
+        ResidentClass.RICH: 24,
     }
     assert total_housing_buildings == 449
     assert core_housing_buildings == 271
     assert outer_housing_buildings == 178
     assert hk_housing_counts == (11, 7)
-    assert total_beds == 17550
-    assert total_workshops == 474  # G30B：485 - 11 = 474
-    assert special_counts == {"ws_weapons": 2, "ws_cannons": 2, "ws_tung_oil": 6}
+    assert total_beds == 17960
+    assert total_workshops == 324  # G33：10,598 人全鏈配平
+    assert special_counts == {"ws_weapons": 2, "ws_cannons": 2, "ws_tung_oil": 3}
 
     ships_by_id = {st.ship_type_id: st for st in bundle.ship_types}
     n_traders = len(bundle.world_map.traders)
@@ -1646,11 +1647,11 @@ def test_g19_5x_opening_economy_and_half_sailor_wage() -> None:
         for fl in tr.fleets
         for sh in fl.ships
     )
-    assert n_traders == 25
-    assert n_fleets == 25
-    assert n_ships == 25
-    assert total_cap == Fraction(4320, 1)
-    assert total_crew == 302
+    assert n_traders == 33
+    assert n_fleets == 33
+    assert n_ships == 56
+    assert total_cap == Fraction(11760, 1)
+    assert total_crew == 736
 
     raw_rules = json.loads((DATA_DIR / "economy_rules.json").read_text(encoding="utf-8"))
     assert raw_rules["shipping"]["sailor_wage_per_day"] == "1"

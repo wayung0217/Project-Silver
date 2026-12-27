@@ -958,6 +958,14 @@ static func validate_world_data_detailed(bundle: Dictionary) -> Array:
 		_push_issue(issues, CODE_GOOD_INVALID, "至少須有 1 種啟用中（active_in_simulation=true）的貨物")
 
 	var ce: Dictionary = rules["city_expansion"]
+	if rules.has("min_reference_rates_by_good") and rules["min_reference_rates_by_good"] is Dictionary:
+		var mrr_map: Dictionary = rules["min_reference_rates_by_good"]
+		for mrr_gid_v in mrr_map:
+			var mrr_gid: String = String(mrr_gid_v)
+			if not goods_map.has(mrr_gid):
+				_push_issue(issues, CODE_RULE_INVALID, "rules.min_reference_rates_by_good 含未知貨物：%s" % _fmt_repr(mrr_gid))
+			if BigFrac.sign_of(mrr_map[mrr_gid_v]) < 0:
+				_push_issue(issues, CODE_RULE_INVALID, "rules.min_reference_rates_by_good[%s] 須 >= 0" % _fmt_repr(mrr_gid))
 	if ce.has("band4_glut_exempt_goods") and ce["band4_glut_exempt_goods"] is Array:
 		for eg_v in (ce["band4_glut_exempt_goods"] as Array):
 			if typeof(eg_v) == TYPE_STRING:
@@ -1497,6 +1505,7 @@ static func validate_world_data_detailed(bundle: Dictionary) -> Array:
 		if h_blds.is_empty():
 			_push_issue(issues, CODE_CITY_INVALID, "city %s: 至少須有一棟住宅建築" % _fmt_repr(cid))
 		var total_beds: int = 0
+		var std_housing_beds: int = int(ce["housing_standard_beds"])
 		for hb_v in h_blds:
 			var hb: Dictionary = hb_v
 			var bid: String = String(hb["building_id"])
@@ -1505,6 +1514,8 @@ static func validate_world_data_detailed(bundle: Dictionary) -> Array:
 			housing_ids_global[bid] = true
 			if int(hb["beds"]) < MIN_NON_NEG_INT:
 				_push_issue(issues, CODE_CITY_INVALID, "city %s 住宅 %s: beds 不可為負" % [_fmt_repr(cid), _fmt_repr(bid)])
+			elif int(hb["beds"]) != std_housing_beds:
+				_push_issue(issues, CODE_CITY_INVALID, "city %s 住宅 %s: beds=%d 必須等於標準床位 %d" % [_fmt_repr(cid), _fmt_repr(bid), int(hb["beds"]), std_housing_beds])
 			total_beds += int(hb["beds"])
 		if total_pop > total_beds:
 			_push_issue(issues, CODE_CITY_OVERPOPULATION, "city %s: 初始總人口 %d 超過總床位 %d" % [_fmt_repr(cid), total_pop, total_beds])

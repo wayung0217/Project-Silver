@@ -288,12 +288,17 @@ class Warehouse:
         material_cost: Fraction | Money,
         wages_paid: Money,
         accounting_material_cost_raw: int | None = None,
+        land_rent_paid: Money | None = None,
+        capitalize_conversion_costs: bool = False,
     ) -> InventorySlot | None:
         """處理工坊生產入庫（涵蓋滿產、部分減產與完全停產規則，§4.4）。
 
-        - 若 output_quantity > 0：將 (material_cost + wages_paid) 全額累加入庫存總成本；
-          平行會計帳僅累計不含工資之原料成本（工資作現金營業費用認列於 OpEx.workshop_wages）。
-        - 若 output_quantity == 0（完全停產）：無貨入庫，工資列為業主當輪沉沒費用，
+        - 若 output_quantity > 0：
+          * 業務總成本累加 (material_cost + wages_paid + land_rent_paid)。
+          * 當 capitalize_conversion_costs=True（自有倉庫吸收成本制）時，平行會計帳一併資本化
+            實付工資與營運地租（acct_mat_raw + wages_paid + land_rent_paid）；
+            預設 False 時維持相容舊制僅累計原料成本（由呼叫端另列 OpEx）。
+        - 若 output_quantity == 0（完全停產）：無貨入庫，工資與地租列為業主當輪沉沒費用，
           不改動倉庫庫存與既有總成本，回傳 None。
         """
         self._validate_qty(output_quantity)
@@ -303,6 +308,11 @@ class Warehouse:
             )
         mat_money = _to_non_negative_money(material_cost, self._money_scale)
         wage_money = _to_non_negative_money(wages_paid, self._money_scale)
+        lr_money = (
+            self._zero_money
+            if land_rent_paid is None
+            else _to_non_negative_money(land_rent_paid, self._money_scale)
+        )
         if accounting_material_cost_raw is not None:
             if isinstance(accounting_material_cost_raw, bool) or not isinstance(
                 accounting_material_cost_raw, int
@@ -320,13 +330,17 @@ class Warehouse:
         if output_quantity.raw == 0:
             return None
 
+        conversion_raw = wage_money.raw + lr_money.raw
+        acct_dep_raw = (
+            acct_mat_raw + conversion_raw if capitalize_conversion_costs else acct_mat_raw
+        )
         return self.deposit_with_total_cost(
             good_id,
             output_quantity,
             Money._from_trusted_raw(  # noqa: SLF001
-                mat_money.raw + wage_money.raw, self._money_scale
+                mat_money.raw + conversion_raw, self._money_scale
             ),
-            accounting_cost_raw=acct_mat_raw,
+            accounting_cost_raw=acct_dep_raw,
         )
 
     def export_slot_raw_state(self, good_id: str) -> tuple[int, int, int]:

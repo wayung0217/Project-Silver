@@ -1059,7 +1059,36 @@ class CityExpansionEngine:
 
             new_ratio: Fraction | None = None
             if severe_track_ok:
-                new_ratio = Fraction(0)
+                tier = self._good_tiers.get(gid, 1)
+                if tier >= 2:
+                    gdq_full = city_sig.get(gid)
+                    band_pts = (
+                        [pt for pt in gdq_full if pt.day_index > day_index - loss_win]
+                        if gdq_full
+                        else []
+                    )
+                    chronic_band4_glut = (
+                        local_band is PriceBand.BAND_4_GLUT
+                        and len(band_pts) >= loss_win
+                        and all(pt.band is PriceBand.BAND_4_GLUT for pt in band_pts)
+                    )
+                    quadrant = classify_good_quadrant(
+                        local_band=local_band,
+                        extreme_glut=extreme_glut,
+                        severe_distress=False,
+                        local_tight_ok=False,
+                        ext_view=ext_view,
+                    )
+                    if (
+                        quadrant is not MarketQuadrant.TRUE_GLUT
+                        and not chronic_band4_glut
+                    ):
+                        # G33 軌道 ④ 火種底線：2/3 階加工廠非真過剩且非連續 4 級時保留 20%（一檔）火種與原料採購訊號
+                        new_ratio = band_step
+                    else:
+                        new_ratio = Fraction(0)
+                else:
+                    new_ratio = Fraction(0)
             else:
                 last_down = self._group_last_down_day(cid, gid, group_ws)
                 if last_down is not None and (day_index - last_down) < cooldown_days:

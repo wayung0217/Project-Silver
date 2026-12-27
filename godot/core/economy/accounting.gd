@@ -1968,6 +1968,8 @@ func record_city_daily_settlement(
 	var city_wages_raw: int = 0
 	var other_wages: Dictionary = {}
 	var other_wages_refs: Dictionary = {}
+	var other_cap_lr: Dictionary = {}
+	var other_cap_lr_refs: Dictionary = {}
 	var other_groups: Dictionary = {}
 
 	if not gs_summaries.is_empty():
@@ -1975,19 +1977,26 @@ func record_city_daily_settlement(
 			var gs: Dictionary = gs_v
 			var ws_owner_p: Dictionary = _parse_acct_ref(gs["owner_account"])
 			var w_paid: int = int(gs["wages_paid_raw"])
+			var cap_w: int = int(gs.get("capitalized_wages_raw", 0))
+			var cap_lr: int = int(gs.get("capitalized_land_rent_raw", 0))
+			var period_w_paid: int = w_paid - cap_w
 			var out_gid: String = String(gs["output_good_id"])
 			var recipe_id: String = String(gs.get("recipe_id", ""))
 			if recipe_id.is_empty():
 				recipe_id = out_gid
 			var is_city_default: bool = (ws_owner_p["key"] == city_key)
 			if is_city_default:
-				if w_paid > 0:
-					city_wages_raw += w_paid
+				if period_w_paid != 0:
+					city_wages_raw += period_w_paid
 			else:
-				if w_paid > 0:
+				if period_w_paid != 0:
 					var ok_str: String = ws_owner_p["key"]
-					other_wages[ok_str] = other_wages.get(ok_str, 0) + w_paid
+					other_wages[ok_str] = other_wages.get(ok_str, 0) + period_w_paid
 					other_wages_refs[ok_str] = ws_owner_p
+				if cap_lr > 0:
+					var ok_lr: String = ws_owner_p["key"]
+					other_cap_lr[ok_lr] = other_cap_lr.get(ok_lr, 0) + cap_lr
+					other_cap_lr_refs[ok_lr] = ws_owner_p
 			var gb: WorkshopGroupPnLBucket = _ensure_group_bucket(
 				city_grp_cache, other_groups, ws_owner_p, is_city_default, city_id, recipe_id, out_gid)
 
@@ -2064,18 +2073,25 @@ func record_city_daily_settlement(
 					eff_p = rp2
 					is_city_def = false
 			var w_paid2: int = int(ws_rec["wages_paid"])
+			var cap_w2: int = int(ws_rec.get("capitalized_wages_raw", 0))
+			var cap_lr2: int = int(ws_rec.get("capitalized_land_rent_raw", 0))
+			var period_w_paid2: int = w_paid2 - cap_w2
 			var out_gid2: String = String(ws_rec["output_good_id"])
 			var recipe2: String = String(ws_rec.get("recipe_id", ""))
 			if recipe2.is_empty():
 				recipe2 = out_gid2
 			if is_city_def:
-				if w_paid2 > 0:
-					city_wages_raw += w_paid2
+				if period_w_paid2 != 0:
+					city_wages_raw += period_w_paid2
 			else:
-				if w_paid2 > 0:
+				if period_w_paid2 != 0:
 					var ek: String = eff_p["key"]
-					other_wages[ek] = other_wages.get(ek, 0) + w_paid2
+					other_wages[ek] = other_wages.get(ek, 0) + period_w_paid2
 					other_wages_refs[ek] = eff_p
+				if cap_lr2 > 0:
+					var ek_lr: String = eff_p["key"]
+					other_cap_lr[ek_lr] = other_cap_lr.get(ek_lr, 0) + cap_lr2
+					other_cap_lr_refs[ek_lr] = eff_p
 			var gb2: WorkshopGroupPnLBucket = _ensure_group_bucket(
 				city_grp_cache, other_groups, eff_p, is_city_def, city_id, recipe2, out_gid2)
 
@@ -2138,7 +2154,7 @@ func record_city_daily_settlement(
 					ts2.bucket.workshop_wages_raw += w_paid2
 				ts2.workshop_days += 1
 
-	if city_wages_raw > 0:
+	if city_wages_raw != 0:
 		c_b.workshop_wages_raw += city_wages_raw
 	for ok2 in other_wages:
 		var w_raw: int = int(other_wages[ok2])
@@ -2148,6 +2164,14 @@ func record_city_daily_settlement(
 			var nf_o: Variant = _non_fleet_bucket_parsed(op2)
 			if nf_o != null:
 				(nf_o as PnLBucket).workshop_wages_raw += w_raw
+	for ok_lr2 in other_cap_lr:
+		var cap_lr_raw: int = int(other_cap_lr[ok_lr2])
+		var op_lr: Dictionary = other_cap_lr_refs[ok_lr2]
+		if op_lr["type"] != ACCT_MARS_POOL:
+			_acct_bucket_parsed(op_lr).land_rent_raw -= cap_lr_raw
+			var nf_lr2: Variant = _non_fleet_bucket_parsed(op_lr)
+			if nf_lr2 != null:
+				(nf_lr2 as PnLBucket).land_rent_raw -= cap_lr_raw
 
 	var parsed_prices: Dictionary = {}
 	for gid_v in locked_market_prices:

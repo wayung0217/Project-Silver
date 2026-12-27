@@ -675,6 +675,11 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 						if c_wh.initialize_cold_start(gid, q_raw, bp_raw).is_empty():
 							return _fail_from_state()
 
+		var active_min_ref_rates: Dictionary = {}
+		var all_min_ref_rates: Dictionary = rules.get("min_reference_rates_by_good", {}) as Dictionary
+		for gid in active_good_ids:
+			if all_min_ref_rates.has(gid):
+				active_min_ref_rates[gid] = all_min_ref_rates[gid]
 		var tax_share_v: Variant = rules["city_trade_tax_share"] if city.get("city_trade_tax_share", null) == null else city["city_trade_tax_share"]
 		var city_cfg_res: Dictionary = SingleCitySimulation.make_config({
 			"money_scale": money_scale,
@@ -685,6 +690,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"local_production_reference_weight": rules["local_production_reference_weight"],
 			"inactive_city_workshop_production_weight": rules["inactive_city_workshop_production_weight"],
 			"active_city_workshop_min_reference_ratio": rules["active_city_workshop_min_reference_ratio"],
+			"min_reference_rates_by_good": active_min_ref_rates,
 			"land_rent_enabled": eff_land_rent_enabled,
 			"housing_land_rent_by_zone": housing_lr_map,
 			"workshop_land_rent_by_tier": workshop_lr_map,

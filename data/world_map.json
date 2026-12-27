@@ -3201,10 +3201,10 @@
         "weapons"
       ],
       "initial_populations": {
-        "poor": 355,
-        "middle": 65,
-        "elite": 40,
-        "rich": 40
+        "poor": 233,
+        "middle": 155,
+        "elite": 63,
+        "rich": 24
       },
       "housing_buildings": [
         {
@@ -3259,7 +3259,7 @@
         },
         {
           "building_id": "h_dengzhou_core_11",
-          "beds": 20,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -3302,174 +3302,108 @@
         {
           "workshop_id": "ws_dengzhou_hemp_1",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_dengzhou_hemp_1_s2",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_dengzhou_hemp_1_s3",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_dengzhou_hemp_1_s4",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_dengzhou_hemp_1_s5",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_dengzhou_hemp_2",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_dengzhou_hemp_2_s2",
+          "workshop_id": "ws_dengzhou_hemp_3",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_dengzhou_hemp_2_s3",
+          "workshop_id": "ws_dengzhou_hemp_4",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_dengzhou_hemp_2_s4",
+          "workshop_id": "ws_dengzhou_hemp_5",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_dengzhou_hemp_2_s5",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_dengzhou_raw_silk_1",
           "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_dengzhou_raw_silk_1_s2",
+          "workshop_id": "ws_dengzhou_raw_silk_2",
           "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_dengzhou_raw_silk_1_s3",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_dengzhou_raw_silk_1_s4",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_dengzhou_raw_silk_1_s5",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_dengzhou_cloth_1",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_dengzhou_cloth_1_s2",
+          "workshop_id": "ws_dengzhou_cloth_2",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_dengzhou_cloth_1_s3",
+          "workshop_id": "ws_dengzhou_cloth_3",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_dengzhou_cloth_1_s4",
+          "workshop_id": "ws_dengzhou_cloth_4",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_dengzhou_cloth_1_s5",
+          "workshop_id": "ws_dengzhou_cloth_5",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_dengzhou_silk_1",
           "recipe_id": "ws_silk",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_dengzhou_silk_1_s2",
+          "workshop_id": "ws_dengzhou_silk_2",
           "recipe_id": "ws_silk",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_dengzhou_silk_1_s3",
-          "recipe_id": "ws_silk",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_dengzhou_silk_1_s4",
-          "recipe_id": "ws_silk",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_dengzhou_silk_1_s5",
-          "recipe_id": "ws_silk",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 450,
-        "salt": 175,
-        "tea": 90,
-        "sugar": 80,
-        "timber": 225,
-        "bricks": 100,
-        "ore": 300,
-        "hemp": 550,
-        "raw_silk": 175,
-        "spices": 125,
-        "meat": 90,
-        "liquor": 80,
-        "tools": 125,
-        "cloth": 275,
-        "tung_oil": 70,
+        "rice": "374",
+        "salt": "139",
+        "tea": "97",
+        "sugar": "97",
+        "timber": "30",
+        "bricks": "64",
+        "ore": "0",
+        "hemp": "768",
+        "raw_silk": "202",
+        "spices": "39",
+        "meat": "143",
+        "liquor": "126",
+        "tools": "99",
+        "cloth": "336",
+        "tung_oil": "0",
         "weapons": "0",
-        "porcelain": 40,
-        "silk": 105,
-        "lacquerware": 40,
+        "porcelain": "40",
+        "silk": "96",
+        "lacquerware": "40",
         "cannons": 10
       },
       "status": "Stage1_G9A",
@@ -3497,10 +3431,10 @@
         "porcelain"
       ],
       "initial_populations": {
-        "poor": 355,
-        "middle": 65,
-        "elite": 35,
-        "rich": 40
+        "poor": 383,
+        "middle": 155,
+        "elite": 93,
+        "rich": 24
       },
       "housing_buildings": [
         {
@@ -3570,7 +3504,7 @@
         },
         {
           "building_id": "h_ningbo_core_14",
-          "beds": 20,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -3623,174 +3557,144 @@
         {
           "workshop_id": "ws_ningbo_tea_1",
           "recipe_id": "ws_tea",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_tea_1_s2",
-          "recipe_id": "ws_tea",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_tea_1_s3",
-          "recipe_id": "ws_tea",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_tea_1_s4",
-          "recipe_id": "ws_tea",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_tea_1_s5",
-          "recipe_id": "ws_tea",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ningbo_tea_2",
           "recipe_id": "ws_tea",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_tea_2_s2",
+          "workshop_id": "ws_ningbo_tea_3",
           "recipe_id": "ws_tea",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_tea_2_s3",
+          "workshop_id": "ws_ningbo_tea_4",
           "recipe_id": "ws_tea",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_tea_2_s4",
+          "workshop_id": "ws_ningbo_tea_5",
           "recipe_id": "ws_tea",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_tea_2_s5",
+          "workshop_id": "ws_ningbo_tea_6",
           "recipe_id": "ws_tea",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ningbo_tea_7",
+          "recipe_id": "ws_tea",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ningbo_tea_8",
+          "recipe_id": "ws_tea",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ningbo_tea_9",
+          "recipe_id": "ws_tea",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ningbo_tea_10",
+          "recipe_id": "ws_tea",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ningbo_raw_silk_1",
           "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_raw_silk_1_s2",
+          "workshop_id": "ws_ningbo_raw_silk_2",
           "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_raw_silk_1_s3",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_raw_silk_1_s4",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_raw_silk_1_s5",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ningbo_cloth_1",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_cloth_1_s2",
+          "workshop_id": "ws_ningbo_cloth_2",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_cloth_1_s3",
+          "workshop_id": "ws_ningbo_cloth_3",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_cloth_1_s4",
+          "workshop_id": "ws_ningbo_cloth_4",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_cloth_1_s5",
+          "workshop_id": "ws_ningbo_cloth_5",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ningbo_silk_1",
           "recipe_id": "ws_silk",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_silk_1_s2",
+          "workshop_id": "ws_ningbo_silk_2",
           "recipe_id": "ws_silk",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_silk_1_s3",
+          "workshop_id": "ws_ningbo_silk_3",
           "recipe_id": "ws_silk",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_silk_1_s4",
-          "recipe_id": "ws_silk",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ningbo_silk_1_s5",
-          "recipe_id": "ws_silk",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 275,
-        "salt": 100,
-        "tea": 550,
-        "sugar": 60,
-        "timber": 25,
-        "bricks": 35,
-        "ore": 0,
-        "hemp": 865,
-        "raw_silk": 175,
-        "spices": 20,
-        "meat": 65,
-        "liquor": 60,
-        "tools": 45,
-        "cloth": 150,
-        "tung_oil": 0,
+        "rice": "512",
+        "salt": "191",
+        "tea": "600",
+        "sugar": "132",
+        "timber": "40",
+        "bricks": "84",
+        "ore": "0",
+        "hemp": "768",
+        "raw_silk": "302",
+        "spices": "52",
+        "meat": "162",
+        "liquor": "143",
+        "tools": "112",
+        "cloth": "342",
+        "tung_oil": "0",
         "weapons": 0,
-        "porcelain": 30,
-        "silk": 105,
-        "lacquerware": 30,
+        "porcelain": "53",
+        "silk": "144",
+        "lacquerware": "53",
         "cannons": 0
       },
       "status": "Stage1_G9A",
@@ -3819,10 +3723,10 @@
         "porcelain"
       ],
       "initial_populations": {
-        "poor": 487,
-        "middle": 65,
-        "elite": 40,
-        "rich": 30
+        "poor": 533,
+        "middle": 160,
+        "elite": 93,
+        "rich": 18
       },
       "housing_buildings": [
         {
@@ -3892,7 +3796,7 @@
         },
         {
           "building_id": "h_yuegang_core_14",
-          "beds": 20,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -3943,212 +3847,176 @@
       ],
       "workshops": [
         {
+          "workshop_id": "ws_yuegang_tea_1",
+          "recipe_id": "ws_tea",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yuegang_tea_2",
+          "recipe_id": "ws_tea",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yuegang_tea_3",
+          "recipe_id": "ws_tea",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yuegang_tea_4",
+          "recipe_id": "ws_tea",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yuegang_tea_5",
+          "recipe_id": "ws_tea",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
           "workshop_id": "ws_yuegang_sugar_1",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_sugar_1_s2",
+          "workshop_id": "ws_yuegang_sugar_2",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_sugar_1_s3",
+          "workshop_id": "ws_yuegang_sugar_3",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_sugar_1_s4",
+          "workshop_id": "ws_yuegang_sugar_4",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_sugar_1_s5",
+          "workshop_id": "ws_yuegang_sugar_5",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_raw_silk_1",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_raw_silk_1_s2",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_raw_silk_1_s3",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_raw_silk_1_s4",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_raw_silk_1_s5",
-          "recipe_id": "ws_raw_silk",
-          "active_workers": 22,
+          "workshop_id": "ws_yuegang_sugar_6",
+          "recipe_id": "ws_sugar",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_yuegang_bricks_1",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_bricks_1_s2",
+          "workshop_id": "ws_yuegang_bricks_2",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_bricks_1_s3",
+          "workshop_id": "ws_yuegang_bricks_3",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_bricks_1_s4",
+          "workshop_id": "ws_yuegang_bricks_4",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_bricks_1_s5",
+          "workshop_id": "ws_yuegang_bricks_5",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yuegang_raw_silk_1",
+          "recipe_id": "ws_raw_silk",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_yuegang_liquor_1",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_liquor_1_s2",
+          "workshop_id": "ws_yuegang_liquor_2",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_liquor_1_s3",
+          "workshop_id": "ws_yuegang_liquor_3",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_liquor_1_s4",
+          "workshop_id": "ws_yuegang_liquor_4",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_liquor_1_s5",
+          "workshop_id": "ws_yuegang_liquor_5",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_yuegang_porcelain_1",
           "recipe_id": "ws_porcelain",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_porcelain_1_s2",
+          "workshop_id": "ws_yuegang_porcelain_2",
           "recipe_id": "ws_porcelain",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_porcelain_1_s3",
+          "workshop_id": "ws_yuegang_porcelain_3",
           "recipe_id": "ws_porcelain",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_porcelain_1_s4",
-          "recipe_id": "ws_porcelain",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_porcelain_1_s5",
-          "recipe_id": "ws_porcelain",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_tea_1",
-          "recipe_id": "ws_tea",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_tea_1_s2",
-          "recipe_id": "ws_tea",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_tea_1_s3",
-          "recipe_id": "ws_tea",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_tea_1_s4",
-          "recipe_id": "ws_tea",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_tea_1_s5",
-          "recipe_id": "ws_tea",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yuegang_sugar_g30b_1",
-          "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 700,
-        "salt": 100,
-        "tea": 275,
-        "sugar": 275,
-        "timber": 455,
-        "bricks": 240,
-        "ore": 0,
-        "hemp": 0,
-        "raw_silk": 175,
-        "spices": 25,
-        "meat": 60,
-        "liquor": 150,
-        "tools": 255,
-        "cloth": 70,
-        "tung_oil": 0,
+        "rice": "1224",
+        "salt": "233",
+        "tea": "300",
+        "sugar": "457",
+        "timber": "450",
+        "bricks": "264",
+        "ore": "0",
+        "hemp": "0",
+        "raw_silk": "58",
+        "spices": "48",
+        "meat": "159",
+        "liquor": "336",
+        "tools": "312",
+        "cloth": "138",
+        "tung_oil": "0",
         "weapons": 0,
-        "porcelain": 105,
-        "silk": 30,
-        "lacquerware": 30,
+        "porcelain": "144",
+        "silk": "49",
+        "lacquerware": "49",
         "cannons": 0
       },
       "status": "Stage1_G9A",
@@ -4178,10 +4046,10 @@
         "cannons"
       ],
       "initial_populations": {
-        "poor": 245,
-        "middle": 120,
-        "elite": 40,
-        "rich": 40
+        "poor": 233,
+        "middle": 250,
+        "elite": 63,
+        "rich": 24
       },
       "housing_buildings": [
         {
@@ -4236,7 +4104,7 @@
         },
         {
           "building_id": "h_hongkong_core_11",
-          "beds": 20,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -4279,174 +4147,126 @@
         {
           "workshop_id": "ws_hongkong_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_salt_1_s2",
+          "workshop_id": "ws_hongkong_salt_2",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_salt_1_s3",
+          "workshop_id": "ws_hongkong_salt_3",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_salt_1_s4",
+          "workshop_id": "ws_hongkong_salt_4",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_salt_1_s5",
+          "workshop_id": "ws_hongkong_salt_5",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_hongkong_spices_1",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_spices_1_s2",
+          "workshop_id": "ws_hongkong_spices_2",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hongkong_spices_1_s3",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hongkong_spices_1_s4",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hongkong_spices_1_s5",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_hongkong_meat_1",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_meat_1_s2",
+          "workshop_id": "ws_hongkong_meat_2",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_meat_1_s3",
+          "workshop_id": "ws_hongkong_meat_3",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_meat_1_s4",
+          "workshop_id": "ws_hongkong_meat_4",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_meat_1_s5",
+          "workshop_id": "ws_hongkong_meat_5",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_hongkong_tools_1",
           "recipe_id": "ws_tools",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_tools_1_s2",
+          "workshop_id": "ws_hongkong_tools_2",
           "recipe_id": "ws_tools",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_tools_1_s3",
+          "workshop_id": "ws_hongkong_tools_3",
           "recipe_id": "ws_tools",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hongkong_tools_1_s4",
-          "recipe_id": "ws_tools",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hongkong_tools_1_s5",
-          "recipe_id": "ws_tools",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_hongkong_porcelain_1",
           "recipe_id": "ws_porcelain",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_porcelain_1_s2",
+          "workshop_id": "ws_hongkong_porcelain_2",
           "recipe_id": "ws_porcelain",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hongkong_porcelain_1_s3",
-          "recipe_id": "ws_porcelain",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hongkong_porcelain_1_s4",
-          "recipe_id": "ws_porcelain",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hongkong_porcelain_1_s5",
-          "recipe_id": "ws_porcelain",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 205,
-        "salt": 440,
-        "tea": 45,
-        "sugar": 45,
-        "timber": 225,
-        "bricks": 40,
-        "ore": 300,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 110,
-        "meat": 150,
-        "liquor": 60,
-        "tools": "155",
-        "cloth": 40,
-        "tung_oil": 0,
+        "rice": "447",
+        "salt": "598",
+        "tea": "117",
+        "sugar": "117",
+        "timber": "305",
+        "bricks": "77",
+        "ore": "461",
+        "hemp": "0",
+        "raw_silk": "0",
+        "spices": "43",
+        "meat": "336",
+        "liquor": "168",
+        "tools": "267",
+        "cloth": "166",
+        "tung_oil": "0",
         "weapons": 0,
-        "porcelain": 105,
-        "silk": 30,
-        "lacquerware": 30,
+        "porcelain": "96",
+        "silk": "40",
+        "lacquerware": "40",
         "cannons": "0"
       },
       "status": "Stage1_G9A",
@@ -4474,10 +4294,10 @@
         "tung_oil"
       ],
       "initial_populations": {
-        "poor": 531,
-        "middle": 65,
+        "poor": 443,
+        "middle": 35,
         "elite": 0,
-        "rich": 30
+        "rich": 18
       },
       "housing_buildings": [
         {
@@ -4532,7 +4352,7 @@
         },
         {
           "building_id": "h_yazhou_core_11",
-          "beds": 20,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -4575,174 +4395,114 @@
         {
           "workshop_id": "ws_yazhou_rice_1",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yazhou_rice_1_s2",
+          "workshop_id": "ws_yazhou_rice_2",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yazhou_rice_1_s3",
+          "workshop_id": "ws_yazhou_rice_3",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yazhou_rice_1_s4",
+          "workshop_id": "ws_yazhou_rice_4",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yazhou_rice_1_s5",
+          "workshop_id": "ws_yazhou_rice_5",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yazhou_sugar_1",
+          "recipe_id": "ws_sugar",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_yazhou_sugar_2",
+          "recipe_id": "ws_sugar",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_yazhou_timber_1",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yazhou_timber_1_s2",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yazhou_timber_1_s3",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yazhou_timber_1_s4",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yazhou_timber_1_s5",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_yazhou_timber_2",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yazhou_timber_2_s2",
+          "workshop_id": "ws_yazhou_timber_3",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yazhou_timber_2_s3",
+          "workshop_id": "ws_yazhou_timber_4",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yazhou_timber_2_s4",
+          "workshop_id": "ws_yazhou_timber_5",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yazhou_timber_2_s5",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_yazhou_spices_1",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yazhou_spices_1_s2",
+          "workshop_id": "ws_yazhou_spices_2",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yazhou_spices_1_s3",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yazhou_spices_1_s4",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yazhou_spices_1_s5",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_yazhou_tung_oil_1",
           "recipe_id": "ws_tung_oil",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yazhou_tung_oil_1_s2",
-          "recipe_id": "ws_tung_oil",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yazhou_sugar_g30b_1",
-          "recipe_id": "ws_sugar",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yazhou_sugar_g30b_2",
-          "recipe_id": "ws_sugar",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_yazhou_rice_g30b_1",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 450,
-        "salt": 175,
-        "tea": 90,
-        "sugar": 80,
-        "timber": 550,
-        "bricks": 100,
-        "ore": 140,
-        "hemp": 100,
-        "raw_silk": 50,
-        "spices": 110,
-        "meat": 90,
-        "liquor": 80,
-        "tools": 90,
-        "cloth": 90,
-        "tung_oil": 150,
+        "rice": "480",
+        "salt": "145",
+        "tea": "91",
+        "sugar": "120",
+        "timber": "384",
+        "bricks": "53",
+        "ore": "0",
+        "hemp": "0",
+        "raw_silk": "0",
+        "spices": "43",
+        "meat": "35",
+        "liquor": "32",
+        "tools": "24",
+        "cloth": "30",
+        "tung_oil": "62",
         "weapons": 30,
-        "porcelain": 40,
-        "silk": 40,
-        "lacquerware": 40,
+        "porcelain": "10",
+        "silk": "10",
+        "lacquerware": "10",
         "cannons": 10
       },
       "status": "Stage1_G9A",
@@ -4770,10 +4530,10 @@
         "cloth"
       ],
       "initial_populations": {
-        "poor": 795,
-        "middle": 65,
+        "poor": 624,
+        "middle": 155,
         "elite": 0,
-        "rich": 30
+        "rich": 18
       },
       "housing_buildings": [
         {
@@ -4888,7 +4648,7 @@
         },
         {
           "building_id": "h_busan_core_23",
-          "beds": 20,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -4971,264 +4731,174 @@
         {
           "workshop_id": "ws_busan_rice_1",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_rice_1_s2",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_rice_1_s3",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_rice_1_s4",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_rice_1_s5",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_busan_rice_2",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_rice_2_s2",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_rice_2_s3",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_rice_2_s4",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_rice_2_s5",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_busan_rice_3",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_rice_3_s2",
+          "workshop_id": "ws_busan_rice_4",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_rice_3_s3",
+          "workshop_id": "ws_busan_rice_5",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_rice_3_s4",
+          "workshop_id": "ws_busan_rice_6",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_rice_3_s5",
+          "workshop_id": "ws_busan_rice_7",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_busan_rice_8",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_busan_rice_9",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_busan_rice_10",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_busan_rice_11",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_busan_rice_12",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_busan_timber_1",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_timber_1_s2",
+          "workshop_id": "ws_busan_timber_2",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_timber_1_s3",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_timber_1_s4",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_timber_1_s5",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_busan_hemp_1",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_hemp_1_s2",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_hemp_1_s3",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_hemp_1_s4",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_hemp_1_s5",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_busan_hemp_2",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_hemp_2_s2",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_hemp_2_s3",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_hemp_2_s4",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_hemp_2_s5",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_busan_hemp_3",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_hemp_3_s2",
+          "workshop_id": "ws_busan_hemp_4",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_hemp_3_s3",
+          "workshop_id": "ws_busan_hemp_5",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_hemp_3_s4",
+          "workshop_id": "ws_busan_hemp_6",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_busan_hemp_3_s5",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_busan_cloth_1",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_cloth_1_s2",
+          "workshop_id": "ws_busan_cloth_2",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_cloth_1_s3",
+          "workshop_id": "ws_busan_cloth_3",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_cloth_1_s4",
+          "workshop_id": "ws_busan_cloth_4",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_busan_cloth_1_s5",
+          "workshop_id": "ws_busan_cloth_5",
           "recipe_id": "ws_cloth",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 1320,
-        "salt": 240,
-        "tea": 105,
-        "sugar": 105,
-        "timber": 350,
-        "bricks": 60,
-        "ore": 0,
-        "hemp": 825,
-        "raw_silk": 0,
-        "spices": 15,
-        "meat": 40,
-        "liquor": 35,
-        "tools": 40,
-        "cloth": 150,
-        "tung_oil": 0,
+        "rice": "1152",
+        "salt": "231",
+        "tea": "148",
+        "sugar": "148",
+        "timber": "154",
+        "bricks": "87",
+        "ore": "0",
+        "hemp": "768",
+        "raw_silk": "0",
+        "spices": "10",
+        "meat": "97",
+        "liquor": "85",
+        "tools": "67",
+        "cloth": "336",
+        "tung_oil": "0",
         "weapons": 0,
-        "porcelain": 25,
-        "silk": 25,
-        "lacquerware": 25,
+        "porcelain": "10",
+        "silk": "10",
+        "lacquerware": "10",
         "cannons": 0
       },
       "status": "Stage1_G9A",
@@ -5254,10 +4924,10 @@
         "meat"
       ],
       "initial_populations": {
-        "poor": 245,
+        "poor": 323,
         "middle": 0,
         "elite": 0,
-        "rich": 20
+        "rich": 12
       },
       "housing_buildings": [
         {
@@ -5302,7 +4972,7 @@
         },
         {
           "building_id": "h_naha_core_09",
-          "beds": 10,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -5332,7 +5002,7 @@
         },
         {
           "building_id": "h_naha_outer_06",
-          "beds": 20,
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -5340,84 +5010,84 @@
         {
           "workshop_id": "ws_naha_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_naha_salt_1_s2",
+          "workshop_id": "ws_naha_salt_2",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_naha_salt_1_s3",
+          "workshop_id": "ws_naha_salt_3",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_naha_salt_1_s4",
+          "workshop_id": "ws_naha_salt_4",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_naha_salt_1_s5",
+          "workshop_id": "ws_naha_salt_5",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_naha_sugar_1",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_naha_sugar_1_s2",
+          "workshop_id": "ws_naha_sugar_2",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_naha_sugar_1_s3",
+          "workshop_id": "ws_naha_sugar_3",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_naha_sugar_1_s4",
+          "workshop_id": "ws_naha_sugar_4",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_naha_sugar_1_s5",
+          "workshop_id": "ws_naha_sugar_5",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 155,
-        "salt": 440,
-        "tea": 45,
-        "sugar": 275,
-        "timber": 15,
-        "bricks": 20,
-        "ore": 0,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 10,
-        "meat": 15,
-        "liquor": 15,
-        "tools": 10,
-        "cloth": 10,
-        "tung_oil": 0,
+        "rice": "262",
+        "salt": "480",
+        "tea": "61",
+        "sugar": "300",
+        "timber": "17",
+        "bricks": "34",
+        "ore": "0",
+        "hemp": "0",
+        "raw_silk": "0",
+        "spices": "8",
+        "meat": "12",
+        "liquor": "12",
+        "tools": "12",
+        "cloth": "12",
+        "tung_oil": "0",
         "weapons": 0,
-        "porcelain": 15,
-        "silk": 15,
-        "lacquerware": 15,
+        "porcelain": "7",
+        "silk": "7",
+        "lacquerware": "7",
         "cannons": 0
       },
       "status": "Stage1_G9A",
@@ -5444,10 +5114,10 @@
         "meat"
       ],
       "initial_populations": {
-        "poor": 289,
+        "poor": 324,
         "middle": 0,
         "elite": 0,
-        "rich": 30
+        "rich": 18
       },
       "housing_buildings": [
         {
@@ -5542,7 +5212,7 @@
         },
         {
           "building_id": "h_anping_core_19",
-          "beds": 30,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -5607,7 +5277,7 @@
         },
         {
           "building_id": "h_anping_outer_13",
-          "beds": 20,
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -5615,96 +5285,84 @@
         {
           "workshop_id": "ws_anping_rice_1",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_anping_rice_1_s2",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_anping_rice_1_s3",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_anping_rice_1_s4",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_anping_rice_1_s5",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_anping_rice_2",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_anping_rice_2_s2",
+          "workshop_id": "ws_anping_rice_3",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_anping_rice_4",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_anping_rice_5",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_anping_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_anping_salt_1_s2",
+          "workshop_id": "ws_anping_salt_2",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_anping_sugar_1",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_anping_sugar_1_s2",
+          "workshop_id": "ws_anping_sugar_2",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_anping_timber_1",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 560,
-        "salt": 140,
-        "tea": 85,
-        "sugar": 95,
-        "timber": 65,
-        "bricks": 70,
-        "ore": 0,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 15,
-        "meat": 25,
-        "liquor": 25,
-        "tools": 15,
-        "cloth": 15,
-        "tung_oil": 0,
+        "rice": "480",
+        "salt": "192",
+        "tea": "63",
+        "sugar": "120",
+        "timber": "77",
+        "bricks": "36",
+        "ore": "0",
+        "hemp": "0",
+        "raw_silk": "0",
+        "spices": "10",
+        "meat": "17",
+        "liquor": "16",
+        "tools": "12",
+        "cloth": "14",
+        "tung_oil": "0",
         "weapons": 0,
-        "porcelain": 25,
-        "silk": 25,
-        "lacquerware": 25,
+        "porcelain": "10",
+        "silk": "10",
+        "lacquerware": "10",
         "cannons": 0
       },
       "status": "Stage1_G9A",
@@ -5733,10 +5391,10 @@
         "cannons"
       ],
       "initial_populations": {
-        "poor": 135,
-        "middle": 120,
+        "poor": 173,
+        "middle": 220,
         "elite": 0,
-        "rich": 40
+        "rich": 24
       },
       "housing_buildings": [
         {
@@ -5819,114 +5477,96 @@
         {
           "workshop_id": "ws_sakai_bricks_1",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_bricks_1_s2",
+          "workshop_id": "ws_sakai_bricks_2",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_bricks_1_s3",
+          "workshop_id": "ws_sakai_bricks_3",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_bricks_1_s4",
+          "workshop_id": "ws_sakai_bricks_4",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_bricks_1_s5",
+          "workshop_id": "ws_sakai_bricks_5",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_sakai_tools_1",
-          "recipe_id": "ws_tools",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_sakai_tools_1_s2",
-          "recipe_id": "ws_tools",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_sakai_tools_1_s3",
-          "recipe_id": "ws_tools",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_sakai_tools_1_s4",
-          "recipe_id": "ws_tools",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_sakai_tools_1_s5",
-          "recipe_id": "ws_tools",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_sakai_liquor_1",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_liquor_1_s2",
+          "workshop_id": "ws_sakai_liquor_2",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_liquor_1_s3",
+          "workshop_id": "ws_sakai_liquor_3",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_liquor_1_s4",
+          "workshop_id": "ws_sakai_liquor_4",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_liquor_1_s5",
-          "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "workshop_id": "ws_sakai_tools_1",
+          "recipe_id": "ws_tools",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_sakai_tools_2",
+          "recipe_id": "ws_tools",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_sakai_tools_3",
+          "recipe_id": "ws_tools",
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 595,
-        "salt": 65,
-        "tea": 40,
-        "sugar": 250,
-        "timber": 225,
-        "bricks": 240,
-        "ore": 670,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 20,
-        "meat": 65,
-        "liquor": 150,
-        "tools": 150,
-        "cloth": 70,
-        "tung_oil": 0,
+        "rice": "809",
+        "salt": "122",
+        "tea": "84",
+        "sugar": "324",
+        "timber": "25",
+        "bricks": "264",
+        "ore": "461",
+        "hemp": "0",
+        "raw_silk": "0",
+        "spices": "13",
+        "meat": "136",
+        "liquor": "269",
+        "tools": "202",
+        "cloth": "118",
+        "tung_oil": "0",
         "weapons": "0",
-        "porcelain": 30,
-        "silk": 30,
-        "lacquerware": 30,
+        "porcelain": "14",
+        "silk": "14",
+        "lacquerware": "14",
         "cannons": "0"
       },
       "status": "Stage1_G9A",
@@ -5954,10 +5594,10 @@
         "cannons"
       ],
       "initial_populations": {
-        "poor": 355,
-        "middle": 65,
-        "elite": 75,
-        "rich": 40
+        "poor": 323,
+        "middle": 160,
+        "elite": 123,
+        "rich": 24
       },
       "housing_buildings": [
         {
@@ -6027,7 +5667,7 @@
         },
         {
           "building_id": "h_nagasaki_core_14",
-          "beds": 20,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -6080,180 +5720,138 @@
         {
           "workshop_id": "ws_nagasaki_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_salt_1_s2",
+          "workshop_id": "ws_nagasaki_salt_2",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_salt_1_s3",
+          "workshop_id": "ws_nagasaki_salt_3",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_salt_1_s4",
+          "workshop_id": "ws_nagasaki_salt_4",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_nagasaki_salt_1_s5",
-          "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_nagasaki_ore_1",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_nagasaki_ore_1_s2",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_nagasaki_ore_1_s3",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_nagasaki_ore_1_s4",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_nagasaki_ore_1_s5",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_nagasaki_ore_2",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_ore_2_s2",
+          "workshop_id": "ws_nagasaki_ore_3",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_ore_2_s3",
+          "workshop_id": "ws_nagasaki_ore_4",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_ore_2_s4",
+          "workshop_id": "ws_nagasaki_ore_5",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_ore_2_s5",
+          "workshop_id": "ws_nagasaki_ore_6",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_nagasaki_meat_1",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_meat_1_s2",
+          "workshop_id": "ws_nagasaki_meat_2",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_meat_1_s3",
+          "workshop_id": "ws_nagasaki_meat_3",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_meat_1_s4",
+          "workshop_id": "ws_nagasaki_meat_4",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_meat_1_s5",
+          "workshop_id": "ws_nagasaki_meat_5",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_nagasaki_lacquerware_1",
           "recipe_id": "ws_lacquerware",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_lacquerware_1_s2",
+          "workshop_id": "ws_nagasaki_lacquerware_2",
           "recipe_id": "ws_lacquerware",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_lacquerware_1_s3",
+          "workshop_id": "ws_nagasaki_lacquerware_3",
           "recipe_id": "ws_lacquerware",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_nagasaki_lacquerware_1_s4",
-          "recipe_id": "ws_lacquerware",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_nagasaki_lacquerware_1_s5",
-          "recipe_id": "ws_lacquerware",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_nagasaki_cannons_1",
           "recipe_id": "ws_cannons",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 290,
-        "salt": 460,
-        "tea": 65,
-        "sugar": 65,
-        "timber": "225",
-        "bricks": 60,
-        "ore": 550,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 165,
-        "meat": 150,
-        "liquor": 70,
-        "tools": 65,
-        "cloth": 80,
-        "tung_oil": 215,
+        "rice": "493",
+        "salt": "616",
+        "tea": "130",
+        "sugar": "130",
+        "timber": "185",
+        "bricks": "85",
+        "ore": "490",
+        "hemp": "0",
+        "raw_silk": "0",
+        "spices": "190",
+        "meat": "336",
+        "liquor": "162",
+        "tools": "128",
+        "cloth": "160",
+        "tung_oil": "202",
         "weapons": 0,
-        "porcelain": 35,
-        "silk": 35,
-        "lacquerware": 105,
+        "porcelain": "65",
+        "silk": "65",
+        "lacquerware": "144",
         "cannons": "60"
       },
       "status": "Stage1_G9A",
@@ -6280,10 +5878,10 @@
         "tung_oil"
       ],
       "initial_populations": {
-        "poor": 575,
+        "poor": 624,
         "middle": 0,
         "elite": 0,
-        "rich": 30
+        "rich": 18
       },
       "housing_buildings": [
         {
@@ -6368,7 +5966,7 @@
         },
         {
           "building_id": "h_hoian_core_17",
-          "beds": 20,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -6431,174 +6029,144 @@
         {
           "workshop_id": "ws_hoian_rice_1",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hoian_rice_1_s2",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hoian_rice_1_s3",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hoian_rice_1_s4",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hoian_rice_1_s5",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_hoian_rice_2",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hoian_rice_2_s2",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hoian_rice_2_s3",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hoian_rice_2_s4",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hoian_rice_2_s5",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_hoian_rice_3",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_rice_3_s2",
+          "workshop_id": "ws_hoian_rice_4",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_rice_3_s3",
+          "workshop_id": "ws_hoian_rice_5",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_rice_3_s4",
+          "workshop_id": "ws_hoian_rice_6",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_rice_3_s5",
+          "workshop_id": "ws_hoian_rice_7",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_hoian_rice_8",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_hoian_rice_9",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_hoian_rice_10",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_hoian_rice_11",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_hoian_rice_12",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_hoian_tea_1",
           "recipe_id": "ws_tea",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_tea_1_s2",
+          "workshop_id": "ws_hoian_tea_2",
           "recipe_id": "ws_tea",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_tea_1_s3",
+          "workshop_id": "ws_hoian_tea_3",
           "recipe_id": "ws_tea",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_tea_1_s4",
+          "workshop_id": "ws_hoian_tea_4",
           "recipe_id": "ws_tea",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_tea_1_s5",
+          "workshop_id": "ws_hoian_tea_5",
           "recipe_id": "ws_tea",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_hoian_tea_6",
+          "recipe_id": "ws_tea",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_hoian_spices_1",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_spices_1_s2",
+          "workshop_id": "ws_hoian_spices_2",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hoian_spices_1_s3",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hoian_spices_1_s4",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_hoian_spices_1_s5",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 1320,
-        "salt": 130,
-        "tea": 275,
-        "sugar": 75,
-        "timber": 30,
-        "bricks": 40,
-        "ore": 0,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 110,
-        "meat": 20,
-        "liquor": 25,
-        "tools": 15,
-        "cloth": 15,
-        "tung_oil": 0,
+        "rice": "1152",
+        "salt": "187",
+        "tea": "360",
+        "sugar": "116",
+        "timber": "32",
+        "bricks": "65",
+        "ore": "0",
+        "hemp": "0",
+        "raw_silk": "0",
+        "spices": "43",
+        "meat": "17",
+        "liquor": "16",
+        "tools": "12",
+        "cloth": "14",
+        "tung_oil": "0",
         "weapons": 0,
-        "porcelain": 25,
-        "silk": 25,
-        "lacquerware": 25,
+        "porcelain": "10",
+        "silk": "10",
+        "lacquerware": "10",
         "cannons": 0
       },
       "status": "Stage1_G9A",
@@ -6626,10 +6194,10 @@
         "weapons"
       ],
       "initial_populations": {
-        "poor": 1015,
-        "middle": 120,
+        "poor": 954,
+        "middle": 155,
         "elite": 0,
-        "rich": 30
+        "rich": 18
       },
       "housing_buildings": [
         {
@@ -6769,7 +6337,7 @@
         },
         {
           "building_id": "h_ayutthaya_core_28",
-          "beds": 30,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -6864,7 +6432,7 @@
         },
         {
           "building_id": "h_ayutthaya_outer_19",
-          "beds": 20,
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -6872,330 +6440,240 @@
         {
           "workshop_id": "ws_ayutthaya_rice_1",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_rice_1_s2",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_rice_1_s3",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_rice_1_s4",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_rice_1_s5",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ayutthaya_rice_2",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_rice_2_s2",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_rice_2_s3",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_rice_2_s4",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_rice_2_s5",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ayutthaya_rice_3",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_rice_3_s2",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_rice_3_s3",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_rice_3_s4",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_rice_3_s5",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ayutthaya_rice_4",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_rice_4_s2",
+          "workshop_id": "ws_ayutthaya_rice_5",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_rice_4_s3",
+          "workshop_id": "ws_ayutthaya_rice_6",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_rice_4_s4",
+          "workshop_id": "ws_ayutthaya_rice_7",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_rice_4_s5",
+          "workshop_id": "ws_ayutthaya_rice_8",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_rice_9",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_rice_10",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_rice_11",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_rice_12",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_rice_13",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_rice_14",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ayutthaya_timber_1",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_timber_1_s2",
+          "workshop_id": "ws_ayutthaya_timber_2",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_timber_1_s3",
+          "workshop_id": "ws_ayutthaya_timber_3",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_timber_1_s4",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_timber_1_s5",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ayutthaya_bricks_1",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_bricks_1_s2",
+          "workshop_id": "ws_ayutthaya_bricks_2",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_bricks_1_s3",
+          "workshop_id": "ws_ayutthaya_bricks_3",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_bricks_1_s4",
+          "workshop_id": "ws_ayutthaya_bricks_4",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_bricks_1_s5",
+          "workshop_id": "ws_ayutthaya_bricks_5",
           "recipe_id": "ws_bricks",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ayutthaya_ore_1",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_ore_1_s2",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_ore_1_s3",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_ore_1_s4",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_ore_1_s5",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ayutthaya_ore_2",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_ore_2_s2",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_ore_2_s3",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_ore_2_s4",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_ore_2_s5",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ayutthaya_ore_3",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_3_s2",
+          "workshop_id": "ws_ayutthaya_ore_4",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_3_s3",
+          "workshop_id": "ws_ayutthaya_ore_5",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_3_s4",
+          "workshop_id": "ws_ayutthaya_ore_6",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_3_s5",
+          "workshop_id": "ws_ayutthaya_ore_7",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_ore_8",
+          "recipe_id": "ws_ore",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_ayutthaya_ore_9",
+          "recipe_id": "ws_ore",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ayutthaya_tools_1",
           "recipe_id": "ws_tools",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_tools_1_s2",
+          "workshop_id": "ws_ayutthaya_tools_2",
           "recipe_id": "ws_tools",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_tools_1_s3",
+          "workshop_id": "ws_ayutthaya_tools_3",
           "recipe_id": "ws_tools",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_tools_1_s4",
+          "workshop_id": "ws_ayutthaya_tools_4",
           "recipe_id": "ws_tools",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_ayutthaya_tools_1_s5",
-          "recipe_id": "ws_tools",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_ayutthaya_weapons_1",
           "recipe_id": "ws_weapons",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 1760,
-        "salt": 235,
-        "tea": 130,
-        "sugar": 130,
-        "timber": 350,
-        "bricks": 240,
-        "ore": 825,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 15,
-        "meat": 40,
-        "liquor": 35,
-        "tools": 150,
-        "cloth": 35,
-        "tung_oil": 0,
+        "rice": "1344",
+        "salt": "326",
+        "tea": "206",
+        "sugar": "206",
+        "timber": "230",
+        "bricks": "264",
+        "ore": "806",
+        "hemp": "0",
+        "raw_silk": "0",
+        "spices": "10",
+        "meat": "97",
+        "liquor": "85",
+        "tools": "269",
+        "cloth": "84",
+        "tung_oil": "0",
         "weapons": 120,
-        "porcelain": 25,
-        "silk": 25,
-        "lacquerware": 25,
+        "porcelain": "10",
+        "silk": "10",
+        "lacquerware": "10",
         "cannons": 0
       },
       "status": "Stage1_G9A",
@@ -7221,10 +6699,10 @@
         "tung_oil"
       ],
       "initial_populations": {
-        "poor": 355,
-        "middle": 65,
+        "poor": 263,
+        "middle": 35,
         "elite": 0,
-        "rich": 20
+        "rich": 12
       },
       "housing_buildings": [
         {
@@ -7289,7 +6767,7 @@
         },
         {
           "building_id": "h_brunei_core_13",
-          "beds": 30,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -7334,7 +6812,7 @@
         },
         {
           "building_id": "h_brunei_outer_09",
-          "beds": 20,
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -7342,126 +6820,78 @@
         {
           "workshop_id": "ws_brunei_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_brunei_salt_1_s2",
+          "workshop_id": "ws_brunei_salt_2",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_brunei_salt_1_s3",
+          "workshop_id": "ws_brunei_salt_3",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_brunei_salt_1_s4",
+          "workshop_id": "ws_brunei_salt_4",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_brunei_salt_1_s5",
-          "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_brunei_timber_1",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_brunei_timber_1_s2",
+          "workshop_id": "ws_brunei_timber_2",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_brunei_timber_1_s3",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_brunei_timber_1_s4",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_brunei_timber_1_s5",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_brunei_spices_1",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_brunei_spices_1_s2",
+          "workshop_id": "ws_brunei_spices_2",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_brunei_spices_1_s3",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_brunei_spices_1_s4",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_brunei_spices_1_s5",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_brunei_tung_oil_1",
           "recipe_id": "ws_tung_oil",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_brunei_tung_oil_1_s2",
-          "recipe_id": "ws_tung_oil",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 250,
-        "salt": 440,
-        "tea": 55,
-        "sugar": 55,
-        "timber": 470,
-        "bricks": 45,
-        "ore": 0,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 110,
-        "meat": 35,
-        "liquor": 30,
-        "tools": 35,
-        "cloth": 30,
-        "tung_oil": 150,
+        "rice": "243",
+        "salt": "384",
+        "tea": "58",
+        "sugar": "58",
+        "timber": "170",
+        "bricks": "34",
+        "ore": "0",
+        "hemp": "0",
+        "raw_silk": "0",
+        "spices": "43",
+        "meat": "29",
+        "liquor": "26",
+        "tools": "20",
+        "cloth": "25",
+        "tung_oil": "62",
         "weapons": 0,
-        "porcelain": 15,
-        "silk": 15,
-        "lacquerware": 15,
+        "porcelain": "7",
+        "silk": "7",
+        "lacquerware": "7",
         "cannons": 0
       },
       "status": "Stage1_G9A",
@@ -7488,10 +6918,10 @@
         "tung_oil"
       ],
       "initial_populations": {
-        "poor": 619,
-        "middle": 65,
+        "poor": 503,
+        "middle": 35,
         "elite": 0,
-        "rich": 30
+        "rich": 18
       },
       "housing_buildings": [
         {
@@ -7561,7 +6991,7 @@
         },
         {
           "building_id": "h_makassar_core_14",
-          "beds": 20,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -7614,198 +7044,126 @@
         {
           "workshop_id": "ws_makassar_rice_1",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_rice_1_s2",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_rice_1_s3",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_rice_1_s4",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_rice_1_s5",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_makassar_rice_2",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_makassar_rice_2_s2",
+          "workshop_id": "ws_makassar_rice_3",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_makassar_rice_2_s3",
+          "workshop_id": "ws_makassar_rice_4",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_makassar_rice_2_s4",
+          "workshop_id": "ws_makassar_rice_5",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_makassar_rice_2_s5",
+          "workshop_id": "ws_makassar_rice_6",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_makassar_rice_7",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_makassar_rice_8",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_makassar_salt_1",
+          "recipe_id": "ws_salt",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_makassar_salt_2",
+          "recipe_id": "ws_salt",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_makassar_salt_3",
+          "recipe_id": "ws_salt",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_makassar_timber_1",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_makassar_timber_1_s2",
+          "workshop_id": "ws_makassar_timber_2",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_timber_1_s3",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_timber_1_s4",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_timber_1_s5",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_makassar_spices_1",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_spices_1_s2",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_spices_1_s3",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_spices_1_s4",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_spices_1_s5",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_makassar_spices_2",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_makassar_spices_2_s2",
+          "workshop_id": "ws_makassar_spices_3",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_spices_2_s3",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_spices_2_s4",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_spices_2_s5",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_makassar_tung_oil_1",
           "recipe_id": "ws_tung_oil",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_tung_oil_1_s2",
-          "recipe_id": "ws_tung_oil",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_salt_g30b_1",
-          "recipe_id": "ws_salt",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_makassar_salt_g30b_2",
-          "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 550,
-        "salt": 175,
-        "tea": 90,
-        "sugar": 80,
-        "timber": 275,
-        "bricks": 100,
-        "ore": 140,
-        "hemp": 100,
-        "raw_silk": 50,
-        "spices": 220,
-        "meat": 90,
-        "liquor": 80,
-        "tools": 90,
-        "cloth": 90,
-        "tung_oil": 150,
+        "rice": "768",
+        "salt": "288",
+        "tea": "102",
+        "sugar": "102",
+        "timber": "182",
+        "bricks": "59",
+        "ore": "0",
+        "hemp": "0",
+        "raw_silk": "0",
+        "spices": "65",
+        "meat": "35",
+        "liquor": "32",
+        "tools": "24",
+        "cloth": "30",
+        "tung_oil": "62",
         "weapons": 30,
-        "porcelain": 40,
-        "silk": 40,
-        "lacquerware": 40,
+        "porcelain": "10",
+        "silk": "10",
+        "lacquerware": "10",
         "cannons": 10
       },
       "status": "Stage1_G9A",
@@ -7833,10 +7191,10 @@
         "cannons"
       ],
       "initial_populations": {
-        "poor": 685,
+        "poor": 563,
         "middle": 0,
         "elite": 0,
-        "rich": 30
+        "rich": 18
       },
       "housing_buildings": [
         {
@@ -7906,7 +7264,7 @@
         },
         {
           "building_id": "h_aceh_core_14",
-          "beds": 20,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -7959,204 +7317,132 @@
         {
           "workshop_id": "ws_aceh_rice_1",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_rice_1_s2",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_rice_1_s3",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_rice_1_s4",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_rice_1_s5",
-          "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_aceh_rice_2",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_rice_2_s2",
+          "workshop_id": "ws_aceh_rice_3",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_rice_2_s3",
+          "workshop_id": "ws_aceh_rice_4",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_rice_2_s4",
+          "workshop_id": "ws_aceh_rice_5",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_rice_2_s5",
+          "workshop_id": "ws_aceh_rice_6",
           "recipe_id": "ws_rice",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_aceh_rice_7",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_aceh_rice_8",
+          "recipe_id": "ws_rice",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_aceh_timber_1",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_timber_1_s2",
+          "workshop_id": "ws_aceh_timber_2",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_timber_1_s3",
+          "workshop_id": "ws_aceh_timber_3",
           "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_timber_1_s4",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_timber_1_s5",
-          "recipe_id": "ws_timber",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_aceh_ore_1",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_ore_1_s2",
+          "workshop_id": "ws_aceh_ore_2",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_ore_1_s3",
+          "workshop_id": "ws_aceh_ore_3",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_ore_1_s4",
+          "workshop_id": "ws_aceh_ore_4",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_ore_1_s5",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_aceh_spices_1",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_spices_1_s2",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_spices_1_s3",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_spices_1_s4",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_spices_1_s5",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_aceh_spices_2",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_spices_2_s2",
+          "workshop_id": "ws_aceh_spices_3",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_spices_2_s3",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_spices_2_s4",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_aceh_spices_2_s5",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 450,
-        "salt": 175,
-        "tea": 90,
-        "sugar": 80,
-        "timber": 225,
-        "bricks": 100,
-        "ore": "205",
+        "rice": "768",
+        "salt": "169",
+        "tea": "105",
+        "sugar": "105",
+        "timber": "230",
+        "bricks": "59",
+        "ore": "240",
         "hemp": "0",
-        "raw_silk": 50,
-        "spices": 220,
-        "meat": 90,
-        "liquor": 80,
-        "tools": "125",
-        "cloth": "40",
-        "tung_oil": 70,
+        "raw_silk": "0",
+        "spices": "65",
+        "meat": "17",
+        "liquor": "16",
+        "tools": "12",
+        "cloth": "14",
+        "tung_oil": "0",
         "weapons": "0",
-        "porcelain": 40,
-        "silk": 40,
-        "lacquerware": 40,
+        "porcelain": "10",
+        "silk": "10",
+        "lacquerware": "10",
         "cannons": "0"
       },
       "status": "Stage1_G9A",
@@ -8183,10 +7469,10 @@
         "weapons"
       ],
       "initial_populations": {
-        "poor": 685,
-        "middle": 120,
+        "poor": 534,
+        "middle": 185,
         "elite": 0,
-        "rich": 40
+        "rich": 24
       },
       "housing_buildings": [
         {
@@ -8291,7 +7577,7 @@
         },
         {
           "building_id": "h_manila_core_21",
-          "beds": 10,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -8361,7 +7647,7 @@
         },
         {
           "building_id": "h_manila_outer_14",
-          "beds": 20,
+          "beds": 40,
           "location_score": 60
         }
       ],
@@ -8369,240 +7655,162 @@
         {
           "workshop_id": "ws_manila_sugar_1",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_sugar_1_s2",
+          "workshop_id": "ws_manila_sugar_2",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_sugar_1_s3",
+          "workshop_id": "ws_manila_sugar_3",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_sugar_1_s4",
+          "workshop_id": "ws_manila_sugar_4",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_sugar_1_s5",
+          "workshop_id": "ws_manila_sugar_5",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_manila_ore_1",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_ore_1_s2",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_ore_1_s3",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_ore_1_s4",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_ore_1_s5",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_manila_ore_2",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_ore_2_s2",
+          "workshop_id": "ws_manila_ore_3",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_ore_2_s3",
+          "workshop_id": "ws_manila_ore_4",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_ore_2_s4",
+          "workshop_id": "ws_manila_ore_5",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_ore_2_s5",
+          "workshop_id": "ws_manila_ore_6",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_manila_hemp_1",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_hemp_1_s2",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_hemp_1_s3",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_hemp_1_s4",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_hemp_1_s5",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_manila_hemp_2",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_hemp_2_s2",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_hemp_2_s3",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_hemp_2_s4",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_hemp_2_s5",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_manila_hemp_3",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_hemp_3_s2",
+          "workshop_id": "ws_manila_hemp_4",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_hemp_3_s3",
+          "workshop_id": "ws_manila_hemp_5",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_hemp_3_s4",
+          "workshop_id": "ws_manila_hemp_6",
           "recipe_id": "ws_hemp",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_manila_hemp_3_s5",
-          "recipe_id": "ws_hemp",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_manila_meat_1",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_meat_1_s2",
+          "workshop_id": "ws_manila_meat_2",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_meat_1_s3",
+          "workshop_id": "ws_manila_meat_3",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_meat_1_s4",
+          "workshop_id": "ws_manila_meat_4",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_meat_1_s5",
+          "workshop_id": "ws_manila_meat_5",
           "recipe_id": "ws_meat",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_manila_weapons_1",
           "recipe_id": "ws_weapons",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 455,
-        "salt": 590,
-        "tea": 95,
-        "sugar": 275,
-        "timber": 225,
-        "bricks": 80,
-        "ore": 550,
-        "hemp": 825,
-        "raw_silk": 0,
-        "spices": 20,
-        "meat": 150,
-        "liquor": 60,
-        "tools": 125,
-        "cloth": 40,
-        "tung_oil": 0,
+        "rice": "580",
+        "salt": "648",
+        "tea": "141",
+        "sugar": "300",
+        "timber": "137",
+        "bricks": "85",
+        "ore": "360",
+        "hemp": "461",
+        "raw_silk": "0",
+        "spices": "13",
+        "meat": "336",
+        "liquor": "104",
+        "tools": "81",
+        "cloth": "102",
+        "tung_oil": "0",
         "weapons": 120,
-        "porcelain": 30,
-        "silk": 30,
-        "lacquerware": 30,
+        "porcelain": "14",
+        "silk": "14",
+        "lacquerware": "14",
         "cannons": 0
       },
       "status": "Stage1_G9A",
@@ -8629,10 +7837,10 @@
         "cannons"
       ],
       "initial_populations": {
-        "poor": 487,
-        "middle": 65,
-        "elite": 40,
-        "rich": 30
+        "poor": 443,
+        "middle": 95,
+        "elite": 32,
+        "rich": 18
       },
       "housing_buildings": [
         {
@@ -8765,186 +7973,132 @@
         {
           "workshop_id": "ws_melaka_salt_1",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_salt_1_s2",
+          "workshop_id": "ws_melaka_salt_2",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_salt_1_s3",
+          "workshop_id": "ws_melaka_salt_3",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_salt_1_s4",
+          "workshop_id": "ws_melaka_salt_4",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_salt_1_s5",
+          "workshop_id": "ws_melaka_salt_5",
           "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_melaka_salt_6",
+          "recipe_id": "ws_salt",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_melaka_ore_1",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_melaka_ore_1_s2",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_melaka_ore_1_s3",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_melaka_ore_1_s4",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_melaka_ore_1_s5",
-          "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_melaka_ore_2",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_ore_2_s2",
+          "workshop_id": "ws_melaka_ore_3",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_ore_2_s3",
+          "workshop_id": "ws_melaka_ore_4",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_ore_2_s4",
+          "workshop_id": "ws_melaka_ore_5",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_ore_2_s5",
+          "workshop_id": "ws_melaka_ore_6",
           "recipe_id": "ws_ore",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_melaka_spices_1",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_spices_1_s2",
+          "workshop_id": "ws_melaka_spices_2",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_melaka_spices_1_s3",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_melaka_spices_1_s4",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_melaka_spices_1_s5",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_melaka_tools_1",
           "recipe_id": "ws_tools",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_tools_1_s2",
+          "workshop_id": "ws_melaka_tools_2",
           "recipe_id": "ws_tools",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_tools_1_s3",
+          "workshop_id": "ws_melaka_tools_3",
           "recipe_id": "ws_tools",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_melaka_tools_1_s4",
-          "recipe_id": "ws_tools",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_melaka_tools_1_s5",
-          "recipe_id": "ws_tools",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_melaka_cannons_1",
           "recipe_id": "ws_cannons",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_melaka_salt_g30b_1",
-          "recipe_id": "ws_salt",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 320,
-        "salt": 440,
-        "tea": 70,
-        "sugar": 70,
-        "timber": "225",
-        "bricks": 60,
-        "ore": 550,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 110,
-        "meat": 40,
-        "liquor": 35,
-        "tools": 150,
-        "cloth": 35,
-        "tung_oil": 0,
+        "rice": "458",
+        "salt": "576",
+        "tea": "112",
+        "sugar": "112",
+        "timber": "177",
+        "bricks": "68",
+        "ore": "749",
+        "hemp": "0",
+        "raw_silk": "0",
+        "spices": "43",
+        "meat": "86",
+        "liquor": "76",
+        "tools": "202",
+        "cloth": "75",
+        "tung_oil": "0",
         "weapons": 0,
-        "porcelain": 25,
-        "silk": 25,
-        "lacquerware": 25,
+        "porcelain": "24",
+        "silk": "24",
+        "lacquerware": "24",
         "cannons": "60"
       },
       "status": "Stage1_G9A",
@@ -8972,10 +8126,10 @@
         "cannons"
       ],
       "initial_populations": {
-        "poor": 355,
-        "middle": 65,
-        "elite": 40,
-        "rich": 40
+        "poor": 322,
+        "middle": 125,
+        "elite": 63,
+        "rich": 20
       },
       "housing_buildings": [
         {
@@ -9045,7 +8199,7 @@
         },
         {
           "building_id": "h_batavia_core_14",
-          "beds": 20,
+          "beds": 40,
           "location_score": 100
         },
         {
@@ -9098,174 +8252,120 @@
         {
           "workshop_id": "ws_batavia_sugar_1",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_batavia_sugar_1_s2",
-          "recipe_id": "ws_sugar",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_batavia_sugar_1_s3",
-          "recipe_id": "ws_sugar",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_batavia_sugar_1_s4",
-          "recipe_id": "ws_sugar",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_batavia_sugar_1_s5",
-          "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_batavia_sugar_2",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_batavia_sugar_2_s2",
+          "workshop_id": "ws_batavia_sugar_3",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_batavia_sugar_2_s3",
+          "workshop_id": "ws_batavia_sugar_4",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_batavia_sugar_2_s4",
+          "workshop_id": "ws_batavia_sugar_5",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_batavia_sugar_2_s5",
+          "workshop_id": "ws_batavia_sugar_6",
           "recipe_id": "ws_sugar",
-          "active_workers": 22,
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_batavia_sugar_7",
+          "recipe_id": "ws_sugar",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_batavia_sugar_8",
+          "recipe_id": "ws_sugar",
+          "active_workers": 30,
+          "max_workers": 30
+        },
+        {
+          "workshop_id": "ws_batavia_sugar_9",
+          "recipe_id": "ws_sugar",
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_batavia_spices_1",
           "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_batavia_spices_1_s2",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_batavia_spices_1_s3",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_batavia_spices_1_s4",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_batavia_spices_1_s5",
-          "recipe_id": "ws_spices",
-          "active_workers": 22,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_batavia_liquor_1",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_batavia_liquor_1_s2",
+          "workshop_id": "ws_batavia_liquor_2",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_batavia_liquor_1_s3",
+          "workshop_id": "ws_batavia_liquor_3",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_batavia_liquor_1_s4",
+          "workshop_id": "ws_batavia_liquor_4",
           "recipe_id": "ws_liquor",
-          "active_workers": 11,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_batavia_liquor_1_s5",
-          "recipe_id": "ws_liquor",
-          "active_workers": 11,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
           "workshop_id": "ws_batavia_lacquerware_1",
           "recipe_id": "ws_lacquerware",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_batavia_lacquerware_1_s2",
+          "workshop_id": "ws_batavia_lacquerware_2",
           "recipe_id": "ws_lacquerware",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_batavia_lacquerware_1_s3",
-          "recipe_id": "ws_lacquerware",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_batavia_lacquerware_1_s4",
-          "recipe_id": "ws_lacquerware",
-          "active_workers": 7,
-          "max_workers": 30
-        },
-        {
-          "workshop_id": "ws_batavia_lacquerware_1_s5",
-          "recipe_id": "ws_lacquerware",
-          "active_workers": 7,
+          "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
-        "rice": 710,
-        "salt": 110,
-        "tea": 65,
-        "sugar": 550,
-        "timber": 225,
-        "bricks": 60,
-        "ore": 300,
-        "hemp": 0,
-        "raw_silk": 0,
-        "spices": 120,
-        "meat": 65,
-        "liquor": 150,
-        "tools": 125,
-        "cloth": 80,
-        "tung_oil": 215,
+        "rice": "895",
+        "salt": "155",
+        "tea": "106",
+        "sugar": "540",
+        "timber": "32",
+        "bricks": "67",
+        "ore": "134",
+        "hemp": "0",
+        "raw_silk": "0",
+        "spices": "121",
+        "meat": "124",
+        "liquor": "269",
+        "tools": "86",
+        "cloth": "107",
+        "tung_oil": "134",
         "weapons": 0,
-        "porcelain": 35,
-        "silk": 35,
-        "lacquerware": 105,
+        "porcelain": "38",
+        "silk": "38",
+        "lacquerware": "96",
         "cannons": "0"
       },
       "status": "Stage1_G9A",
@@ -9287,7 +8387,7 @@
         "busan",
         "dengzhou"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_01_fleet",
@@ -9295,13 +8395,17 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_01_shachuan",
+              "ship_id": "official_staple_01_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_01_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
     },
     {
       "trader_id": "official_staple_02",
@@ -9313,7 +8417,7 @@
         "busan",
         "nagasaki"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_02_fleet",
@@ -9321,13 +8425,17 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_02_shachuan",
+              "ship_id": "official_staple_02_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_02_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
     },
     {
       "trader_id": "official_staple_03",
@@ -9339,7 +8447,7 @@
         "nagasaki",
         "sakai"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_03_fleet",
@@ -9347,13 +8455,17 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_03_shachuan",
+              "ship_id": "official_staple_03_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_03_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
     },
     {
       "trader_id": "official_staple_04",
@@ -9365,7 +8477,7 @@
         "anping",
         "naha"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_04_fleet",
@@ -9373,13 +8485,17 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_04_shachuan",
+              "ship_id": "official_staple_04_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_04_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
     },
     {
       "trader_id": "official_staple_05",
@@ -9391,7 +8507,7 @@
         "anping",
         "ningbo"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_05_fleet",
@@ -9399,13 +8515,17 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_05_shachuan",
+              "ship_id": "official_staple_05_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_05_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
     },
     {
       "trader_id": "official_staple_06",
@@ -9417,7 +8537,7 @@
         "anping",
         "yuegang"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_06_fleet",
@@ -9425,13 +8545,17 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_06_shachuan",
+              "ship_id": "official_staple_06_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_06_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
     },
     {
       "trader_id": "official_staple_07",
@@ -9443,7 +8567,7 @@
         "yazhou",
         "hongkong"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_07_fleet",
@@ -9451,13 +8575,17 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_07_shachuan",
+              "ship_id": "official_staple_07_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_07_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
     },
     {
       "trader_id": "official_staple_08",
@@ -9469,7 +8597,7 @@
         "hongkong",
         "hoian"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_08_fleet",
@@ -9477,13 +8605,17 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_08_shachuan",
+              "ship_id": "official_staple_08_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_08_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
     },
     {
       "trader_id": "official_staple_09",
@@ -9495,7 +8627,7 @@
         "hoian",
         "manila"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_09_fleet",
@@ -9503,13 +8635,17 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_09_shachuan",
+              "ship_id": "official_staple_09_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_09_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
     },
     {
       "trader_id": "official_staple_10",
@@ -9521,7 +8657,7 @@
         "makassar",
         "brunei"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_10_fleet",
@@ -9529,13 +8665,17 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_10_shachuan",
+              "ship_id": "official_staple_10_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_10_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
     },
     {
       "trader_id": "official_staple_11",
@@ -9547,7 +8687,7 @@
         "makassar",
         "batavia"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_11_fleet",
@@ -9555,13 +8695,17 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_11_shachuan",
+              "ship_id": "official_staple_11_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_11_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
     },
     {
       "trader_id": "official_staple_12",
@@ -9573,7 +8717,7 @@
         "melaka",
         "aceh"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_12_fleet",
@@ -9581,13 +8725,17 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_12_shachuan",
+              "ship_id": "official_staple_12_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_12_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
     },
     {
       "trader_id": "official_staple_13",
@@ -9599,7 +8747,7 @@
         "ayutthaya",
         "melaka"
       ],
-      "initial_cash": "40000",
+      "initial_cash": "180000",
       "fleets": [
         {
           "fleet_id": "official_staple_13_fleet",
@@ -9607,13 +8755,265 @@
           "bound_to_home_port": true,
           "ships": [
             {
-              "ship_id": "official_staple_13_shachuan",
+              "ship_id": "official_staple_13_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_13_shachuan_2",
               "ship_type_id": "shachuan"
             }
           ]
         }
       ],
-      "status": "G26 三層海貿底座（官督雙港民生漕船）"
+      "status": "G33 常平倉雙環漕運（2 艘沙船／480 艙）"
+    },
+    {
+      "trader_id": "official_staple_14",
+      "display_name_zh": "官督漕船・登寧線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "dengzhou",
+        "ningbo"
+      ],
+      "initial_cash": "180000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_14_fleet",
+          "home_port_id": "dengzhou",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_14_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_14_shachuan_2",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G33 常平倉跨區聯絡線（2 艘沙船／480 艙）"
+    },
+    {
+      "trader_id": "official_staple_15",
+      "display_name_zh": "官督漕船・崎那線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "nagasaki",
+        "naha"
+      ],
+      "initial_cash": "180000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_15_fleet",
+          "home_port_id": "nagasaki",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_15_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_15_shachuan_2",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G33 常平倉跨區聯絡線（2 艘沙船／480 艙）"
+    },
+    {
+      "trader_id": "official_staple_16",
+      "display_name_zh": "官督漕船・月港線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "yuegang",
+        "hongkong"
+      ],
+      "initial_cash": "180000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_16_fleet",
+          "home_port_id": "yuegang",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_16_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_16_shachuan_2",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G33 常平倉跨區聯絡線（2 艘沙船／480 艙）"
+    },
+    {
+      "trader_id": "official_staple_17",
+      "display_name_zh": "官督漕船・會暹線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "hoian",
+        "ayutthaya"
+      ],
+      "initial_cash": "180000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_17_fleet",
+          "home_port_id": "hoian",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_17_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_17_shachuan_2",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G33 常平倉跨區聯絡線（2 艘沙船／480 艙）"
+    },
+    {
+      "trader_id": "official_staple_18",
+      "display_name_zh": "官督漕船・滿巴線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "melaka",
+        "batavia"
+      ],
+      "initial_cash": "180000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_18_fleet",
+          "home_port_id": "melaka",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_18_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_18_shachuan_2",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G33 常平倉跨區聯絡線（2 艘沙船／480 艙）"
+    },
+    {
+      "trader_id": "official_staple_19",
+      "display_name_zh": "官督漕船・呂渤線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "manila",
+        "brunei"
+      ],
+      "initial_cash": "180000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_19_fleet",
+          "home_port_id": "manila",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_19_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_19_shachuan_2",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G33 常平倉跨區聯絡線（2 艘沙船／480 艙）"
+    },
+    {
+      "trader_id": "official_staple_20",
+      "display_name_zh": "官督幹線・寧港線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "ningbo",
+        "hongkong"
+      ],
+      "initial_cash": "270000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_20_fleet",
+          "home_port_id": "ningbo",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_20_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_20_shachuan_2",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_20_shachuan_3",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G33 常平倉南北快運幹線（3 艘沙船／720 艙）"
+    },
+    {
+      "trader_id": "official_staple_21",
+      "display_name_zh": "官督幹線・港滿線",
+      "actor_tier": "official_staple",
+      "archetype": "regional_staple",
+      "doctrine": "official_staple",
+      "fixed_route_ports": [
+        "hongkong",
+        "melaka"
+      ],
+      "initial_cash": "270000",
+      "fleets": [
+        {
+          "fleet_id": "official_staple_21_fleet",
+          "home_port_id": "hongkong",
+          "bound_to_home_port": true,
+          "ships": [
+            {
+              "ship_id": "official_staple_21_shachuan_1",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_21_shachuan_2",
+              "ship_type_id": "shachuan"
+            },
+            {
+              "ship_id": "official_staple_21_shachuan_3",
+              "ship_type_id": "shachuan"
+            }
+          ]
+        }
+      ],
+      "status": "G33 常平倉南北快運幹線（3 艘沙船／720 艙）"
     },
     {
       "trader_id": "rival_ningbo_shen",

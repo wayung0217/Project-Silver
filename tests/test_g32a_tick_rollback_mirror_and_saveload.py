@@ -79,7 +79,7 @@ def test_g32a_config_fields_parsed_and_valid() -> None:
     assert "tung_oil" in ce.band4_glut_exempt_goods
 
     assert bundle.rules.trader_shipbuilding_ordnance_urgent_priority_mult == Fraction(2, 1)
-    assert bundle.rules.trader_band4_glut_export_priority_mult == Fraction(135, 100)
+    assert bundle.rules.trader_band4_glut_export_priority_mult == Fraction(1, 1)  # G33 宿敵純營利解鏈
     assert bundle.rules.warehouse_keeper_default_max_stock_cap == 200
     assert bundle.rules.steward_normal_message_auto_archive_days == 15
 
@@ -158,7 +158,7 @@ def test_mirror_player_start_matches_rivals_and_preserves_official_staples(rival
     # 基準組（不鏡像）紀錄 13 艘官漕米糧船隊的起始銀兩與船型
     base = build_world_from_data(bundle, rival_count=rival_count, seed_override=77)
     base_official_ids = base.world.official_staple_trader_ids
-    assert len(base_official_ids) == 13
+    assert len(base_official_ids) == 21  # G33 21 線雙環官船
     base_official_cash = {
         tid: base.ledger.balance_of(AccountId(AccountType.TRADER, tid)).raw
         for tid in base_official_ids

@@ -1910,12 +1910,27 @@ def test_l4c_10_buy_order_waiting_escalation_and_anti_arbitrage_clamp() -> None:
 
     # 3) 即使已追價，仍 100% 保留防同城套利硬護欄（stock > 0 與當日最低買價夾制）
     one_unit = Quantity.from_whole(1, q_scale)
+    ref_rate = city.market.pricing_reference_rate.consumption_of(target_gid)
+    probe_whole = max(1, int((ref_rate * 12).__ceil__())) if ref_rate > 0 else 1
+    probe_qty = Quantity.from_whole(probe_whole, q_scale)
+    # 確認外部船隊預備足夠探測貨量（若原先僅預留 1 件則直接補齊）
+    ext_have = ext_fl.cargo_hold.quantity_of(target_gid)
+    if ext_have.raw < probe_qty.raw:
+        ext_fl.cargo_hold.deposit(
+            target_gid,
+            Quantity(probe_qty.raw - ext_have.raw, q_scale),
+            Money.from_fraction(
+                next(g.base_price for g in bundle.goods if g.good_id == target_gid),
+                m_scale,
+                rounding=MoneyRounding.CITY_PAYS,
+            ),
+        )
     fleet_sell_to_market(
         fleet=ext_fl,
         market=city.market,
         round_index=world.current_day,
         good_id=target_gid,
-        quantity=one_unit,
+        quantity=probe_qty,
     )
     assert city.market.max_buyable_quantity(target_gid).raw > 0
     spot_px = city.market.current_price(target_gid)
@@ -1926,12 +1941,13 @@ def test_l4c_10_buy_order_waiting_escalation_and_anti_arbitrage_clamp() -> None:
         == spot_px
     )
     # 當日買清庫存後仍受 min_buy_price_today 夾制；跨日重開盤後即恢復完整階梯追價
-    world.player_buy_for_fleet(fleet_id=drain_fl.fleet_id, good_id=target_gid, quantity=one_unit)
+    world.player_buy_for_fleet(fleet_id=drain_fl.fleet_id, good_id=target_gid, quantity=probe_qty)
     assert city.market.max_buyable_quantity(target_gid).raw == 0
     assert effective_buy_order_unit_price(bo_step1, city.market) <= spot_px
     _advance_days(world, 1)
     bo_next_day = city.buy_order_book.get_order(bo_id)
-    assert effective_buy_order_unit_price(bo_next_day, city.market) == bo_next_day.max_unit_price
+    expected_next = max(bo_next_day.max_unit_price, bo_next_day.max_dynamic_unit_price) if bo_next_day.max_dynamic_unit_price is not None else bo_next_day.max_unit_price
+    assert effective_buy_order_unit_price(bo_next_day, city.market) == expected_next
 
     # 4) 續等至觸頂封盤，驗證不超過 buy_order_max_price_multiplier (2.00x) 與貨物天花板價
     total_extra_days = (

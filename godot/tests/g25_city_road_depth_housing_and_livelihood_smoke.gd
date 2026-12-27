@@ -146,7 +146,7 @@ func _test_449_housing_intel_saveload_and_four_panels() -> void:
 		var g = w.city_grid_of(cid)
 		_assert_true(bool(g.verify_integrity().get("ok", false)), "%s 棋盤完整性應通過" % cid)
 	_assert_eq_int(total_h, 449, "全 18 港開局民居應為 449 棟")
-	_assert_eq_int(total_beds, 17550, "全 18 港開局總床位應恆為 17,550 床")
+	_assert_eq_int(total_beds, 17960, "G33 全 18 港開局總床位應恆為 17,960 床（449×40）")
 
 	# 2. 驗證 LivelihoodUIHelper 動態門檻（base_cap = 80，嚴禁誤寫 60）
 	var hk_sim = w.get_city("hongkong")

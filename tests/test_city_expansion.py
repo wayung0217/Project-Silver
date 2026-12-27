@@ -1172,7 +1172,7 @@ def test_real_world_20day_d1_dual_conservation_smoke() -> None:
 
     initial_crews = world.fleet_registry.snapshot_ship_crews()
     total_crew_start = sum(initial_crews.values())
-    assert total_crew_start == 302
+    assert total_crew_start == 736  # G33: 21官船雙環(44沙船)+12宿敵(12鳥船)
 
     ticks_per_day = bundle.rules.ticks_per_day
     for _ in range(20 * ticks_per_day):
@@ -1494,11 +1494,12 @@ def test_mothball_t2_processing_severe_track_in_band2_finished_good() -> None:
     assert city.market.current_band("cloth") is PriceBand.BAND_2_EQUILIBRIUM
     assert engine.telemetry_snapshot().by_city["cloth_port"].workshop_mothballed_total == 0
 
-    # 第 14 天滿保護期，即使布仍在 2 級平穩且外港沒布，嚴重軌直接封存 ws_cloth_loss（麻坊獲利不封存）
+    # G33 軌道④保底 20% 火種防死鎖：第 14 天滿保護期且布仍在 2 級平穩（非 TRUE_GLUT、非連續 Band 4），最低降至 20% 不直接封存歸零
     _advance_days(world, 1)
     ws_map = {w.workshop_id: w for w in city.workshops}
-    assert ws_map["ws_cloth_loss"].is_mothballed is True
-    assert ws_map["ws_cloth_loss"].last_mothballed_day == 14
+    assert ws_map["ws_cloth_loss"].is_mothballed is False
+    assert ws_map["ws_cloth_loss"].capacity_ratio == ce.workshop_capacity_band_step
+    assert ws_map["ws_cloth_loss"].last_throttled_day == 14
     assert ws_map["ws_hemp_base"].is_mothballed is False
 
 

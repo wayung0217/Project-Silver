@@ -1,15 +1,16 @@
 extends Control
-## G8C 批次二「8. 本號住宅物業彈窗」（x=40, y=80, w=1480, h=960）：
-## 1. 換裝 UI_Panel_Drawer_Main、UIPlaqueHeader（古銅關閉方扣，零括號熱鍵）、UIInkDivider、
-##    UIPaperGridFrame（素雅宣紙朱絲框）、UIPhysicalBar、UIIncomeStatement、UISealBadge 與 UIMotion；
-## 2. 移除 OccupancyRingView 圓環、單字印章、｜ 管線、英文 building_id、「就緒」與 11px 小字；
-## 3. 完整保留全部 get_controls() 鍵名與 M7-3 跨 Tick 按鈕原地池化。
+## G33-S5「本號民居院落彈窗」雙分頁重構（x=40, y=80, w=1480, h=960）：
+## 1. Tab 0「本建築」：單棟視圖（同城切換器、XX / 40 床實體條、本棟四階住戶比例條明細與日租金損益表）；
+## 2. Tab 1「全城物業」：本號彙總、全城四階總人口與空床總覽、三圈配額與地租、新建標準住宅、在建工地直投與可併購民宅清單；
+## 3. 完整保留全部 signals、get_controls() 舊鍵名與 M7-3 跨 Tick 物件池。
 
 signal modal_closed()
 signal world_state_mutated(status_msg: String)
 signal open_warehouse_requested(city_id: String)
 signal city_build_requested(city_id: String, kind: String, sub_id: String)
 
+const Settlement = preload("res://core/economy/settlement.gd")
+const SingleCitySimulation = preload("res://core/economy/simulation.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
@@ -24,12 +25,30 @@ const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 
 const FRAME_MARGIN_PX: int = 36
+const TAB_SINGLE: int = 0
+const TAB_CITYWIDE: int = 1
 const CARD_BAMBOO_TINT: Color = Color(0.95, 0.93, 0.89, 1.0)
+const CARD_INNER_TINT: Color = Color(0.93, 0.89, 0.81, 1.0)
+const CARD_DISTRESSED_TINT: Color = Color(0.95, 0.87, 0.85, 1.0)
+const CARD_OK_TINT: Color = Color(0.86, 0.92, 0.85, 1.0)
 const INK_DARK: Color = Color("#2B2623")
 const INK_SUB: Color = Color("#5C4938")
 const INK_PROFIT: Color = Color("#26593C")
 const INK_LOSS: Color = Color("#8E261E")
 const INK_BRONZE: Color = Color("#6E5229")
+
+const HS_CLASS_ORDER: Array[int] = [
+	Settlement.ResidentClass.POOR,
+	Settlement.ResidentClass.MIDDLE,
+	Settlement.ResidentClass.ELITE,
+	Settlement.ResidentClass.RICH,
+]
+const HS_CLASS_LABELS_ZH: Dictionary = {
+	Settlement.ResidentClass.POOR: "貧民",
+	Settlement.ResidentClass.MIDDLE: "中產",
+	Settlement.ResidentClass.ELITE: "士紳",
+	Settlement.ResidentClass.RICH: "富豪",
+}
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -37,7 +56,9 @@ var _tb: ThemeBuilder = null
 var _city_id: String = ""
 var _buildings_override: Variant = null
 var _selected_idx: int = 0
+var _selected_building_id: String = ""
 var _selected_fleet_id: String = ""
+var _active_tab_idx: int = TAB_SINGLE
 var _last_data: Dictionary = {}
 
 var _backdrop: ColorRect = null
@@ -53,33 +74,46 @@ var _noi_lbl: Label = null
 var _no_wh_banner: PanelContainer = null
 var _btn_go_wh: Button = null
 var _tab_bar: UITabBar = null
-var _active_tab_idx: int = 0
-var _body_split: HBoxContainer = null
-var _acq_panel: UIPaperGridFrame = null
-var _acq_scroll: ScrollContainer = null
-var _acq_vbox: VBoxContainer = null
-var _acq_empty_lbl: Label = null
-var _acq_row_keys: Array = []
-var _acq_row_cache: Dictionary = {}
-var _acq_buttons: Dictionary = {}
+
+# Tab 0: 本建築
+var _single_panel: UIPaperGridFrame = null
+var _empty_container: VBoxContainer = null
+var _empty_plaque_lbl: Label = null
+var _populated_container: VBoxContainer = null
+var _single_scroll: ScrollContainer = null
+var _btn_hs_prev: Button = null
+var _btn_hs_next: Button = null
+var _opt_single_hs: OptionButton = null
+var _single_index_lbl: Label = null
+var _switcher_box: HBoxContainer = null
+var _switcher_keys: Array = []
+var _switcher_buttons: Array = []
+var _last_switcher_sel: int = -1
+var _single_title_lbl: Label = null
+var _single_zone_lbl: Label = null
+var _single_seal: UISealBadge = null
+var _single_bed_bar: UIPhysicalBar = null
+var _single_bed_lbl: Label = null
+var _single_rows_box: VBoxContainer = null
+var _single_stmt: UIIncomeStatement = null
+
+# Tab 1: 全城物業（含本號彙總、全城四階人口與空床、三圈配額、立項新建、在建工地與併購清單）
+var _citywide_panel: Control = null
+var _citywide_scroll: ScrollContainer = null
+var _citywide_vbox: VBoxContainer = null
+var _citywide_owned_kpi_lbl: Label = null
+var _citywide_city_kpi_lbl: Label = null
+var _citywide_pop_rows_box: VBoxContainer = null
+var _citywide_pop_row_cache: Array = []
+var _summary_rows_box: VBoxContainer = null
+var _summary_stmt: UIIncomeStatement = null
 
 var _zone_quota_box: HBoxContainer = null
 var _city_ref_lbl: Label = null
 var _rent_sched_box: HBoxContainer = null
 var _build_summary_lbl: Label = null
-var _build_mats_box: HBoxContainer = null
 var _build_mats_lbl: Label = null
 var _btn_build_housing: Button = null
-
-var _empty_container: VBoxContainer = null
-var _empty_plaque_lbl: Label = null
-var _populated_container: VBoxContainer = null
-var _switcher_box: HBoxContainer = null
-var _single_title_lbl: Label = null
-var _single_rows_box: VBoxContainer = null
-var _single_stmt: UIIncomeStatement = null
-var _summary_rows_box: VBoxContainer = null
-var _summary_stmt: UIIncomeStatement = null
 
 var _opt_supply_fleet: OptionButton = null
 var _fleet_hint_lbl: Label = null
@@ -90,12 +124,18 @@ var _zone_quota_keys: Array = []
 var _zone_quota_cards: Dictionary = {}
 var _rent_sched_keys: Array = []
 var _rent_sched_labels: Dictionary = {}
-var _switcher_keys: Array = []
-var _switcher_buttons: Array = []
-var _last_switcher_sel: int = -1
 var _class_table_caches: Dictionary = {}
 var _site_keys: Array = []
 var _site_cards: Dictionary = {}
+
+var _acq_panel: UIPaperGridFrame = null
+var _acq_scroll: ScrollContainer = null
+var _acq_vbox: VBoxContainer = null
+var _acq_empty_lbl: Label = null
+var _acq_row_keys: Array = []
+var _acq_row_cache: Dictionary = {}
+var _acq_buttons: Dictionary = {}
+
 var _status_lbl: Label = null
 
 
@@ -148,12 +188,12 @@ func _build_ui() -> void:
 	_root_vbox.name = "PlayerHousingRootVBox"
 	_root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_root_vbox.add_theme_constant_override("separation", 8)
+	_root_vbox.add_theme_constant_override("separation", 6)
 	_frame_panel.add_child(_root_vbox)
 
 	# 置頂烏木嵌銅標題木匾（含古銅關閉方扣）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "本號民居院落", "自有民居 0 棟 · 在建 0 處", true, false)
+	_plaque.setup(_assets, _tb, "本號民居院落", "自有民居（0）　在建（0）", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -163,9 +203,9 @@ func _build_ui() -> void:
 	var btn_close: Button = _plaque.get_close_button()
 	if btn_close != null:
 		btn_close.name = "BtnClosePlayerHousing"
-		btn_close.tooltip_text = "關閉（Esc）"
+		btn_close.tooltip_text = "關閉"
 
-	# KPI 微凹徽章列（已移除頂欄重複庫銀）
+	# 精簡 KPI 列
 	var kpi_row := HBoxContainer.new()
 	kpi_row.add_theme_constant_override("separation", 10)
 	_root_vbox.add_child(kpi_row)
@@ -189,7 +229,7 @@ func _build_ui() -> void:
 	_occ_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, 0, "0%", "本號自有民居入住率", 16, false, 48)
 	occ_hb.add_child(_occ_bar)
 	_occ_detail_lbl = Label.new()
-	_occ_detail_lbl.text = "0 / 0 人"
+	_occ_detail_lbl.text = "0 / 0 床"
 	_occ_detail_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_occ_detail_lbl.add_theme_font_size_override("font_size", 14)
 	_occ_detail_lbl.add_theme_color_override("font_color", INK_DARK)
@@ -202,7 +242,7 @@ func _build_ui() -> void:
 	_no_wh_banner = PanelContainer.new()
 	_no_wh_banner.name = "HousingNoWarehouseBanner"
 	_no_wh_banner.visible = false
-	_no_wh_banner.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 7, CARD_BAMBOO_TINT))
+	_no_wh_banner.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 4, CARD_BAMBOO_TINT))
 	_root_vbox.add_child(_no_wh_banner)
 
 	var nwh_hb := HBoxContainer.new()
@@ -221,128 +261,483 @@ func _build_ui() -> void:
 	_btn_go_wh.name = "BtnGoEstablishWarehouseHousing"
 	_btn_go_wh.text = "前往商棧開立"
 	_btn_go_wh.custom_minimum_size = Vector2(138.0, 32.0)
-	_tb.style_compact_primary_button(_btn_go_wh, [12, 4])
+	_tb.style_compact_primary_button(_btn_go_wh, [12, 3])
 	UIMotion.attach_button_feedback(_btn_go_wh)
 	_btn_go_wh.pressed.connect(func() -> void: open_warehouse_requested.emit(_city_id))
 	nwh_hb.add_child(_btn_go_wh)
 
+	# 雙分頁：本建築 / 全城物業
 	_tab_bar = UITabBar.new()
 	_tab_bar.name = "HousingModalTabBar"
 	_tab_bar.setup(_assets, _tb, [
-		{"id": "owned", "label": "本號民居管理"},
-		{"id": "acquire", "label": "港內可併購民宅"},
-	], 0, true, 34, 16)
+		{"id": "single", "label": "本建築"},
+		{"id": "citywide", "label": "全城物業"},
+	], 0, true, 32, 15)
 	_tab_bar.tab_changed.connect(func(idx: int, _tid: String) -> void: switch_tab(idx))
 	_root_vbox.add_child(_tab_bar)
 
-	# 主體雙欄：左欄（配額＋新建＋已落成明細）｜ 右欄（在建住宅工地免稅直投）
-	var body_split := HBoxContainer.new()
-	_body_split = body_split
-	body_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_split.add_theme_constant_override("separation", 12)
-	_root_vbox.add_child(body_split)
+	_build_tab_single()
+	_build_tab_citywide()
 
-	_acq_panel = UIPaperGridFrame.new()
-	_acq_panel.name = "HousingAcquisitionPanel"
-	_acq_panel.visible = false
-	_acq_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_acq_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_acq_panel.setup(_assets, _tb, [])
-	_root_vbox.add_child(_acq_panel)
-	var acq_body: VBoxContainer = _acq_panel.body_container()
-	acq_body.add_theme_constant_override("separation", 8)
-	var acq_hdr := Label.new()
-	acq_hdr.text = "港內可併購民宅清單（不良地價抄底與公產優先）"
-	acq_hdr.add_theme_font_override("font", _tb.bold_font())
-	acq_hdr.add_theme_font_size_override("font_size", 14)
-	acq_hdr.add_theme_color_override("font_color", INK_DARK)
-	acq_body.add_child(acq_hdr)
-	var acq_div := UIInkDivider.new()
-	acq_div.setup(_assets, 8, 1)
-	acq_body.add_child(acq_div)
-	_acq_empty_lbl = Label.new()
-	_acq_empty_lbl.name = "HousingAcqEmptyLabel"
-	_acq_empty_lbl.text = "目前本港無可顯示之外港非本號民宅（須先有駐船或商棧）"
-	_acq_empty_lbl.visible = false
-	_acq_empty_lbl.add_theme_font_size_override("font_size", 14)
-	_acq_empty_lbl.add_theme_color_override("font_color", INK_SUB)
-	acq_body.add_child(_acq_empty_lbl)
-	_acq_scroll = ScrollContainer.new()
-	_acq_scroll.name = "HousingAcqScroll"
-	_acq_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_acq_scroll.clip_contents = true
-	_acq_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	acq_body.add_child(_acq_scroll)
-	_acq_vbox = VBoxContainer.new()
-	_acq_vbox.name = "HousingAcqVBox"
-	_acq_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_acq_vbox.add_theme_constant_override("separation", 6)
-	_tb.wrap_scroll_content(_acq_scroll, _acq_vbox, 14)
+	# 底部動態狀態列（初始留空）
+	_status_lbl = Label.new()
+	_status_lbl.name = "HousingStatusLabel"
+	_status_lbl.text = ""
+	_status_lbl.custom_minimum_size = Vector2(0.0, 20.0)
+	_status_lbl.add_theme_font_size_override("font_size", 13)
+	_status_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_status_lbl)
+	_root_vbox.add_child(_status_lbl)
 
-	var left_frame := UIPaperGridFrame.new()
-	left_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_frame.size_flags_stretch_ratio = 1.24
-	left_frame.setup(_assets, _tb, [])
-	body_split.add_child(left_frame)
 
-	var left_scroll := ScrollContainer.new()
-	left_scroll.name = "HousingLeftScroll"
-	left_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_scroll.clip_contents = true
-	left_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	left_frame.body_container().add_child(left_scroll)
+func _build_tab_single() -> void:
+	_single_panel = UIPaperGridFrame.new()
+	_single_panel.name = "HousingSinglePanel"
+	_single_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_single_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_single_panel.setup(_assets, _tb, [])
+	_root_vbox.add_child(_single_panel)
 
-	var left_vb := VBoxContainer.new()
-	left_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_vb.add_theme_constant_override("separation", 8)
-	_tb.wrap_scroll_content(left_scroll, left_vb, 14)
+	var host: VBoxContainer = _single_panel.body_container()
+	host.add_theme_constant_override("separation", 10)
+
+	# 空置狀態容器（保留既有 get_controls()["empty_container"]）
+	_empty_container = VBoxContainer.new()
+	_empty_container.name = "HousingEmptyStateContainer"
+	_empty_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_empty_container.add_theme_constant_override("separation", 14)
+	host.add_child(_empty_container)
+
+	var empty_p := PanelContainer.new()
+	empty_p.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(18, 18, CARD_BAMBOO_TINT))
+	_empty_container.add_child(empty_p)
+	var eq_vb := VBoxContainer.new()
+	eq_vb.add_theme_constant_override("separation", 12)
+	empty_p.add_child(eq_vb)
+
+	_empty_plaque_lbl = Label.new()
+	_empty_plaque_lbl.text = "本號於本港尚無已落成自有民居，可前往「全城物業」立項興建或併購"
+	_empty_plaque_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_empty_plaque_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_empty_plaque_lbl.add_theme_font_size_override("font_size", 15)
+	_empty_plaque_lbl.add_theme_color_override("font_color", INK_SUB)
+	eq_vb.add_child(_empty_plaque_lbl)
+
+	var go_cw_hb := HBoxContainer.new()
+	go_cw_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	eq_vb.add_child(go_cw_hb)
+	var btn_empty_go_cw := Button.new()
+	btn_empty_go_cw.name = "BtnHousingEmptyGoCitywide"
+	btn_empty_go_cw.text = "前往全城物業置產併購"
+	btn_empty_go_cw.custom_minimum_size = Vector2(210.0, 36.0)
+	btn_empty_go_cw.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_primary_button(btn_empty_go_cw, [14, 5])
+	UIMotion.attach_button_feedback(btn_empty_go_cw)
+	btn_empty_go_cw.pressed.connect(func() -> void: switch_tab(TAB_CITYWIDE))
+	go_cw_hb.add_child(btn_empty_go_cw)
+
+	var guide_hdr := Label.new()
+	guide_hdr.text = "住宅營建與收租要點"
+	guide_hdr.add_theme_font_override("font", _tb.bold_font())
+	guide_hdr.add_theme_font_size_override("font_size", 14)
+	guide_hdr.add_theme_color_override("font_color", INK_BRONZE)
+	_empty_container.add_child(guide_hdr)
+
+	var guide_row := HBoxContainer.new()
+	guide_row.add_theme_constant_override("separation", 12)
+	_empty_container.add_child(guide_row)
+
+	for g_pair in [
+		["地段優先入駐", "內城優先滿租，富豪與士紳優先承租高地段院落。"],
+		["定額地租核算", "每日依圈層固定扣繳地租，空置床位仍須計租。"],
+	]:
+		var g_card := PanelContainer.new()
+		g_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		g_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 14, CARD_BAMBOO_TINT))
+		guide_row.add_child(g_card)
+		var g_vb := VBoxContainer.new()
+		g_vb.add_theme_constant_override("separation", 4)
+		g_card.add_child(g_vb)
+		var g_t := Label.new()
+		g_t.text = String(g_pair[0])
+		g_t.add_theme_font_override("font", _tb.bold_font())
+		g_t.add_theme_font_size_override("font_size", 14)
+		g_t.add_theme_color_override("font_color", INK_DARK)
+		g_vb.add_child(g_t)
+		var g_d := Label.new()
+		g_d.text = String(g_pair[1])
+		g_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		g_d.add_theme_font_size_override("font_size", 13)
+		g_d.add_theme_color_override("font_color", INK_SUB)
+		g_vb.add_child(g_d)
+
+	# 有物業單棟視圖容器（保留 get_controls()["populated_container"]）
+	_populated_container = VBoxContainer.new()
+	_populated_container.name = "HousingPopulatedStateContainer"
+	_populated_container.visible = false
+	_populated_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_populated_container.add_theme_constant_override("separation", 8)
+	host.add_child(_populated_container)
+
+	_single_scroll = ScrollContainer.new()
+	_single_scroll.name = "HousingSingleScroll"
+	_single_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_single_scroll.clip_contents = true
+	_single_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_populated_container.add_child(_single_scroll)
+
+	var s_body := VBoxContainer.new()
+	s_body.name = "HousingSingleBody"
+	s_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s_body.add_theme_constant_override("separation", 12)
+	_tb.wrap_scroll_content(_single_scroll, s_body, 14)
+
+	# 頂部同城院落切換列
+	var nav_card := PanelContainer.new()
+	nav_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, CARD_BAMBOO_TINT))
+	s_body.add_child(nav_card)
+	var nav_vb := VBoxContainer.new()
+	nav_vb.add_theme_constant_override("separation", 8)
+	nav_card.add_child(nav_vb)
+
+	var nav_hb := HBoxContainer.new()
+	nav_hb.add_theme_constant_override("separation", 10)
+	nav_vb.add_child(nav_hb)
+
+	var ttl_vb := VBoxContainer.new()
+	ttl_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ttl_vb.add_theme_constant_override("separation", 2)
+	nav_hb.add_child(ttl_vb)
+
+	_single_title_lbl = Label.new()
+	_single_title_lbl.text = "選定院落明細"
+	_single_title_lbl.add_theme_font_override("font", _tb.bold_font())
+	_single_title_lbl.add_theme_font_size_override("font_size", 18)
+	_single_title_lbl.add_theme_color_override("font_color", INK_DARK)
+	ttl_vb.add_child(_single_title_lbl)
+
+	_single_zone_lbl = Label.new()
+	_single_zone_lbl.text = "地段：內城"
+	_single_zone_lbl.add_theme_font_size_override("font_size", 13)
+	_single_zone_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	ttl_vb.add_child(_single_zone_lbl)
+
+	_single_seal = UISealBadge.new()
+	_single_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_single_seal.setup(_assets, _tb, "在租", 36)
+	nav_hb.add_child(_single_seal)
+
+	_btn_hs_prev = Button.new()
+	_btn_hs_prev.name = "BtnHsPrev"
+	_btn_hs_prev.text = "上一棟"
+	_btn_hs_prev.custom_minimum_size = Vector2(74.0, 34.0)
+	_btn_hs_prev.add_theme_font_size_override("font_size", 13)
+	_tb.style_compact_secondary_button(_btn_hs_prev, [10, 4])
+	UIMotion.attach_button_feedback(_btn_hs_prev)
+	_btn_hs_prev.pressed.connect(func() -> void: _step_building(-1))
+	nav_hb.add_child(_btn_hs_prev)
+
+	_opt_single_hs = OptionButton.new()
+	_opt_single_hs.name = "OptSingleHousing"
+	_opt_single_hs.custom_minimum_size = Vector2(240.0, 34.0)
+	_opt_single_hs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_opt_single_hs.item_selected.connect(_on_single_hs_selected)
+	nav_hb.add_child(_opt_single_hs)
+
+	_btn_hs_next = Button.new()
+	_btn_hs_next.name = "BtnHsNext"
+	_btn_hs_next.text = "下一棟"
+	_btn_hs_next.custom_minimum_size = Vector2(74.0, 34.0)
+	_btn_hs_next.add_theme_font_size_override("font_size", 13)
+	_tb.style_compact_secondary_button(_btn_hs_next, [10, 4])
+	UIMotion.attach_button_feedback(_btn_hs_next)
+	_btn_hs_next.pressed.connect(func() -> void: _step_building(1))
+	nav_hb.add_child(_btn_hs_next)
+
+	_single_index_lbl = Label.new()
+	_single_index_lbl.text = "1 / 1"
+	_single_index_lbl.custom_minimum_size = Vector2(56.0, 0.0)
+	_single_index_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_single_index_lbl.add_theme_font_size_override("font_size", 13)
+	_single_index_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	_tb.apply_bold_numeric_font(_single_index_lbl)
+	nav_hb.add_child(_single_index_lbl)
+
+	var sw_scroll := ScrollContainer.new()
+	sw_scroll.custom_minimum_size = Vector2(0.0, 40.0)
+	sw_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sw_scroll.clip_contents = true
+	nav_vb.add_child(sw_scroll)
+
+	_switcher_box = HBoxContainer.new()
+	_switcher_box.add_theme_constant_override("separation", 6)
+	sw_scroll.add_child(_switcher_box)
+
+	# Card 1: 標準 40 床入住條
+	var bed_card := PanelContainer.new()
+	bed_card.name = "HousingSingleOccupancyCard"
+	bed_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 12, CARD_BAMBOO_TINT))
+	s_body.add_child(bed_card)
+	var bed_vb := VBoxContainer.new()
+	bed_vb.add_theme_constant_override("separation", 8)
+	bed_card.add_child(bed_vb)
+
+	var bed_hdr_hb := HBoxContainer.new()
+	bed_hdr_hb.add_theme_constant_override("separation", 10)
+	bed_vb.add_child(bed_hdr_hb)
+	var bed_hdr := Label.new()
+	bed_hdr.text = "院落床位入住實況"
+	bed_hdr.add_theme_font_override("font", _tb.bold_font())
+	bed_hdr.add_theme_font_size_override("font_size", 15)
+	bed_hdr.add_theme_color_override("font_color", INK_DARK)
+	bed_hdr_hb.add_child(bed_hdr)
+	_single_bed_lbl = Label.new()
+	_single_bed_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_single_bed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_single_bed_lbl.text = "0 / 40 床"
+	_single_bed_lbl.add_theme_font_size_override("font_size", 15)
+	_single_bed_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(_single_bed_lbl)
+	bed_hdr_hb.add_child(_single_bed_lbl)
+
+	_single_bed_bar = UIPhysicalBar.new()
+	_single_bed_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_single_bed_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, 0, "0%", "本棟床位入住率", 20, false, 56)
+	bed_vb.add_child(_single_bed_bar)
+
+	# 雙欄並排：Card 2（本棟住戶階層明細）＋ Card 3（日租金損益表）
+	var det_split := HBoxContainer.new()
+	det_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	det_split.add_theme_constant_override("separation", 12)
+	s_body.add_child(det_split)
+
+	var cls_card := PanelContainer.new()
+	cls_card.name = "HousingSingleClassCard"
+	cls_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cls_card.size_flags_stretch_ratio = 1.24
+	cls_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 12, CARD_BAMBOO_TINT))
+	det_split.add_child(cls_card)
+	var cls_vb := VBoxContainer.new()
+	cls_vb.add_theme_constant_override("separation", 8)
+	cls_card.add_child(cls_vb)
+
+	var cls_hdr := Label.new()
+	cls_hdr.text = "本棟住戶階層明細"
+	cls_hdr.add_theme_font_override("font", _tb.bold_font())
+	cls_hdr.add_theme_font_size_override("font_size", 15)
+	cls_hdr.add_theme_color_override("font_color", INK_DARK)
+	cls_vb.add_child(cls_hdr)
+
+	var cls_div := UIInkDivider.new()
+	cls_div.setup(_assets, 4, 1)
+	cls_vb.add_child(cls_div)
+
+	_single_rows_box = VBoxContainer.new()
+	_single_rows_box.add_theme_constant_override("separation", 8)
+	cls_vb.add_child(_single_rows_box)
+
+	var pnl_card := PanelContainer.new()
+	pnl_card.name = "HousingSinglePnlCard"
+	pnl_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pnl_card.size_flags_stretch_ratio = 0.88
+	pnl_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 12, CARD_BAMBOO_TINT))
+	det_split.add_child(pnl_card)
+	var pnl_vb := VBoxContainer.new()
+	pnl_vb.add_theme_constant_override("separation", 8)
+	pnl_card.add_child(pnl_vb)
+
+	var pnl_hdr := Label.new()
+	pnl_hdr.text = "本棟每日損益"
+	pnl_hdr.add_theme_font_override("font", _tb.bold_font())
+	pnl_hdr.add_theme_font_size_override("font_size", 15)
+	pnl_hdr.add_theme_color_override("font_color", INK_DARK)
+	pnl_vb.add_child(pnl_hdr)
+
+	var pnl_div := UIInkDivider.new()
+	pnl_div.setup(_assets, 4, 1)
+	pnl_vb.add_child(pnl_div)
+
+	_single_stmt = UIIncomeStatement.new()
+	_single_stmt.setup(_assets, _tb, false, "日租金收入", "減：貨物成本", "＝ 營業毛利", "減：定額地租", "＝ 本棟日淨收益", "", false, CARD_INNER_TINT)
+	pnl_vb.add_child(_single_stmt)
+
+	var pnl_hint := Label.new()
+	pnl_hint.text = "空置床位仍須照繳該地段定額地租；住戶按富豪、士紳、中產、貧民順序優先入駐高地段院落。"
+	pnl_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pnl_hint.add_theme_font_size_override("font_size", 12)
+	pnl_hint.add_theme_color_override("font_color", INK_SUB)
+	pnl_vb.add_child(pnl_hint)
+
+	var cw_jump_hb := HBoxContainer.new()
+	cw_jump_hb.alignment = BoxContainer.ALIGNMENT_END
+	s_body.add_child(cw_jump_hb)
+	var btn_go_cw := Button.new()
+	btn_go_cw.name = "BtnSingleHsGoCitywide"
+	btn_go_cw.text = "查看全城物業與建房併購"
+	btn_go_cw.custom_minimum_size = Vector2(210.0, 34.0)
+	btn_go_cw.add_theme_font_size_override("font_size", 13)
+	_tb.style_compact_primary_button(btn_go_cw, [12, 4])
+	UIMotion.attach_button_feedback(btn_go_cw)
+	btn_go_cw.pressed.connect(func() -> void: switch_tab(TAB_CITYWIDE))
+	cw_jump_hb.add_child(btn_go_cw)
+
+
+func _build_tab_citywide() -> void:
+	_citywide_panel = VBoxContainer.new()
+	_citywide_panel.name = "HousingCitywideTabPanel"
+	_citywide_panel.visible = false
+	_citywide_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_citywide_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_citywide_panel.add_theme_constant_override("separation", 6)
+	_root_vbox.add_child(_citywide_panel)
+
+	_citywide_scroll = ScrollContainer.new()
+	_citywide_scroll.name = "HousingCitywideScroll"
+	_citywide_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_citywide_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_citywide_scroll.clip_contents = true
+	_citywide_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_citywide_panel.add_child(_citywide_scroll)
+
+	_citywide_vbox = VBoxContainer.new()
+	_citywide_vbox.name = "HousingCitywideVBox"
+	_citywide_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_citywide_vbox.add_theme_constant_override("separation", 12)
+	_tb.wrap_scroll_content(_citywide_scroll, _citywide_vbox, 14)
+
+	# 1. 本號彙總 ＋ 全城四階總人口與空床總覽
+	var ov_split := HBoxContainer.new()
+	ov_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ov_split.add_theme_constant_override("separation", 12)
+	_citywide_vbox.add_child(ov_split)
+
+	var sum_frame := UIPaperGridFrame.new()
+	sum_frame.name = "HousingOwnedSummaryFrame"
+	sum_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sum_frame.size_flags_stretch_ratio = 1.04
+	sum_frame.setup(_assets, _tb, [])
+	ov_split.add_child(sum_frame)
+	var mvb: VBoxContainer = sum_frame.body_container()
+	mvb.add_theme_constant_override("separation", 8)
+
+	var m_hdr := Label.new()
+	m_hdr.text = "本號全城物業彙總"
+	m_hdr.add_theme_font_override("font", _tb.bold_font())
+	m_hdr.add_theme_font_size_override("font_size", 14)
+	m_hdr.add_theme_color_override("font_color", INK_DARK)
+	mvb.add_child(m_hdr)
+
+	var m_div := UIInkDivider.new()
+	m_div.setup(_assets, 4, 1)
+	mvb.add_child(m_div)
+
+	_citywide_owned_kpi_lbl = Label.new()
+	_citywide_owned_kpi_lbl.text = "自有民居（0）　總床位 0 床　淨收益 0.00 兩/日"
+	_citywide_owned_kpi_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_citywide_owned_kpi_lbl.add_theme_font_size_override("font_size", 13)
+	_citywide_owned_kpi_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(_citywide_owned_kpi_lbl)
+	mvb.add_child(_citywide_owned_kpi_lbl)
+
+	_summary_rows_box = VBoxContainer.new()
+	_summary_rows_box.add_theme_constant_override("separation", 6)
+	mvb.add_child(_summary_rows_box)
+
+	_summary_stmt = UIIncomeStatement.new()
+	_summary_stmt.setup(_assets, _tb, false, "日租金總收入", "減：貨物成本", "＝ 營業毛利", "減：定額地租總額", "＝ 本城日淨收益", "", false, CARD_INNER_TINT)
+	mvb.add_child(_summary_stmt)
+
+	var pop_frame := UIPaperGridFrame.new()
+	pop_frame.name = "HousingCityPopFrame"
+	pop_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pop_frame.size_flags_stretch_ratio = 1.0
+	pop_frame.setup(_assets, _tb, [])
+	ov_split.add_child(pop_frame)
+	var pvb: VBoxContainer = pop_frame.body_container()
+	pvb.add_theme_constant_override("separation", 8)
+
+	var p_hdr := Label.new()
+	p_hdr.text = "全城四階人口與空床總覽"
+	p_hdr.add_theme_font_override("font", _tb.bold_font())
+	p_hdr.add_theme_font_size_override("font_size", 14)
+	p_hdr.add_theme_color_override("font_color", INK_DARK)
+	pvb.add_child(p_hdr)
+
+	var p_div := UIInkDivider.new()
+	p_div.setup(_assets, 4, 1)
+	pvb.add_child(p_div)
+
+	_citywide_city_kpi_lbl = Label.new()
+	_citywide_city_kpi_lbl.text = "全城常住 0 / 0 床（空置 0 床）"
+	_citywide_city_kpi_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_citywide_city_kpi_lbl.add_theme_font_size_override("font_size", 13)
+	_citywide_city_kpi_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(_citywide_city_kpi_lbl)
+	pvb.add_child(_citywide_city_kpi_lbl)
+
+	_citywide_pop_rows_box = VBoxContainer.new()
+	_citywide_pop_rows_box.add_theme_constant_override("separation", 6)
+	pvb.add_child(_citywide_pop_rows_box)
+
+	_city_ref_lbl = Label.new()
+	_city_ref_lbl.text = "平民民心與遷入動態：—"
+	_city_ref_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_city_ref_lbl.add_theme_font_size_override("font_size", 12)
+	_city_ref_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_city_ref_lbl)
+	pvb.add_child(_city_ref_lbl)
+
+	# 2. 三圈配額與地租參考
+	var quota_frame := UIPaperGridFrame.new()
+	quota_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quota_frame.setup(_assets, _tb, [])
+	_citywide_vbox.add_child(quota_frame)
+	var qvb: VBoxContainer = quota_frame.body_container()
+	qvb.add_theme_constant_override("separation", 8)
 
 	var q_hdr := Label.new()
 	q_hdr.text = "本城三圈住宅配額與定額地租"
 	q_hdr.add_theme_font_override("font", _tb.bold_font())
 	q_hdr.add_theme_font_size_override("font_size", 14)
 	q_hdr.add_theme_color_override("font_color", INK_DARK)
-	left_vb.add_child(q_hdr)
+	qvb.add_child(q_hdr)
 
 	_zone_quota_box = HBoxContainer.new()
-	_zone_quota_box.add_theme_constant_override("separation", 8)
-	left_vb.add_child(_zone_quota_box)
-
-	var ref_bar := PanelContainer.new()
-	ref_bar.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, CARD_BAMBOO_TINT))
-	left_vb.add_child(ref_bar)
-	var ref_vb := VBoxContainer.new()
-	ref_vb.add_theme_constant_override("separation", 4)
-	ref_bar.add_child(ref_vb)
-
-	_city_ref_lbl = Label.new()
-	_city_ref_lbl.text = "全城總佔床率參考：—"
-	_city_ref_lbl.add_theme_font_size_override("font_size", 13)
-	_city_ref_lbl.add_theme_color_override("font_color", INK_DARK)
-	_tb.apply_numeric_font(_city_ref_lbl)
-	ref_vb.add_child(_city_ref_lbl)
+	_zone_quota_box.add_theme_constant_override("separation", 10)
+	qvb.add_child(_zone_quota_box)
 
 	_rent_sched_box = HBoxContainer.new()
 	_rent_sched_box.add_theme_constant_override("separation", 10)
-	ref_vb.add_child(_rent_sched_box)
+	qvb.add_child(_rent_sched_box)
 
-	var mid_div1 := UIInkDivider.new()
-	mid_div1.setup(_assets, 8, 1)
-	left_vb.add_child(mid_div1)
+	# 3. 新建標準住宅立項 ＋ 在建工地免稅直投
+	var bld_split := HBoxContainer.new()
+	bld_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bld_split.add_theme_constant_override("separation", 12)
+	_citywide_vbox.add_child(bld_split)
 
-	# 新建標準住宅立項卡
+	var build_frame := UIPaperGridFrame.new()
+	build_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	build_frame.size_flags_stretch_ratio = 1.06
+	build_frame.setup(_assets, _tb, [])
+	bld_split.add_child(build_frame)
+	var bvb: VBoxContainer = build_frame.body_container()
+	bvb.add_theme_constant_override("separation", 8)
+
 	var b_hdr := Label.new()
-	b_hdr.text = "新建標準住宅立項"
+	b_hdr.text = "新建標準住宅立項（40 床）"
 	b_hdr.add_theme_font_override("font", _tb.bold_font())
 	b_hdr.add_theme_font_size_override("font_size", 14)
 	b_hdr.add_theme_color_override("font_color", INK_DARK)
-	left_vb.add_child(b_hdr)
+	bvb.add_child(b_hdr)
+
+	var b_div := UIInkDivider.new()
+	b_div.setup(_assets, 4, 1)
+	bvb.add_child(b_div)
 
 	var build_card := PanelContainer.new()
 	build_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
-	left_vb.add_child(build_card)
+	bvb.add_child(build_card)
 
 	var b_hb := HBoxContainer.new()
 	b_hb.add_theme_constant_override("separation", 12)
@@ -354,7 +749,7 @@ func _build_ui() -> void:
 	b_hb.add_child(b_info_vb)
 
 	_build_summary_lbl = Label.new()
-	_build_summary_lbl.text = "標準住宅（40 床）· 工期 10 天"
+	_build_summary_lbl.text = "標準住宅（40 床）　工期 10 天"
 	_build_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_build_summary_lbl.add_theme_font_override("font", _tb.bold_font())
 	_build_summary_lbl.add_theme_font_size_override("font_size", 14)
@@ -370,12 +765,8 @@ func _build_ui() -> void:
 	_tb.apply_numeric_font(_build_mats_lbl)
 	b_info_vb.add_child(_build_mats_lbl)
 
-	_build_mats_box = HBoxContainer.new()
-	_build_mats_box.add_theme_constant_override("separation", 6)
-	b_info_vb.add_child(_build_mats_box)
-
 	var b_btn_hb := HBoxContainer.new()
-	b_btn_hb.add_theme_constant_override("separation", 6)
+	b_btn_hb.add_theme_constant_override("separation", 8)
 	b_btn_hb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b_hb.add_child(b_btn_hb)
 
@@ -400,152 +791,13 @@ func _build_ui() -> void:
 	btn_grid_h.pressed.connect(func() -> void: city_build_requested.emit(_city_id, "housing", ""))
 	b_btn_hb.add_child(btn_grid_h)
 
-	var mid_div2 := UIInkDivider.new()
-	mid_div2.setup(_assets, 8, 1)
-	left_vb.add_child(mid_div2)
-
-	# 已落成自有民居明細區
-	var d_hdr := Label.new()
-	d_hdr.text = "已落成自有民居明細"
-	d_hdr.add_theme_font_override("font", _tb.bold_font())
-	d_hdr.add_theme_font_size_override("font_size", 14)
-	d_hdr.add_theme_color_override("font_color", INK_DARK)
-	left_vb.add_child(d_hdr)
-
-	_empty_container = VBoxContainer.new()
-	_empty_container.name = "HousingEmptyStateContainer"
-	_empty_container.add_theme_constant_override("separation", 6)
-	left_vb.add_child(_empty_container)
-
-	var empty_p := PanelContainer.new()
-	empty_p.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 14, CARD_BAMBOO_TINT))
-	_empty_container.add_child(empty_p)
-	_empty_plaque_lbl = Label.new()
-	_empty_plaque_lbl.text = "本號於本港尚無已落成自有民居，可於上方立項興建"
-	_empty_plaque_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_empty_plaque_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_empty_plaque_lbl.add_theme_font_size_override("font_size", 14)
-	_empty_plaque_lbl.add_theme_color_override("font_color", INK_SUB)
-	empty_p.add_child(_empty_plaque_lbl)
-
-	var guide_hdr := Label.new()
-	guide_hdr.text = "住宅營建與收租要點"
-	guide_hdr.add_theme_font_override("font", _tb.bold_font())
-	guide_hdr.add_theme_font_size_override("font_size", 13)
-	guide_hdr.add_theme_color_override("font_color", INK_BRONZE)
-	_empty_container.add_child(guide_hdr)
-
-	var guide_row := HBoxContainer.new()
-	guide_row.add_theme_constant_override("separation", 10)
-	_empty_container.add_child(guide_row)
-
-	for g_pair in [
-		["地段優先入駐", "內城優先滿租，富人與精英優先承租高地段院落。"],
-		["定額地租核算", "每日依圈層固定扣繳地租，空置床位仍須計租。"],
-	]:
-		var g_card := PanelContainer.new()
-		g_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		g_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 12, CARD_BAMBOO_TINT))
-		guide_row.add_child(g_card)
-		var g_vb := VBoxContainer.new()
-		g_vb.add_theme_constant_override("separation", 4)
-		g_card.add_child(g_vb)
-		var g_t := Label.new()
-		g_t.text = String(g_pair[0])
-		g_t.add_theme_font_override("font", _tb.bold_font())
-		g_t.add_theme_font_size_override("font_size", 14)
-		g_t.add_theme_color_override("font_color", INK_DARK)
-		g_vb.add_child(g_t)
-		var g_d := Label.new()
-		g_d.text = String(g_pair[1])
-		g_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		g_d.add_theme_font_size_override("font_size", 12)
-		g_d.add_theme_color_override("font_color", INK_SUB)
-		g_vb.add_child(g_d)
-
-	_populated_container = VBoxContainer.new()
-	_populated_container.name = "HousingPopulatedStateContainer"
-	_populated_container.visible = false
-	_populated_container.add_theme_constant_override("separation", 8)
-	left_vb.add_child(_populated_container)
-
-	var sw_scroll := ScrollContainer.new()
-	sw_scroll.custom_minimum_size = Vector2(0.0, 42.0)
-	sw_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	sw_scroll.clip_contents = true
-	_populated_container.add_child(sw_scroll)
-
-	_switcher_box = HBoxContainer.new()
-	_switcher_box.add_theme_constant_override("separation", 6)
-	sw_scroll.add_child(_switcher_box)
-
-	var det_split := HBoxContainer.new()
-	det_split.add_theme_constant_override("separation", 10)
-	_populated_container.add_child(det_split)
-
-	var single_card := PanelContainer.new()
-	single_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	single_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
-	det_split.add_child(single_card)
-	var svb := VBoxContainer.new()
-	svb.add_theme_constant_override("separation", 6)
-	single_card.add_child(svb)
-
-	_single_title_lbl = Label.new()
-	_single_title_lbl.text = "選定院落明細"
-	_single_title_lbl.add_theme_font_override("font", _tb.bold_font())
-	_single_title_lbl.add_theme_font_size_override("font_size", 14)
-	_single_title_lbl.add_theme_color_override("font_color", INK_DARK)
-	svb.add_child(_single_title_lbl)
-
-	var s_div := UIInkDivider.new()
-	s_div.setup(_assets, 8, 0)
-	svb.add_child(s_div)
-
-	_single_rows_box = VBoxContainer.new()
-	_single_rows_box.add_theme_constant_override("separation", 2)
-	svb.add_child(_single_rows_box)
-
-	_single_stmt = UIIncomeStatement.new()
-	_single_stmt.setup(_assets, _tb, false, "日毛租金（收入）", "減：貨物成本", "＝ 營業毛利", "減：定額地租", "＝ 日淨租金收益", "", false, CARD_BAMBOO_TINT)
-	svb.add_child(_single_stmt)
-
-	var sum_card := PanelContainer.new()
-	sum_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sum_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
-	det_split.add_child(sum_card)
-	var mvb := VBoxContainer.new()
-	mvb.add_theme_constant_override("separation", 6)
-	sum_card.add_child(mvb)
-
-	var m_hdr := Label.new()
-	m_hdr.text = "本城自有住宅彙總"
-	m_hdr.add_theme_font_override("font", _tb.bold_font())
-	m_hdr.add_theme_font_size_override("font_size", 14)
-	m_hdr.add_theme_color_override("font_color", INK_DARK)
-	mvb.add_child(m_hdr)
-
-	var m_div := UIInkDivider.new()
-	m_div.setup(_assets, 8, 0)
-	mvb.add_child(m_div)
-
-	_summary_rows_box = VBoxContainer.new()
-	_summary_rows_box.add_theme_constant_override("separation", 2)
-	mvb.add_child(_summary_rows_box)
-
-	_summary_stmt = UIIncomeStatement.new()
-	_summary_stmt.setup(_assets, _tb, false, "日毛租金（收入）", "減：貨物成本", "＝ 營業毛利", "減：定額地租", "＝ 日淨租金收益", "", false, CARD_BAMBOO_TINT)
-	mvb.add_child(_summary_stmt)
-
-	# 右欄：在建住宅工地與雙源直投朱絲框
-	var right_frame := UIPaperGridFrame.new()
-	right_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_frame.size_flags_stretch_ratio = 0.76
-	right_frame.setup(_assets, _tb, [])
-	body_split.add_child(right_frame)
-	var right_vb: VBoxContainer = right_frame.body_container()
-	right_vb.add_theme_constant_override("separation", 8)
+	var sites_frame := UIPaperGridFrame.new()
+	sites_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sites_frame.size_flags_stretch_ratio = 0.94
+	sites_frame.setup(_assets, _tb, [])
+	bld_split.add_child(sites_frame)
+	var right_vb: VBoxContainer = sites_frame.body_container()
+	right_vb.add_theme_constant_override("separation", 6)
 
 	var r_hdr := Label.new()
 	r_hdr.text = "本港在建住宅工地"
@@ -555,7 +807,7 @@ func _build_ui() -> void:
 	right_vb.add_child(r_hdr)
 
 	var r_div := UIInkDivider.new()
-	r_div.setup(_assets, 8, 1)
+	r_div.setup(_assets, 4, 1)
 	right_vb.add_child(r_div)
 
 	var fl_row := HBoxContainer.new()
@@ -584,28 +836,48 @@ func _build_ui() -> void:
 	_tb.apply_numeric_font(_fleet_hint_lbl)
 	right_vb.add_child(_fleet_hint_lbl)
 
-	var sites_scroll := ScrollContainer.new()
-	sites_scroll.name = "HousingSitesScroll"
-	sites_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sites_scroll.clip_contents = true
-	sites_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right_vb.add_child(sites_scroll)
-
 	_sites_vbox = VBoxContainer.new()
 	_sites_vbox.name = "HousingSitesVBox"
 	_sites_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sites_vbox.add_theme_constant_override("separation", 8)
-	_tb.wrap_scroll_content(sites_scroll, _sites_vbox, 14)
+	right_vb.add_child(_sites_vbox)
 
-	# 底部動態狀態列（初始留空，不印「就緒」）
-	_status_lbl = Label.new()
-	_status_lbl.name = "HousingStatusLabel"
-	_status_lbl.text = ""
-	_status_lbl.custom_minimum_size = Vector2(0.0, 20.0)
-	_status_lbl.add_theme_font_size_override("font_size", 13)
-	_status_lbl.add_theme_color_override("font_color", INK_SUB)
-	_tb.apply_numeric_font(_status_lbl)
-	_root_vbox.add_child(_status_lbl)
+	# 4. 港內可併購民宅清單（獨立 UIPaperGridFrame 置於 Tab 1 內，相容既有併購煙霧測試）
+	_acq_panel = UIPaperGridFrame.new()
+	_acq_panel.name = "HousingAcquisitionPanel"
+	_acq_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_panel.setup(_assets, _tb, [])
+	_citywide_vbox.add_child(_acq_panel)
+	var acq_body: VBoxContainer = _acq_panel.body_container()
+	acq_body.add_theme_constant_override("separation", 8)
+	var acq_hdr := Label.new()
+	acq_hdr.text = "港內可併購民宅清單（不良地價抄底與公產優先）"
+	acq_hdr.add_theme_font_override("font", _tb.bold_font())
+	acq_hdr.add_theme_font_size_override("font_size", 14)
+	acq_hdr.add_theme_color_override("font_color", INK_DARK)
+	acq_body.add_child(acq_hdr)
+	var acq_div := UIInkDivider.new()
+	acq_div.setup(_assets, 4, 1)
+	acq_body.add_child(acq_div)
+	_acq_empty_lbl = Label.new()
+	_acq_empty_lbl.name = "HousingAcqEmptyLabel"
+	_acq_empty_lbl.text = "目前本港無可顯示之非本號民宅（須先有駐船或商棧）"
+	_acq_empty_lbl.visible = false
+	_acq_empty_lbl.add_theme_font_size_override("font_size", 13)
+	_acq_empty_lbl.add_theme_color_override("font_color", INK_SUB)
+	acq_body.add_child(_acq_empty_lbl)
+	_acq_scroll = ScrollContainer.new()
+	_acq_scroll.name = "HousingAcqScroll"
+	_acq_scroll.custom_minimum_size = Vector2(0.0, 220.0)
+	_acq_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_scroll.clip_contents = true
+	_acq_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	acq_body.add_child(_acq_scroll)
+	_acq_vbox = VBoxContainer.new()
+	_acq_vbox.name = "HousingAcqVBox"
+	_acq_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_vbox.add_theme_constant_override("separation", 6)
+	_tb.wrap_scroll_content(_acq_scroll, _acq_vbox, 14)
 
 
 func _make_kpi_pill(parent: HBoxContainer, cap_txt: String, init_val: String, val_col: Color, lbl_name: String, stretch: float) -> Label:
@@ -636,27 +908,27 @@ func _make_kpi_pill(parent: HBoxContainer, cap_txt: String, init_val: String, va
 	return val
 
 
-func _make_row_style(row_idx: int, pad_h: int = 8, pad_v: int = 4) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	if (row_idx % 2) == 1:
-		sb.bg_color = Color(0.55, 0.42, 0.24, 0.12)
-	else:
-		sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-	sb.border_color = Color(0.71, 0.65, 0.54, 0.34)
-	sb.border_width_bottom = 1
-	sb.content_margin_left = float(pad_h)
-	sb.content_margin_right = float(pad_h)
-	sb.content_margin_top = float(pad_v)
-	sb.content_margin_bottom = float(pad_v)
-	return sb
+func _hs_class_label_zh(cls_id: int, fallback: String = "貧民") -> String:
+	return String(HS_CLASS_LABELS_ZH.get(cls_id, fallback))
 
 
-func open_modal(city_id: String, buildings_override: Variant = null) -> void:
+func _make_row_style(row_idx: int, pad_h: int = 10, pad_v: int = 6) -> StyleBox:
+	var tint: Color = CARD_INNER_TINT if (row_idx % 2) == 1 else CARD_BAMBOO_TINT
+	return _tb.make_recessed_card_stylebox(pad_h, pad_v, tint)
+
+
+func open_modal(city_id: String, buildings_override: Variant = null, focus_building_id: String = "", initial_tab: int = -1) -> void:
 	_city_id = city_id
 	_buildings_override = buildings_override
+	_selected_building_id = focus_building_id
 	_selected_idx = 0
+	if initial_tab >= 0:
+		_active_tab_idx = clampi(initial_tab, TAB_SINGLE, TAB_CITYWIDE)
+	else:
+		_active_tab_idx = TAB_SINGLE
 	visible = true
 	refresh()
+	switch_tab(_active_tab_idx)
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 
 
@@ -671,9 +943,53 @@ func close_modal() -> void:
 
 
 func select_building(idx: int) -> void:
+	var buildings: Array = _last_data.get("buildings", []) as Array
 	_selected_idx = maxi(0, idx)
+	if not buildings.is_empty():
+		_selected_idx = clampi(_selected_idx, 0, buildings.size() - 1)
+		_selected_building_id = String((buildings[_selected_idx] as Dictionary).get("building_id", ""))
 	if visible:
 		_render_populated_state()
+
+
+func select_building_by_id(building_id: String) -> bool:
+	if building_id.is_empty():
+		return false
+	var buildings: Array = _last_data.get("buildings", []) as Array
+	for i in range(buildings.size()):
+		if String((buildings[i] as Dictionary).get("building_id", "")) == building_id:
+			_selected_idx = i
+			_selected_building_id = building_id
+			if visible:
+				_render_populated_state()
+			return true
+	return false
+
+
+func get_selected_building_id() -> String:
+	return _selected_building_id
+
+
+func active_tab() -> int:
+	return _active_tab_idx
+
+
+func _step_building(delta: int) -> void:
+	var buildings: Array = _last_data.get("buildings", []) as Array
+	if buildings.is_empty():
+		return
+	var next_i: int = (_selected_idx + delta) % buildings.size()
+	if next_i < 0:
+		next_i += buildings.size()
+	select_building(next_i)
+
+
+func _on_single_hs_selected(idx: int) -> void:
+	if _opt_single_hs == null or idx < 0:
+		return
+	var bid: String = String(_opt_single_hs.get_item_metadata(idx))
+	if not select_building_by_id(bid):
+		select_building(idx)
 
 
 func sync_selected_fleet(fleet_id: String) -> void:
@@ -748,13 +1064,13 @@ func refresh() -> void:
 	var city_zh: String = String(d.get("name_zh", _city_id))
 	var owned_cnt: int = int(d.get("owned_count", 0))
 	var bld_cnt: int = int(d.get("building_count", 0))
-	_title_lbl.text = "%s · 本號民居院落" % city_zh
-	_owned_count_lbl.text = "自有民居 %d 棟 · 在建 %d 處" % [owned_cnt, bld_cnt]
+	_title_lbl.text = "%s　本號民居院落" % city_zh
+	_owned_count_lbl.text = "自有民居（%d）　在建（%d）" % [owned_cnt, bld_cnt]
 	var occ_bp: int = clampi(int(d.get("occupancy_ratio_bp", 0)), 0, 10000)
 	var occ_pct: int = int(round(float(occ_bp) / 100.0))
 	var occ_txt: String = String(d.get("occupancy_pct_text", "0%"))
 	_occ_bar.set_value(occ_pct, occ_txt, "本號入住率 %s" % occ_txt)
-	_occ_detail_lbl.text = "%d / %d 人" % [int(d.get("total_occupied", 0)), int(d.get("total_beds", 0))]
+	_occ_detail_lbl.text = "%d / %d 床" % [int(d.get("total_occupied", 0)), int(d.get("total_beds", 0))]
 	_noi_lbl.text = String(d.get("total_net_noi_text", "0.00 兩/日"))
 	var noi_raw: int = int(d.get("total_net_noi_raw", 0))
 	_noi_lbl.add_theme_color_override("font_color", INK_PROFIT if noi_raw > 0 else (INK_LOSS if noi_raw < 0 else INK_DARK))
@@ -763,19 +1079,109 @@ func refresh() -> void:
 	_no_wh_banner.visible = not has_wh
 
 	_render_quota_and_build_quote()
+	_render_citywide_overview()
 
 	if owned_cnt == 0:
 		_empty_container.visible = true
 		_populated_container.visible = false
-		_empty_plaque_lbl.text = "本號於%s尚無已落成自有民居，可於上方立項興建" % city_zh
+		_empty_plaque_lbl.text = "本號於%s尚無已落成自有民居，可前往「全城物業」立項興建或併購" % city_zh
 	else:
 		_empty_container.visible = false
 		_populated_container.visible = true
 		_render_populated_state()
 
 	_render_construction_sites()
-	if _active_tab_idx == 1:
-		_render_acquisition_tab()
+	_render_acquisition_tab()
+
+
+func _render_citywide_overview() -> void:
+	var d: Dictionary = _last_data
+	var owned_cnt: int = int(d.get("owned_count", 0))
+	var tot_beds: int = int(d.get("total_beds", 0))
+	var tot_occ: int = int(d.get("total_occupied", 0))
+	var noi_raw: int = int(d.get("total_net_noi_raw", 0))
+	_citywide_owned_kpi_lbl.text = "自有民居（%d）　總床位 %s 床　入住 %s 床　淨收益 %s" % [
+		owned_cnt,
+		_session.format_int_comma(tot_beds),
+		_session.format_int_comma(tot_occ),
+		String(d.get("total_net_noi_text", "0.00 兩/日")),
+	]
+	_citywide_owned_kpi_lbl.add_theme_color_override("font_color", INK_PROFIT if noi_raw > 0 else (INK_LOSS if noi_raw < 0 else INK_DARK))
+
+	var dec: int = GameSession.HUD_SILVER_DECIMALS
+	_render_class_table(_summary_rows_box, d.get("summary_by_class", []) as Array, maxi(1, tot_beds))
+	var t_gross_raw: int = int(d.get("total_gross_rent_raw", 0))
+	var t_lr_raw: int = int(d.get("total_land_rent_raw", 0))
+	_summary_stmt.update_values(
+		"%s 兩" % _session.format_money_raw(t_gross_raw, dec),
+		"0.00 兩",
+		"%s 兩" % _session.format_money_raw(t_gross_raw, dec),
+		"-%s 兩" % _session.format_money_raw(t_lr_raw, dec),
+		"合計本城自有民居定額地租",
+		"%s 兩/日" % _session.format_signed_money_raw(noi_raw, dec),
+		1 if noi_raw > 0 else (-1 if noi_raw < 0 else 0),
+		"",
+		1 if t_gross_raw > 0 else 0
+	)
+
+	var city_pop: int = int(d.get("city_total_population", d.get("city_occupied_beds", 0)))
+	var city_beds: int = int(d.get("city_total_beds", 0))
+	var city_vacant: int = int(d.get("city_vacant_beds", 0))
+	_citywide_city_kpi_lbl.text = "全城總人口 %s 人　總床位 %s 床　空置 %s 床（佔床 %s）" % [
+		_session.format_int_comma(city_pop),
+		_session.format_int_comma(city_beds),
+		_session.format_int_comma(city_vacant),
+		String(d.get("city_occupancy_pct_text", "0.0%")),
+	]
+
+	# 全城四階總人口（唯讀查詢 SingleCitySimulation.populations()）
+	var pops: Dictionary = {}
+	if _session != null and _session.world() != null:
+		var sim: SingleCitySimulation = _session.world().get_city(_city_id)
+		if sim != null:
+			pops = sim.populations()
+
+	if _citywide_pop_row_cache.size() != HS_CLASS_ORDER.size():
+		_clear_children(_citywide_pop_rows_box)
+		_citywide_pop_row_cache.clear()
+		for _i in range(HS_CLASS_ORDER.size()):
+			var rp := PanelContainer.new()
+			rp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			rp.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, CARD_INNER_TINT))
+			_citywide_pop_rows_box.add_child(rp)
+			var hb := HBoxContainer.new()
+			hb.add_theme_constant_override("separation", 10)
+			rp.add_child(hb)
+			var nm := Label.new()
+			nm.custom_minimum_size = Vector2(54.0, 0.0)
+			nm.add_theme_font_override("font", _tb.bold_font())
+			nm.add_theme_font_size_override("font_size", 14)
+			nm.add_theme_color_override("font_color", INK_DARK)
+			hb.add_child(nm)
+			var bar := UIPhysicalBar.new()
+			bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, 0, "0%", "全城人口佔比", 16, false, 44)
+			hb.add_child(bar)
+			var cnt_l := Label.new()
+			cnt_l.custom_minimum_size = Vector2(88.0, 0.0)
+			cnt_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			cnt_l.add_theme_font_size_override("font_size", 14)
+			cnt_l.add_theme_color_override("font_color", INK_DARK)
+			_tb.apply_bold_numeric_font(cnt_l)
+			hb.add_child(cnt_l)
+			_citywide_pop_row_cache.append({"nm": nm, "bar": bar, "cnt_l": cnt_l})
+
+	var pop_den: int = maxi(1, city_pop)
+	for ci in range(HS_CLASS_ORDER.size()):
+		var cls_i: int = HS_CLASS_ORDER[ci]
+		var c_cnt: int = int(pops.get(cls_i, 0))
+		var c_pct: int = clampi(int(round(float(c_cnt) * 100.0 / float(pop_den))), 0, 100)
+		var c_name: String = _hs_class_label_zh(cls_i, "貧民")
+		var row_c: Dictionary = _citywide_pop_row_cache[ci]
+		(row_c["nm"] as Label).text = c_name
+		(row_c["bar"] as UIPhysicalBar).set_value(c_pct, "%d%%" % c_pct, "全城%s人口 %s 人（佔 %d%%）" % [c_name, _session.format_int_comma(c_cnt), c_pct])
+		(row_c["cnt_l"] as Label).text = "%s 人" % _session.format_int_comma(c_cnt)
 
 
 func _render_quota_and_build_quote() -> void:
@@ -795,7 +1201,7 @@ func _render_quota_and_build_quote() -> void:
 			var zkey: String = String(zr.get("zone_ring", ""))
 			var zcard := PanelContainer.new()
 			zcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			zcard.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 7, CARD_BAMBOO_TINT))
+			zcard.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
 			_zone_quota_box.add_child(zcard)
 
 			var zvb := VBoxContainer.new()
@@ -835,45 +1241,40 @@ func _render_quota_and_build_quote() -> void:
 		var zr2: Dictionary = zr_v2
 		var zkey2: String = String(zr2.get("zone_ring", ""))
 		var zc: Dictionary = _zone_quota_cards[zkey2]
-		(zc["z_nm"] as Label).text = "%s（%d 棟）" % [String(zr2["zone_label_zh"]), int(ring_counts.get(zkey2, 0))]
+		(zc["z_nm"] as Label).text = "%s（%d）" % [String(zr2["zone_label_zh"]), int(ring_counts.get(zkey2, 0))]
 		(zc["z_rem"] as Label).text = "餘 %s" % String(zr2["remaining_beds_text"])
 		(zc["z_use"] as Label).text = "已建 %s / %s" % [String(zr2["used_text"]), String(zr2["capacity_text"])]
 		(zc["z_lr"] as Label).text = "地租 %s" % String(zr2["land_rent_text"])
 
-	_city_ref_lbl.text = "全城常住 %s／%s 床（空置 %s 床，佔床 %s）　平民民心 %d（%s）" % [
-		_session.format_int_comma(int(d.get("city_total_population", d.get("city_occupied_beds", 0)))),
-		_session.format_int_comma(int(d.get("city_total_beds", 0))),
-		_session.format_int_comma(int(d.get("city_vacant_beds", 0))),
-		String(d.get("city_occupancy_pct_text", "0.0%")),
+	_city_ref_lbl.text = "貧民民心 %d（%s）" % [
 		int(d.get("poor_sat_int", 0)),
 		String(d.get("housing_migration_note", "—")),
 	]
 	var r_sched: Array = d.get("rent_schedule", []) as Array
 	var new_r_keys: Array = []
-	for rs_v in r_sched:
-		new_r_keys.append(String((rs_v as Dictionary)["name_zh"]))
+	for rs_i in range(r_sched.size()):
+		new_r_keys.append(str(rs_i))
 	if new_r_keys != _rent_sched_keys or _rent_sched_labels.is_empty():
 		_clear_children(_rent_sched_box)
 		_rent_sched_labels.clear()
 		_rent_sched_keys = new_r_keys.duplicate()
-		for rs_v2 in r_sched:
-			var rs2: Dictionary = rs_v2
-			var r_nm: String = String(rs2["name_zh"])
+		for rs_i2 in range(r_sched.size()):
+			var rk_s: String = str(rs_i2)
 			var r_card := PanelContainer.new()
 			r_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			r_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 4, CARD_BAMBOO_TINT))
+			r_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5, CARD_INNER_TINT))
 			_rent_sched_box.add_child(r_card)
 			var lbl := Label.new()
 			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			lbl.add_theme_font_size_override("font_size", 12)
 			_tb.apply_bold_numeric_font(lbl)
 			r_card.add_child(lbl)
-			_rent_sched_labels[r_nm] = lbl
-	for rs_v3 in r_sched:
-		var rs3: Dictionary = rs_v3
-		var r_nm2: String = String(rs3["name_zh"])
-		var r_lbl: Label = _rent_sched_labels[r_nm2]
-		r_lbl.text = "%s %s" % [r_nm2, String(rs3["rate_text"])]
+			_rent_sched_labels[rk_s] = lbl
+	for rs_i3 in range(r_sched.size()):
+		var rs3: Dictionary = r_sched[rs_i3]
+		var r_lbl: Label = _rent_sched_labels[str(rs_i3)]
+		var cls_lbl: String = _hs_class_label_zh(HS_CLASS_ORDER[rs_i3], String(rs3["name_zh"])) if rs_i3 < HS_CLASS_ORDER.size() else String(rs3["name_zh"])
+		r_lbl.text = "%s %s" % [cls_lbl, String(rs3["rate_text"])]
 		r_lbl.add_theme_color_override("font_color", _ink_for_color_key(String(rs3["color_key"])))
 
 	var bq: Dictionary = d.get("build_quote", {}) as Dictionary
@@ -881,7 +1282,7 @@ func _render_quota_and_build_quote() -> void:
 		_btn_build_housing.disabled = true
 		UIMotion.sync_button_state(_btn_build_housing)
 		return
-	_build_summary_lbl.text = "標準住宅（%d 床 · 將配 %s）規費 %s · 工期 %d 天 · 地租 %s" % [
+	_build_summary_lbl.text = "標準住宅（%d 床　將配 %s）規費 %s　工期 %d 天　地租 %s" % [
 		int(bq.get("beds", 40)),
 		String(bq.get("zone_label_zh", "內城")),
 		String(bq.get("cash_cost_text", "—")),
@@ -910,10 +1311,36 @@ func _ink_for_color_key(ck: String) -> Color:
 
 func _render_populated_state() -> void:
 	var d: Dictionary = _last_data
-	var buildings: Array = d.get("buildings", [])
+	var buildings: Array = d.get("buildings", []) as Array
 	if buildings.is_empty():
 		return
-	_selected_idx = clampi(_selected_idx, 0, buildings.size() - 1)
+
+	var matched_idx: int = -1
+	if not _selected_building_id.is_empty():
+		for i in range(buildings.size()):
+			if String((buildings[i] as Dictionary).get("building_id", "")) == _selected_building_id:
+				matched_idx = i
+				break
+	if matched_idx >= 0:
+		_selected_idx = matched_idx
+	else:
+		_selected_idx = clampi(_selected_idx, 0, buildings.size() - 1)
+		_selected_building_id = String((buildings[_selected_idx] as Dictionary).get("building_id", ""))
+
+	var entries: Array = []
+	for i_opt in range(buildings.size()):
+		var bo: Dictionary = buildings[i_opt]
+		entries.append({
+			"meta": String(bo.get("building_id", "")),
+			"label": "第 %d 院落　%s（%d/%d 床）" % [i_opt + 1, String(bo["zone_label_zh"]), int(bo["occupied"]), int(bo["beds"])],
+			"disabled": false,
+		})
+	ThemeBuilder.sync_option_button_items(_opt_single_hs, entries, _selected_building_id, "無民居")
+	_btn_hs_prev.disabled = (buildings.size() <= 1)
+	_btn_hs_next.disabled = (buildings.size() <= 1)
+	UIMotion.sync_button_state(_btn_hs_prev)
+	UIMotion.sync_button_state(_btn_hs_next)
+	_single_index_lbl.text = "%d / %d" % [_selected_idx + 1, buildings.size()]
 
 	var new_b_keys: Array = []
 	for b_v in buildings:
@@ -940,7 +1367,7 @@ func _render_populated_state() -> void:
 	for i2 in range(buildings.size()):
 		var b: Dictionary = buildings[i2]
 		var sb_btn2: Button = _switcher_buttons[i2]
-		sb_btn2.text = "%s · %d/%d人（%s）" % [
+		sb_btn2.text = "%s　%d/%d 床（%s）" % [
 			String(b["zone_label_zh"]),
 			int(b["occupied"]),
 			int(b["beds"]),
@@ -953,14 +1380,19 @@ func _render_populated_state() -> void:
 				_tb.style_compact_secondary_button(sb_btn2, [10, 3])
 
 	var sel_b: Dictionary = buildings[_selected_idx]
-	_single_title_lbl.text = "第 %d 院落 · %s（%d / %d 人 · %s）" % [
-		_selected_idx + 1,
-		String(sel_b["zone_label_zh"]),
-		int(sel_b["occupied"]),
-		int(sel_b["beds"]),
-		String(sel_b["occupancy_pct_text"]),
-	]
-	_render_class_table(_single_rows_box, sel_b.get("class_breakdown", []))
+	var s_beds: int = int(sel_b.get("beds", 40))
+	var s_occ: int = int(sel_b.get("occupied", 0))
+	var s_occ_bp: int = clampi(int(sel_b.get("occupancy_ratio_bp", 0)), 0, 10000)
+	var s_occ_pct: int = int(round(float(s_occ_bp) / 100.0))
+	var s_zone_zh: String = String(sel_b.get("zone_label_zh", "內城"))
+
+	_single_title_lbl.text = "第 %d 院落　%s民居" % [_selected_idx + 1, s_zone_zh]
+	_single_zone_lbl.text = "地段：%s　標準容量 %d 床" % [s_zone_zh, s_beds]
+	_single_seal.set_seal_text("滿租" if s_occ >= s_beds and s_beds > 0 else ("空置" if s_occ <= 0 else "在租"))
+	_single_bed_lbl.text = "%d / %d 床（%s）" % [s_occ, s_beds, String(sel_b.get("occupancy_pct_text", "0%"))]
+	_single_bed_bar.set_value(s_occ_pct, String(sel_b.get("occupancy_pct_text", "0%")), "入住 %d / %d 床" % [s_occ, s_beds])
+
+	_render_class_table(_single_rows_box, sel_b.get("class_breakdown", []) as Array, maxi(1, s_beds))
 	var s_gross_raw: int = int(sel_b.get("gross_rent_raw", 0))
 	var s_lr_raw: int = int(sel_b.get("land_rent_raw", 0))
 	var s_net_raw: int = int(sel_b.get("net_noi_raw", 0))
@@ -977,95 +1409,79 @@ func _render_populated_state() -> void:
 		1 if s_gross_raw > 0 else 0
 	)
 
-	_render_class_table(_summary_rows_box, d.get("summary_by_class", []))
-	var t_gross_raw: int = int(d.get("total_gross_rent_raw", 0))
-	var t_lr_raw: int = int(d.get("total_land_rent_raw", 0))
-	var t_net_raw: int = int(d.get("total_net_noi_raw", 0))
-	_summary_stmt.update_values(
-		"%s 兩" % _session.format_money_raw(t_gross_raw, dec),
-		"0.00 兩",
-		"%s 兩" % _session.format_money_raw(t_gross_raw, dec),
-		"-%s 兩" % _session.format_money_raw(t_lr_raw, dec),
-		"合計本城自有民居定額地租",
-		"%s 兩/日" % _session.format_signed_money_raw(t_net_raw, dec),
-		1 if t_net_raw > 0 else (-1 if t_net_raw < 0 else 0),
-		"",
-		1 if t_gross_raw > 0 else 0
-	)
 
-
-func _render_class_table(box: VBoxContainer, rows: Array) -> void:
+func _render_class_table(box: VBoxContainer, rows: Array, bar_den: int) -> void:
 	var cache: Dictionary = _class_table_caches.get(box, {}) as Dictionary
-	var cached_keys: Array = cache.get("keys", []) as Array
 	var cached_rows: Array = cache.get("rows", []) as Array
-	var new_keys: Array = []
-	for r_v in rows:
-		new_keys.append(String((r_v as Dictionary).get("name_zh", "")))
+	var need_build: bool = (cached_rows.size() != rows.size())
 
-	if new_keys != cached_keys or cached_rows.size() != rows.size():
+	if need_build:
 		_clear_children(box)
 		cached_rows = []
-		var grid := GridContainer.new()
-		grid.columns = 2
-		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_theme_constant_override("h_separation", 6)
-		grid.add_theme_constant_override("v_separation", 6)
-		box.add_child(grid)
 		for _i in range(rows.size()):
 			var rp := PanelContainer.new()
 			rp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			rp.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(7, 5, CARD_BAMBOO_TINT))
-			grid.add_child(rp)
+			rp.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, CARD_INNER_TINT))
+			box.add_child(rp)
 
-			var cvb := VBoxContainer.new()
-			cvb.add_theme_constant_override("separation", 2)
-			rp.add_child(cvb)
-
-			var top_hb := HBoxContainer.new()
-			top_hb.add_theme_constant_override("separation", 4)
-			cvb.add_child(top_hb)
+			var hb := HBoxContainer.new()
+			hb.add_theme_constant_override("separation", 10)
+			rp.add_child(hb)
 
 			var nm := Label.new()
-			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nm.custom_minimum_size = Vector2(52.0, 0.0)
 			nm.add_theme_font_override("font", _tb.bold_font())
-			nm.add_theme_font_size_override("font_size", 13)
+			nm.add_theme_font_size_override("font_size", 14)
 			nm.add_theme_color_override("font_color", INK_DARK)
-			top_hb.add_child(nm)
+			hb.add_child(nm)
+
+			var bar := UIPhysicalBar.new()
+			bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, 0, "0%", "住戶佔比", 16, false, 44)
+			hb.add_child(bar)
 
 			var cnt_l := Label.new()
+			cnt_l.custom_minimum_size = Vector2(64.0, 0.0)
 			cnt_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			cnt_l.add_theme_font_size_override("font_size", 13)
 			cnt_l.add_theme_color_override("font_color", INK_DARK)
 			_tb.apply_numeric_font(cnt_l)
-			top_hb.add_child(cnt_l)
-
-			var bot_hb := HBoxContainer.new()
-			bot_hb.add_theme_constant_override("separation", 4)
-			cvb.add_child(bot_hb)
+			hb.add_child(cnt_l)
 
 			var rate_l := Label.new()
-			rate_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			rate_l.custom_minimum_size = Vector2(88.0, 0.0)
+			rate_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			rate_l.add_theme_font_size_override("font_size", 12)
 			rate_l.add_theme_color_override("font_color", INK_SUB)
 			_tb.apply_numeric_font(rate_l)
-			bot_hb.add_child(rate_l)
+			hb.add_child(rate_l)
 
 			var sub_l := Label.new()
+			sub_l.custom_minimum_size = Vector2(92.0, 0.0)
 			sub_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			sub_l.add_theme_font_size_override("font_size", 13)
 			sub_l.add_theme_color_override("font_color", INK_PROFIT)
 			_tb.apply_bold_numeric_font(sub_l)
-			bot_hb.add_child(sub_l)
-			cached_rows.append({"nm": nm, "rate_l": rate_l, "cnt_l": cnt_l, "sub_l": sub_l})
-		_class_table_caches[box] = {"keys": new_keys.duplicate(), "rows": cached_rows}
+			hb.add_child(sub_l)
+			cached_rows.append({"nm": nm, "bar": bar, "cnt_l": cnt_l, "rate_l": rate_l, "sub_l": sub_l})
+		_class_table_caches[box] = {"rows": cached_rows}
 
+	var den: int = maxi(1, bar_den)
 	for i2 in range(rows.size()):
 		var r2: Dictionary = rows[i2]
 		var cr: Dictionary = cached_rows[i2]
-		(cr["nm"] as Label).text = String(r2["name_zh"])
-		(cr["rate_l"] as Label).text = "%s/日" % String(r2["rate_text"])
-		(cr["cnt_l"] as Label).text = "%d 人" % int(r2["count"])
-		(cr["sub_l"] as Label).text = String(r2["subtotal_text"])
+		var cls_id: int = int(r2.get("class_id", HS_CLASS_ORDER[i2] if i2 < HS_CLASS_ORDER.size() else 0))
+		var cls_zh: String = _hs_class_label_zh(cls_id, String(r2.get("name_zh", "貧民")))
+		var cnt: int = int(r2.get("count", 0))
+		var pct: int = clampi(int(round(float(cnt) * 100.0 / float(den))), 0, 100)
+		(cr["nm"] as Label).text = cls_zh
+		(cr["bar"] as UIPhysicalBar).set_value(pct, "%d%%" % pct, "%s住戶 %d 人（佔床 %d%%）" % [cls_zh, cnt, pct])
+		(cr["cnt_l"] as Label).text = "%d 人" % cnt
+		(cr["rate_l"] as Label).text = "%s/日" % String(r2.get("rate_text", "0.00 兩"))
+		var sub_l: Label = cr["sub_l"] as Label
+		sub_l.text = String(r2.get("subtotal_text", "0.00 兩"))
+		sub_l.add_theme_color_override("font_color", INK_PROFIT if cnt > 0 else INK_SUB)
 
 
 func _render_construction_sites() -> void:
@@ -1113,7 +1529,7 @@ func _render_construction_sites() -> void:
 			_site_keys = []
 			var none_card := PanelContainer.new()
 			none_card.name = "HousingNoSitesCard"
-			none_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 12, CARD_BAMBOO_TINT))
+			none_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
 			var none_l := Label.new()
 			none_l.text = "本港目前無進行中之住宅建案工地"
 			none_l.add_theme_font_size_override("font_size", 13)
@@ -1173,7 +1589,7 @@ func _render_construction_sites() -> void:
 				cvb.add_child(m_hb)
 
 				var mslot := PanelContainer.new()
-				mslot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(4, 4, CARD_BAMBOO_TINT))
+				mslot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3, CARD_INNER_TINT))
 				m_hb.add_child(mslot)
 				var mico := TextureRect.new()
 				mico.texture = _assets.get_good_texture(String(mr_init.get("good_id", "")))
@@ -1261,7 +1677,7 @@ func _render_construction_sites() -> void:
 		if bool(sc["last_gathering"]) != is_gathering2:
 			(sc["seal"] as UISealBadge).set_seal_text("待料" if is_gathering2 else "施工")
 			sc["last_gathering"] = is_gathering2
-		(sc["ttl"] as Label).text = "%s · %s" % [String(s2["title_zh"]), String(s2["subtitle_zh"])]
+		(sc["ttl"] as Label).text = "%s　%s" % [String(s2["title_zh"]), String(s2["subtitle_zh"])]
 		var st_lbl2: Label = sc["st_lbl"]
 		st_lbl2.text = String(s2["status_label"])
 		st_lbl2.add_theme_color_override("font_color", INK_LOSS if is_gathering2 else INK_PROFIT)
@@ -1274,7 +1690,7 @@ func _render_construction_sites() -> void:
 			(mrow["mn"] as Label).text = String(mr2["name_zh"])
 			var mp_l: Label = mrow["mp"]
 			mp_l.text = String(mr2["progress_text"])
-			mp_l.add_theme_color_override("font_color", INK_LOSS if int(mr2.get("remaining_units", 0)) > 0 else INK_PROFIT)
+			mp_l.add_theme_color_override("font_color", INK_LOSS if int(mr2.get("shortfall_raw", 0)) > 0 else INK_PROFIT)
 			(mrow["mwh"] as Label).text = "棧 %s" % String(mr2["warehouse_stock_text"])
 			(mrow["mbo"] as Label).text = String(mr2["buy_order_status_text"])
 		var act_hb2: HBoxContainer = sc["act_hb"]
@@ -1339,6 +1755,11 @@ func get_controls() -> Dictionary:
 		"supply_fleet_buttons": _supply_fleet_buttons,
 		"status_label": _status_lbl,
 		"tab_bar": _tab_bar,
+		"single_panel": _single_panel,
+		"citywide_panel": _citywide_panel,
+		"opt_single_housing": _opt_single_hs,
+		"single_bed_bar": _single_bed_bar,
+		"citywide_pop_rows_box": _citywide_pop_rows_box,
 		"acq_panel": _acq_panel,
 		"acq_buttons": _acq_buttons,
 		"acq_rows": _acq_row_cache,
@@ -1346,14 +1767,14 @@ func get_controls() -> Dictionary:
 
 
 func switch_tab(tab_idx: int) -> void:
-	_active_tab_idx = clampi(tab_idx, 0, 1)
+	_active_tab_idx = clampi(tab_idx, TAB_SINGLE, TAB_CITYWIDE)
 	if _tab_bar != null:
 		_tab_bar.set_active_index(_active_tab_idx, false)
-	if _body_split != null:
-		_body_split.visible = (_active_tab_idx == 0)
-	if _acq_panel != null:
-		_acq_panel.visible = (_active_tab_idx == 1)
-	if _active_tab_idx == 1:
+	if _single_panel != null:
+		_single_panel.visible = (_active_tab_idx == TAB_SINGLE)
+	if _citywide_panel != null:
+		_citywide_panel.visible = (_active_tab_idx == TAB_CITYWIDE)
+	if _active_tab_idx == TAB_CITYWIDE:
 		_render_acquisition_tab()
 
 
@@ -1460,7 +1881,7 @@ func _render_acquisition_tab() -> void:
 		(cache["title"] as Label).text = "%s　%s" % [String(r.get("title_zh", "民宅")), String(r.get("owner_label_zh", "民間坊廂產籍"))]
 		(cache["sub"] as Label).text = "%s　%s　%s" % [String(r.get("zone_label_zh", "")), String(r.get("status_label_zh", "")), String(r.get("premium_label_zh", ""))]
 		var pill: PanelContainer = cache["pill"] as PanelContainer
-		pill.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3, Color("#F2DED8") if is_dist else Color("#DCEAD9")))
+		pill.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3, CARD_DISTRESSED_TINT if is_dist else CARD_OK_TINT))
 		var tl: Label = cache["tag"] as Label
 		tl.text = String(r.get("valuation_badge_zh", "收益估值"))
 		tl.add_theme_color_override("font_color", INK_LOSS if is_dist else INK_PROFIT)
@@ -1472,4 +1893,3 @@ func _render_acquisition_tab() -> void:
 		b_btn.text = "收購" if can_b else r_zh
 		b_btn.tooltip_text = ("斥資 %s 立即過戶" % String(r.get("final_price_text", "0.00 兩"))) if can_b else r_zh
 		UIMotion.sync_button_state(b_btn)
-

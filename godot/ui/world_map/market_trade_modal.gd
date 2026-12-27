@@ -136,8 +136,10 @@ var _hold_ship_val_lbl: Label = null
 var _hold_wh_val_lbl: Label = null
 var _preview_buy_row: HBoxContainer = null
 var _preview_buy_lbl: Label = null
+var _preview_buy_sub_lbl: Label = null
 var _preview_sell_row: HBoxContainer = null
 var _preview_sell_lbl: Label = null
+var _preview_sell_sub_lbl: Label = null
 var _preview_spot_vs_batch_lbl: Label = null
 var _preview_impact_warn_lbl: Label = null
 var _preview_transfer_lbl: Label = null
@@ -221,6 +223,7 @@ func _build_ui() -> void:
 	btn_guild.text = "牙行商會"
 	btn_guild.custom_minimum_size = Vector2(104.0, 34.0)
 	btn_guild.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn_guild.focus_mode = Control.FOCUS_NONE
 	btn_guild.tooltip_text = "開啟十八港牙行行情與商會總覽"
 	btn_guild.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(btn_guild, [12, 5], "regular")
@@ -362,6 +365,7 @@ func _build_ui() -> void:
 	_btn_open_warehouse.name = "BtnOpenWarehouseFromMarket"
 	_btn_open_warehouse.text = "設立商棧"
 	_btn_open_warehouse.custom_minimum_size = Vector2(104.0, 30.0)
+	_btn_open_warehouse.focus_mode = Control.FOCUS_NONE
 	_btn_open_warehouse.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(_btn_open_warehouse, [10, 4], "regular")
 	UIMotion.attach_button_feedback(_btn_open_warehouse)
@@ -895,7 +899,7 @@ func _build_right_intel_pane(parent: Control) -> void:
 
 	_trend_chart = PriceTrendChart.new()
 	_trend_chart.name = "MarketPriceTrendChart"
-	_trend_chart.custom_minimum_size = Vector2(0.0, 170.0)
+	_trend_chart.custom_minimum_size = Vector2(0.0, 144.0)
 	_trend_chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cv.add_child(_trend_chart)
 
@@ -948,25 +952,61 @@ func _build_right_intel_pane(parent: Control) -> void:
 	var buy_row_d: Dictionary = _make_preview_icon_row("UI_Icon_Trade_Buy", INK_PROFIT)
 	_preview_buy_row = buy_row_d["row"] as HBoxContainer
 	_preview_buy_row.name = "BatchPreviewBuyRow"
-	_preview_buy_row.custom_minimum_size.y = 18.0
+	var buy_vb := VBoxContainer.new()
+	buy_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buy_vb.add_theme_constant_override("separation", 1)
 	_preview_buy_lbl = buy_row_d["label"] as Label
 	_preview_buy_lbl.name = "BatchPreviewBuyLabel"
+	_preview_buy_lbl.custom_minimum_size = Vector2(0.0, 17.0)
 	_preview_buy_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	_preview_buy_lbl.add_theme_font_size_override("font_size", 13)
 	_tb.apply_bold_numeric_font(_preview_buy_lbl)
 	_preview_buy_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
+	_preview_buy_row.remove_child(_preview_buy_lbl)
+	_preview_buy_row.add_child(buy_vb)
+	buy_vb.add_child(_preview_buy_lbl)
+	_preview_buy_sub_lbl = Label.new()
+	_preview_buy_sub_lbl.name = "BatchPreviewBuySubLabel"
+	_preview_buy_sub_lbl.text = ""
+	_preview_buy_sub_lbl.custom_minimum_size = Vector2(0.0, 15.0)
+	_preview_buy_sub_lbl.clip_text = true
+	_preview_buy_sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_preview_buy_sub_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_preview_buy_sub_lbl.add_theme_font_size_override("font_size", 12)
+	_preview_buy_sub_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_preview_buy_sub_lbl)
+	_preview_buy_sub_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
+	buy_vb.add_child(_preview_buy_sub_lbl)
 	pv.add_child(_preview_buy_row)
 
 	var sell_row_d: Dictionary = _make_preview_icon_row("UI_Icon_Trade_Sell", INK_LOSS)
 	_preview_sell_row = sell_row_d["row"] as HBoxContainer
 	_preview_sell_row.name = "BatchPreviewSellRow"
-	_preview_sell_row.custom_minimum_size.y = 18.0
+	var sell_vb := VBoxContainer.new()
+	sell_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sell_vb.add_theme_constant_override("separation", 1)
 	_preview_sell_lbl = sell_row_d["label"] as Label
 	_preview_sell_lbl.name = "BatchPreviewSellLabel"
+	_preview_sell_lbl.custom_minimum_size = Vector2(0.0, 17.0)
 	_preview_sell_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	_preview_sell_lbl.add_theme_font_size_override("font_size", 13)
 	_tb.apply_bold_numeric_font(_preview_sell_lbl)
 	_preview_sell_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
+	_preview_sell_row.remove_child(_preview_sell_lbl)
+	_preview_sell_row.add_child(sell_vb)
+	_preview_sell_sub_lbl = Label.new()
+	_preview_sell_sub_lbl.name = "BatchPreviewSellSubLabel"
+	_preview_sell_sub_lbl.text = ""
+	_preview_sell_sub_lbl.custom_minimum_size = Vector2(0.0, 15.0)
+	_preview_sell_sub_lbl.clip_text = true
+	_preview_sell_sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_preview_sell_sub_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_preview_sell_sub_lbl.add_theme_font_size_override("font_size", 12)
+	_preview_sell_sub_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_preview_sell_sub_lbl)
+	_preview_sell_sub_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
+	sell_vb.add_child(_preview_sell_sub_lbl)
+	sell_vb.add_child(_preview_sell_lbl)
 	pv.add_child(_preview_sell_row)
 
 	_preview_transfer_lbl = Label.new()
@@ -1658,67 +1698,85 @@ func _refresh_intel_panel() -> void:
 		_preview_impact_warn_lbl.text = ""
 		_preview_transfer_lbl.text = String(prev.get("transfer_line_text", "—"))
 	else:
-		var b_eff: int = int(prev.get("buy_eff_units", 0))
-		var s_eff: int = int(prev.get("sell_eff_units", 0))
-		var b_cost_raw: int = int(prev.get("buy_total_raw", 0))
-		var b_unit_raw: int = int(prev.get("buy_unit_raw", 0))
-		var s_rev_raw: int = int(prev.get("sell_net_cash_raw", 0))
-		var s_unit_raw: int = int(prev.get("sell_unit_raw", 0))
-		var s_prof: int = int(prev.get("sell_profit_raw", 0))
-		var b_tax_raw: int = 0
-		var s_tax_raw: int = 0
+		var pnl: Dictionary = _session.compute_trade_pnl_preview(_port_id, fl, _channel, _selected_good_id, _batch_size)
+		var b_eff: int = int(pnl.get("buy_eff_units", 0))
+		var s_eff: int = int(pnl.get("sell_eff_units", 0))
+		var b_cost_raw: int = int(pnl.get("buy_total_raw", 0))
+		var b_tax_raw: int = int(pnl.get("buy_tax_raw", 0))
+		var s_rev_raw: int = int(pnl.get("sell_net_rev_raw", 0))
+		var s_tax_raw: int = int(pnl.get("sell_tax_raw", 0))
+		var s_acct_cogs_raw: int = int(pnl.get("sell_acct_cogs_raw", 0))
+		var s_tot_cogs_raw: int = int(pnl.get("sell_total_cogs_raw", 0))
+		var s_pnl_raw: int = int(pnl.get("sell_pnl_raw", 0))
+		var s_pct_txt: String = String(pnl.get("sell_pnl_pct_text", "—"))
+		var s_has_cost: bool = bool(pnl.get("sell_has_cost", false))
 		var marginal_parts: PackedStringArray = PackedStringArray()
-		var qs_pv: int = maxi(1, _session.qty_scale())
-		var sim_pv: Variant = _session.world().get_city(_port_id) if _session.world() != null else null
-		if sim_pv != null:
-			var acct_ref: Variant = _session.player_account_ref()
-			if b_eff > 0:
-				var bq: Dictionary = sim_pv.market().quote_buy(_selected_good_id, b_eff * qs_pv, acct_ref)
-				if not bq.is_empty():
-					b_tax_raw = int(bq.get("tax_amount_raw", 0))
-					var b_pb: String = _session.format_frac_decimal(BigFrac.from_int_frac(bq["price_before"]), QUOTE_DISPLAY_DECIMALS)
-					var b_pa: String = _session.format_frac_decimal(BigFrac.from_int_frac(bq["price_after"]), QUOTE_DISPLAY_DECIMALS)
-					marginal_parts.append("買 %s → %s 兩" % [b_pb, b_pa])
-				else:
-					Int128Math.clear_error()
-			if s_eff > 0:
-				var sq: Dictionary = sim_pv.market().quote_sell(_selected_good_id, s_eff * qs_pv, acct_ref)
-				if not sq.is_empty():
-					s_tax_raw = int(sq.get("tax_amount_raw", 0))
-					var s_pb: String = _session.format_frac_decimal(BigFrac.from_int_frac(sq["price_before"]), QUOTE_DISPLAY_DECIMALS)
-					var s_pa: String = _session.format_frac_decimal(BigFrac.from_int_frac(sq["price_after"]), QUOTE_DISPLAY_DECIMALS)
-					marginal_parts.append("賣 %s → %s 兩" % [s_pb, s_pa])
-				else:
-					Int128Math.clear_error()
+		var b_pb: String = String(pnl.get("buy_price_before_text", ""))
+		var b_pa: String = String(pnl.get("buy_price_after_text", ""))
+		if b_eff > 0 and not b_pb.is_empty() and not b_pa.is_empty():
+			marginal_parts.append("買 %s → %s 兩" % [b_pb, b_pa])
+		var s_pb: String = String(pnl.get("sell_price_before_text", ""))
+		var s_pa: String = String(pnl.get("sell_price_after_text", ""))
+		if s_eff > 0 and not s_pb.is_empty() and not s_pa.is_empty():
+			marginal_parts.append("賣 %s → %s 兩" % [s_pb, s_pa])
+
 		if b_eff > 0:
-			_preview_buy_lbl.text = "預計實付 %s 兩（含商稅 %s 兩）· 折合 %s 兩/件" % [
-				_session.format_money_raw(b_cost_raw, QUOTE_DISPLAY_DECIMALS),
+			_preview_buy_lbl.text = "含稅總支出：%s 兩" % _session.format_money_raw(b_cost_raw, QUOTE_DISPLAY_DECIMALS)
+			_preview_buy_sub_lbl.text = "折合含稅單價：%s 兩/件（較基準價 %s，買入後持倉均價 %s 兩）" % [
+				String(pnl.get("buy_unit_text", "0.00")),
+				String(pnl.get("buy_vs_base_pct_text", "0%")),
+				String(pnl.get("post_buy_avg_text", "0.00")),
+			]
+			var buy_tip: String = "買入（批量 %d 件）　內含商稅 %s 兩\n%s" % [
+				b_eff,
 				_session.format_money_raw(b_tax_raw, QUOTE_DISPLAY_DECIMALS),
-				_session.format_money_raw(b_unit_raw, QUOTE_DISPLAY_DECIMALS),
-			]
-			_preview_buy_lbl.tooltip_text = "買入（批量 %d 件）\n%s" % [b_eff, INTEGRAL_PRICING_TOOLTIP]
-		else:
-			_preview_buy_lbl.text = String(prev.get("buy_line_text", "—"))
-			_preview_buy_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
-		if s_eff > 0:
-			_preview_sell_lbl.text = "預計實收 %s 兩（已扣商稅 %s 兩）· 折合 %s 兩/件" % [
-				_session.format_money_raw(s_rev_raw, QUOTE_DISPLAY_DECIMALS),
-				_session.format_money_raw(s_tax_raw, QUOTE_DISPLAY_DECIMALS),
-				_session.format_money_raw(s_unit_raw, QUOTE_DISPLAY_DECIMALS),
-			]
-			_preview_sell_lbl.tooltip_text = "賣出（批量 %d 件）· 預估淨利 %s 兩\n%s" % [
-				s_eff,
-				_session.format_signed_money_raw(s_prof, QUOTE_DISPLAY_DECIMALS),
 				INTEGRAL_PRICING_TOOLTIP,
 			]
+			_preview_buy_lbl.tooltip_text = buy_tip
+			_preview_buy_sub_lbl.tooltip_text = buy_tip
 		else:
-			_preview_sell_lbl.text = String(prev.get("sell_line_text", "—"))
+			_preview_buy_lbl.text = "買入：%s" % String(pnl.get("buy_disable_reason", "當前無可購量"))
+			_preview_buy_sub_lbl.text = ""
+			_preview_buy_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
+			_preview_buy_sub_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
+
+		if s_eff > 0:
+			var rev_prefix: String = "+" if s_rev_raw >= 0 else ""
+			_preview_sell_sub_lbl.text = "扣稅實收：%s%s 兩　持倉成本：%s 兩" % [
+				rev_prefix,
+				_session.format_money_raw(s_rev_raw, QUOTE_DISPLAY_DECIMALS),
+				_session.format_money_raw(s_acct_cogs_raw, QUOTE_DISPLAY_DECIMALS),
+			]
+			if s_has_cost:
+				_preview_sell_lbl.text = "預估本筆盈虧：%s 兩（%s）" % [
+					_session.format_signed_money_raw(s_pnl_raw, QUOTE_DISPLAY_DECIMALS),
+					s_pct_txt,
+				]
+			else:
+				_preview_sell_lbl.text = "預估本筆盈虧：%s 兩" % _session.format_signed_money_raw(s_pnl_raw, QUOTE_DISPLAY_DECIMALS)
+			var sell_tip: String = "賣出（批量 %d 件）　已扣商稅 %s 兩　會計持倉成本 %s 兩" % [
+				s_eff,
+				_session.format_money_raw(s_tax_raw, QUOTE_DISPLAY_DECIMALS),
+				_session.format_money_raw(s_acct_cogs_raw, QUOTE_DISPLAY_DECIMALS),
+			]
+			if s_tot_cogs_raw != s_acct_cogs_raw:
+				sell_tip += "\n含買稅／工資業務總成本：%s 兩" % _session.format_money_raw(s_tot_cogs_raw, QUOTE_DISPLAY_DECIMALS)
+			sell_tip += "\n%s" % INTEGRAL_PRICING_TOOLTIP
+			_preview_sell_lbl.tooltip_text = sell_tip
+			_preview_sell_sub_lbl.tooltip_text = sell_tip
+		else:
+			_preview_sell_sub_lbl.text = ""
+			_preview_sell_lbl.text = "賣出：%s" % String(pnl.get("sell_disable_reason", "尚待備貨"))
 			_preview_sell_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
+			_preview_sell_sub_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
+
 		_preview_buy_lbl.add_theme_color_override("font_color", INK_PROFIT if b_eff > 0 else INK_SUB)
+		_preview_buy_sub_lbl.add_theme_color_override("font_color", INK_SUB)
+		_preview_sell_sub_lbl.add_theme_color_override("font_color", INK_DARK if s_eff > 0 else INK_SUB)
 		if s_eff <= 0:
 			_preview_sell_lbl.add_theme_color_override("font_color", INK_SUB)
 		else:
-			_preview_sell_lbl.add_theme_color_override("font_color", INK_PROFIT if s_prof >= 0 else INK_LOSS)
+			_preview_sell_lbl.add_theme_color_override("font_color", INK_PROFIT if s_pnl_raw >= 0 else INK_LOSS)
 		_preview_spot_vs_batch_lbl.visible = true
 		_preview_spot_vs_batch_lbl.text = ("交易前後邊際市價變動：" + "　".join(marginal_parts)) if not marginal_parts.is_empty() else ""
 		_preview_spot_vs_batch_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
@@ -1831,7 +1889,9 @@ func get_controls() -> Dictionary:
 		"row_widgets": _row_widgets,
 		"trend_chart": _trend_chart,
 		"preview_buy_label": _preview_buy_lbl,
+		"preview_buy_sub_label": _preview_buy_sub_lbl,
 		"preview_sell_label": _preview_sell_lbl,
+		"preview_sell_sub_label": _preview_sell_sub_lbl,
 		"preview_transfer_label": _preview_transfer_lbl,
 		"broker_sell_box": _broker_sell_box,
 		"broker_buy_box": _broker_buy_box,

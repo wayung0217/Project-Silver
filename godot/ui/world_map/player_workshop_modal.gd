@@ -1,15 +1,19 @@
 extends Control
-## G8C 批次二「9. 本號工坊實業彈窗」（x=40, y=80, w=1480, h=960）：
-## 1. 換裝 UI_Panel_Drawer_Main、UIPlaqueHeader（古銅關閉方扣，零括號熱鍵）、UIInkDivider、
-##    UIPaperGridFrame（素雅宣紙朱絲框）、UIPhysicalBar、UIIncomeStatement、UISealBadge 與 UIMotion；
-## 2. 移除 HiringRingView 圓環、單字印章、｜ 管線與底部「就緒」廢字，保留覆寫檢視與全部 get_controls()；
-## 3. 完整保留 M7-3 跨 Tick 按鈕原地池化（build/capacity/mothball/supply_wh/supply_fleet 與 OptionButton 安全更新）。
+## G33-S5「本號工坊實業彈窗」雙分頁重構（x=40, y=80, w=1480, h=960）：
+## 1. Tab 0「本建築」：單棟診斷視圖（切換器＋四大決策卡：單位成本與售價對照／每日預計損益／人力與產能檔位／原料配方與商棧存量）；
+## 2. Tab 1「同業群組」：按配方彙總群組營運、本港特產立項建廠、在建工地雙源直投與港內可併購工坊清單；
+## 3. 完整保留全部 signals、get_controls() 舊鍵名、覆寫模式與 M7-3 跨 Tick 物件池。
 
 signal modal_closed()
 signal world_state_mutated(status_msg: String)
 signal open_warehouse_requested(city_id: String)
 signal city_build_requested(city_id: String, kind: String, sub_id: String)
 
+const BigFrac = preload("res://core/num/big_frac.gd")
+const Market = preload("res://core/economy/market.gd")
+const Settlement = preload("res://core/economy/settlement.gd")
+const SingleCitySimulation = preload("res://core/economy/simulation.gd")
+const Warehouse = preload("res://core/economy/warehouse.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
@@ -24,12 +28,26 @@ const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 
 const FRAME_MARGIN_PX: int = 36
+const TAB_SINGLE: int = 0
+const TAB_GROUP: int = 1
 const CARD_BAMBOO_TINT: Color = Color(0.95, 0.93, 0.89, 1.0)
+const CARD_INNER_TINT: Color = Color(0.93, 0.89, 0.81, 1.0)
+const CARD_DISTRESSED_TINT: Color = Color(0.95, 0.87, 0.85, 1.0)
+const CARD_OK_TINT: Color = Color(0.86, 0.92, 0.85, 1.0)
 const INK_DARK: Color = Color("#2B2623")
 const INK_SUB: Color = Color("#5C4938")
 const INK_PROFIT: Color = Color("#26593C")
 const INK_LOSS: Color = Color("#8E261E")
 const INK_BRONZE: Color = Color("#6E5229")
+
+const WS_CLASS_LABELS_ZH: Dictionary = {
+	Settlement.ResidentClass.POOR: "貧民",
+	Settlement.ResidentClass.MIDDLE: "中產",
+	Settlement.ResidentClass.ELITE: "士紳",
+	Settlement.ResidentClass.RICH: "富豪",
+}
+
+const DEFAULT_CAP_TIERS: Array = [100, 80, 60, 40, 20, 0]
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -37,6 +55,9 @@ var _tb: ThemeBuilder = null
 var _city_id: String = ""
 var _workshops_override: Variant = null
 var _selected_fleet_id: String = ""
+var _selected_ws_idx: int = 0
+var _selected_ws_id: String = ""
+var _active_tab_idx: int = TAB_SINGLE
 var _last_data: Dictionary = {}
 
 var _backdrop: ColorRect = null
@@ -52,15 +73,60 @@ var _opex_margin_lbl: Label = null
 var _no_wh_banner: PanelContainer = null
 var _btn_go_wh: Button = null
 var _tab_bar: UITabBar = null
-var _active_tab_idx: int = 0
-var _body_split: HBoxContainer = null
-var _acq_panel: UIPaperGridFrame = null
-var _acq_scroll: ScrollContainer = null
-var _acq_vbox: VBoxContainer = null
-var _acq_empty_lbl: Label = null
-var _acq_row_keys: Array = []
-var _acq_row_cache: Dictionary = {}
-var _acq_buttons: Dictionary = {}
+
+# Tab 0: 本建築
+var _single_panel: UIPaperGridFrame = null
+var _empty_container: VBoxContainer = null
+var _empty_plaque_lbl: Label = null
+var _empty_tier_ref_box: HBoxContainer = null
+var _empty_tier_rows: Array = []
+var _single_scroll: ScrollContainer = null
+var _single_body: VBoxContainer = null
+var _btn_ws_prev: Button = null
+var _btn_ws_next: Button = null
+var _opt_single_ws: OptionButton = null
+var _single_index_lbl: Label = null
+var _single_ico: TextureRect = null
+var _single_title_lbl: Label = null
+var _single_sub_lbl: Label = null
+var _single_seal: UISealBadge = null
+var _single_unit_formula_lbl: Label = null
+var _single_unit_full_lbl: Label = null
+var _single_spot_price_lbl: Label = null
+var _single_unit_spread_lbl: Label = null
+var _single_unit_note_lbl: Label = null
+var _single_out_qty_lbl: Label = null
+var _single_rev_lbl: Label = null
+var _single_cost_lbl: Label = null
+var _single_net_lbl: Label = null
+var _single_diag_card: PanelContainer = null
+var _single_diag_lbl: Label = null
+var _single_worker_lbl: Label = null
+var _single_worker_bar: UIPhysicalBar = null
+var _single_cap_row: HBoxContainer = null
+var _single_cap_buttons: Dictionary = {}
+var _single_cap_last_pct: int = -1
+var _single_moth_btn: Button = null
+var _single_moth_last: bool = false
+var _single_cur_moth: bool = false
+var _single_cur_good_id: String = ""
+var _single_group_hint_lbl: Label = null
+var _single_mat_lbl: Label = null
+var _single_supply_lbl: Label = null
+var _single_btn_wh: Button = null
+var _single_btn_group: Button = null
+
+# Tab 1: 同業群組（含群組總覽、立項建廠、在建工地與可併購工坊）
+var _group_panel: Control = null
+var _populated_scroll: ScrollContainer = null
+var _group_outer_vbox: VBoxContainer = null
+var _group_empty_lbl: Label = null
+var _cards_vbox: VBoxContainer = null
+var _capacity_buttons: Dictionary = {}
+var _mothball_buttons: Dictionary = {}
+var _group_keys: Array = []
+var _group_cards: Dictionary = {}
+var _last_was_override: bool = false
 
 var _buildable_vbox: VBoxContainer = null
 var _build_buttons: Dictionary = {}
@@ -74,17 +140,14 @@ var _supply_fleet_buttons: Dictionary = {}
 var _sites_keys: Array = []
 var _site_cards: Dictionary = {}
 
-var _empty_container: VBoxContainer = null
-var _empty_plaque_lbl: Label = null
-var _empty_tier_ref_box: HBoxContainer = null
-var _empty_tier_rows: Array = []
-var _populated_scroll: ScrollContainer = null
-var _cards_vbox: VBoxContainer = null
-var _capacity_buttons: Dictionary = {}
-var _mothball_buttons: Dictionary = {}
-var _group_keys: Array = []
-var _group_cards: Dictionary = {}
-var _last_was_override: bool = false
+var _acq_panel: UIPaperGridFrame = null
+var _acq_scroll: ScrollContainer = null
+var _acq_vbox: VBoxContainer = null
+var _acq_empty_lbl: Label = null
+var _acq_row_keys: Array = []
+var _acq_row_cache: Dictionary = {}
+var _acq_buttons: Dictionary = {}
+
 var _status_lbl: Label = null
 
 
@@ -137,12 +200,12 @@ func _build_ui() -> void:
 	_root_vbox.name = "PlayerWorkshopRootVBox"
 	_root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_root_vbox.add_theme_constant_override("separation", 5)
+	_root_vbox.add_theme_constant_override("separation", 6)
 	_frame_panel.add_child(_root_vbox)
 
 	# 置頂烏木嵌銅標題木匾（含古銅關閉方扣）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "本號工坊實業", "自有工坊 0 間 · 在建 0 處", true, false)
+	_plaque.setup(_assets, _tb, "本號工坊實業", "自有工坊（0）　在建（0）", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -151,9 +214,9 @@ func _build_ui() -> void:
 	var btn_close: Button = _plaque.get_close_button()
 	if btn_close != null:
 		btn_close.name = "BtnClosePlayerWorkshop"
-		btn_close.tooltip_text = "關閉（Esc）"
+		btn_close.tooltip_text = "關閉"
 
-	# KPI 微凹徽章列（已移除頂欄重複庫銀）
+	# 精簡 KPI 列
 	var kpi_row := HBoxContainer.new()
 	kpi_row.add_theme_constant_override("separation", 10)
 	_root_vbox.add_child(kpi_row)
@@ -184,13 +247,13 @@ func _build_ui() -> void:
 	_tb.apply_bold_numeric_font(_hire_status_lbl)
 	hire_hb.add_child(_hire_status_lbl)
 
-	_opex_margin_lbl = _make_kpi_pill(kpi_row, "日支出與預估毛利", "0.00 兩/日 · 0.00 兩/日", INK_DARK, 1.10)
+	_opex_margin_lbl = _make_kpi_pill(kpi_row, "日支出與預估毛利", "0.00 兩/日　0.00 兩/日", INK_DARK, 1.12)
 
 	# 尚未設商棧引導列
 	_no_wh_banner = PanelContainer.new()
 	_no_wh_banner.name = "WorkshopNoWarehouseBanner"
 	_no_wh_banner.visible = false
-	_no_wh_banner.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 2, CARD_BAMBOO_TINT))
+	_no_wh_banner.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 4, CARD_BAMBOO_TINT))
 	_root_vbox.add_child(_no_wh_banner)
 
 	var nwh_hb := HBoxContainer.new()
@@ -208,80 +271,483 @@ func _build_ui() -> void:
 	_btn_go_wh = Button.new()
 	_btn_go_wh.name = "BtnGoEstablishWarehouseWorkshop"
 	_btn_go_wh.text = "前往商棧開立"
-	_btn_go_wh.custom_minimum_size = Vector2(138.0, 26.0)
-	_tb.style_compact_primary_button(_btn_go_wh, [12, 2])
+	_btn_go_wh.custom_minimum_size = Vector2(138.0, 32.0)
+	_tb.style_compact_primary_button(_btn_go_wh, [12, 3])
 	UIMotion.attach_button_feedback(_btn_go_wh)
 	_btn_go_wh.pressed.connect(func() -> void: open_warehouse_requested.emit(_city_id))
 	nwh_hb.add_child(_btn_go_wh)
 
+	# 雙分頁：本建築 / 同業群組
 	_tab_bar = UITabBar.new()
 	_tab_bar.name = "WorkshopModalTabBar"
 	_tab_bar.setup(_assets, _tb, [
-		{"id": "owned", "label": "本號工坊營運"},
-		{"id": "acquire", "label": "港內可併購工坊"},
-	], 0, true, 30, 15)
+		{"id": "single", "label": "本建築"},
+		{"id": "group", "label": "同業群組"},
+	], 0, true, 32, 15)
 	_tab_bar.tab_changed.connect(func(idx: int, _tid: String) -> void: switch_tab(idx))
 	_root_vbox.add_child(_tab_bar)
 
-	# 主體雙欄：左欄（特產白名單建廠 ＋ 在建工地直投）｜右欄（群組營運與六檔調產）
-	var body_split := HBoxContainer.new()
-	_body_split = body_split
-	body_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_split.add_theme_constant_override("separation", 12)
-	_root_vbox.add_child(body_split)
+	_build_tab_single()
+	_build_tab_group()
 
-	_acq_panel = UIPaperGridFrame.new()
-	_acq_panel.name = "WorkshopAcquisitionPanel"
-	_acq_panel.visible = false
-	_acq_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_acq_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_acq_panel.setup(_assets, _tb, [])
-	_root_vbox.add_child(_acq_panel)
-	var acq_body: VBoxContainer = _acq_panel.body_container()
-	acq_body.add_theme_constant_override("separation", 8)
-	var acq_hdr := Label.new()
-	acq_hdr.text = "港內可併購工坊清單（不良地價抄底與公產優先）"
-	acq_hdr.add_theme_font_override("font", _tb.bold_font())
-	acq_hdr.add_theme_font_size_override("font_size", 14)
-	acq_hdr.add_theme_color_override("font_color", INK_DARK)
-	acq_body.add_child(acq_hdr)
-	var acq_div := UIInkDivider.new()
-	acq_div.setup(_assets, 8, 1)
-	acq_body.add_child(acq_div)
-	_acq_empty_lbl = Label.new()
-	_acq_empty_lbl.name = "WorkshopAcqEmptyLabel"
-	_acq_empty_lbl.text = "目前本港無可顯示之外港非本號工坊（須先有駐船或商棧）"
-	_acq_empty_lbl.visible = false
-	_acq_empty_lbl.add_theme_font_size_override("font_size", 14)
-	_acq_empty_lbl.add_theme_color_override("font_color", INK_SUB)
-	acq_body.add_child(_acq_empty_lbl)
-	_acq_scroll = ScrollContainer.new()
-	_acq_scroll.name = "WorkshopAcqScroll"
-	_acq_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_acq_scroll.clip_contents = true
-	_acq_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	acq_body.add_child(_acq_scroll)
-	_acq_vbox = VBoxContainer.new()
-	_acq_vbox.name = "WorkshopAcqVBox"
-	_acq_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_acq_vbox.add_theme_constant_override("separation", 6)
-	_tb.wrap_scroll_content(_acq_scroll, _acq_vbox, 14)
+	# 底部動態訊息列（初始留空）
+	_status_lbl = Label.new()
+	_status_lbl.name = "WorkshopStatusLabel"
+	_status_lbl.text = ""
+	_status_lbl.custom_minimum_size = Vector2(0.0, 20.0)
+	_status_lbl.add_theme_font_size_override("font_size", 13)
+	_status_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_status_lbl)
+	_root_vbox.add_child(_status_lbl)
 
-	var left_col := VBoxContainer.new()
-	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.size_flags_stretch_ratio = 1.06
-	left_col.add_theme_constant_override("separation", 6)
-	body_split.add_child(left_col)
 
-	# 左上：特產工坊立項朱絲框
+func _build_tab_single() -> void:
+	_single_panel = UIPaperGridFrame.new()
+	_single_panel.name = "WorkshopSinglePanel"
+	_single_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_single_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_single_panel.setup(_assets, _tb, [])
+	_root_vbox.add_child(_single_panel)
+
+	var host: VBoxContainer = _single_panel.body_container()
+	host.add_theme_constant_override("separation", 10)
+
+	# 空置狀態容器（保留既有 get_controls()["empty_container"]）
+	_empty_container = VBoxContainer.new()
+	_empty_container.name = "WorkshopEmptyStateContainer"
+	_empty_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_empty_container.add_theme_constant_override("separation", 14)
+	host.add_child(_empty_container)
+
+	var plaque := PanelContainer.new()
+	plaque.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(18, 18, CARD_BAMBOO_TINT))
+	_empty_container.add_child(plaque)
+	var eq_vb := VBoxContainer.new()
+	eq_vb.add_theme_constant_override("separation", 12)
+	plaque.add_child(eq_vb)
+
+	_empty_plaque_lbl = Label.new()
+	_empty_plaque_lbl.text = "本號於本港尚無已落成工坊，可前往同業群組分頁立項建廠或併購"
+	_empty_plaque_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_empty_plaque_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_empty_plaque_lbl.add_theme_font_size_override("font_size", 15)
+	_empty_plaque_lbl.add_theme_color_override("font_color", INK_SUB)
+	eq_vb.add_child(_empty_plaque_lbl)
+
+	var go_grp_hb := HBoxContainer.new()
+	go_grp_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	eq_vb.add_child(go_grp_hb)
+	var btn_empty_go_grp := Button.new()
+	btn_empty_go_grp.name = "BtnWorkshopEmptyGoGroup"
+	btn_empty_go_grp.text = "前往同業群組建廠併購"
+	btn_empty_go_grp.custom_minimum_size = Vector2(210.0, 36.0)
+	btn_empty_go_grp.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_primary_button(btn_empty_go_grp, [14, 5])
+	UIMotion.attach_button_feedback(btn_empty_go_grp)
+	btn_empty_go_grp.pressed.connect(func() -> void: switch_tab(TAB_GROUP))
+	go_grp_hb.add_child(btn_empty_go_grp)
+
+	var tier_hdr := Label.new()
+	tier_hdr.text = "三階工坊定額地租參考（封存停工亦照繳）"
+	tier_hdr.add_theme_font_override("font", _tb.bold_font())
+	tier_hdr.add_theme_font_size_override("font_size", 14)
+	tier_hdr.add_theme_color_override("font_color", INK_LOSS)
+	_empty_container.add_child(tier_hdr)
+
+	_empty_tier_ref_box = HBoxContainer.new()
+	_empty_tier_ref_box.add_theme_constant_override("separation", 12)
+	_empty_container.add_child(_empty_tier_ref_box)
+
+	# 單棟診斷主內容
+	_single_scroll = ScrollContainer.new()
+	_single_scroll.name = "WorkshopSingleScroll"
+	_single_scroll.visible = false
+	_single_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_single_scroll.clip_contents = true
+	_single_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	host.add_child(_single_scroll)
+
+	_single_body = VBoxContainer.new()
+	_single_body.name = "WorkshopSingleBody"
+	_single_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_single_body.add_theme_constant_override("separation", 12)
+	_tb.wrap_scroll_content(_single_scroll, _single_body, 14)
+
+	# 頂部同城工坊切換列
+	var nav_card := PanelContainer.new()
+	nav_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, CARD_BAMBOO_TINT))
+	_single_body.add_child(nav_card)
+
+	var nav_hb := HBoxContainer.new()
+	nav_hb.add_theme_constant_override("separation", 10)
+	nav_card.add_child(nav_hb)
+
+	var islot := PanelContainer.new()
+	islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(4, 4, CARD_INNER_TINT))
+	islot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	nav_hb.add_child(islot)
+	_single_ico = TextureRect.new()
+	_single_ico.custom_minimum_size = Vector2(36.0, 36.0)
+	_single_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_single_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_single_ico.add_to_group("ui_decorative")
+	islot.add_child(_single_ico)
+
+	var ttl_vb := VBoxContainer.new()
+	ttl_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ttl_vb.add_theme_constant_override("separation", 2)
+	nav_hb.add_child(ttl_vb)
+
+	_single_title_lbl = Label.new()
+	_single_title_lbl.text = "工坊診斷"
+	_single_title_lbl.add_theme_font_override("font", _tb.bold_font())
+	_single_title_lbl.add_theme_font_size_override("font_size", 18)
+	_single_title_lbl.add_theme_color_override("font_color", INK_DARK)
+	ttl_vb.add_child(_single_title_lbl)
+
+	_single_sub_lbl = Label.new()
+	_single_sub_lbl.text = ""
+	_single_sub_lbl.add_theme_font_size_override("font_size", 12)
+	_single_sub_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_single_sub_lbl)
+	ttl_vb.add_child(_single_sub_lbl)
+
+	_single_seal = UISealBadge.new()
+	_single_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_single_seal.setup(_assets, _tb, "開工", 36)
+	nav_hb.add_child(_single_seal)
+
+	_btn_ws_prev = Button.new()
+	_btn_ws_prev.name = "BtnWsPrev"
+	_btn_ws_prev.text = "上一棟"
+	_btn_ws_prev.custom_minimum_size = Vector2(74.0, 34.0)
+	_btn_ws_prev.add_theme_font_size_override("font_size", 13)
+	_tb.style_compact_secondary_button(_btn_ws_prev, [10, 4])
+	UIMotion.attach_button_feedback(_btn_ws_prev)
+	_btn_ws_prev.pressed.connect(func() -> void: _step_workshop(-1))
+	nav_hb.add_child(_btn_ws_prev)
+
+	_opt_single_ws = OptionButton.new()
+	_opt_single_ws.name = "OptSingleWorkshop"
+	_opt_single_ws.custom_minimum_size = Vector2(240.0, 34.0)
+	_opt_single_ws.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_opt_single_ws.item_selected.connect(_on_single_ws_selected)
+	nav_hb.add_child(_opt_single_ws)
+
+	_btn_ws_next = Button.new()
+	_btn_ws_next.name = "BtnWsNext"
+	_btn_ws_next.text = "下一棟"
+	_btn_ws_next.custom_minimum_size = Vector2(74.0, 34.0)
+	_btn_ws_next.add_theme_font_size_override("font_size", 13)
+	_tb.style_compact_secondary_button(_btn_ws_next, [10, 4])
+	UIMotion.attach_button_feedback(_btn_ws_next)
+	_btn_ws_next.pressed.connect(func() -> void: _step_workshop(1))
+	nav_hb.add_child(_btn_ws_next)
+
+	_single_index_lbl = Label.new()
+	_single_index_lbl.text = "1 / 1"
+	_single_index_lbl.custom_minimum_size = Vector2(56.0, 0.0)
+	_single_index_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_single_index_lbl.add_theme_font_size_override("font_size", 13)
+	_single_index_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	_tb.apply_bold_numeric_font(_single_index_lbl)
+	nav_hb.add_child(_single_index_lbl)
+
+	# 雙欄並排：Card 1（單位成本與售價對照）+ Card 2（每日預計損益）
+	var top_cards := HBoxContainer.new()
+	top_cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_cards.add_theme_constant_override("separation", 12)
+	_single_body.add_child(top_cards)
+
+	# Card 1: 單位成本與售價對照
+	var c1 := PanelContainer.new()
+	c1.name = "WorkshopSingleUnitCostCard"
+	c1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c1.size_flags_stretch_ratio = 1.04
+	c1.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 12, CARD_BAMBOO_TINT))
+	top_cards.add_child(c1)
+	var c1_vb := VBoxContainer.new()
+	c1_vb.add_theme_constant_override("separation", 8)
+	c1.add_child(c1_vb)
+
+	var c1_hdr := Label.new()
+	c1_hdr.text = "單位成本與售價對照"
+	c1_hdr.add_theme_font_override("font", _tb.bold_font())
+	c1_hdr.add_theme_font_size_override("font_size", 15)
+	c1_hdr.add_theme_color_override("font_color", INK_DARK)
+	c1_vb.add_child(c1_hdr)
+
+	var c1_div := UIInkDivider.new()
+	c1_div.setup(_assets, 4, 1)
+	c1_vb.add_child(c1_div)
+
+	var f_box := PanelContainer.new()
+	f_box.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_INNER_TINT))
+	c1_vb.add_child(f_box)
+	_single_unit_formula_lbl = Label.new()
+	_single_unit_formula_lbl.name = "WorkshopSingleUnitFormulaLabel"
+	_single_unit_formula_lbl.text = "原料 0.00 + 工資 0.00 + 地租 0.00 兩/件"
+	_single_unit_formula_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_single_unit_formula_lbl.add_theme_font_size_override("font_size", 14)
+	_single_unit_formula_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(_single_unit_formula_lbl)
+	f_box.add_child(_single_unit_formula_lbl)
+
+	var cmp_row := HBoxContainer.new()
+	cmp_row.add_theme_constant_override("separation", 8)
+	c1_vb.add_child(cmp_row)
+	_single_unit_full_lbl = _make_big_stat_tile(cmp_row, "完全成本（保本價）", "0.00 兩/件")
+	_single_spot_price_lbl = _make_big_stat_tile(cmp_row, "本地現時市價", "0.00 兩/件")
+	_single_unit_spread_lbl = _make_big_stat_tile(cmp_row, "單件毛利空間", "0.00 兩/件")
+
+	_single_unit_note_lbl = Label.new()
+	_single_unit_note_lbl.text = ""
+	_single_unit_note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_single_unit_note_lbl.add_theme_font_size_override("font_size", 12)
+	_single_unit_note_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_single_unit_note_lbl)
+	c1_vb.add_child(_single_unit_note_lbl)
+
+	# Card 2: 每日預計損益
+	var c2 := PanelContainer.new()
+	c2.name = "WorkshopSingleDailyPnlCard"
+	c2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c2.size_flags_stretch_ratio = 1.0
+	c2.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 12, CARD_BAMBOO_TINT))
+	top_cards.add_child(c2)
+	var c2_vb := VBoxContainer.new()
+	c2_vb.add_theme_constant_override("separation", 8)
+	c2.add_child(c2_vb)
+
+	var c2_hdr := Label.new()
+	c2_hdr.text = "每日預計損益"
+	c2_hdr.add_theme_font_override("font", _tb.bold_font())
+	c2_hdr.add_theme_font_size_override("font_size", 15)
+	c2_hdr.add_theme_color_override("font_color", INK_DARK)
+	c2_vb.add_child(c2_hdr)
+
+	var c2_div := UIInkDivider.new()
+	c2_div.setup(_assets, 4, 1)
+	c2_vb.add_child(c2_div)
+
+	var pnl_grid := GridContainer.new()
+	pnl_grid.columns = 2
+	pnl_grid.add_theme_constant_override("h_separation", 8)
+	pnl_grid.add_theme_constant_override("v_separation", 8)
+	c2_vb.add_child(pnl_grid)
+
+	_single_out_qty_lbl = _make_stat_badge_card(pnl_grid, "預計日產量")
+	_single_rev_lbl = _make_stat_badge_card(pnl_grid, "預計日營收")
+	_single_cost_lbl = _make_stat_badge_card(pnl_grid, "預計日總成本")
+	_single_net_lbl = _make_stat_badge_card(pnl_grid, "預計日淨利")
+
+	_single_diag_card = PanelContainer.new()
+	_single_diag_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_INNER_TINT))
+	c2_vb.add_child(_single_diag_card)
+	_single_diag_lbl = Label.new()
+	_single_diag_lbl.name = "WorkshopSingleDiagLabel"
+	_single_diag_lbl.text = ""
+	_single_diag_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_single_diag_lbl.add_theme_font_size_override("font_size", 13)
+	_single_diag_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_numeric_font(_single_diag_lbl)
+	_single_diag_card.add_child(_single_diag_lbl)
+
+	# Card 3: 人力與產能檔位
+	var c3 := PanelContainer.new()
+	c3.name = "WorkshopSingleCapacityCard"
+	c3.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 12, CARD_BAMBOO_TINT))
+	_single_body.add_child(c3)
+	var c3_vb := VBoxContainer.new()
+	c3_vb.add_theme_constant_override("separation", 8)
+	c3.add_child(c3_vb)
+
+	var c3_hdr_hb := HBoxContainer.new()
+	c3_hdr_hb.add_theme_constant_override("separation", 12)
+	c3_vb.add_child(c3_hdr_hb)
+	var c3_hdr := Label.new()
+	c3_hdr.text = "人力與產能檔位"
+	c3_hdr.add_theme_font_override("font", _tb.bold_font())
+	c3_hdr.add_theme_font_size_override("font_size", 15)
+	c3_hdr.add_theme_color_override("font_color", INK_DARK)
+	c3_hdr_hb.add_child(c3_hdr)
+	_single_worker_lbl = Label.new()
+	_single_worker_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_single_worker_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_single_worker_lbl.text = "在職 0 / 30 人"
+	_single_worker_lbl.add_theme_font_size_override("font_size", 14)
+	_single_worker_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(_single_worker_lbl)
+	c3_hdr_hb.add_child(_single_worker_lbl)
+
+	_single_worker_bar = UIPhysicalBar.new()
+	_single_worker_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_single_worker_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, 0, "0%", "工坊在職匠人比例", 18, false, 52)
+	c3_vb.add_child(_single_worker_bar)
+
+	_single_cap_row = HBoxContainer.new()
+	_single_cap_row.add_theme_constant_override("separation", 8)
+	c3_vb.add_child(_single_cap_row)
+
+	for pct_v in DEFAULT_CAP_TIERS:
+		var pct: int = int(pct_v)
+		var sb := Button.new()
+		sb.name = "BtnSingleWsCap_%d" % pct
+		sb.text = "封存" if pct == 0 else ("%d%%" % pct)
+		sb.custom_minimum_size = Vector2(78.0, 34.0)
+		sb.add_theme_font_size_override("font_size", 14)
+		_tb.style_compact_secondary_button(sb, [10, 4])
+		_tb.apply_bold_numeric_font(sb)
+		UIMotion.attach_button_feedback(sb)
+		var cap_p: int = pct
+		sb.pressed.connect(func() -> void:
+			if not _single_cur_good_id.is_empty():
+				execute_set_capacity(_single_cur_good_id, cap_p)
+		)
+		_single_cap_row.add_child(sb)
+		_single_cap_buttons[pct] = sb
+
+	var cap_sp := Control.new()
+	cap_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_single_cap_row.add_child(cap_sp)
+
+	_single_moth_btn = Button.new()
+	_single_moth_btn.name = "BtnSingleWsMothball"
+	_single_moth_btn.text = "封存停工"
+	_single_moth_btn.custom_minimum_size = Vector2(106.0, 34.0)
+	_tb.style_compact_danger_button(_single_moth_btn, [12, 4])
+	UIMotion.attach_button_feedback(_single_moth_btn)
+	_single_moth_btn.pressed.connect(func() -> void:
+		if not _single_cur_good_id.is_empty():
+			execute_toggle_mothball(_single_cur_good_id, not _single_cur_moth)
+	)
+	_single_cap_row.add_child(_single_moth_btn)
+
+	_single_group_hint_lbl = Label.new()
+	_single_group_hint_lbl.text = ""
+	_single_group_hint_lbl.add_theme_font_size_override("font_size", 12)
+	_single_group_hint_lbl.add_theme_color_override("font_color", INK_SUB)
+	c3_vb.add_child(_single_group_hint_lbl)
+
+	# Card 4: 精簡原料配方與快捷動作列
+	var c4 := PanelContainer.new()
+	c4.name = "WorkshopSingleActionStrip"
+	c4.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 10, CARD_BAMBOO_TINT))
+	_single_body.add_child(c4)
+	var c4_hb := HBoxContainer.new()
+	c4_hb.add_theme_constant_override("separation", 12)
+	c4.add_child(c4_hb)
+
+	var c4_vb := VBoxContainer.new()
+	c4_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c4_vb.add_theme_constant_override("separation", 3)
+	c4_hb.add_child(c4_vb)
+
+	_single_mat_lbl = Label.new()
+	_single_mat_lbl.text = "每日原料：—"
+	_single_mat_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_single_mat_lbl.add_theme_font_size_override("font_size", 13)
+	_single_mat_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_numeric_font(_single_mat_lbl)
+	c4_vb.add_child(_single_mat_lbl)
+
+	_single_supply_lbl = Label.new()
+	_single_supply_lbl.text = ""
+	_single_supply_lbl.add_theme_font_size_override("font_size", 12)
+	_single_supply_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_single_supply_lbl)
+	c4_vb.add_child(_single_supply_lbl)
+
+	_single_btn_wh = Button.new()
+	_single_btn_wh.name = "BtnSingleWsOpenWh"
+	_single_btn_wh.text = "查看本港商棧"
+	_single_btn_wh.custom_minimum_size = Vector2(132.0, 34.0)
+	_single_btn_wh.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tb.style_compact_secondary_button(_single_btn_wh, [10, 4])
+	UIMotion.attach_button_feedback(_single_btn_wh)
+	_single_btn_wh.pressed.connect(func() -> void: open_warehouse_requested.emit(_city_id))
+	c4_hb.add_child(_single_btn_wh)
+
+	_single_btn_group = Button.new()
+	_single_btn_group.name = "BtnSingleWsGoGroup"
+	_single_btn_group.text = "同業群組與建廠"
+	_single_btn_group.custom_minimum_size = Vector2(146.0, 34.0)
+	_single_btn_group.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tb.style_compact_primary_button(_single_btn_group, [10, 4])
+	UIMotion.attach_button_feedback(_single_btn_group)
+	_single_btn_group.pressed.connect(func() -> void: switch_tab(TAB_GROUP))
+	c4_hb.add_child(_single_btn_group)
+
+
+func _build_tab_group() -> void:
+	_group_panel = VBoxContainer.new()
+	_group_panel.name = "WorkshopGroupTabPanel"
+	_group_panel.visible = false
+	_group_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_group_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_group_panel.add_theme_constant_override("separation", 6)
+	_root_vbox.add_child(_group_panel)
+
+	_populated_scroll = ScrollContainer.new()
+	_populated_scroll.name = "WorkshopPopulatedScroll"
+	_populated_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_populated_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_populated_scroll.clip_contents = true
+	_populated_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_group_panel.add_child(_populated_scroll)
+
+	_group_outer_vbox = VBoxContainer.new()
+	_group_outer_vbox.name = "WorkshopGroupOuterVBox"
+	_group_outer_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_group_outer_vbox.add_theme_constant_override("separation", 12)
+	_tb.wrap_scroll_content(_populated_scroll, _group_outer_vbox, 14)
+
+	# 1. 同業群組營運彙總
+	var grp_frame := UIPaperGridFrame.new()
+	grp_frame.name = "WorkshopGroupsSummaryFrame"
+	grp_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grp_frame.setup(_assets, _tb, [])
+	_group_outer_vbox.add_child(grp_frame)
+	var grp_vb: VBoxContainer = grp_frame.body_container()
+	grp_vb.add_theme_constant_override("separation", 8)
+
+	var r_hdr := Label.new()
+	r_hdr.text = "同業群組營運彙總（按配方分類）"
+	r_hdr.add_theme_font_override("font", _tb.bold_font())
+	r_hdr.add_theme_font_size_override("font_size", 14)
+	r_hdr.add_theme_color_override("font_color", INK_DARK)
+	grp_vb.add_child(r_hdr)
+
+	var r_div := UIInkDivider.new()
+	r_div.setup(_assets, 4, 1)
+	grp_vb.add_child(r_div)
+
+	_group_empty_lbl = Label.new()
+	_group_empty_lbl.text = "本號於本港尚無已落成工坊，可於下方立項建廠或併購現成工坊。"
+	_group_empty_lbl.visible = false
+	_group_empty_lbl.add_theme_font_size_override("font_size", 13)
+	_group_empty_lbl.add_theme_color_override("font_color", INK_SUB)
+	grp_vb.add_child(_group_empty_lbl)
+
+	_cards_vbox = VBoxContainer.new()
+	_cards_vbox.name = "WorkshopCardsVBox"
+	_cards_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cards_vbox.add_theme_constant_override("separation", 10)
+	grp_vb.add_child(_cards_vbox)
+
+	# 2. 立項建廠 ＋ 在建工地直投（雙欄並排）
+	var build_split := HBoxContainer.new()
+	build_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	build_split.add_theme_constant_override("separation", 12)
+	_group_outer_vbox.add_child(build_split)
+
 	var bld_frame := UIPaperGridFrame.new()
-	bld_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bld_frame.size_flags_stretch_ratio = 1.52
+	bld_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bld_frame.size_flags_stretch_ratio = 1.18
 	bld_frame.setup(_assets, _tb, [])
-	left_col.add_child(bld_frame)
+	build_split.add_child(bld_frame)
 	var bld_vb: VBoxContainer = bld_frame.body_container()
-	bld_vb.add_theme_constant_override("separation", 4)
+	bld_vb.add_theme_constant_override("separation", 6)
 
 	var bld_hdr := Label.new()
 	bld_hdr.text = "本港特產工坊立項"
@@ -294,27 +760,19 @@ func _build_ui() -> void:
 	bld_div.setup(_assets, 4, 1)
 	bld_vb.add_child(bld_div)
 
-	var bld_scroll := ScrollContainer.new()
-	bld_scroll.name = "WorkshopBuildableScroll"
-	bld_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bld_scroll.clip_contents = true
-	bld_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	bld_vb.add_child(bld_scroll)
-
 	_buildable_vbox = VBoxContainer.new()
 	_buildable_vbox.name = "WorkshopBuildableVBox"
 	_buildable_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_buildable_vbox.add_theme_constant_override("separation", 8)
-	_tb.wrap_scroll_content(bld_scroll, _buildable_vbox, 14)
+	bld_vb.add_child(_buildable_vbox)
 
-	# 左下：在建工坊工地朱絲框
 	var sites_frame := UIPaperGridFrame.new()
-	sites_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sites_frame.size_flags_stretch_ratio = 1.00
+	sites_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sites_frame.size_flags_stretch_ratio = 0.92
 	sites_frame.setup(_assets, _tb, [])
-	left_col.add_child(sites_frame)
+	build_split.add_child(sites_frame)
 	var s_vb: VBoxContainer = sites_frame.body_container()
-	s_vb.add_theme_constant_override("separation", 4)
+	s_vb.add_theme_constant_override("separation", 6)
 
 	var s_hdr := Label.new()
 	s_hdr.text = "本港在建工坊工地"
@@ -322,6 +780,10 @@ func _build_ui() -> void:
 	s_hdr.add_theme_font_size_override("font_size", 14)
 	s_hdr.add_theme_color_override("font_color", INK_DARK)
 	s_vb.add_child(s_hdr)
+
+	var s_div := UIInkDivider.new()
+	s_div.setup(_assets, 4, 1)
+	s_vb.add_child(s_div)
 
 	var fl_row := HBoxContainer.new()
 	fl_row.add_theme_constant_override("separation", 8)
@@ -349,92 +811,48 @@ func _build_ui() -> void:
 	_tb.apply_numeric_font(_fleet_hint_lbl)
 	s_vb.add_child(_fleet_hint_lbl)
 
-	var sites_scroll := ScrollContainer.new()
-	sites_scroll.name = "WorkshopSitesScroll"
-	sites_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sites_scroll.clip_contents = true
-	sites_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	s_vb.add_child(sites_scroll)
-
 	_sites_vbox = VBoxContainer.new()
 	_sites_vbox.name = "WorkshopSitesVBox"
 	_sites_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sites_vbox.add_theme_constant_override("separation", 6)
-	_tb.wrap_scroll_content(sites_scroll, _sites_vbox, 14)
+	s_vb.add_child(_sites_vbox)
 
-	# 右欄：自有工坊營運與六檔調產朱絲框
-	var right_frame := UIPaperGridFrame.new()
-	right_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_frame.size_flags_stretch_ratio = 1.10
-	right_frame.setup(_assets, _tb, [])
-	body_split.add_child(right_frame)
-	var right_vb: VBoxContainer = right_frame.body_container()
-	right_vb.add_theme_constant_override("separation", 8)
-
-	var r_hdr := Label.new()
-	r_hdr.text = "自有工坊營運與六檔產能調節"
-	r_hdr.add_theme_font_override("font", _tb.bold_font())
-	r_hdr.add_theme_font_size_override("font_size", 14)
-	r_hdr.add_theme_color_override("font_color", INK_DARK)
-	right_vb.add_child(r_hdr)
-
-	var r_div := UIInkDivider.new()
-	r_div.setup(_assets, 8, 1)
-	right_vb.add_child(r_div)
-
-	_empty_container = VBoxContainer.new()
-	_empty_container.name = "WorkshopEmptyStateContainer"
-	_empty_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_empty_container.add_theme_constant_override("separation", 12)
-	right_vb.add_child(_empty_container)
-
-	var plaque := PanelContainer.new()
-	plaque.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 14, CARD_BAMBOO_TINT))
-	_empty_container.add_child(plaque)
-	_empty_plaque_lbl = Label.new()
-	_empty_plaque_lbl.text = "本號於本港尚無已落成工坊，可於左側特產名錄立項建廠"
-	_empty_plaque_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_empty_plaque_lbl.custom_minimum_size = Vector2(360.0, 0.0)
-	_empty_plaque_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_empty_plaque_lbl.add_theme_font_size_override("font_size", 14)
-	_empty_plaque_lbl.add_theme_color_override("font_color", INK_SUB)
-	plaque.add_child(_empty_plaque_lbl)
-
-	var tier_hdr := Label.new()
-	tier_hdr.text = "三階工坊定額地租參考（封存停工亦照繳）"
-	tier_hdr.add_theme_font_override("font", _tb.bold_font())
-	tier_hdr.add_theme_font_size_override("font_size", 13)
-	tier_hdr.add_theme_color_override("font_color", INK_LOSS)
-	_empty_container.add_child(tier_hdr)
-
-	_empty_tier_ref_box = HBoxContainer.new()
-	_empty_tier_ref_box.add_theme_constant_override("separation", 10)
-	_empty_container.add_child(_empty_tier_ref_box)
-
-	_populated_scroll = ScrollContainer.new()
-	_populated_scroll.name = "WorkshopPopulatedScroll"
-	_populated_scroll.visible = false
-	_populated_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_populated_scroll.clip_contents = true
-	_populated_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right_vb.add_child(_populated_scroll)
-
-	_cards_vbox = VBoxContainer.new()
-	_cards_vbox.name = "WorkshopCardsVBox"
-	_cards_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_cards_vbox.add_theme_constant_override("separation", 10)
-	_tb.wrap_scroll_content(_populated_scroll, _cards_vbox, 14)
-
-	# 底部動態訊息列（初始留空，不印「就緒」）
-	_status_lbl = Label.new()
-	_status_lbl.name = "WorkshopStatusLabel"
-	_status_lbl.text = ""
-	_status_lbl.custom_minimum_size = Vector2(0.0, 20.0)
-	_status_lbl.add_theme_font_size_override("font_size", 13)
-	_status_lbl.add_theme_color_override("font_color", INK_SUB)
-	_tb.apply_numeric_font(_status_lbl)
-	_root_vbox.add_child(_status_lbl)
+	# 3. 港內可併購工坊（保持獨立 UIPaperGridFrame 節點於 Tab 1 內，相容既有併購煙霧測試）
+	_acq_panel = UIPaperGridFrame.new()
+	_acq_panel.name = "WorkshopAcquisitionPanel"
+	_acq_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_panel.setup(_assets, _tb, [])
+	_group_outer_vbox.add_child(_acq_panel)
+	var acq_body: VBoxContainer = _acq_panel.body_container()
+	acq_body.add_theme_constant_override("separation", 8)
+	var acq_hdr := Label.new()
+	acq_hdr.text = "港內可併購工坊清單（不良地價抄底與公產優先）"
+	acq_hdr.add_theme_font_override("font", _tb.bold_font())
+	acq_hdr.add_theme_font_size_override("font_size", 14)
+	acq_hdr.add_theme_color_override("font_color", INK_DARK)
+	acq_body.add_child(acq_hdr)
+	var acq_div := UIInkDivider.new()
+	acq_div.setup(_assets, 4, 1)
+	acq_body.add_child(acq_div)
+	_acq_empty_lbl = Label.new()
+	_acq_empty_lbl.name = "WorkshopAcqEmptyLabel"
+	_acq_empty_lbl.text = "目前本港無可顯示之非本號工坊（須先有駐船或商棧）"
+	_acq_empty_lbl.visible = false
+	_acq_empty_lbl.add_theme_font_size_override("font_size", 13)
+	_acq_empty_lbl.add_theme_color_override("font_color", INK_SUB)
+	acq_body.add_child(_acq_empty_lbl)
+	_acq_scroll = ScrollContainer.new()
+	_acq_scroll.name = "WorkshopAcqScroll"
+	_acq_scroll.custom_minimum_size = Vector2(0.0, 220.0)
+	_acq_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_scroll.clip_contents = true
+	_acq_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	acq_body.add_child(_acq_scroll)
+	_acq_vbox = VBoxContainer.new()
+	_acq_vbox.name = "WorkshopAcqVBox"
+	_acq_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_vbox.add_theme_constant_override("separation", 6)
+	_tb.wrap_scroll_content(_acq_scroll, _acq_vbox, 14)
 
 
 func _make_kpi_pill(parent: HBoxContainer, cap_txt: String, init_val: String, val_col: Color, stretch: float) -> Label:
@@ -463,33 +881,71 @@ func _make_kpi_pill(parent: HBoxContainer, cap_txt: String, init_val: String, va
 	return val
 
 
-func _make_row_style(row_idx: int, highlight: bool = false, pad_h: int = 10, pad_v: int = 7) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	if highlight:
-		sb.bg_color = Color(0.612, 0.478, 0.267, 0.14)
-		sb.border_color = Color(0.612, 0.478, 0.267, 0.60)
-		sb.border_width_top = 1
-		sb.border_width_bottom = 1
-	elif (row_idx % 2) == 1:
-		sb.bg_color = Color(0.55, 0.42, 0.24, 0.12)
-		sb.border_color = Color(0.71, 0.65, 0.54, 0.35)
-		sb.border_width_bottom = 1
-	else:
-		sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-		sb.border_color = Color(0.71, 0.65, 0.54, 0.35)
-		sb.border_width_bottom = 1
-	sb.content_margin_left = float(pad_h)
-	sb.content_margin_right = float(pad_h)
-	sb.content_margin_top = float(pad_v)
-	sb.content_margin_bottom = float(pad_v)
-	return sb
+func _make_big_stat_tile(parent: HBoxContainer, cap_txt: String, init_val: String) -> Label:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 7, CARD_INNER_TINT))
+	parent.add_child(card)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 3)
+	card.add_child(vb)
+	var cap := Label.new()
+	cap.text = cap_txt
+	cap.add_theme_font_size_override("font_size", 12)
+	cap.add_theme_color_override("font_color", INK_SUB)
+	vb.add_child(cap)
+	var val := Label.new()
+	val.text = init_val
+	val.add_theme_font_size_override("font_size", 15)
+	val.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(val)
+	vb.add_child(val)
+	return val
 
 
-func open_modal(city_id: String, workshops_override: Variant = null) -> void:
+func _make_stat_badge_card(grid: GridContainer, cap_txt: String) -> Label:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, CARD_INNER_TINT))
+	grid.add_child(card)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	card.add_child(vb)
+	var cap := Label.new()
+	cap.text = cap_txt
+	cap.add_theme_font_size_override("font_size", 12)
+	cap.add_theme_color_override("font_color", INK_SUB)
+	vb.add_child(cap)
+	var val := Label.new()
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val.add_theme_font_size_override("font_size", 15)
+	val.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(val)
+	vb.add_child(val)
+	return val
+
+
+func _ws_class_label_zh(cls_id: int, fallback: String = "貧民") -> String:
+	return String(WS_CLASS_LABELS_ZH.get(cls_id, fallback))
+
+
+func _make_row_style(row_idx: int, highlight: bool = false, pad_h: int = 10, pad_v: int = 7) -> StyleBox:
+	var tint: Color = CARD_DISTRESSED_TINT if highlight else (CARD_INNER_TINT if (row_idx % 2) == 1 else CARD_BAMBOO_TINT)
+	return _tb.make_recessed_card_stylebox(pad_h, pad_v, tint)
+
+
+func open_modal(city_id: String, workshops_override: Variant = null, focus_workshop_id: String = "", initial_tab: int = -1) -> void:
 	_city_id = city_id
 	_workshops_override = workshops_override
+	_selected_ws_id = focus_workshop_id
+	_selected_ws_idx = 0
+	if initial_tab >= 0:
+		_active_tab_idx = clampi(initial_tab, TAB_SINGLE, TAB_GROUP)
+	else:
+		_active_tab_idx = TAB_SINGLE
 	visible = true
 	refresh()
+	switch_tab(_active_tab_idx)
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 
 
@@ -507,6 +963,56 @@ func sync_selected_fleet(fleet_id: String) -> void:
 	_selected_fleet_id = fleet_id
 	if visible:
 		refresh()
+
+
+func select_workshop(idx: int) -> void:
+	var rows: Array = _last_data.get("workshops", []) as Array
+	if rows.is_empty():
+		return
+	_selected_ws_idx = clampi(idx, 0, rows.size() - 1)
+	_selected_ws_id = String((rows[_selected_ws_idx] as Dictionary).get("workshop_id", ""))
+	if visible:
+		_render_single_building_tab()
+
+
+func select_workshop_by_id(workshop_id: String) -> bool:
+	if workshop_id.is_empty():
+		return false
+	var rows: Array = _last_data.get("workshops", []) as Array
+	for i in range(rows.size()):
+		if String((rows[i] as Dictionary).get("workshop_id", "")) == workshop_id:
+			_selected_ws_idx = i
+			_selected_ws_id = workshop_id
+			if visible:
+				_render_single_building_tab()
+			return true
+	return false
+
+
+func get_selected_workshop_id() -> String:
+	return _selected_ws_id
+
+
+func active_tab() -> int:
+	return _active_tab_idx
+
+
+func _step_workshop(delta: int) -> void:
+	var rows: Array = _last_data.get("workshops", []) as Array
+	if rows.is_empty():
+		return
+	var next_i: int = (_selected_ws_idx + delta) % rows.size()
+	if next_i < 0:
+		next_i += rows.size()
+	select_workshop(next_i)
+
+
+func _on_single_ws_selected(idx: int) -> void:
+	if _opt_single_ws == null or idx < 0:
+		return
+	var wid: String = String(_opt_single_ws.get_item_metadata(idx))
+	if not select_workshop_by_id(wid):
+		select_workshop(idx)
 
 
 func _on_supply_fleet_selected(idx: int) -> void:
@@ -601,8 +1107,8 @@ func refresh() -> void:
 	var city_zh: String = String(d.get("name_zh", _city_id))
 	var cnt: int = int(d.get("owned_count", 0))
 	var bld_cnt: int = int(d.get("building_count", 0))
-	_title_lbl.text = "%s · 本號工坊實業" % city_zh
-	_count_lbl.text = "自有工坊 %d 間 · 在建 %d 處" % [cnt, bld_cnt]
+	_title_lbl.text = "%s　本號工坊實業" % city_zh
+	_count_lbl.text = "自有工坊（%d）　在建（%d）" % [cnt, bld_cnt]
 
 	var act_w: int = int(d.get("total_active_workers", 0))
 	var eff_w: int = int(d.get("total_effective_max_workers", 0))
@@ -610,24 +1116,339 @@ func refresh() -> void:
 	var hire_pct: int = int(round(float(hire_bp) / 100.0))
 	_hire_bar.set_value(hire_pct, "", "匠人聘僱達成率 %d%%" % hire_pct)
 	_hire_status_lbl.text = "%d / %d 人（%s）" % [act_w, eff_w, String(d.get("hire_summary_text", ""))]
-	_opex_margin_lbl.text = "支出 %s · 毛利 %s" % [String(d.get("total_daily_cost_text", "0.00 兩/日")), String(d.get("total_est_margin_text", "0.00 兩/日"))]
+	_opex_margin_lbl.text = "支出 %s　毛利 %s" % [String(d.get("total_daily_cost_text", "0.00 兩/日")), String(d.get("total_est_margin_text", "0.00 兩/日"))]
 
 	var has_wh: bool = bool(d.get("has_warehouse", false))
 	_no_wh_banner.visible = not has_wh
 
+	# Tab 0 與 Tab 1 皆維持原地刷新以確保 M7-3 跨 Tick 按鈕物件池不銷毀且立即可用
+	_render_single_building_tab()
 	_render_buildable_workshops()
 	_render_construction_sites()
+	if cnt == 0:
+		_group_empty_lbl.visible = true
+		_clear_children(_cards_vbox)
+		_capacity_buttons.clear()
+		_mothball_buttons.clear()
+		_group_keys.clear()
+		_group_cards.clear()
+	else:
+		_group_empty_lbl.visible = false
+		_render_populated_state()
+	_render_acquisition_tab()
 
+
+func _find_workshop_state(workshop_id: String) -> SingleCitySimulation.WorkshopState:
+	if _workshops_override is Array:
+		for ov_v in (_workshops_override as Array):
+			if ov_v is SingleCitySimulation.WorkshopState:
+				var ws_ov: SingleCitySimulation.WorkshopState = ov_v
+				if ws_ov.workshop_id == workshop_id:
+					return ws_ov
+	if _session == null or _session.world() == null or _city_id.is_empty():
+		return null
+	var sim: SingleCitySimulation = _session.world().get_city(_city_id)
+	if sim == null:
+		return null
+	for ws_v in sim.workshops():
+		var ws: SingleCitySimulation.WorkshopState = ws_v
+		if ws.workshop_id == workshop_id:
+			return ws
+	return null
+
+
+func _find_group_for_good(good_id: String) -> Dictionary:
+	for g_v in (_last_data.get("workshop_groups", []) as Array):
+		var g: Dictionary = g_v
+		if String(g.get("output_good_id", "")) == good_id:
+			return g
+	return {}
+
+
+func _compute_single_diagnostics(ws_row: Dictionary) -> Dictionary:
+	var dec: int = GameSession.HUD_SILVER_DECIMALS
+	var wid: String = String(ws_row.get("workshop_id", ""))
+	var gid: String = String(ws_row.get("output_good_id", ""))
+	var ws_obj: SingleCitySimulation.WorkshopState = _find_workshop_state(wid)
+	var grp: Dictionary = _find_group_for_good(gid)
+
+	var mat_raw: int = int(ws_row.get("mat_cost_raw", 0))
+	var wage_raw: int = int(ws_row.get("wage_raw", 0))
+	var lr_raw: int = int(ws_row.get("land_rent_raw", 0))
+	var tot_raw: int = int(ws_row.get("total_cost_raw", mat_raw + wage_raw + lr_raw))
+	var margin_raw: int = int(ws_row.get("est_margin_raw", 0))
+	var rev_raw: int = tot_raw + margin_raw
+	var act_w: int = int(ws_row.get("active_workers", 0))
+	var eff_w: int = int(ws_row.get("effective_max_workers", 30))
+	var max_w: int = ws_obj.max_workers if ws_obj != null else maxi(eff_w, 30)
+	var is_moth: bool = (ws_obj.is_mothballed if ws_obj != null else false) or (String(ws_row.get("status_kind", "")) == "mothballed")
+	var missing_w: int = int(ws_row.get("missing_workers", maxi(0, eff_w - act_w)))
+
+	var m_scale: int = maxi(1, _session.money_scale())
+	var q_scale: int = maxi(1, _session.qty_scale())
+	var sim: SingleCitySimulation = _session.world().get_city(_city_id) if (_session != null and _session.world() != null) else null
+	var mkt: Market = sim.market() if sim != null else null
+	var wh: Warehouse = _session.world().get_player_warehouse(_city_id, _session.player_id()) if (_session != null and _session.world() != null) else null
+
+	var spot_bf: Array = BigFrac.from_int_frac(mkt.current_price(gid)) if mkt != null else BigFrac.zero()
+	var spot_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(spot_bf, BigFrac.from_int(m_scale)))
+	var has_spot: bool = mkt != null
+
+	var out_qty_bf: Array = BigFrac.zero()
+	if ws_obj != null and not is_moth and act_w > 0 and max_w > 0:
+		out_qty_bf = BigFrac.mul(
+			BigFrac.make_ints(ws_obj.full_output_qty_raw, q_scale),
+			BigFrac.make_ints(act_w, max_w)
+		)
+
+	var mat_bf: Array = BigFrac.make_ints(mat_raw, m_scale)
+	var wage_bf: Array = BigFrac.make_ints(wage_raw, m_scale)
+	var lr_bf: Array = BigFrac.make_ints(lr_raw, m_scale)
+	var tot_bf: Array = BigFrac.make_ints(tot_raw, m_scale)
+
+	var unit_mat_txt: String = "0.00"
+	var unit_wage_txt: String = "0.00"
+	var unit_lr_txt: String = "0.00"
+	var unit_tot_txt: String = "0.00"
+	var unit_spread_raw: int = 0
+	var unit_spread_bf: Array = BigFrac.zero()
+	var has_unit_cost: bool = false
+
+	if not BigFrac.is_zero(out_qty_bf):
+		has_unit_cost = true
+		var u_mat_bf: Array = BigFrac.div(mat_bf, out_qty_bf)
+		var u_wage_bf: Array = BigFrac.div(wage_bf, out_qty_bf)
+		var u_lr_bf: Array = BigFrac.div(lr_bf, out_qty_bf)
+		var u_tot_bf: Array = BigFrac.div(tot_bf, out_qty_bf)
+		unit_mat_txt = _session.format_frac_decimal(u_mat_bf, dec)
+		unit_wage_txt = _session.format_frac_decimal(u_wage_bf, dec)
+		unit_lr_txt = _session.format_frac_decimal(u_lr_bf, dec)
+		unit_tot_txt = _session.format_frac_decimal(u_tot_bf, dec)
+		if has_spot:
+			unit_spread_bf = BigFrac.sub(spot_bf, u_tot_bf)
+			unit_spread_raw = BigFrac.round_half_to_even_int(BigFrac.mul(unit_spread_bf, BigFrac.from_int(m_scale)))
+
+	# 檢查原料缺貨名稱
+	var missing_mat_name: String = ""
+	if ws_obj != null and wh != null and not is_moth:
+		for rv in ws_obj.full_input_demands:
+			var r_arr: Array = rv
+			var in_gid: String = String(r_arr[0])
+			if wh.quantity_of(in_gid) <= 0:
+				missing_mat_name = _session.good_name_zh(in_gid)
+				break
+
+	var is_short_grp: bool = bool(grp.get("is_material_shortage", false))
+	var diag_msg: String = ""
+	var diag_tone: String = "ok"
+	if is_moth:
+		diag_msg = "目前處於封存停工狀態，定額地租每日照繳 %s 兩；復工前可留意本地市價與原料儲備。" % _session.format_money_raw(lr_raw, dec)
+		diag_tone = "neutral"
+	elif act_w <= 0:
+		diag_msg = "目前尚無匠人到職，暫無產出；請留意本城%s閒置勞力或興建民居吸引人口。" % _ws_class_label_zh(int(ws_row.get("worker_class", 0)), String(ws_row.get("worker_class_name_zh", "貧民")))
+		diag_tone = "warn"
+	elif not missing_mat_name.is_empty():
+		diag_msg = "商棧缺%s原料待補，請採辦入棧或由外埠船隊轉運，以免工坊停擺。" % missing_mat_name
+		diag_tone = "loss"
+	elif is_short_grp:
+		diag_msg = "本棧原料存量偏低（%s），建議及早補料以免中斷產出。" % String(grp.get("supply_days_text", "原料偏緊"))
+		diag_tone = "loss"
+	elif has_unit_cost and has_spot and unit_spread_raw < 0:
+		var loss_per_unit: String = _session.format_money_raw(abs(unit_spread_raw), dec)
+		diag_msg = "本地市價低於完全成本（每件虧 %s 兩），建議由商棧轉運外埠高價港，或下調產能檔位減虧。" % loss_per_unit
+		diag_tone = "loss"
+	elif missing_w > 0:
+		diag_msg = "目前缺員 %d 名（在職 %d / %d 人），補齊人力後可提升產量並攤薄定額地租。" % [missing_w, act_w, eff_w]
+		diag_tone = "warn"
+	else:
+		diag_msg = "本地現價高於完全成本，產銷毛利為正，可維持現行檔位穩定經營。"
+		diag_tone = "ok"
+
+	var cap_pct: int = int(grp.get("capacity_pct", 0 if is_moth else 100))
+	var grp_cnt: int = int(grp.get("workshop_count", 1))
+	var out_qty_int_disp: String = String(ws_row.get("out_qty_text", "0 件/日"))
+	if not is_moth and not BigFrac.is_zero(out_qty_bf):
+		out_qty_int_disp = "+%s 件/日" % _session.format_frac_decimal(out_qty_bf, 1)
+
+	return {
+		"has_unit_cost": has_unit_cost,
+		"is_mothballed": is_moth,
+		"unit_mat_txt": unit_mat_txt,
+		"unit_wage_txt": unit_wage_txt,
+		"unit_lr_txt": unit_lr_txt,
+		"unit_tot_txt": unit_tot_txt,
+		"has_spot": has_spot,
+		"spot_raw": spot_raw,
+		"spot_txt": "%s 兩/件" % _session.format_frac_decimal(spot_bf, dec) if has_spot else "暫無市價",
+		"unit_spread_raw": unit_spread_raw,
+		"unit_spread_txt": ("%s 兩/件" % _session.format_signed_money_raw(unit_spread_raw, dec)) if (has_unit_cost and has_spot) else "—",
+		"rev_raw": rev_raw,
+		"tot_raw": tot_raw,
+		"margin_raw": margin_raw,
+		"mat_raw": mat_raw,
+		"wage_raw": wage_raw,
+		"lr_raw": lr_raw,
+		"act_w": act_w,
+		"eff_w": eff_w,
+		"max_w": max_w,
+		"missing_w": missing_w,
+		"out_qty_disp": out_qty_int_disp,
+		"diag_msg": diag_msg,
+		"diag_tone": diag_tone,
+		"cap_pct": cap_pct,
+		"grp_cnt": grp_cnt,
+		"supply_days_text": String(grp.get("supply_days_text", "無須備料")),
+		"is_short_grp": is_short_grp,
+	}
+
+
+func _render_single_building_tab() -> void:
+	var d: Dictionary = _last_data
+	var rows: Array = d.get("workshops", []) as Array
+	var cnt: int = rows.size()
 	if cnt == 0:
 		_empty_container.visible = true
-		_populated_scroll.visible = false
+		_single_scroll.visible = false
 		_render_empty_state()
+		return
+
+	_empty_container.visible = false
+	_single_scroll.visible = true
+
+	# 解析目前選定棟別索引
+	var matched_idx: int = -1
+	if not _selected_ws_id.is_empty():
+		for i in range(cnt):
+			if String((rows[i] as Dictionary).get("workshop_id", "")) == _selected_ws_id:
+				matched_idx = i
+				break
+	if matched_idx >= 0:
+		_selected_ws_idx = matched_idx
 	else:
-		_empty_container.visible = false
-		_populated_scroll.visible = true
-		_render_populated_state()
-	if _active_tab_idx == 1:
-		_render_acquisition_tab()
+		_selected_ws_idx = clampi(_selected_ws_idx, 0, cnt - 1)
+		_selected_ws_id = String((rows[_selected_ws_idx] as Dictionary).get("workshop_id", ""))
+
+	# 更新切換下拉選單（M7-3 安全同步，禁止展開時 .clear()）
+	var entries: Array = []
+	for i in range(cnt):
+		var wr: Dictionary = rows[i]
+		var wid_i: String = String(wr.get("workshop_id", ""))
+		entries.append({
+			"meta": wid_i,
+			"label": "第 %d 棟　%s工坊（%s）" % [i + 1, String(wr.get("output_good_name_zh", "")), String(wr.get("tier_label", "初階"))],
+			"disabled": false,
+		})
+	ThemeBuilder.sync_option_button_items(_opt_single_ws, entries, _selected_ws_id, "無工坊")
+	_btn_ws_prev.disabled = (cnt <= 1)
+	_btn_ws_next.disabled = (cnt <= 1)
+	UIMotion.sync_button_state(_btn_ws_prev)
+	UIMotion.sync_button_state(_btn_ws_next)
+	_single_index_lbl.text = "%d / %d" % [_selected_ws_idx + 1, cnt]
+
+	var ws: Dictionary = rows[_selected_ws_idx]
+	var gid: String = String(ws.get("output_good_id", ""))
+	var diag: Dictionary = _compute_single_diagnostics(ws)
+	var dec: int = GameSession.HUD_SILVER_DECIMALS
+	var is_moth: bool = bool(diag["is_mothballed"])
+	var wcls_zh: String = _ws_class_label_zh(int(ws.get("worker_class", 0)), String(ws.get("worker_class_name_zh", "貧民")))
+
+	_single_cur_good_id = gid
+	_single_cur_moth = is_moth
+
+	_single_ico.texture = _assets.get_good_texture(gid)
+	_single_title_lbl.text = "%s工坊（%s）" % [String(ws.get("output_good_name_zh", gid)), String(ws.get("tier_label", "初階"))]
+	_single_sub_lbl.text = "所需匠人：%s　狀態：%s" % [wcls_zh, String(ws.get("status_text", "運轉中"))]
+	var seal_txt: String = "封存" if is_moth else ("待料" if bool(diag["is_short_grp"]) else ("滿產" if int(diag["cap_pct"]) >= 100 and int(diag["missing_w"]) == 0 else "開工"))
+	_single_seal.set_seal_text(seal_txt)
+
+	# Card 1: 單位成本與售價對照
+	if bool(diag["has_unit_cost"]):
+		_single_unit_formula_lbl.text = "原料 %s + 工資 %s + 地租 %s ＝ %s 兩/件" % [
+			String(diag["unit_mat_txt"]),
+			String(diag["unit_wage_txt"]),
+			String(diag["unit_lr_txt"]),
+			String(diag["unit_tot_txt"]),
+		]
+		_single_unit_full_lbl.text = "%s 兩/件" % String(diag["unit_tot_txt"])
+		_single_unit_note_lbl.text = "保本售價即為單件完全成本（已含原料、工資與固定地租攤提）。"
+	else:
+		_single_unit_formula_lbl.text = "停產無產出（定額地租每日照繳 %s 兩）" % _session.format_money_raw(int(diag["lr_raw"]), dec)
+		_single_unit_full_lbl.text = String(ws.get("unit_cost_text", "停產無產出"))
+		_single_unit_note_lbl.text = "復工並有匠人到職後，將自動顯示單件原料、工資與地租攤提明細。"
+
+	_single_spot_price_lbl.text = String(diag["spot_txt"])
+	var sp_raw: int = int(diag["unit_spread_raw"])
+	_single_unit_spread_lbl.text = String(diag["unit_spread_txt"])
+	_single_unit_spread_lbl.add_theme_color_override(
+		"font_color",
+		INK_PROFIT if (bool(diag["has_unit_cost"]) and sp_raw > 0) else (INK_LOSS if (bool(diag["has_unit_cost"]) and sp_raw < 0) else INK_DARK)
+	)
+
+	# Card 2: 每日預計損益
+	var out_col: Color = INK_SUB if is_moth else INK_PROFIT
+	_single_out_qty_lbl.text = String(diag["out_qty_disp"])
+	_single_out_qty_lbl.add_theme_color_override("font_color", out_col)
+	_single_rev_lbl.text = "%s 兩" % _session.format_money_raw(int(diag["rev_raw"]), dec)
+	_single_rev_lbl.add_theme_color_override("font_color", INK_DARK)
+	_single_cost_lbl.text = "%s 兩" % _session.format_money_raw(int(diag["tot_raw"]), dec)
+	_single_cost_lbl.tooltip_text = "原料 %s 兩　工資 %s 兩　地租 %s 兩" % [
+		_session.format_money_raw(int(diag["mat_raw"]), dec),
+		_session.format_money_raw(int(diag["wage_raw"]), dec),
+		_session.format_money_raw(int(diag["lr_raw"]), dec),
+	]
+	var net_raw: int = int(diag["margin_raw"])
+	_single_net_lbl.text = "%s 兩/日" % _session.format_signed_money_raw(net_raw, dec)
+	_single_net_lbl.add_theme_color_override("font_color", INK_PROFIT if net_raw > 0 else (INK_LOSS if net_raw < 0 else INK_DARK))
+
+	_single_diag_lbl.text = String(diag["diag_msg"])
+	var dtone: String = String(diag["diag_tone"])
+	_single_diag_lbl.add_theme_color_override("font_color", INK_LOSS if dtone == "loss" else (INK_PROFIT if dtone == "ok" else (INK_BRONZE if dtone == "warn" else INK_SUB)))
+	var dtint: Color = CARD_DISTRESSED_TINT if dtone == "loss" else (CARD_OK_TINT if dtone == "ok" else CARD_INNER_TINT)
+	_single_diag_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, dtint))
+
+	# Card 3: 人力與產能檔位
+	var act_w: int = int(diag["act_w"])
+	var max_w: int = maxi(1, int(diag["max_w"]))
+	var eff_w: int = int(diag["eff_w"])
+	_single_worker_lbl.text = "在職 %d / %d 人（%s　目標 %d 人）" % [act_w, max_w, wcls_zh, eff_w]
+	var w_pct: int = clampi(int(round(float(act_w) * 100.0 / float(max_w))), 0, 100)
+	_single_worker_bar.set_value(w_pct, "%d%%" % w_pct, "在職 %d / %d 名%s匠人" % [act_w, max_w, wcls_zh])
+
+	var cap_pct: int = int(diag["cap_pct"])
+	if _single_cap_last_pct != cap_pct:
+		_single_cap_last_pct = cap_pct
+		for pct_k in _single_cap_buttons:
+			var cb: Button = _single_cap_buttons[pct_k]
+			if int(pct_k) == cap_pct:
+				_tb.style_compact_active_subtab(cb, [10, 4])
+			else:
+				_tb.style_compact_secondary_button(cb, [10, 4])
+
+	if _single_moth_last != is_moth:
+		_single_moth_last = is_moth
+		_single_moth_btn.text = "復工" if is_moth else "封存停工"
+		if is_moth:
+			_tb.style_compact_primary_button(_single_moth_btn, [12, 4])
+		else:
+			_tb.style_compact_danger_button(_single_moth_btn, [12, 4])
+	var is_ov: bool = bool(d.get("is_override_mode", false))
+	for cb_v in _single_cap_buttons.values():
+		(cb_v as Button).disabled = is_ov
+		UIMotion.sync_button_state(cb_v as Button)
+	_single_moth_btn.disabled = is_ov
+	UIMotion.sync_button_state(_single_moth_btn)
+
+	var grp_cnt: int = int(diag["grp_cnt"])
+	_single_group_hint_lbl.text = (
+		"本城共有 %s工坊（%d），調整產能檔位將同步套用至同業群組。" % [String(ws.get("output_good_name_zh", "")), grp_cnt]
+		if grp_cnt > 1 else
+		"本城目前僅有此座%s工坊，調整檔位立即生效。" % String(ws.get("output_good_name_zh", ""))
+	)
+
+	# Card 4: 原料與快捷列
+	_single_mat_lbl.text = "每日原料：%s" % String(ws.get("input_summary", "無（基礎採集）"))
+	_single_supply_lbl.text = "商棧原料儲備：%s" % String(diag["supply_days_text"])
+	_single_supply_lbl.add_theme_color_override("font_color", INK_LOSS if bool(diag["is_short_grp"]) else INK_SUB)
 
 
 func _render_buildable_workshops() -> void:
@@ -660,7 +1481,7 @@ func _render_buildable_workshops() -> void:
 
 			var card := PanelContainer.new()
 			card.name = "BuildableWorkshopCard_%s" % gid
-			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 4, CARD_BAMBOO_TINT))
+			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, CARD_BAMBOO_TINT))
 			_buildable_vbox.add_child(card)
 
 			var card_vb := VBoxContainer.new()
@@ -673,7 +1494,7 @@ func _render_buildable_workshops() -> void:
 			card_vb.add_child(hb)
 
 			var islot := PanelContainer.new()
-			islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3, CARD_BAMBOO_TINT))
+			islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3, CARD_INNER_TINT))
 			islot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			hb.add_child(islot)
 			var ico := TextureRect.new()
@@ -712,8 +1533,8 @@ func _render_buildable_workshops() -> void:
 			var btn := Button.new()
 			btn.name = "BtnBuildWorkshop_%s" % gid
 			btn.text = "立項建廠"
-			btn.custom_minimum_size = Vector2(80.0, 34.0)
-			btn.add_theme_font_size_override("font_size", 14)
+			btn.custom_minimum_size = Vector2(82.0, 34.0)
+			btn.add_theme_font_size_override("font_size", 13)
 			_tb.style_compact_primary_button(btn, [8, 4])
 			UIMotion.attach_button_feedback(btn)
 			var cap_gid: String = gid
@@ -725,13 +1546,12 @@ func _render_buildable_workshops() -> void:
 			btn_grid_w.text = "選址"
 			btn_grid_w.tooltip_text = "返回城內景並手持此特產工坊親自選址"
 			btn_grid_w.custom_minimum_size = Vector2(56.0, 34.0)
-			btn_grid_w.add_theme_font_size_override("font_size", 14)
+			btn_grid_w.add_theme_font_size_override("font_size", 13)
 			_tb.style_secondary_button(btn_grid_w, [8, 4], "full")
 			UIMotion.attach_button_feedback(btn_grid_w)
 			btn_grid_w.pressed.connect(func() -> void: city_build_requested.emit(_city_id, "workshop", cap_gid))
 			w_btn_hb.add_child(btn_grid_w)
 
-			# 雙欄並排毛利試算微卡（本地現價 vs 跨港最優銷地／自供原料）
 			var prof_row := HBoxContainer.new()
 			prof_row.name = "WorkshopProfitPreviewRow_%s" % gid
 			prof_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -740,7 +1560,7 @@ func _render_buildable_workshops() -> void:
 
 			var lp_card := PanelContainer.new()
 			lp_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			lp_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 4, Color(0.93, 0.89, 0.81, 1.0)))
+			lp_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 4, CARD_INNER_TINT))
 			prof_row.add_child(lp_card)
 			var lp_vb := VBoxContainer.new()
 			lp_vb.add_theme_constant_override("separation", 1)
@@ -760,7 +1580,7 @@ func _render_buildable_workshops() -> void:
 
 			var cp_card := PanelContainer.new()
 			cp_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			cp_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 4, Color(0.93, 0.89, 0.81, 1.0)))
+			cp_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 4, CARD_INNER_TINT))
 			prof_row.add_child(cp_card)
 			var cp_vb := VBoxContainer.new()
 			cp_vb.add_theme_constant_override("separation", 1)
@@ -810,22 +1630,22 @@ func _render_buildable_workshops() -> void:
 		if not can_b and first_block_reason.is_empty():
 			first_block_reason = reason_s
 		var rec: Dictionary = _buildable_cards[gid2]
-		(rec["r1"] as Label).text = "%s工坊（%s · %s%d人）日產 %s · 規費 %s" % [
+		var wcls_zh: String = _ws_class_label_zh(int(o2.get("worker_class", 0)), String(o2.get("worker_class_name_zh", "貧民")))
+		(rec["r1"] as Label).text = "%s工坊（%s　%s（%d））日產 %s　規費 %s" % [
 			String(o2["output_good_name_zh"]),
 			String(o2["tier_label"]),
-			String(o2["worker_class_name_zh"]),
+			wcls_zh,
 			int(o2["max_workers"]),
 			String(o2["full_output_text"]),
 			String(o2["cash_cost_text"]),
 		]
-		(rec["r2"] as Label).text = "原料 %s · 建材 %s · 工期 %d天 · 地租 %s" % [
+		(rec["r2"] as Label).text = "原料 %s　建材 %s　工期 %d 天　地租 %s" % [
 			String(o2["inputs_summary_text"]),
 			String(o2["materials_summary_text"]),
 			int(o2["build_days"]),
 			String(o2["daily_land_rent_text"]),
 		]
 
-		# 本地利潤試算與閒置勞工判定
 		var prof_d: Dictionary = {}
 		if _session != null and _session.has_method("estimate_workshop_build_profitability"):
 			var pd_v: Variant = _session.call("estimate_workshop_build_profitability", _city_id, gid2)
@@ -853,7 +1673,6 @@ func _render_buildable_workshops() -> void:
 			lp_lbl.text = "暫無估價"
 			lp_lbl.add_theme_color_override("font_color", INK_SUB)
 
-		# 跨港最優銷地／自供原料參考日毛利（支援可選 GameSession 方法與現有列欄位回退）
 		var cross_d: Dictionary = {}
 		if _session != null and _session.has_method("get_workshop_cross_port_preview"):
 			var cd_v: Variant = _session.call("get_workshop_cross_port_preview", _city_id, gid2)
@@ -879,7 +1698,6 @@ func _render_buildable_workshops() -> void:
 			cp_lbl.text = cp_fb if not cp_fb.is_empty() else "待探明外港市價"
 			cp_lbl.add_theme_color_override("font_color", INK_SUB)
 
-		# 閒置勞工不足引導提示
 		var labor_short: bool = bool(o2.get("labor_shortage", false))
 		if not labor_short and o2.has("has_enough_workers"):
 			labor_short = not bool(o2.get("has_enough_workers", true))
@@ -968,11 +1786,11 @@ func _render_construction_sites() -> void:
 
 			var card := PanelContainer.new()
 			card.name = "WorkshopSiteCard_%s" % sid
-			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 5, CARD_BAMBOO_TINT))
+			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, CARD_BAMBOO_TINT))
 			_sites_vbox.add_child(card)
 
 			var cvb := VBoxContainer.new()
-			cvb.add_theme_constant_override("separation", 3)
+			cvb.add_theme_constant_override("separation", 4)
 			card.add_child(cvb)
 
 			var top_hb := HBoxContainer.new()
@@ -1005,7 +1823,7 @@ func _render_construction_sites() -> void:
 				cvb.add_child(m_hb)
 
 				var mslot := PanelContainer.new()
-				mslot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3, CARD_BAMBOO_TINT))
+				mslot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3, CARD_INNER_TINT))
 				m_hb.add_child(mslot)
 				var mico := TextureRect.new()
 				mico.texture = _assets.get_good_texture(String(mr_init.get("good_id", "")))
@@ -1093,7 +1911,7 @@ func _render_construction_sites() -> void:
 		if bool(sc["last_gathering"]) != is_gathering2:
 			(sc["seal"] as UISealBadge).set_seal_text("待料" if is_gathering2 else "開工")
 			sc["last_gathering"] = is_gathering2
-		(sc["ttl"] as Label).text = "%s · %s" % [String(s2["title_zh"]), String(s2["subtitle_zh"])]
+		(sc["ttl"] as Label).text = "%s　%s" % [String(s2["title_zh"]), String(s2["subtitle_zh"])]
 		var st_lbl2: Label = sc["st_lbl"]
 		st_lbl2.text = String(s2["status_label"])
 		st_lbl2.add_theme_color_override("font_color", INK_LOSS if is_gathering2 else INK_PROFIT)
@@ -1106,7 +1924,7 @@ func _render_construction_sites() -> void:
 			(mrow["mn"] as Label).text = String(mr2["name_zh"])
 			var mp_l: Label = mrow["mp"]
 			mp_l.text = String(mr2["progress_text"])
-			mp_l.add_theme_color_override("font_color", INK_LOSS if int(mr2.get("remaining_units", 0)) > 0 else INK_PROFIT)
+			mp_l.add_theme_color_override("font_color", INK_LOSS if int(mr2.get("shortfall_raw", 0)) > 0 else INK_PROFIT)
 			(mrow["mwh"] as Label).text = "棧 %s" % String(mr2["warehouse_stock_text"])
 			(mrow["mbo"] as Label).text = String(mr2["buy_order_status_text"])
 		var act_hb2: HBoxContainer = sc["act_hb"]
@@ -1130,7 +1948,7 @@ func _render_construction_sites() -> void:
 
 func _render_empty_state() -> void:
 	var d: Dictionary = _last_data
-	_empty_plaque_lbl.text = "本號於%s尚無已落成生產工坊，可於左側特產名錄立項建廠" % String(d.get("name_zh", _city_id))
+	_empty_plaque_lbl.text = "本號於%s尚無已落成生產工坊，可前往「同業群組」立項建廠或併購現有工坊" % String(d.get("name_zh", _city_id))
 
 	var tier_rents: Array = d.get("tier_land_rents", []) as Array
 	if _empty_tier_rows.size() != tier_rents.size():
@@ -1139,20 +1957,20 @@ func _render_empty_state() -> void:
 		for _ti in range(tier_rents.size()):
 			var tcard := PanelContainer.new()
 			tcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			tcard.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
+			tcard.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 12, CARD_BAMBOO_TINT))
 			_empty_tier_ref_box.add_child(tcard)
 			var tvb := VBoxContainer.new()
-			tvb.add_theme_constant_override("separation", 4)
+			tvb.add_theme_constant_override("separation", 5)
 			tcard.add_child(tvb)
 			var t1 := Label.new()
 			t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			t1.add_theme_font_override("font", _tb.bold_font())
-			t1.add_theme_font_size_override("font_size", 14)
+			t1.add_theme_font_size_override("font_size", 15)
 			t1.add_theme_color_override("font_color", INK_DARK)
 			tvb.add_child(t1)
 			var t2 := Label.new()
 			t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			t2.add_theme_font_size_override("font_size", 13)
+			t2.add_theme_font_size_override("font_size", 14)
 			t2.add_theme_color_override("font_color", INK_BRONZE)
 			_tb.apply_bold_numeric_font(t2)
 			tvb.add_child(t2)
@@ -1172,28 +1990,6 @@ func _render_empty_state() -> void:
 		(r_row["t3"] as Label).text = "滿編 %d 名匠人" % int(d.get("standard_max_workers", 30))
 
 
-func _make_stat_badge_card(grid: GridContainer, cap_txt: String) -> Label:
-	var card := PanelContainer.new()
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5, CARD_BAMBOO_TINT))
-	grid.add_child(card)
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 2)
-	card.add_child(vb)
-	var cap := Label.new()
-	cap.text = cap_txt
-	cap.add_theme_font_size_override("font_size", 12)
-	cap.add_theme_color_override("font_color", INK_SUB)
-	vb.add_child(cap)
-	var val := Label.new()
-	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	val.add_theme_font_size_override("font_size", 14)
-	val.add_theme_color_override("font_color", INK_DARK)
-	_tb.apply_bold_numeric_font(val)
-	vb.add_child(val)
-	return val
-
-
 func _render_populated_state() -> void:
 	if bool(_last_data.get("is_override_mode", false)):
 		_clear_children(_cards_vbox)
@@ -1206,7 +2002,7 @@ func _render_populated_state() -> void:
 		return
 
 	var groups: Array = _last_data.get("workshop_groups", []) as Array
-	var cap_tiers: Array = _last_data.get("capacity_tiers_pct", [100, 80, 60, 40, 20, 0]) as Array
+	var cap_tiers: Array = _last_data.get("capacity_tiers_pct", DEFAULT_CAP_TIERS) as Array
 	var new_g_keys: Array = []
 	for g_v in groups:
 		new_g_keys.append(String((g_v as Dictionary)["output_good_id"]))
@@ -1238,7 +2034,7 @@ func _render_populated_state() -> void:
 			vb.add_child(top_hb)
 
 			var islot := PanelContainer.new()
-			islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(4, 4, CARD_BAMBOO_TINT))
+			islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(4, 4, CARD_INNER_TINT))
 			top_hb.add_child(islot)
 			var ico := TextureRect.new()
 			ico.texture = _assets.get_good_texture(gid)
@@ -1277,16 +2073,15 @@ func _render_populated_state() -> void:
 			_tb.apply_bold_numeric_font(st_l)
 			top_hb.add_child(st_l)
 
-			# 2×2 紋理統計微卡（避免單行擠壓與 KV>3）
 			var ops_grid := GridContainer.new()
-			ops_grid.columns = 2
+			ops_grid.columns = 4
 			ops_grid.add_theme_constant_override("h_separation", 8)
 			ops_grid.add_theme_constant_override("v_separation", 6)
 			vb.add_child(ops_grid)
 
 			var stat_workers_val: Label = _make_stat_badge_card(ops_grid, "在職 / 有效 / 滿編")
-			var stat_output_val: Label = _make_stat_badge_card(ops_grid, "預估日產量")
-			var stat_supply_val: Label = _make_stat_badge_card(ops_grid, "本棧原料可撐天數")
+			var stat_output_val: Label = _make_stat_badge_card(ops_grid, "合計預估日產")
+			var stat_supply_val: Label = _make_stat_badge_card(ops_grid, "原料可撐天數")
 			var stat_rent_val: Label = _make_stat_badge_card(ops_grid, "定額地租（停工照繳）")
 
 			var cap_bar := UIPhysicalBar.new()
@@ -1302,7 +2097,7 @@ func _render_populated_state() -> void:
 			vb.add_child(mat_lbl)
 
 			var acct_stmt := UIIncomeStatement.new()
-			acct_stmt.setup(_assets, _tb, false, "產出估值（收入）", "減：原料成本", "＝ 營業毛利", "減：工坊費用", "＝ 累計淨利", "", false, CARD_BAMBOO_TINT)
+			acct_stmt.setup(_assets, _tb, false, "產出估值（收入）", "減：原料成本", "＝ 營業毛利", "減：工坊費用", "＝ 群組累計淨利", "", false, CARD_BAMBOO_TINT)
 			vb.add_child(acct_stmt)
 
 			var ctrl_hb := HBoxContainer.new()
@@ -1338,7 +2133,7 @@ func _render_populated_state() -> void:
 			var mb := Button.new()
 			mb.name = "BtnWsMothball_%s" % gid
 			mb.text = "復工" if is_moth else "封存"
-			mb.custom_minimum_size = Vector2(82.0, 30.0)
+			mb.custom_minimum_size = Vector2(82.0, 32.0)
 			if is_moth:
 				_tb.style_compact_primary_button(mb, [10, 3])
 			else:
@@ -1397,13 +2192,14 @@ func _render_populated_state() -> void:
 				else:
 					_tb.style_compact_secondary_button(cb2, [8, 2])
 
+		var wcls_zh2: String = _ws_class_label_zh(int(g2.get("worker_class", 0)), String(g2.get("worker_class_name_zh", "貧民")))
 		(gc["st_seal"] as UISealBadge).set_seal_text("封存" if is_moth2 else ("待料" if is_short2 else ("滿產" if cur_cap_pct2 >= 100 else "開工")))
-		(gc["nm_l"] as Label).text = "%s工坊群組（%s · 共 %d 棟）" % [
+		(gc["nm_l"] as Label).text = "%s工坊群組（%s　共 %d 棟）" % [
 			String(g2["output_good_name_zh"]),
 			String(g2["tier_label"]),
 			int(g2["workshop_count"]),
 		]
-		(gc["sub_l"] as Label).text = "本棧成品 %s · 當地現價 %s" % [
+		(gc["sub_l"] as Label).text = "本棧成品 %s　當地現價 %s" % [
 			String(g2["warehouse_output_stock_text"]),
 			String(g2["spot_price_text"]),
 		]
@@ -1416,7 +2212,7 @@ func _render_populated_state() -> void:
 			int(g2["active_workers_sum"]),
 			int(g2["effective_max_workers_sum"]),
 			int(g2["max_workers_sum"]),
-			String(g2["worker_class_name_zh"]),
+			wcls_zh2,
 		]
 		var so: Label = gc["stat_output_val"]
 		so.text = String(g2["est_daily_output_text"])
@@ -1444,7 +2240,7 @@ func _render_populated_state() -> void:
 		var net_raw: int = gross_raw - opex_raw
 		var cogs_str: String = ("-" if in_raw > 0 else "") + "%s 兩" % _session.format_money_raw(in_raw, dec)
 		var opex_str: String = ("-" if opex_raw > 0 else "") + "%s 兩" % _session.format_money_raw(opex_raw, dec)
-		var exp_tip: String = "工資 %s · 地租 %s" % [String(g2["acct_wages_paid_text"]), String(g2["acct_land_rent_text"])]
+		var exp_tip: String = "工資 %s　地租 %s" % [String(g2["acct_wages_paid_text"]), String(g2["acct_land_rent_text"])]
 		(gc["acct_stmt"] as UIIncomeStatement).update_values(
 			"%s 兩" % _session.format_money_raw(out_raw, dec),
 			cogs_str,
@@ -1482,7 +2278,7 @@ func _render_override_cards() -> void:
 		main_vb.add_child(top_hb)
 
 		var islot := PanelContainer.new()
-		islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(4, 4, CARD_BAMBOO_TINT))
+		islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(4, 4, CARD_INNER_TINT))
 		top_hb.add_child(islot)
 		var ico := TextureRect.new()
 		ico.texture = _assets.get_good_texture(String(ws["output_good_id"]))
@@ -1518,7 +2314,7 @@ func _render_override_cards() -> void:
 		nm_hb.add_child(st_l)
 
 		var out_l := Label.new()
-		out_l.text = "預估日產 %s · 耗料 %s" % [String(ws["out_qty_text"]), String(ws["input_summary"])]
+		out_l.text = "預估日產 %s　耗料 %s" % [String(ws["out_qty_text"]), String(ws["input_summary"])]
 		out_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		out_l.add_theme_font_size_override("font_size", 12)
 		out_l.add_theme_color_override("font_color", INK_SUB)
@@ -1536,7 +2332,7 @@ func _render_override_cards() -> void:
 		_add_stat_pair(quad_grid, "定額地租（停工照繳）", String(ws["land_rent_text"]), INK_BRONZE)
 		var m_raw: int = int(ws["est_margin_raw"])
 		var m_col: Color = INK_PROFIT if m_raw > 0 else (INK_LOSS if m_raw < 0 else INK_DARK)
-		_add_stat_pair(quad_grid, "單件成本 · 鎖價毛利", "%s · %s" % [String(ws["unit_cost_text"]), String(ws["est_margin_text"])], m_col)
+		_add_stat_pair(quad_grid, "單件成本　鎖價毛利", "%s　%s" % [String(ws["unit_cost_text"]), String(ws["est_margin_text"])], m_col)
 
 
 func _clear_children(node: Node) -> void:
@@ -1581,6 +2377,14 @@ func get_controls() -> Dictionary:
 		"mothball_buttons": _mothball_buttons,
 		"status_label": _status_lbl,
 		"tab_bar": _tab_bar,
+		"single_panel": _single_panel,
+		"group_panel": _group_panel,
+		"opt_single_workshop": _opt_single_ws,
+		"single_cap_buttons": _single_cap_buttons,
+		"single_mothball_button": _single_moth_btn,
+		"single_diag_label": _single_diag_lbl,
+		"single_unit_cost_label": _single_unit_formula_lbl,
+		"single_daily_pnl_label": _single_net_lbl,
 		"acq_panel": _acq_panel,
 		"acq_buttons": _acq_buttons,
 		"acq_rows": _acq_row_cache,
@@ -1588,14 +2392,14 @@ func get_controls() -> Dictionary:
 
 
 func switch_tab(tab_idx: int) -> void:
-	_active_tab_idx = clampi(tab_idx, 0, 1)
+	_active_tab_idx = clampi(tab_idx, TAB_SINGLE, TAB_GROUP)
 	if _tab_bar != null:
 		_tab_bar.set_active_index(_active_tab_idx, false)
-	if _body_split != null:
-		_body_split.visible = (_active_tab_idx == 0)
-	if _acq_panel != null:
-		_acq_panel.visible = (_active_tab_idx == 1)
-	if _active_tab_idx == 1:
+	if _single_panel != null:
+		_single_panel.visible = (_active_tab_idx == TAB_SINGLE)
+	if _group_panel != null:
+		_group_panel.visible = (_active_tab_idx == TAB_GROUP)
+	if _active_tab_idx == TAB_GROUP:
 		_render_acquisition_tab()
 
 
@@ -1702,7 +2506,7 @@ func _render_acquisition_tab() -> void:
 		(cache["title"] as Label).text = "%s　%s" % [String(r.get("title_zh", "工坊")), String(r.get("owner_label_zh", "民間坊廂產籍"))]
 		(cache["sub"] as Label).text = "%s　%s　%s" % [String(r.get("zone_label_zh", "")), String(r.get("status_label_zh", "")), String(r.get("premium_label_zh", ""))]
 		var pill: PanelContainer = cache["pill"] as PanelContainer
-		pill.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3, Color("#F2DED8") if is_dist else Color("#DCEAD9")))
+		pill.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3, CARD_DISTRESSED_TINT if is_dist else CARD_OK_TINT))
 		var tl: Label = cache["tag"] as Label
 		tl.text = String(r.get("valuation_badge_zh", "收益估值"))
 		tl.add_theme_color_override("font_color", INK_LOSS if is_dist else INK_PROFIT)
@@ -1714,4 +2518,3 @@ func _render_acquisition_tab() -> void:
 		b_btn.text = "收購" if can_b else r_zh
 		b_btn.tooltip_text = ("斥資 %s 立即過戶" % String(r.get("final_price_text", "0.00 兩"))) if can_b else r_zh
 		UIMotion.sync_button_state(b_btn)
-

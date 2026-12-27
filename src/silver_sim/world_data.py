@@ -884,6 +884,7 @@ class EconomyRulesData:
     auto_route: AutoRouteRulesData | None = None
     trader_ai_perf: TraderAIPerfRulesData | None = None
     save_retention: SaveRetentionRulesData | None = None
+    min_reference_rates_by_good: Mapping[str, Fraction] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -1760,6 +1761,20 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             pricing.get("min_processing_base_margin_ratio", "0"),
             field_name="pricing.min_processing_base_margin_ratio",
         ),
+        min_reference_rates_by_good={
+            gid: parse_exact_fraction(
+                val, field_name=f"pricing.min_reference_rates_by_good.{gid}"
+            )
+            for gid, val in _require_mapping(
+                pricing, "min_reference_rates_by_good", context="pricing"
+            ).items()
+            if (isinstance(gid, str) and gid.strip())
+            or (_ for _ in ()).throw(
+                ValueError(f"pricing.min_reference_rates_by_good: 貨物編號不可為空 ({gid!r})")
+            )
+        }
+        if pricing.get("min_reference_rates_by_good") is not None
+        else {},
         labor_per_employable_resident=parse_strict_int(
             labor.get("labor_per_employable_resident"),
             field_name="labor_and_housing.labor_per_employable_resident",
@@ -4228,6 +4243,11 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
     active_goods = {g.good_id: g for g in bundle.goods if g.active_in_simulation}
     if not active_goods:
         add("至少須有 1 種啟用中（active_in_simulation=true）的貨物")
+    for mrr_gid, mrr_val in rules.min_reference_rates_by_good.items():
+        if mrr_gid not in goods_map:
+            add(f"rules.min_reference_rates_by_good 含未知貨物：{mrr_gid!r}")
+        if mrr_val < 0:
+            add(f"rules.min_reference_rates_by_good[{mrr_gid!r}] 須 >= 0")
     for eg in rules.city_expansion.band4_glut_exempt_goods:
         if isinstance(eg, str) and eg and eg not in goods_map:
             add(f"rules.city_expansion.band4_glut_exempt_goods 含未知貨物：{eg!r}")
@@ -4759,12 +4779,18 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
         if not city.housing_buildings:
             add(f"city {city.city_id!r}: 至少須有一棟住宅建築")
         total_beds = 0
+        std_housing_beds = rules.city_expansion.housing_standard_beds
         for hb in city.housing_buildings:
             if hb.building_id in housing_ids_global:
                 add(f"住宅建築重複編號：{hb.building_id!r}")
             housing_ids_global.add(hb.building_id)
             if hb.beds < 0:
                 add(f"city {city.city_id!r} 住宅 {hb.building_id!r}: beds 不可為負")
+            elif hb.beds != std_housing_beds:
+                add(
+                    f"city {city.city_id!r} 住宅 {hb.building_id!r}: "
+                    f"beds={hb.beds} 必須等於標準床位 {std_housing_beds}"
+                )
             total_beds += hb.beds
         if total_pop > total_beds:
             add(
@@ -5590,6 +5616,15 @@ def build_world_from_data(
                     ),
                 )
 
+        city_cfg_opt_kwargs: dict[str, Any] = {}
+        city_cfg_fields = getattr(CitySimulationConfig, "__dataclass_fields__", {})
+        if "min_reference_rates_by_good" in city_cfg_fields:
+            active_good_set = set(active_good_ids)
+            city_cfg_opt_kwargs["min_reference_rates_by_good"] = {
+                gid: rate
+                for gid, rate in rules.min_reference_rates_by_good.items()
+                if gid in active_good_set
+            }
         city_cfg = CitySimulationConfig(
             money_scale=rules.money_scale,
             qty_scale=rules.qty_scale,
@@ -5631,6 +5666,7 @@ def build_world_from_data(
             rents_by_class=rents_dict,
             satisfaction_config=sat_cfg,
             population_flow_config=pop_cfg,
+            **city_cfg_opt_kwargs,
         )
         city_configs[city.city_id] = city_cfg
 

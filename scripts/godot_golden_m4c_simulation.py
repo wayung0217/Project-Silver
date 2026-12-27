@@ -212,6 +212,7 @@ def _serialize_config(sim: SingleCitySimulation) -> dict[str, Any]:
         "workshop_land_rent_by_tier": {str(k): _frac_pair(v) for k, v in sorted(cfg.workshop_land_rent_by_tier.items())},
         "housing_zone_scores": dict(sorted(cfg.housing_zone_scores.items())),
         "housing_standard_beds": cfg.housing_standard_beds,
+        "min_reference_rates_by_good": {k: _frac_pair(v) for k, v in sorted(cfg.min_reference_rates_by_good.items())},
     }
 
 

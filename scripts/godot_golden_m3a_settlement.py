@@ -261,6 +261,8 @@ def report_json(rep: SettlementReport) -> dict[str, Any]:
                 "market_input_cost_raw": w.market_input_cost_raw,
                 "city_warehouse_input_cogs_raw": w.city_warehouse_input_cogs_raw,
                 "workshop_land_rent_raw": w.workshop_land_rent_raw,
+                "capitalized_wages_raw": w.capitalized_wages_raw,
+                "capitalized_land_rent_raw": w.capitalized_land_rent_raw,
             }
             for w in rep.workshop_records
         ],
@@ -307,6 +309,8 @@ def report_json(rep: SettlementReport) -> dict[str, Any]:
                 "market_input_cost_raw": gs.market_input_cost_raw,
                 "city_warehouse_input_cogs_raw": gs.city_warehouse_input_cogs_raw,
                 "workshop_land_rent_raw": gs.workshop_land_rent_raw,
+                "capitalized_wages_raw": gs.capitalized_wages_raw,
+                "capitalized_land_rent_raw": gs.capitalized_land_rent_raw,
             }
             for gs in rep.workshop_group_summaries
         ],

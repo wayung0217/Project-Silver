@@ -95,7 +95,9 @@ const GA_MKT_OUT: int = 10
 const GA_MKT_IN: int = 11
 const GA_CITY_COGS: int = 12
 const GA_LAND_RENT: int = 13
-const GA_SIZE: int = 14
+const GA_CAP_WAGE: int = 14
+const GA_CAP_LAND_RENT: int = 15
+const GA_SIZE: int = 16
 
 
 # ================================================================ 共用小工具
@@ -502,10 +504,14 @@ static func run_daily_settlement(p: Dictionary) -> Dictionary:
 		var resolved_recipe: String = ws["recipe_id"] if ws["recipe_id"] != "" else ws["output_good_id"]
 		var ws_wh: Warehouse = ws["warehouse"]
 		var is_market_settled: bool = ws["owner_account"] != city_account and wh_key(ws_wh) == city_wkey
+		var ws_owner_type: int = led.account_type_of(ws["owner_account"])
+		var is_absorption_costed: bool = (not is_market_settled) and (ws_owner_type == Ledger.AccountType.PLAYER or ws_owner_type == Ledger.AccountType.TRADER)
 		var ws_lr: int = unit_land_rent.get("%d%s%d" % [ws["owner_account"], KEY_SEP, ws["tier"]], 0)
 		var ws_mkt_out: int = 0
 		var ws_mkt_in: int = 0
 		var ws_city_cogs: int = 0
+		var ws_cap_wages: int = 0
+		var ws_cap_lr: int = 0
 		var act_raw: int = 0
 		var m_cost: int = 0
 		var consumed: Array = []
@@ -540,8 +546,19 @@ static func run_daily_settlement(p: Dictionary) -> Dictionary:
 							return {}
 					ws_mkt_out = mkt_out_cache[ok]
 			if act_raw > 0:
-				var trad: int = ws_mkt_out if is_market_settled else m_cost + wages_paid
-				var acct_dep: int = ws_mkt_out if is_market_settled else acct_mat
+				var trad: int
+				var acct_dep: int
+				if is_market_settled:
+					trad = ws_mkt_out
+					acct_dep = ws_mkt_out
+				elif is_absorption_costed:
+					ws_cap_wages = wages_paid
+					ws_cap_lr = ws_lr
+					trad = m_cost + wages_paid + ws_lr
+					acct_dep = acct_mat + wages_paid + ws_lr
+				else:
+					trad = m_cost + wages_paid
+					acct_dep = acct_mat
 				var dep_key: String = "%s%s%s" % [wh_key(ws_wh), KEY_SEP, ws["output_good_id"]]
 				if not batched_deposits.has(dep_key):
 					batched_deposits[dep_key] = {"wh": ws_wh, "good": ws["output_good_id"], "acc": [act_raw, trad, acct_dep]}
@@ -571,6 +588,8 @@ static func run_daily_settlement(p: Dictionary) -> Dictionary:
 			"market_input_cost_raw": ws_mkt_in,
 			"city_warehouse_input_cogs_raw": ws_city_cogs,
 			"workshop_land_rent_raw": ws_lr,
+			"capitalized_wages_raw": ws_cap_wages,
+			"capitalized_land_rent_raw": ws_cap_lr,
 		})
 
 		var g_key: Array = [ws["owner_account"], resolved_recipe, ws["output_good_id"]]
@@ -595,6 +614,8 @@ static func run_daily_settlement(p: Dictionary) -> Dictionary:
 			grp[GA_MKT_IN] = 0
 			grp[GA_CITY_COGS] = 0
 			grp[GA_LAND_RENT] = 0
+			grp[GA_CAP_WAGE] = 0
+			grp[GA_CAP_LAND_RENT] = 0
 			group_accum[g_key_str] = {"key": g_key, "vals": grp}
 		else:
 			grp = group_accum[g_key_str]["vals"]
@@ -613,6 +634,8 @@ static func run_daily_settlement(p: Dictionary) -> Dictionary:
 		grp[GA_MKT_IN] += ws_mkt_in
 		grp[GA_CITY_COGS] += ws_city_cogs
 		grp[GA_LAND_RENT] += ws_lr
+		grp[GA_CAP_WAGE] += ws_cap_wages
+		grp[GA_CAP_LAND_RENT] += ws_cap_lr
 
 	var dep_entries: Array = batched_deposits.values()
 	dep_entries = _stable_sorted(dep_entries, func(a: Dictionary, b: Dictionary) -> bool:
@@ -676,6 +699,8 @@ static func run_daily_settlement(p: Dictionary) -> Dictionary:
 			"market_input_cost_raw": gv[GA_MKT_IN],
 			"city_warehouse_input_cogs_raw": gv[GA_CITY_COGS],
 			"workshop_land_rent_raw": gv[GA_LAND_RENT],
+			"capitalized_wages_raw": gv[GA_CAP_WAGE],
+			"capitalized_land_rent_raw": gv[GA_CAP_LAND_RENT],
 		})
 
 	# === 6. 雙重守恆自動驗算 ===
@@ -1029,7 +1054,7 @@ static func _settle_land_rent(led: Ledger, round_index: int, charges: Array, rec
 			if t[2] < 0:
 				Int128Math._fail(ERR_VALUE)
 				return false
-			if t[1] > 0:
+			if t[2] > 0 and t[1] > 0:
 				unit_land_rent["%d%s%d" % [owner, KEY_SEP, t[0]]] = t[1]
 			var amt: int = t[1] * t[2]
 			w_total += amt

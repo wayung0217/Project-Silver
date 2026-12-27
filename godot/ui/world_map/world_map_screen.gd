@@ -384,6 +384,7 @@ func _build_scene_nodes() -> void:
 	_top_bar.setup(_assets, _tb)
 	_top_bar.speed_selected.connect(_on_speed_selected)
 	_top_bar.accounting_requested.connect(_on_accounting_requested)
+	_top_bar.reputation_requested.connect(_on_reputation_requested)
 	_top_bar.exit_to_seamap_requested.connect(return_to_seamap)
 	_top_bar.system_menu_requested.connect(open_system_menu)
 	_tb.attach_drop_shadow(_top_bar, Vector2(0.0, 5.0), 12, Color(0.071, 0.055, 0.043, 0.52), 0)
@@ -1197,6 +1198,22 @@ func _on_accounting_requested() -> void:
 	toggle_accounting_modal()
 
 
+func _on_reputation_requested() -> void:
+	var target_pid: String = _current_city_id
+	if target_pid.is_empty() and _session != null and _session.is_ready():
+		if _fleet_sidebar != null:
+			var sel_fid: String = _fleet_sidebar.selected_fleet_id()
+			if not sel_fid.is_empty() and _session.world() != null:
+				var fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(sel_fid)
+				if fl != null and not String(fl.current_port_id).is_empty() and _session.has_live_port_access(String(fl.current_port_id)):
+					target_pid = String(fl.current_port_id)
+		if target_pid.is_empty():
+			target_pid = _session.player_home_port_id()
+	if target_pid.is_empty():
+		return
+	open_yamen_modal(target_pid, YamenTreasuryModal.TAB_ELECTION)
+
+
 func _check_player_fleet_arrival_sfx() -> void:
 	if _session == null or not _session.is_ready():
 		return
@@ -1216,7 +1233,10 @@ func _check_player_fleet_arrival_sfx() -> void:
 		if _last_player_fleet_statuses.has(fid):
 			var prev_st: String = String(_last_player_fleet_statuses[fid])
 			if prev_st == Fleet.STATUS_SAILING and st == Fleet.STATUS_DOCKED:
-				AudioSvc.play_sfx_static("SFX_Ship_Arrive")
+				var ar: Variant = w.get_player_auto_route(fid)
+				var is_auto_enabled: bool = (ar != null and ar.has_method("enabled") and bool(ar.call("enabled")))
+				if not is_auto_enabled:
+					AudioSvc.play_sfx_static("SFX_Ship_Arrive")
 	_last_player_fleet_statuses = next_statuses
 
 
@@ -1479,6 +1499,13 @@ func open_broker_guild_modal(good_id: String = "", tab_idx: int = -1) -> void:
 	})
 
 
+func _auto_pause_for_trade_planning() -> void:
+	if _session != null and _session.is_ready() and _session.sim_speed() > 0:
+		_session.set_sim_speed(0)
+		if _top_bar != null:
+			_top_bar.refresh(_session)
+
+
 func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 	if modal_id.is_empty():
 		close_active_modal()
@@ -1521,6 +1548,7 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 	if modal_id == MODAL_MARKET_TRADE:
 		if _market_modal == null:
 			return
+		_auto_pause_for_trade_planning()
 		var pid: String = String(opts.get("port_id", ""))
 		var fid: String = String(opts.get("fleet_id", ""))
 		var ch: String = String(opts.get("channel", GameSession.CHANNEL_MARKET_SHIP))
@@ -1550,7 +1578,12 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		if not ph_fid.is_empty():
 			_player_housing_modal.sync_selected_fleet(ph_fid)
 		_active_modal_id = MODAL_CITY_HOUSING
-		_player_housing_modal.open_modal(ph_pid, opts.get("buildings_override", null))
+		_player_housing_modal.open_modal(
+			ph_pid,
+			opts.get("buildings_override", null),
+			String(opts.get("selected_building_id", opts.get("building_id", ""))),
+			int(opts.get("default_tab", -1))
+		)
 		return
 	if modal_id == MODAL_CITY_WORKSHOP:
 		if _player_workshop_modal == null:
@@ -1562,7 +1595,12 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		if not pw_fid.is_empty():
 			_player_workshop_modal.sync_selected_fleet(pw_fid)
 		_active_modal_id = MODAL_CITY_WORKSHOP
-		_player_workshop_modal.open_modal(pw_pid, opts.get("workshops_override", null))
+		_player_workshop_modal.open_modal(
+			pw_pid,
+			opts.get("workshops_override", null),
+			String(opts.get("selected_building_id", opts.get("building_id", ""))),
+			int(opts.get("default_tab", -1))
+		)
 		return
 	if modal_id == MODAL_CITY_WAREHOUSE:
 		if _warehouse_modal == null:
@@ -1587,6 +1625,7 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 	if modal_id == MODAL_DISPATCH_AUTOROUTE:
 		if _auto_route_modal == null:
 			return
+		_auto_pause_for_trade_planning()
 		var ar_fid: String = String(opts.get("fleet_id", ""))
 		if ar_fid.is_empty() and _fleet_sidebar != null:
 			ar_fid = _fleet_sidebar.selected_fleet_id()

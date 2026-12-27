@@ -244,6 +244,59 @@ def compute_city_daily_consumption(
     )
 
 
+def parse_min_reference_rates_by_good(
+    raw: Mapping[str, object] | None,
+) -> dict[str, Fraction]:
+    """自 JSON dict 解析各貨輕量顯示用最低參考規模（嚴禁浮點數，空鍵與負值報錯）。"""
+    if not raw:
+        return {}
+    out: dict[str, Fraction] = {}
+    for gid_raw, val_raw in raw.items():
+        gid = str(gid_raw)
+        if not gid:
+            raise ValueError("min_reference_rates_by_good key must be non-empty")
+        if isinstance(val_raw, float):
+            raise ValueError(
+                f"min_reference_rates_by_good[{gid!r}] must not be float: {val_raw!r}"
+            )
+        val = val_raw if isinstance(val_raw, Fraction) else Fraction(str(val_raw))
+        if val < 0:
+            raise ValueError(
+                f"min_reference_rates_by_good[{gid!r}] cannot be negative: {val}"
+            )
+        out[gid] = val
+    return out
+
+
+def merge_min_reference_rates(
+    extra_reference_rates: Mapping[str, Fraction] | None,
+    min_reference_rates_by_good: Mapping[str, Fraction] | None,
+) -> dict[str, Fraction]:
+    """合併轉口額外參考規模與各貨最低顯示參考規模（逐貨取較大值）。"""
+    merged: dict[str, Fraction] = {}
+    if extra_reference_rates is not None:
+        for gid, val in extra_reference_rates.items():
+            if not gid:
+                raise ValueError("extra_reference_rates key must be non-empty")
+            if val < 0:
+                raise ValueError(
+                    f"extra_reference_rates[{gid!r}] cannot be negative: {val}"
+                )
+            merged[gid] = val
+    if min_reference_rates_by_good is not None:
+        for gid, val in min_reference_rates_by_good.items():
+            if not gid:
+                raise ValueError("min_reference_rates_by_good key must be non-empty")
+            if val < 0:
+                raise ValueError(
+                    f"min_reference_rates_by_good[{gid!r}] cannot be negative: {val}"
+                )
+            prev = merged.get(gid)
+            if prev is None or val > prev:
+                merged[gid] = val
+    return merged
+
+
 def compute_city_pricing_reference_rate(
     *,
     daily_consumption: DailyConsumptionSnapshot,
@@ -252,6 +305,7 @@ def compute_city_pricing_reference_rate(
     extra_reference_rates: Mapping[str, Fraction] | None = None,
     inactive_city_workshop_production_weight: Fraction = Fraction(0),
     active_city_workshop_min_reference_ratio: Fraction = Fraction(0),
+    min_reference_rates_by_good: Mapping[str, Fraction] | None = None,
 ) -> DailyConsumptionSnapshot:
     """計算城市價格曲線之分母參考規模（對稱納入封存／爬坡產能參考與預留轉口港吞吐介面）。
 
@@ -264,6 +318,7 @@ def compute_city_pricing_reference_rate(
           本地每日消耗量_g,
           本地城市工坊加權日產能_g × local_production_reference_weight,
           額外參考規模_g（預留未來轉口港接口，預設 0）,
+          輕量顯示最低參考規模_g（來自 economy_rules.json#pricing.min_reference_rates_by_good，預設無）,
       )
     """
     if local_production_reference_weight < 0:
@@ -285,16 +340,9 @@ def compute_city_pricing_reference_rate(
             f"got {active_city_workshop_min_reference_ratio}"
         )
 
-    extra: dict[str, Fraction] = {}
-    if extra_reference_rates is not None:
-        for gid, val in extra_reference_rates.items():
-            if not gid:
-                raise ValueError("extra_reference_rates key must be non-empty")
-            if val < 0:
-                raise ValueError(
-                    f"extra_reference_rates[{gid!r}] cannot be negative: {val}"
-                )
-            extra[gid] = val
+    extra = merge_min_reference_rates(
+        extra_reference_rates, min_reference_rates_by_good
+    )
 
     inactive_counts: dict[tuple[str, Quantity], int] = {}
     clamped_counts: dict[tuple[str, Quantity], int] = {}

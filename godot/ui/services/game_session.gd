@@ -13211,6 +13211,148 @@ func build_market_batch_preview(
 	}
 
 
+## G33：雙價市場即時買賣精算與預估本筆盈虧（全程 BigFrac／BigInt 整數運算，嚴禁浮點計銀兩）。
+## 賣出成本採當前船艙 ex_tax_cost_raw_of 或商棧 accounting_cost_raw_of 之加權平均會計單位成本。
+func compute_trade_pnl_preview(
+		port_id: String,
+		fleet_or_null: Variant,
+		channel: String,
+		good_id: String,
+		batch_size: int) -> Dictionary:
+	var qs: int = maxi(1, qty_scale())
+	var m_scale: int = maxi(1, money_scale())
+	var fl: Fleet.FleetInstance = fleet_or_null as Fleet.FleetInstance if (fleet_or_null is Fleet.FleetInstance) else null
+	var fl_ok: bool = (fl != null and fl.status == Fleet.STATUS_DOCKED and String(fl.current_port_id) == port_id)
+	var wh: Warehouse = _world.get_player_warehouse(port_id, _player_id) if _world != null else null
+
+	var held_qty_raw: int = 0
+	var held_total_cost_raw: int = 0
+	var held_acct_cost_raw: int = 0
+	if channel == CHANNEL_MARKET_SHIP and fl_ok:
+		held_qty_raw = fl.cargo_hold.quantity_of(good_id)
+		held_total_cost_raw = fl.cargo_hold.total_cost_of(good_id)
+		held_acct_cost_raw = fl.cargo_hold.ex_tax_cost_raw_of(good_id)
+	elif channel == CHANNEL_MARKET_WH and wh != null:
+		held_qty_raw = wh.quantity_of(good_id)
+		held_total_cost_raw = wh.total_cost_of(good_id)
+		held_acct_cost_raw = wh.accounting_cost_raw_of(good_id)
+
+	var quotes: Dictionary = compute_effective_channel_quotes(port_id, fl, channel, good_id, batch_size)
+	var b_eff: int = int(quotes.get("left_eff_units", 0))
+	var b_total_raw: int = int(quotes.get("left_total_raw", 0))
+	var s_eff: int = int(quotes.get("right_eff_units", 0))
+	var s_net_rev_raw: int = int(quotes.get("right_total_raw", 0))
+
+	var b_tax_raw: int = 0
+	var s_tax_raw: int = 0
+	var b_price_before_text: String = ""
+	var b_price_after_text: String = ""
+	var s_price_before_text: String = ""
+	var s_price_after_text: String = ""
+	var sim: SingleCitySimulation = _world.get_city(port_id) if _world != null else null
+	if sim != null and channel != CHANNEL_WH_SHIP:
+		var acct_ref: Variant = player_account_ref()
+		if b_eff > 0:
+			var bq: Dictionary = sim.market().quote_buy(good_id, b_eff * qs, acct_ref)
+			if not bq.is_empty():
+				b_tax_raw = int(bq.get("tax_amount_raw", 0))
+				b_price_before_text = format_frac_decimal(BigFrac.from_int_frac(bq["price_before"]), HUD_SILVER_DECIMALS)
+				b_price_after_text = format_frac_decimal(BigFrac.from_int_frac(bq["price_after"]), HUD_SILVER_DECIMALS)
+			else:
+				Int128Math.clear_error()
+		if s_eff > 0:
+			var sq: Dictionary = sim.market().quote_sell(good_id, s_eff * qs, acct_ref)
+			if not sq.is_empty():
+				s_tax_raw = int(sq.get("tax_amount_raw", 0))
+				s_price_before_text = format_frac_decimal(BigFrac.from_int_frac(sq["price_before"]), HUD_SILVER_DECIMALS)
+				s_price_after_text = format_frac_decimal(BigFrac.from_int_frac(sq["price_after"]), HUD_SILVER_DECIMALS)
+			else:
+				Int128Math.clear_error()
+
+	# 買入精算（含稅總支出、折合含稅單價、較基準價偏差%、買入後含稅持倉均價）
+	var b_unit_raw: int = 0
+	var b_unit_text: String = "0.00"
+	var b_vs_base_pct: int = 0
+	var b_vs_base_pct_text: String = "0%"
+	var post_buy_avg_raw: int = 0
+	var post_buy_avg_text: String = "0.00"
+	var base_bf: Array = good_base_price_bf(good_id)
+	if b_eff > 0:
+		var b_unit_bf: Array = BigFrac.div(BigFrac.make_ints(b_total_raw, m_scale), BigFrac.from_int(b_eff))
+		b_unit_raw = BigFrac.round_half_to_even_int(BigFrac.mul(b_unit_bf, BigFrac.from_int(m_scale)))
+		b_unit_text = format_frac_decimal(b_unit_bf, HUD_SILVER_DECIMALS)
+		if BigFrac.sign_of(base_bf) > 0:
+			var diff_bf: Array = BigFrac.sub(b_unit_bf, base_bf)
+			var pct_bf: Array = BigFrac.mul(BigFrac.div(diff_bf, base_bf), BigFrac.from_int(100))
+			b_vs_base_pct = BigFrac.round_half_to_even_int(pct_bf)
+			b_vs_base_pct_text = _signed_pct_text(b_vs_base_pct)
+		var new_qty_raw: int = held_qty_raw + b_eff * qs
+		var new_tot_cost_raw: int = held_total_cost_raw + b_total_raw
+		if new_qty_raw > 0:
+			var post_avg_bf: Array = BigFrac.div(BigFrac.make_ints(new_tot_cost_raw, m_scale), BigFrac.make_ints(new_qty_raw, qs))
+			post_buy_avg_raw = BigFrac.round_half_to_even_int(BigFrac.mul(post_avg_bf, BigFrac.from_int(m_scale)))
+			post_buy_avg_text = format_frac_decimal(post_avg_bf, HUD_SILVER_DECIMALS)
+
+	# 賣出精算（扣稅實收 − 加權平均會計單位成本 × 賣出量；含買稅總成本併存供提示參考）
+	var sell_acct_cogs_raw: int = 0
+	var sell_total_cogs_raw: int = 0
+	var sell_pnl_raw: int = 0
+	var sell_pnl_pct_text: String = "—"
+	var sell_pnl_pct_tenths: int = 0
+	var sell_has_cost: bool = false
+	var held_acct_unit_raw: int = 0
+	if held_qty_raw > 0:
+		held_acct_unit_raw = _calc_withdrawal_cost_raw(held_qty_raw, held_acct_cost_raw, qs)
+	if s_eff > 0 and held_qty_raw > 0:
+		sell_acct_cogs_raw = _calc_withdrawal_cost_raw(held_qty_raw, held_acct_cost_raw, s_eff * qs)
+		sell_total_cogs_raw = _calc_withdrawal_cost_raw(held_qty_raw, held_total_cost_raw, s_eff * qs)
+		sell_pnl_raw = s_net_rev_raw - sell_acct_cogs_raw
+		if sell_acct_cogs_raw > 0:
+			sell_has_cost = true
+			var spct_bf: Array = BigFrac.mul(
+				BigFrac.div(BigFrac.make_ints(sell_pnl_raw, m_scale), BigFrac.make_ints(sell_acct_cogs_raw, m_scale)),
+				BigFrac.from_int(100)
+			)
+			sell_pnl_pct_tenths = BigFrac.round_half_to_even_int(BigFrac.mul(spct_bf, BigFrac.from_int(10)))
+			var s_sign: String = "+" if sell_pnl_pct_tenths >= 0 else "-"
+			var abs_t: int = absi(sell_pnl_pct_tenths)
+			sell_pnl_pct_text = "%s%d.%d%%" % [s_sign, abs_t / 10, abs_t % 10]
+	elif s_eff > 0:
+		sell_pnl_raw = s_net_rev_raw
+
+	return {
+		"channel": channel,
+		"held_qty_raw": held_qty_raw,
+		"held_total_cost_raw": held_total_cost_raw,
+		"held_acct_cost_raw": held_acct_cost_raw,
+		"held_acct_unit_raw": held_acct_unit_raw,
+		"buy_eff_units": b_eff,
+		"buy_total_raw": b_total_raw,
+		"buy_tax_raw": b_tax_raw,
+		"buy_unit_raw": b_unit_raw,
+		"buy_unit_text": b_unit_text,
+		"buy_vs_base_pct": b_vs_base_pct,
+		"buy_vs_base_pct_text": b_vs_base_pct_text,
+		"post_buy_avg_raw": post_buy_avg_raw,
+		"post_buy_avg_text": post_buy_avg_text,
+		"buy_price_before_text": b_price_before_text,
+		"buy_price_after_text": b_price_after_text,
+		"buy_disable_reason": String(quotes.get("left_disable_reason", "當前無可購量")),
+		"sell_eff_units": s_eff,
+		"sell_net_rev_raw": s_net_rev_raw,
+		"sell_tax_raw": s_tax_raw,
+		"sell_acct_cogs_raw": sell_acct_cogs_raw,
+		"sell_total_cogs_raw": sell_total_cogs_raw,
+		"sell_pnl_raw": sell_pnl_raw,
+		"sell_pnl_pct_tenths": sell_pnl_pct_tenths,
+		"sell_pnl_pct_text": sell_pnl_pct_text,
+		"sell_has_cost": sell_has_cost,
+		"sell_price_before_text": s_price_before_text,
+		"sell_price_after_text": s_price_after_text,
+		"sell_disable_reason": String(quotes.get("right_disable_reason", "尚待備貨")),
+	}
+
+
 func _signed_pct_text(pct_val: int) -> String:
 	if pct_val > 0:
 		return "+%d%%" % pct_val

@@ -1566,6 +1566,8 @@ def _build_section4_settlement_and_large_transfer() -> dict[str, Any]:
                 "market_input_cost_raw": 0,
                 "city_warehouse_input_cogs_raw": 0,
                 "workshop_land_rent_raw": 0,
+                "capitalized_wages_raw": 0,
+                "capitalized_land_rent_raw": 0,
             }
         ],
         "workshop_records": [],
@@ -1621,6 +1623,8 @@ def _build_section4_settlement_and_large_transfer() -> dict[str, Any]:
                 "market_input_cost_raw": gs.market_input_cost_raw,
                 "city_warehouse_input_cogs_raw": gs.city_warehouse_input_cogs_raw,
                 "workshop_land_rent_raw": gs.workshop_land_rent_raw,
+                "capitalized_wages_raw": gs.capitalized_wages_raw,
+                "capitalized_land_rent_raw": gs.capitalized_land_rent_raw,
             }
             for gs in rep.workshop_group_summaries
         ],
@@ -1643,6 +1647,8 @@ def _build_section4_settlement_and_large_transfer() -> dict[str, Any]:
                 "market_input_cost_raw": wr.market_input_cost_raw,
                 "city_warehouse_input_cogs_raw": wr.city_warehouse_input_cogs_raw,
                 "workshop_land_rent_raw": wr.workshop_land_rent_raw,
+                "capitalized_wages_raw": wr.capitalized_wages_raw,
+                "capitalized_land_rent_raw": wr.capitalized_land_rent_raw,
             }
             for wr in rep.workshop_records
         ],

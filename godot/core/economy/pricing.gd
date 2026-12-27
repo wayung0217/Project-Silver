@@ -891,9 +891,114 @@ static func compute_city_daily_consumption(resident_demands: Dictionary, worksho
 	return out
 
 
+static func _parse_nonneg_intfrac_str(raw_str: String) -> PackedInt64Array:
+	var s: String = raw_str.strip_edges()
+	if s.is_empty():
+		Int128Math._fail(ERR_VALUE)
+		return PackedInt64Array()
+	if s.begins_with("-"):
+		Int128Math._fail(ERR_VALUE)
+		return PackedInt64Array()
+	if s.begins_with("+"):
+		s = s.substr(1)
+	if s.contains("/"):
+		var parts: PackedStringArray = s.split("/", false)
+		if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int():
+			Int128Math._fail(ERR_VALUE)
+			return PackedInt64Array()
+		var den_i: int = int(parts[1])
+		if den_i <= 0:
+			Int128Math._fail(ERR_VALUE)
+			return PackedInt64Array()
+		return IntFrac.make(int(parts[0]), den_i)
+	if s.contains("."):
+		var dparts: PackedStringArray = s.split(".")
+		if dparts.size() != 2:
+			Int128Math._fail(ERR_VALUE)
+			return PackedInt64Array()
+		var int_part: String = dparts[0] if not dparts[0].is_empty() else "0"
+		var frac_part: String = dparts[1]
+		if not int_part.is_valid_int() or frac_part.is_empty() or not frac_part.is_valid_int():
+			Int128Math._fail(ERR_VALUE)
+			return PackedInt64Array()
+		var num_s: String = int_part + frac_part
+		var den_d: int = 1
+		for _i in range(frac_part.length()):
+			den_d *= 10
+		return IntFrac.make(int(num_s), den_d)
+	if not s.is_valid_int():
+		Int128Math._fail(ERR_VALUE)
+		return PackedInt64Array()
+	return IntFrac.from_int(int(s))
+
+
+## 自 JSON Dictionary 解析各貨輕量顯示用最低參考規模（回傳 good_id -> IntFrac；嚴禁浮點數）。
+static func parse_min_reference_rates_by_good(raw: Variant) -> Dictionary:
+	var out: Dictionary = {}
+	if raw == null or not (raw is Dictionary):
+		return out
+	var d: Dictionary = raw as Dictionary
+	var keys: Array = d.keys()
+	keys.sort()
+	for gid_v in keys:
+		var gid: String = String(gid_v)
+		if gid.is_empty():
+			Int128Math._fail(ERR_VALUE)
+			return {}
+		var val_v: Variant = d[gid_v]
+		var val_if: PackedInt64Array
+		if val_v is PackedInt64Array and (val_v as PackedInt64Array).size() == 2:
+			val_if = val_v as PackedInt64Array
+		elif typeof(val_v) == TYPE_INT:
+			val_if = IntFrac.from_int(int(val_v))
+		elif typeof(val_v) == TYPE_STRING:
+			val_if = _parse_nonneg_intfrac_str(String(val_v))
+		elif val_v is Array and (val_v as Array).size() == 2:
+			var pair_a: Array = val_v as Array
+			if pair_a[0] is PackedInt64Array and pair_a[1] is PackedInt64Array:
+				val_if = big_frac_to_intfrac(pair_a)
+			elif (typeof(pair_a[0]) == TYPE_STRING or typeof(pair_a[0]) == TYPE_INT) and (typeof(pair_a[1]) == TYPE_STRING or typeof(pair_a[1]) == TYPE_INT):
+				var bn: PackedInt64Array = BigInt.from_text(String(pair_a[0]))
+				var bd: PackedInt64Array = BigInt.from_text(String(pair_a[1]))
+				val_if = big_frac_to_intfrac(BigFrac.make(bn, bd))
+			else:
+				Int128Math._fail(ERR_VALUE)
+				return {}
+		else:
+			Int128Math._fail(ERR_VALUE)
+			return {}
+		if Int128Math.last_error != "" or not IntFrac.is_valid(val_if) or IntFrac.sign(val_if) < 0:
+			if Int128Math.last_error == "":
+				Int128Math._fail(ERR_VALUE)
+			return {}
+		out[gid] = val_if
+	return out
+
+
+## 合併轉口額外參考規模與各貨最低顯示參考規模（逐貨取較大值，皆為 IntFrac）。
+static func merge_min_reference_rates(extra_reference_rates: Dictionary, min_reference_rates_by_good: Dictionary) -> Dictionary:
+	var merged: Dictionary = {}
+	for gid in extra_reference_rates:
+		var gs: String = String(gid)
+		var v: PackedInt64Array = extra_reference_rates[gid]
+		if gs.is_empty() or IntFrac.sign(v) < 0:
+			Int128Math._fail(ERR_VALUE)
+			return {}
+		merged[gs] = v
+	for gid2 in min_reference_rates_by_good:
+		var gs2: String = String(gid2)
+		var v2: PackedInt64Array = min_reference_rates_by_good[gid2]
+		if gs2.is_empty() or IntFrac.sign(v2) < 0:
+			Int128Math._fail(ERR_VALUE)
+			return {}
+		if not merged.has(gs2) or IntFrac.cmp(v2, merged[gs2]) > 0:
+			merged[gs2] = v2
+	return merged
+
+
 ## 價格曲線分母參考規模（對稱納入封存／爬坡產能參考與轉口港額外參考）。
-## 參考規模_g = max(本地消耗_g, 本地城市工坊加權日產能_g × local_weight, 額外參考_g)。
-static func compute_city_pricing_reference_rate(daily_consumption: Dictionary, workshops: Array, local_weight: PackedInt64Array, extra_reference_rates: Dictionary, inactive_production_weight: PackedInt64Array, min_reference_ratio: PackedInt64Array, qty_scale_value: int) -> Dictionary:
+## 參考規模_g = max(本地消耗_g, 本地城市工坊加權日產能_g × local_weight, 額外參考_g, 最低顯示參考_g)。
+static func compute_city_pricing_reference_rate(daily_consumption: Dictionary, workshops: Array, local_weight: PackedInt64Array, extra_reference_rates: Dictionary, inactive_production_weight: PackedInt64Array, min_reference_ratio: PackedInt64Array, qty_scale_value: int, min_reference_rates_by_good: Dictionary = {}) -> Dictionary:
 	var one: PackedInt64Array = IntFrac.one()
 	if IntFrac.sign(local_weight) < 0 or IntFrac.sign(inactive_production_weight) < 0:
 		Int128Math._fail(ERR_VALUE)
@@ -901,10 +1006,9 @@ static func compute_city_pricing_reference_rate(daily_consumption: Dictionary, w
 	if IntFrac.sign(min_reference_ratio) < 0 or IntFrac.cmp(min_reference_ratio, one) > 0:
 		Int128Math._fail(ERR_VALUE)
 		return {}
-	for gid in extra_reference_rates:
-		if String(gid).is_empty() or IntFrac.sign(extra_reference_rates[gid]) < 0:
-			Int128Math._fail(ERR_VALUE)
-			return {}
+	var merged_extra: Dictionary = merge_min_reference_rates(extra_reference_rates, min_reference_rates_by_good)
+	if Int128Math.last_error != "":
+		return {}
 	var inactive_nonzero: bool = IntFrac.sign(inactive_production_weight) > 0
 	var min_ref_nonzero: bool = min_reference_ratio[NUM] > 0
 	var local_prod: Dictionary = {}
@@ -935,7 +1039,7 @@ static func compute_city_pricing_reference_rate(daily_consumption: Dictionary, w
 		all_goods[g] = true
 	for g in local_prod:
 		all_goods[g] = true
-	for g in extra_reference_rates:
+	for g in merged_extra:
 		all_goods[g] = true
 	var keys: Array = all_goods.keys()
 	keys.sort()
@@ -943,7 +1047,7 @@ static func compute_city_pricing_reference_rate(daily_consumption: Dictionary, w
 	for gid in keys:
 		var cons_val: PackedInt64Array = daily_consumption.get(gid, IntFrac.zero())
 		var prod_ref: PackedInt64Array = IntFrac.mul(local_prod.get(gid, IntFrac.zero()), local_weight)
-		var extra_val: PackedInt64Array = extra_reference_rates.get(gid, IntFrac.zero())
+		var extra_val: PackedInt64Array = merged_extra.get(gid, IntFrac.zero())
 		if Int128Math.last_error != "":
 			return {}
 		var best: PackedInt64Array = cons_val

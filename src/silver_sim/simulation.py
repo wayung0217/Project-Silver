@@ -284,6 +284,7 @@ class CitySimulationConfig:
     workshop_land_rent_by_tier: Mapping[int, Fraction] = field(default_factory=dict)
     housing_zone_scores: Mapping[str, int] = field(default_factory=dict)
     housing_standard_beds: int | None = None
+    min_reference_rates_by_good: Mapping[str, Fraction] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.local_production_reference_weight < 0:
@@ -309,6 +310,11 @@ class CitySimulationConfig:
                 f"city_trade_tax_share must be in [0, 1], "
                 f"got {self.city_trade_tax_share}"
             )
+        for gid, rate in self.min_reference_rates_by_good.items():
+            if not gid or rate < 0:
+                raise ValueError(
+                    f"min_reference_rates_by_good[{gid!r}] must have non-empty key and rate >= 0, got {rate}"
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1657,6 +1663,7 @@ class SingleCitySimulation:
             daily_consumption=daily_cons,
             workshops=self._workshops,
             local_production_reference_weight=self._config.local_production_reference_weight,
+            extra_reference_rates=self._config.min_reference_rates_by_good or None,
             inactive_city_workshop_production_weight=(
                 self._config.inactive_city_workshop_production_weight
             ),
@@ -1684,6 +1691,7 @@ class SingleCitySimulation:
             daily_consumption=daily_consumption,
             workshops=self._workshops,
             local_production_reference_weight=self._config.local_production_reference_weight,
+            extra_reference_rates=self._config.min_reference_rates_by_good or None,
             inactive_city_workshop_production_weight=(
                 self._config.inactive_city_workshop_production_weight
             ),

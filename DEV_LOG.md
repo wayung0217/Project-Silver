@@ -2270,3 +2270,65 @@
 - **失敗原因**：`Godot Visual & Full Regression CI` 總計 `210` 張中通過 `209` 張（`Godot CI` 已綠燈、`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`），唯一失敗為 `battle_report_2560x1440_normal.png` 底板留白率 `72.8%`（超過 `normal` 上限 `65.0%`）。原因係戰報數據列隱藏為 `<= 3` 項且無貨損時，程式將摘要卡 `custom_minimum_size.y` 歸零，使 `2K` 畫面過度空曠。
 - **修復**：於 `godot/ui/world_map/battle_report_modal.gd` 新增具名常數 `SUMMARY_CARD_SPARSE_MIN_H_PX = 280.0` 與 `SPARSE_METRIC_THRESHOLD = 3`，在 `empty` 及「顯示指標 `<= 3` 且無貨損明細」之精簡 `normal` 態皆維持摘要卡最小高度 `280.0px`。
 - **本地複驗**：重跑 `tools/visual/run_visual_gate.sh --scenes=naval_combat,battle_report --res=1920x1080,2560x1440 --states=empty,normal,stress --enforce`，`12 / 12 PASS`、`xray_defects=0`；`battle_report` `normal` 留白率由 `72.8%` 降至 `45.8%`（1080p）／`46.0%`（2K），並以 `view_file` 親眼覆核 `battle_report_2560x1440_normal.png` 與 `_xray.png`。
+
+---
+
+## 2026-12-27｜G33 常平官船 21 線寬走廊、100% 40 床硬鎖、10,598 人全鏈配平、CPA 吸收成本制、L 型鋪路修復與雙分頁清爽 UI（多智能體並行收官）
+
+- **分支**：`G33-EverNormalCanal-MacroBalance-AbsorptionCOGS-And-2TabUX`（切自 CI 全綠之 `G32B-LivingWorld-TwoTabSetup-And-DeAI-UI` / `ca63a3a`）
+- **並行架構**：`S1 ~ S6` 六位子代理人依獨佔檔案邊界零衝突並行實作，由 Lead Agent (QA) 完成跨模組整合、缺陷修復、31 份 Golden 重封與全鏈路驗收。
+
+### 主要變更
+- **S1（常平寬走廊・輕量參考底線・20% 火種・宿敵解鏈）**：
+  - `src/silver_sim/official_staple_service.py` ↔ `godot/core/shipping/official_staple_service.gd`：擴充至 18 種啟用民生物資與工料（永久排除 `weapons`/`cannons` 與 `PolityGovernance`）；嚴格區分 `daily_consumption` 與 `pricing_reference_rate`（純工料禁運死胡同港、樞紐中繼暫存上限 `14` 天）；實作三段寬走廊（急缺救市 `< 7.5d`、產地排澇 `> 25d/33d`、中段大落差 `>= 12d` 保留商業套利空間）、兩輪公平混裝（首輪上限 `35%`）、雙向即時折返與 `O(1)` 驛站商情接力（跳過 `observed_tick == 0`）。
+  - `src/silver_sim/pricing.py` ↔ `godot/core/economy/pricing.gd`：新增 `parse_min_reference_rates_by_good` 與 `merge_min_reference_rates`（QA 修復：擴充解析 `[String/int, String/int]` JSON 分數對並修正 `BigFrac.make` 呼叫），僅影響定價顯示分母。
+  - `src/silver_sim/city_expansion.py` ↔ `godot/core/economy/city_expansion.gd`：軌道 ④ 二三階加工廠（非 `TRUE_GLUT` 且非連續 `Band 4`）保底 `workshop_capacity_band_step`（`20%`）火種檔位。
+  - `trader_ai.py/.gd`、`trader_route_planner.gd`：確認已支援 `home_port_max_away_hops == 0` 解除返航與 `band4_glut_export_priority_mult == "1.00"` 純營利決策。
+- **S2（40 床硬鎖・正金字塔配方・21 線官船・10,598 人全鏈配平）**：
+  - `data/world_map.json`、`world_data.py`、`world_data_validator.gd`：21 棟非 40 床舊民宅全數改為 `40` 床（`449` 棟總計 `17,960` 床，`0` 違規），雙端驗證器強制攔截。
+  - `data/recipes.json`（及 Lead Agent 同步調降 `data/goods.json` 中 `hemp: "2.80"`、`raw_silk: "3.80"` 地板價以通過 B2）：20 條配方全數通過 `floor < min_cost < base_price` 與 `>= 1.20x` 毛利檢查。
+  - `data/economy_rules.json`、`data/world_map.json`：13 既有線升為 2 艘沙船（`180,000` 兩）、新增 6 條橋樑線（2 艘沙船／`180,000` 兩）＋ 2 條南北幹線（3 艘沙船／`270,000` 兩），共 21 線（全圖 33 家／56 艘／`11,760` 艙／`736` 水手／`4,200,000` 兩）。`rival_tycoon.priority_expand_fleet_max_ships` 調至 `4`、`trader_ai.home_port_max_away_hops: 0`、`band4_glut_export_priority_mult: "1.00"`。
+  - Day-0 總人口鎖定 **`10,598`**（貧民 `7,798`／中產 `1,920`／士紳 `530`／富豪 `350`）、`324` 座工坊，全部 18 種民生物資與工料開局供需比落於 **`1.114x ~ 1.290x`**（純工料 `1.114x ~ 1.143x`），純工業死庫存歸零，其餘校準為 `15.43 ~ 16.34` 天 `Band 2`。
+  - QA 修復：`world_data.py` 與 `world_builder.gd` 將 `min_reference_rates_by_good` 過濾至 `active_good_ids`，修復軍火未啟用測試之 `KeyError: 'cannons'`。
+- **S3（CPA 吸收成本制與全路徑 COGS 審計）**：
+  - `warehouse.py/.gd`、`settlement.py/.gd`、`accounting.py/.gd`、`simulation.py/.gd`：自有（`PLAYER`/`TRADER`）非直結工坊當日 `output_quantity.raw > 0` 時，將實付直接生產工資與營運地租連同原料一併資本化記入 `total_cost` 與 `accounting_cost_raw`，並自當期 `OpEx.workshop_wages_raw` 與 `OpEx.land_rent_raw` 扣除防雙重扣費；停產／封存與住宅地租仍列期間 OpEx；`CITY_LORD` 口徑不變。
+  - 雙端市場買賣與 `PortBuyOrder` 交貨全路徑 COGS 審計確認無漏傳 `seller_cogs_raw`；同步轉傳 `min_reference_rates_by_good` 至 `compute_city_pricing_reference_rate`。
+- **S4（L 型 6 棟 2×2 自動鋪路避讓）**：
+  - `city_grid.py` ↔ `city_grid.gd`：新增 `ROAD_STEP_BASE_COST = 1` 與 `PROTECTED_LOT_ROAD_STEP_PENALTY = 12` 加權 A* 避讓完整空置 `2×2` 建地，並優化 `choose_auto_facing` 優先避開將大門開入相鄰空置建地。
+- **S5（工坊與住宅雙分頁清爽重構）**：
+  - `player_workshop_modal.gd`（`本建築` / `同業群組`）、`player_housing_modal.gd`（`本建築` / `全城物業`）、`city_interior_view.gd`（點擊具體自有建築傳遞 ID 直達 Tab 0），保留全部舊 `signals`、`get_controls()` 鍵名與 M7-3 節點池化。
+- **S6（交易預估盈虧・商引按鈕・自動暫停不鎖頂欄・自動航線靜音）**：
+  - `game_session.gd` + `market_trade_modal.gd`：新增零浮點 `compute_trade_pnl_preview` 與買賣兩行即時預估盈虧預覽列（無管線符號、M7-3 原地更新）。
+  - `top_hud_bar.gd` + `world_map_screen.gd`：升級可點擊 `BtnReputation`（保留相容 `reputation_label`）直達 `YamenTreasuryModal` 第 2 分頁 `TAB_ELECTION`；開啟 `MarketTradeModal` 與 `AutoRouteModal` 自動暫停且不鎖頂欄 `y < 64` 調速與快捷鍵；自動航線船隊抵港靜音不播 `SFX_Ship_Arrive`；接線 S5 雙參數 `open_modal`。
+
+### 已執行並通過的驗證
+- **JSON 零浮點**：`check_strict_json.gd` **`PASS (20/20 files)`**；`data/*.json` Python 嚴格零浮點 **`PASS`**。
+- **Python 測試**：
+  - 全量基線首輪 `378 passed, 26 failed`（定位並修復 `KeyError: 'cannons'` 真實缺陷，更新 25 項受新規格影響之既有舊斷言後重跑受影響檔案全過）。
+  - 新增 `tests/test_g33_ever_normal_absorption_and_grid.py`：**`5 passed`**（含無原料一階鹽場 `cogs_raw == 3800 > 0` 與三大對帳 `0 raw`）。
+  - 更新後複驗：`test_l3a_baseline.py`、`test_l3b_long_horizon.py`、`test_l4a_diagnostic.py`、`test_l4c_shipbuilding.py`、`test_official_staple_and_rival_evolver.py`、`test_world_data.py`（`f4_multi_gov`/`l3a5_rules`）、`test_city_grid.py`（`7 passed`）、`test_city_expansion.py`、`test_four_account_treasury.py`、`test_g30b_balance_and_city_guide.py`、`test_g32a_tick_rollback_mirror_and_saveload.py`、`test_l4b2_ships_lighterage_accounting.py` 相關目標皆全綠。
+- **跨語言 Golden 對齊（31 份）**：
+  - 更新 `godot_golden_m3a_settlement.py`、`godot_golden_m4c_accounting.py`（補 `capitalized_wages_raw`/`capitalized_land_rent_raw`）與 `godot_golden_m4c_simulation.py`（補 `min_reference_rates_by_good`）後重產並 `--check` 通過（**31 份一致**）。
+  - `golden_runner.gd`：**`[PASS] 全部 405,015 項檢查通過`（`0 diff`）**。
+- **Godot 無頭煙霧測試**：
+  - 新增 `godot/tests/g33_ever_normal_balance_absorption_and_ux_smoke.gd`：**`passed=32 failed=0`**。
+  - `g17a_city_grid_parity_and_ui_smoke.gd`（`485 → 324`）：**`[PASS]`**。
+  - `g25_city_road_depth_housing_and_livelihood_smoke.gd`（`17,550 → 17,960`）：**`[PASS] (221 checks, 0 failures)`**。
+  - `g7b_batch1_core_parity.gd`（改 `set_enabled(false)` 與 1 日空轉列 OpEx＋1 日有產出資本化斷言）：**`[PASS]`**。
+  - `g32b_living_world_setup_and_deai_ui_smoke.gd`：**`[PASS] (40 checks, 0 failures)`**。
+  - 另有子代理人已跑過：`g22`（`668/0`）、`g27b`（`49/0`）、`g17b`（`PASS`）、`g31b`（`60/0`）、`g7c_batch2`（`PASS`）、`m6_batch1`（`PASS`）。
+- **視覺截圖與 X 光幾何檢查（4 改動場景 × 雙解析度 × 三態 = 24 張）**：
+  - `player_workshop`、`player_housing`、`market_trade`、`world_map_hud`：**`DONE captured=24 failures=0`**、**`X-ray complete: files=24 breaches=0 overlaps=0 clips=0 vp_overflows=0`**。
+  - 已以 `view_file` 親眼檢視 4 場景 `1080p` 原圖與 `_xray.png`，雙分頁成本拆解、40 床與四階住戶明細、兩行即時交易預估盈虧列與頂欄商引按鈕皆清晰無遮擋重疊。
+- **360 天多宿敵完整生態審計（8 宿敵，`seed=42`，`160.54s`）**：
+  - 五大守恆與三大對帳：**`money_replay=0`、`money_daily=0`、`goods_daily=0`、`cash_recon=0`、`fleet_recon=0`、`lord_div=0`**。
+  - **`zombies_60d=0 []`**；官船 21 線 **`3,656` 趟、搬運 `583,762.0` 單位、`580` 急診、`0` 破產**。
+  - 人口 **`10,598 → 12,341`（`116.45%`）**；工坊 **`324 → 396`**。
+  - 12 民生品跨港 `>= 2x` 價差天數佔比：`rice 88.1%`、`salt 70.8%`、`tea 95.6%`、`sugar 95.3%`、`meat 88.6%`、`liquor 90.3%`、`tools 96.4%`、`cloth 95.8%`、`porcelain 85.3%`、`silk 94.4%`、`lacquerware 66.9%`、`spices 97.2%`。
+  - 價格帶佔比（B0/B1/B2/B3/B4 %）：`rice 3.8/26.0/34.6/13.8/21.8`、`salt 6.0/18.1/24.2/15.1/36.6`、`tea 23.5/28.1/18.8/10.5/19.1`、`sugar 10.0/20.8/26.7/16.7/25.7`、`meat 25.3/24.9/14.0/8.2/27.6`、`liquor 21.0/38.0/26.1/8.5/6.6`、`tools 31.4/34.4/17.5/4.8/11.9`、`cloth 32.1/32.5/22.6/7.8/5.0`、`porcelain 19.6/35.8/29.8/10.2/4.7`、`silk 40.8/36.6/17.5/3.7/1.5`、`lacquerware 73.8/17.7/7.1/0.7/0.8`、`spices 21.2/20.8/21.6/9.6/26.9`；工料 `timber 12.7/17.1/20.7/11.6/37.9`、`bricks 19.3/22.6/20.6/12.8/24.7`、`ore 10.3/25.2/23.9/14.6/26.1`、`hemp 23.6/15.5/30.8/20.4/9.8`、`raw_silk 16.7/16.7/32.3/11.9/22.3`、`tung_oil 9.6/12.8/14.6/13.2/49.7`。
+- `PYTHONPATH=src python3 scripts/gen_repo_map.py`：已同步 `docs/REPO_MAP.md`（`449` 行）。
+
+### 誠實未完成 / 待觀察項
+- **審美量化腳本（`tools/visual/aesthetic_linter.py`）**：本 VM `/opt/pyenv` 缺少 `numpy`，故 `run_visual_gate.sh` 第 3/3 步未能在本地執行（第 1/3 步 24 張截圖與第 2/3 步 X 光幾何檢查已通過 `0/0/0/0`），待 push 上 GitHub Actions CI 完整執行。
+- **360 天觀察指標**：`lacquerware` 在 360 天內仍有 `73.8%` 城日位於 `B0`（`tung_oil` 有 `49.7%` 城日於產地處 `B4`），後續可評估漆器產線擴充或桐油—漆器中繼優先度；`player_workshop` 畫面 `+12.0 件/日` 尚帶 `.0` 整數小數尾綴，建議下階段微調格式器。
+- **全量未改動測試與雲端 22 場景 132 張視覺大滿貫**：依 `AGENTS.md` 第 14/23 條留待分支推送後交由 GitHub Actions CI 把關；全量 `pytest` 在修完 25 項舊斷言後尚有未重跑全套的其餘未改動舊測試（各修正檔案皆已個別複驗通過）。

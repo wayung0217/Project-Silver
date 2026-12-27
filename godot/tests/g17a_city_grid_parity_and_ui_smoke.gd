@@ -74,7 +74,7 @@ func _test_18_ports_integrity_and_ward_limits() -> void:
 			elif kind == "workshop":
 				total_workshops += 1
 	_assert_eq_int(total_housing, 449, "G25 全 18 港開局住宅應全數落位 449 棟")
-	_assert_eq_int(total_workshops, 485, "G19 全 18 港開局工坊應全數落位 485 間")
+	_assert_eq_int(total_workshops, 324, "G33 全 18 港開局工坊應全數落位 324 間")
 
 	# 連續 AI 擴建 28 棟驗證 6 棟一坊防貪食蛇上限
 	var hg = w.city_grid_of("hongkong")

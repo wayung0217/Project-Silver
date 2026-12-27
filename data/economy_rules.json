@@ -28,7 +28,29 @@
     "local_production_reference_weight": "0.50",
     "inactive_city_workshop_production_weight": "0.25",
     "active_city_workshop_min_reference_ratio": "0.50",
-    "min_processing_base_margin_ratio": "0.20"
+    "min_processing_base_margin_ratio": "0.20",
+    "min_reference_rates_by_good": {
+      "rice": "2",
+      "salt": "1.5",
+      "tea": "1",
+      "sugar": "1",
+      "timber": "1",
+      "bricks": "1",
+      "meat": "0.75",
+      "liquor": "0.75",
+      "tools": "0.75",
+      "cloth": "0.75",
+      "spices": "0.5",
+      "porcelain": "0.4",
+      "silk": "0.4",
+      "lacquerware": "0.4",
+      "ore": "0.25",
+      "hemp": "0.25",
+      "raw_silk": "0.25",
+      "tung_oil": "0.25",
+      "weapons": "0.5",
+      "cannons": "0.25"
+    }
   },
   "labor_and_housing": {
     "labor_per_employable_resident": 1,
@@ -85,7 +107,7 @@
     "in_transit_cargo_discount_ratio": "0.85",
     "planned_return_reservation_ratio": "0.85",
     "home_port_return_priority_multiplier": "2.0",
-    "home_port_max_away_hops": 2,
+    "home_port_max_away_hops": 0,
     "allow_reposition_piggyback_cargo": true,
     "empty_reposition_vs_local_min_ratio": "1.35",
     "reposition_origin_reservation_ratio": "0.85",
@@ -117,7 +139,7 @@
     "stop_loss_max_relocation_voyage_ticks": 120,
     "stop_loss_dust_clear_ratio": "0.03",
     "shipbuilding_ordnance_urgent_priority_mult": "2.00",
-    "band4_glut_export_priority_mult": "1.35"
+    "band4_glut_export_priority_mult": "1.00"
   },
   "broker_intel": {
     "enabled": true,
@@ -2751,6 +2773,12 @@
       "unit": "天",
       "status": "規格已定",
       "source": "G32A 施工指令"
+    },
+    "pricing.min_reference_rates_by_good": {
+      "purpose": "各貨輕量顯示用最低參考規模（防止無本地消耗或無工坊之港口價格分母歸零跳變；供平準常平倉與五檔曲線共讀）",
+      "unit": "貨物單位 / 天",
+      "status": "待定",
+      "source": "G33 常平倉與宏觀配平"
     }
   },
   "maritime_network": {
@@ -3167,8 +3195,22 @@
     "allowed_goods": [
       "rice",
       "salt",
+      "tea",
+      "sugar",
+      "meat",
+      "liquor",
+      "tools",
+      "cloth",
+      "porcelain",
+      "silk",
+      "lacquerware",
+      "spices",
       "timber",
-      "bricks"
+      "bricks",
+      "ore",
+      "hemp",
+      "raw_silk",
+      "tung_oil"
     ],
     "emergency_goods": [
       "rice",
@@ -3187,7 +3229,43 @@
     "idle_recheck_ticks": 6,
     "idle_wait_ticks": 6,
     "min_margin_ratio_bps": 0,
-    "min_cargo_ratio_bps": 500
+    "min_cargo_ratio_bps": 500,
+    "pure_industrial_goods": [
+      "ore",
+      "hemp",
+      "raw_silk",
+      "tung_oil"
+    ],
+    "hub_relay_ports": [
+      "ningbo",
+      "hongkong",
+      "anping",
+      "melaka",
+      "nagasaki",
+      "hoian",
+      "dengzhou",
+      "sakai"
+    ],
+    "hub_industrial_relay_cap_days": "14",
+    "min_safe_cash": "3000",
+    "corridor_min_trigger_gap_days": "1.5",
+    "low_relief_trigger_days": "7.5",
+    "low_relief_target_days": "11",
+    "low_relief_origin_min_days": "5",
+    "low_relief_origin_gap_days": "2",
+    "hub_non_industrial_relief_days": "6.5",
+    "low_relief_loss_absorption_cash": "55000",
+    "low_relief_max_loss_ratio_bps": 9400,
+    "high_glut_trigger_days": "25",
+    "high_glut_specialty_trigger_days": "33",
+    "min_relay_gap_days": "5",
+    "glut_relay_gap_ratio": "0.50",
+    "glut_loss_absorption_cash": "65000",
+    "glut_max_loss_ratio_bps": 9400,
+    "mid_corridor_gap_days": "12",
+    "mid_corridor_smooth_ratio": "0.35",
+    "first_pass_max_cargo_ratio": "0.35",
+    "intel_relay_enabled": true
   },
   "rival_tycoon": {
     "enabled": true,
@@ -3196,7 +3274,7 @@
     "industrial_review_interval_days": 15,
     "liner_review_interval_days": 45,
     "add_ship_min_load_ratio": "0.68",
-    "priority_expand_fleet_max_ships": 3,
+    "priority_expand_fleet_max_ships": 4,
     "max_orders_per_review": 2,
     "max_ships_per_fleet": 5,
     "max_fleets_general": 5,

@@ -1852,6 +1852,7 @@ class AccountingEngine:
             ws_group_buckets = self._workshop_group_buckets
             city_wages_raw = 0
             other_wages: dict[AccountId, int] | None = None
+            other_cap_lr: dict[AccountId, int] | None = None
             other_groups: dict[tuple[AccountId, str], WorkshopGroupPnLBucket] | None = (
                 None
             )
@@ -1860,11 +1861,14 @@ class AccountingEngine:
                 for gs in gs_summaries:
                     ws_owner = gs.owner_account
                     w_paid = gs.wages_paid_raw
+                    cap_w = gs.capitalized_wages_raw
+                    cap_lr = gs.capitalized_land_rent_raw
+                    period_w_paid = w_paid - cap_w
                     recipe_id = gs.recipe_id or gs.output_good_id
 
                     if ws_owner is city_account or ws_owner == city_account:
-                        if w_paid > 0:
-                            city_wages_raw += w_paid
+                        if period_w_paid != 0:
+                            city_wages_raw += period_w_paid
                         gb = city_grp_cache.get(recipe_id)
                         if gb is None:
                             gb_key = (city_account, city_id, recipe_id)
@@ -1879,12 +1883,19 @@ class AccountingEngine:
                                 ws_group_buckets[gb_key] = gb
                             city_grp_cache[recipe_id] = gb
                     else:
-                        if w_paid > 0:
+                        if period_w_paid != 0:
                             if other_wages is None:
-                                other_wages = {ws_owner: w_paid}
+                                other_wages = {ws_owner: period_w_paid}
                             else:
                                 other_wages[ws_owner] = (
-                                    other_wages.get(ws_owner, 0) + w_paid
+                                    other_wages.get(ws_owner, 0) + period_w_paid
+                                )
+                        if cap_lr > 0:
+                            if other_cap_lr is None:
+                                other_cap_lr = {ws_owner: cap_lr}
+                            else:
+                                other_cap_lr[ws_owner] = (
+                                    other_cap_lr.get(ws_owner, 0) + cap_lr
                                 )
                         og_key = (ws_owner, recipe_id)
                         gb = (
@@ -1982,6 +1993,9 @@ class AccountingEngine:
                 for ws_rec in ws_records:
                     rec_owner = ws_rec.owner_account
                     w_paid = ws_rec.wages_paid.raw
+                    cap_w = ws_rec.capitalized_wages_raw
+                    cap_lr = ws_rec.capitalized_land_rent_raw
+                    period_w_paid = w_paid - cap_w
                     recipe_id = ws_rec.recipe_id or ws_rec.output_good_id
 
                     if (
@@ -1990,8 +2004,8 @@ class AccountingEngine:
                         or rec_owner == city_account
                     ):
                         eff_owner = city_account
-                        if w_paid > 0:
-                            city_wages_raw += w_paid
+                        if period_w_paid != 0:
+                            city_wages_raw += period_w_paid
                         gb = city_grp_cache.get(recipe_id)
                         if gb is None:
                             gb_key = (city_account, city_id, recipe_id)
@@ -2007,12 +2021,19 @@ class AccountingEngine:
                             city_grp_cache[recipe_id] = gb
                     else:
                         eff_owner = rec_owner
-                        if w_paid > 0:
+                        if period_w_paid != 0:
                             if other_wages is None:
-                                other_wages = {rec_owner: w_paid}
+                                other_wages = {rec_owner: period_w_paid}
                             else:
                                 other_wages[rec_owner] = (
-                                    other_wages.get(rec_owner, 0) + w_paid
+                                    other_wages.get(rec_owner, 0) + period_w_paid
+                                )
+                        if cap_lr > 0:
+                            if other_cap_lr is None:
+                                other_cap_lr = {rec_owner: cap_lr}
+                            else:
+                                other_cap_lr[rec_owner] = (
+                                    other_cap_lr.get(rec_owner, 0) + cap_lr
                                 )
                         og_key = (rec_owner, recipe_id)
                         gb = (
@@ -2107,7 +2128,7 @@ class AccountingEngine:
                             ts.bucket.workshop_wages_raw += w_paid
                         ts.workshop_days += 1
 
-            if city_wages_raw > 0:
+            if city_wages_raw != 0:
                 c_b.workshop_wages_raw += city_wages_raw
             if other_wages is not None:
                 for ws_owner, w_raw in other_wages.items():
@@ -2127,6 +2148,24 @@ class AccountingEngine:
                                 nf = PnLBucket()
                                 non_fleet_buckets[ws_owner] = nf
                             nf.workshop_wages_raw += w_raw
+            if other_cap_lr is not None:
+                for ws_owner, cap_lr_raw in other_cap_lr.items():
+                    lr_at = ws_owner.account_type
+                    if lr_at is not AccountType.MARS_POOL:
+                        o_b = (
+                            trader_buckets.get(ws_owner.entity_id)
+                            if lr_at is AccountType.TRADER
+                            else acct_buckets.get(ws_owner)
+                        )
+                        if o_b is None:
+                            o_b = self._acct_bucket(ws_owner)
+                        o_b.land_rent_raw -= cap_lr_raw
+                        if lr_at is AccountType.TRADER or lr_at is AccountType.PLAYER:
+                            nf = non_fleet_buckets.get(ws_owner)
+                            if nf is None:
+                                nf = PnLBucket()
+                                non_fleet_buckets[ws_owner] = nf
+                            nf.land_rent_raw -= cap_lr_raw
 
             # 僅針對今日實際有營運／用料的少量群組做一次當日鎖定市價整數轉移評價
             m_scale = self._money_scale

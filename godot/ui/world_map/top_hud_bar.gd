@@ -6,6 +6,7 @@ extends PanelContainer
 
 signal speed_selected(speed_level: int)
 signal accounting_requested()
+signal reputation_requested()
 signal broker_guild_requested()
 signal exit_to_seamap_requested()
 signal system_menu_requested()
@@ -24,6 +25,8 @@ const SILVER_ICON_SIZE: float = 24.0
 const LEDGER_ICON_SIZE: int = 20
 const SPEED_BTN_MIN_W: float = 56.0
 const ACCT_BTN_MIN_W: float = 96.0
+const REP_BTN_MIN_W: float = 180.0
+const REP_BTN_PAD_X: float = 28.0
 const BROKER_BTN_MIN_W: float = 72.0
 const EXIT_SEA_BTN_MIN_W: float = 84.0
 const SYS_BTN_MIN_W: float = 68.0
@@ -41,6 +44,7 @@ var _calendar_icon: TextureRect = null
 var _date_lbl: Label = null
 var _silver_icon: TextureRect = null
 var _silver_lbl: Label = null
+var _btn_reputation: Button = null
 var _rep_lbl: Label = null
 var _btn_accounting: Button = null
 var _btn_broker_guild: Button = null
@@ -121,16 +125,30 @@ func _build_ui() -> void:
 
 	hbox.add_child(_make_divider())
 
+	_btn_reputation = Button.new()
+	_btn_reputation.name = "BtnReputation"
+	_btn_reputation.text = ""
+	_btn_reputation.custom_minimum_size = Vector2(REP_BTN_MIN_W, BTN_HEIGHT)
+	_btn_reputation.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_reputation.focus_mode = Control.FOCUS_NONE
+	_btn_reputation.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_tb.style_compact_secondary_button(_btn_reputation, [12, 2])
+	UIMotion.attach_button_feedback(_btn_reputation)
+	_btn_reputation.pressed.connect(func() -> void: reputation_requested.emit())
+	hbox.add_child(_btn_reputation)
+
 	_rep_lbl = Label.new()
 	_rep_lbl.name = "ReputationLabel"
 	_rep_lbl.text = "聲望：%s" % _assets.default_reputation_label()
+	_rep_lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_rep_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_rep_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_rep_lbl.custom_minimum_size = Vector2(0.0, 26.0)
-	_rep_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_rep_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
-	_rep_lbl.add_theme_font_size_override("font_size", HUD_FONT_SIZE)
+	_rep_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tb.apply_numeric_font(_rep_lbl)
+	_rep_lbl.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
 	_rep_lbl.add_theme_color_override("font_color", ivory_c)
-	hbox.add_child(_rep_lbl)
+	_btn_reputation.add_child(_rep_lbl)
+	_sync_reputation_btn_size()
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -258,7 +276,19 @@ func refresh(session: GameSession) -> void:
 	if not standing_applied:
 		_rep_lbl.text = "聲望：%s" % rep_txt
 		_rep_lbl.tooltip_text = String(pr.get("tooltip_text", ""))
+	if _btn_reputation != null:
+		var click_hint: String = "\n點擊開啟市舶司「商圈商引與商首榜」"
+		var full_tip: String = (_rep_lbl.tooltip_text + click_hint) if not _rep_lbl.tooltip_text.is_empty() else click_hint.strip_edges()
+		_btn_reputation.tooltip_text = full_tip
+	_sync_reputation_btn_size()
 	_refresh_speed_highlight(session.sim_speed())
+
+
+func _sync_reputation_btn_size() -> void:
+	if _btn_reputation == null or _rep_lbl == null:
+		return
+	var min_x: float = _rep_lbl.get_combined_minimum_size().x + REP_BTN_PAD_X
+	_btn_reputation.custom_minimum_size = Vector2(maxf(REP_BTN_MIN_W, min_x), BTN_HEIGHT)
 
 
 func _refresh_speed_highlight(active_speed: int) -> void:
@@ -287,6 +317,7 @@ func get_controls() -> Dictionary:
 		"date_label": _date_lbl,
 		"silver_label": _silver_lbl,
 		"reputation_label": _rep_lbl,
+		"btn_reputation": _btn_reputation,
 		"btn_accounting": _btn_accounting,
 		"btn_broker_guild": _btn_broker_guild,
 		"btn_exit_to_seamap": _btn_exit_to_seamap,

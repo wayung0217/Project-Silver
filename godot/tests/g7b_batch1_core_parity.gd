@@ -102,7 +102,10 @@ func _build_test_world(home_port: String, ship_type_id: String, cash_text: Strin
 	}
 	var res: Dictionary = WorldBuilder.load_and_build_world("", ov)
 	_assert_true(bool(res.get("ok", false)), "建立測試世界應成功：%s" % String(res.get("error", "")))
-	return res.get("built", {})
+	var built: Dictionary = res.get("built", {})
+	if built.has("world") and built["world"] != null and built["world"].pirate_director() != null:
+		built["world"].pirate_director().set_enabled(false)
+	return built
 
 
 func _canonical_world_json(world: World, label: String) -> String:
@@ -448,12 +451,15 @@ func _test_3_workshop_whitelist_and_control() -> void:
 	# 先清空（或記下）玩家商棧當下木材庫存，跑 2 天驗證產出專倉入庫與地租／工資計入
 	var fz_wh: Warehouse = world.get_player_warehouse("anping", PLAYER_ID)
 	var stock_before: int = fz_wh.quantity_of("timber")
+	var acct_before: int = fz_wh.accounting_cost_raw_of("timber")
 	var lr_before: int = int(_player_pnl_summary(world).get("land_rent_raw", 0))
 	for _p in range(POST_COMPLETE_SETTLE_DAYS):
 		_assert_true(bool(world.advance_day().get("ok", false)), "玩家工坊開工日結應成功")
 	var stock_after: int = fz_wh.quantity_of("timber")
 	_assert_true(stock_after > stock_before, "玩家工坊產出之 timber 須直接入玩家商棧（閉環不丟進城倉）")
-	_assert_true(int(_player_pnl_summary(world).get("land_rent_raw", 0)) > lr_before, "玩家工坊營運應扣繳方案 A 每日地租")
+	_assert_true(fz_wh.accounting_cost_raw_of("timber") > acct_before, "G33 吸收成本制：產出期間工資與地租須資本化計入商棧存貨成本")
+	var lr_delta: int = int(_player_pnl_summary(world).get("land_rent_raw", 0)) - lr_before
+	_assert_true(lr_delta > 0 and lr_delta < 1600, "G33 防雙重扣費：第 1 日招工空轉地租列 OpEx（800），第 2 日有產出地租資本化不重複列 OpEx（actual=%d）" % lr_delta)
 	_assert_redlines_zero(world, "Suite3 玩家工坊閉環生產後")
 
 	# 測試無冷卻六檔產能連續單日切換：100 -> 60 -> 0 -> 100（非法 55 檔須拒絕）

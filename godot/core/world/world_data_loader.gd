@@ -1043,6 +1043,22 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 			return fr
 		out[sp[0]] = fr["value"]
 
+	var min_ref_rates: Dictionary = {}
+	var raw_mrr_v: Variant = pricing.get("min_reference_rates_by_good", null)
+	if raw_mrr_v != null:
+		if not (raw_mrr_v is Dictionary):
+			return _err("pricing.min_reference_rates_by_good: 須為 JSON 物件")
+		var raw_mrr: Dictionary = raw_mrr_v
+		for gid_k in raw_mrr:
+			var gid_s: String = String(gid_k)
+			if gid_s.strip_edges().is_empty():
+				return _err("pricing.min_reference_rates_by_good: 貨物編號不可為空")
+			var mr_r: Dictionary = parse_exact_fraction(raw_mrr[gid_k], "pricing.min_reference_rates_by_good.%s" % gid_s)
+			if not mr_r["ok"]:
+				return mr_r
+			min_ref_rates[gid_s] = mr_r["value"]
+	out["min_reference_rates_by_good"] = min_ref_rates
+
 	return _ok(out)
 
 

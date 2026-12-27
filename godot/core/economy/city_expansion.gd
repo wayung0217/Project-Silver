@@ -1307,7 +1307,34 @@ func _run_step9_1_capacity_step_down(
 
 		var new_ratio: Variant = null
 		if severe_track_ok:
-			new_ratio = zero_bf
+			var ws_tier: int = int(_good_tiers.get(gid, DEFAULT_TIER))
+			if ws_tier >= 2:
+				var gdq_s4: Array = city_sig.get(gid, [])
+				var band_pts_s4: Array = []
+				for pt_v4 in gdq_s4:
+					var pt4: Dictionary = pt_v4
+					if int(pt4["day_index"]) > day_index - loss_win:
+						band_pts_s4.append(pt4)
+				var all_band4_s4: bool = true
+				for pt_v4b in band_pts_s4:
+					if int((pt_v4b as Dictionary)["band"]) != Pricing.BAND_4_GLUT:
+						all_band4_s4 = false
+						break
+				var chronic_band4_s4: bool = (
+					local_band == Pricing.BAND_4_GLUT
+					and band_pts_s4.size() >= loss_win
+					and all_band4_s4
+				)
+				var quadrant_s4: String = MerchantAdvisor.classify_good_quadrant(
+					local_band, extreme_glut, false, false, ext_view
+				)
+				if quadrant_s4 != MerchantAdvisor.QUADRANT_TRUE_GLUT and not chronic_band4_s4:
+					# G33 軌道 ④ 火種底線：2/3 階加工廠非真過剩且非連續 4 級時保留 20%（一檔）火種與原料採購訊號
+					new_ratio = band_step
+				else:
+					new_ratio = zero_bf
+			else:
+				new_ratio = zero_bf
 		else:
 			var last_down: Variant = _group_last_down_day(cid, gid, group_ws)
 			if last_down != null and (day_index - int(last_down)) < cooldown_days:

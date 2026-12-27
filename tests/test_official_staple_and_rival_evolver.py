@@ -28,6 +28,14 @@ EXPECTED_OFFICIAL_ROUTES = {
     frozenset(("makassar", "batavia")),
     frozenset(("melaka", "aceh")),
     frozenset(("ayutthaya", "melaka")),
+    frozenset(("dengzhou", "ningbo")),
+    frozenset(("nagasaki", "naha")),
+    frozenset(("yuegang", "hongkong")),
+    frozenset(("hoian", "ayutthaya")),
+    frozenset(("melaka", "batavia")),
+    frozenset(("manila", "brunei")),
+    frozenset(("ningbo", "hongkong")),
+    frozenset(("hongkong", "melaka")),
 }
 
 
@@ -36,17 +44,21 @@ def test_world_map_three_tier_roster_and_13_point_to_point_routes() -> None:
     officials = [t for t in bundle.world_map.traders if t.actor_tier == "official_staple"]
     rivals = [t for t in bundle.world_map.traders if t.actor_tier == "rival_tycoon"]
 
-    assert len(officials) == 13
+    assert len(officials) == 21
     assert len(rivals) == 12
-    assert len(bundle.world_map.traders) == 25
+    assert len(bundle.world_map.traders) == 33
 
     routes = set()
     for off in officials:
-        assert off.initial_cash == Fraction(40000, 1)
         assert len(off.fleets) == 1
         fl = off.fleets[0]
-        assert len(fl.ships) == 1
-        assert fl.ships[0].ship_type_id == "shachuan"
+        is_trunk = frozenset(off.fixed_route_ports) in (
+            frozenset(("ningbo", "hongkong")),
+            frozenset(("hongkong", "melaka")),
+        )
+        assert len(fl.ships) == (3 if is_trunk else 2)
+        assert off.initial_cash == (Fraction(270000, 1) if is_trunk else Fraction(180000, 1))
+        assert all(s.ship_type_id == "shachuan" for s in fl.ships)
         assert len(off.fixed_route_ports) == 2
         routes.add(frozenset(off.fixed_route_ports))
     assert routes == EXPECTED_OFFICIAL_ROUTES
@@ -98,9 +110,9 @@ def test_official_staple_zero_governance_and_zero_expansion_over_30_days() -> No
     )
     world = built.world
     off_ids = world.official_staple_trader_ids
-    assert len(off_ids) == 13
+    assert len(off_ids) == 21
     assert len(world.rival_fleet_evolver.active_rival_ids) == 4
-    assert len(built.trader_accounts) == 13 + 4
+    assert len(built.trader_accounts) == 21 + 4
 
     for _ in range(30):
         world.advance_day()
@@ -114,7 +126,8 @@ def test_official_staple_zero_governance_and_zero_expansion_over_30_days() -> No
             f for f in world.fleet_registry.list_fleets() if f.owner_account.entity_id == oid
         ]
         assert len(off_fleets) == 1
-        assert len(off_fleets[0].ships) == 1
+        is_trunk = oid in ("official_staple_20", "official_staple_21")
+        assert len(off_fleets[0].ships) == (3 if is_trunk else 2)
         assert off_fleets[0].ships[0].ship_type.ship_type_id == "shachuan"
         if world.polity_governance is not None and world.polity_governance.enabled:
             for cid in world.list_city_ids():
@@ -236,18 +249,23 @@ def test_official_staple_g26b_water_levels_and_idle_turnaround() -> None:
     manila = world.get_city("manila")
     q_scale = world.config.qty_scale
 
-    # 讓兩港米鹽皆充裕（>= 20 天）且木磚充裕，驗證不搶運米鹽
+    # G33 三段寬走廊：讓兩港全部 18 種啟用物資皆處於 15 天平穩走廊（無急缺、無排澇、價差 < 12 天），驗證不搶運且進入待命折返
     for city in (hoian, manila):
-        for gid in ("rice", "salt", "timber", "bricks"):
+        for gid in svc.config.allowed_goods:
             if gid in city.tracked_goods:
                 ref = city.market.pricing_reference_rate.consumption_of(gid)
-                cur = city.city_warehouse.quantity_of(gid).to_fraction()
-                target = max(Fraction(200, 1), ref * Fraction(25, 1))
-                if cur < target:
+                cur = city.city_warehouse.quantity_of(gid)
+                target = Quantity.from_fraction_floor(ref * Fraction(15, 1), q_scale)
+                if cur.raw < target.raw:
                     city.city_warehouse.deposit(
                         gid,
-                        Quantity.from_fraction_floor(target - cur, q_scale),
+                        Quantity(target.raw - cur.raw, q_scale),
                         Fraction(10, 1),
+                    )
+                elif cur.raw > target.raw:
+                    city.city_warehouse.withdraw(
+                        gid,
+                        Quantity(cur.raw - target.raw, q_scale),
                     )
     picks_normal, is_em_normal = svc._plan_loads(world, "hoian", "manila", fl)
     assert not is_em_normal
@@ -291,7 +309,7 @@ def test_rival_evolver_g26b_config_and_two_order_track_a_priority() -> None:
     assert ev is not None
     assert ev.config.add_ship_min_load_ratio == Fraction(68, 100)
     assert ev.config.new_fleet_min_retained_surplus == Fraction(18000, 1)
-    assert ev.config.priority_expand_fleet_max_ships == 3
+    assert ev.config.priority_expand_fleet_max_ships == 4
     assert ev.config.max_orders_per_review == 2
     assert world.shipbuilding_manager.config.max_concurrent_orders_per_trader == 2
 

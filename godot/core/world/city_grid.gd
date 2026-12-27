@@ -43,6 +43,10 @@ const FACING_SE: String = "SE"
 const DEFAULT_SPRITE_SCALE_PERMILLE: int = 625
 const ASTAR_MAX_STEPS: int = 8192
 
+# A* 自動鋪路權重常數（單位：尋路權重；來源：G33-S4 保護完整空置 2×2 可建地塊，待定佔位）
+const ROAD_STEP_BASE_COST: int = 1  # 一般可通行巷道／既有道路外緣之單步基礎成本
+const PROTECTED_LOT_ROAD_STEP_PENALTY: int = 12  # 踏入完整空置 2×2 里坊地塊之迴避懲罰（單步總成本 13）
+
 
 static func normalize_facing(facing: String) -> String:
 	var val: String = facing.strip_edges().to_upper()
@@ -759,15 +763,85 @@ class PortCityGridState extends RefCounted:
 				out.append([gx + dx, gy + h])
 		return out
 
+	func _is_cell_in_intact_vacant_2x2_lot(gx: int, gy: int, footprint: Dictionary) -> bool:
+		if not is_in_bounds(gx, gy):
+			return false
+		var wo: Vector2i = _ward_origin_of(gx, gy)
+		var lx: int = gx - wo.x
+		var ly: int = gy - wo.y
+		var nw: int = int(template["ward_net_w"])
+		var nh: int = int(template["ward_net_h"])
+		if lx < 0 or ly < 0 or lx >= nw or ly >= nh:
+			return false
+		var sx: int = wo.x + int(lx / 2) * 2
+		var sy: int = wo.y + int(ly / 2) * 2
+		var cols: int = int(template["cols"])
+		var rows: int = int(template["rows"])
+		if sx < 0 or sy < 0 or sx + 1 >= cols or sy + 1 >= rows:
+			return false
+		for dy in range(2):
+			for dx in range(2):
+				var cx: int = sx + dx
+				var cy: int = sy + dy
+				var ck: int = (cy << 16) | (cx & 0xFFFF)
+				if footprint.has(ck):
+					return false
+				if not is_cell_blocked_for_building(cx, cy).is_empty():
+					return false
+		return true
+
+	func _protected_buildable_2x2_cells(footprint: Dictionary) -> Dictionary:
+		var px: int = int(template["ward_period_x"])
+		var py: int = int(template["ward_period_y"])
+		var ox: int = int(template["ward_phase_x"]) % px
+		var oy: int = int(template["ward_phase_y"]) % py
+		var cols: int = int(template["cols"])
+		var rows: int = int(template["rows"])
+		var lot_cols: int = int(int(template["ward_net_w"]) / 2)
+		var lot_rows: int = int(int(template["ward_net_h"]) / 2)
+		var protected: Dictionary = {}
+		var wy: int = oy - py
+		while wy < rows - 1:
+			var wx: int = ox - px
+			while wx < cols - 1:
+				for row_i in range(lot_rows):
+					for col_i in range(lot_cols):
+						var sx: int = wx + col_i * 2
+						var sy: int = wy + row_i * 2
+						if sx < 0 or sy < 0 or sx + 1 >= cols or sy + 1 >= rows:
+							continue
+						var k0: int = (sy << 16) | (sx & 0xFFFF)
+						var k1: int = (sy << 16) | ((sx + 1) & 0xFFFF)
+						var k2: int = ((sy + 1) << 16) | (sx & 0xFFFF)
+						var k3: int = ((sy + 1) << 16) | ((sx + 1) & 0xFFFF)
+						if footprint.has(k0) or footprint.has(k1) or footprint.has(k2) or footprint.has(k3):
+							continue
+						if (
+							not is_cell_blocked_for_building(sx, sy).is_empty()
+							or not is_cell_blocked_for_building(sx + 1, sy).is_empty()
+							or not is_cell_blocked_for_building(sx, sy + 1).is_empty()
+							or not is_cell_blocked_for_building(sx + 1, sy + 1).is_empty()
+						):
+							continue
+						protected[k0] = true
+						protected[k1] = true
+						protected[k2] = true
+						protected[k3] = true
+				wx += px
+			wy += py
+		return protected
+
 	func choose_auto_facing(gx: int, gy: int, w: int = 2, h: int = 2) -> String:
 		var targets: Dictionary = _target_set()
+		var sw_cells: Array = door_adjacent_cells(gx, gy, w, h, FACING_SW)
+		var se_cells: Array = door_adjacent_cells(gx, gy, w, h, FACING_SE)
 		var sw_adj: int = 0
-		for c_v in door_adjacent_cells(gx, gy, w, h, FACING_SW):
+		for c_v in sw_cells:
 			var c: Array = c_v
 			if targets.has((int(c[1]) << 16) | (int(c[0]) & 0xFFFF)):
 				sw_adj += 1
 		var se_adj: int = 0
-		for c_v in door_adjacent_cells(gx, gy, w, h, FACING_SE):
+		for c_v in se_cells:
 			var c: Array = c_v
 			if targets.has((int(c[1]) << 16) | (int(c[0]) & 0xFFFF)):
 				se_adj += 1
@@ -775,9 +849,47 @@ class PortCityGridState extends RefCounted:
 			return FACING_SW
 		if se_adj > sw_adj:
 			return FACING_SE
+		if sw_adj == 0 and se_adj == 0:
+			var footprint: Dictionary = {}
+			for dy in range(h):
+				for dx in range(w):
+					footprint[((gy + dy) << 16) | ((gx + dx) & 0xFFFF)] = true
+			var sw_prot: int = 0
+			var se_prot: int = 0
+			for c_v in sw_cells:
+				var c: Array = c_v
+				if _is_cell_in_intact_vacant_2x2_lot(int(c[0]), int(c[1]), footprint):
+					sw_prot += 1
+			for c_v in se_cells:
+				var c: Array = c_v
+				if _is_cell_in_intact_vacant_2x2_lot(int(c[0]), int(c[1]), footprint):
+					se_prot += 1
+			if sw_prot < se_prot:
+				return FACING_SW
+			if se_prot < sw_prot:
+				return FACING_SE
+			var sw_walk: int = 0
+			var se_walk: int = 0
+			for c_v in sw_cells:
+				var c: Array = c_v
+				if is_cell_walkable_for_road(int(c[0]), int(c[1])):
+					sw_walk += 1
+			for c_v in se_cells:
+				var c: Array = c_v
+				if is_cell_walkable_for_road(int(c[0]), int(c[1])):
+					se_walk += 1
+			if sw_walk > se_walk:
+				return FACING_SW
+			if se_walk > sw_walk:
+				return FACING_SE
 		return FACING_SW if ((gx + gy) % 2 == 0) else FACING_SE
 
-	func _run_astar_from_starts(starts: Array, footprint: Dictionary, targets: Dictionary, target_keys: Array) -> Array:
+	func _run_astar_from_starts(
+			starts: Array,
+			footprint: Dictionary,
+			targets: Dictionary,
+			target_keys: Array,
+			protected_cells: Dictionary = {}) -> Array:
 		if starts.is_empty():
 			return []
 		var open_arr: Array = []
@@ -787,10 +899,11 @@ class PortCityGridState extends RefCounted:
 			var sk: int = int(sk_v)
 			var sx: int = sk & 0xFFFF
 			var sy: int = sk >> 16
+			var step_cost: int = ROAD_STEP_BASE_COST + (PROTECTED_LOT_ROAD_STEP_PENALTY if protected_cells.has(sk) else 0)
 			var hv: int = _h_cost(sx, sy, target_keys)
-			g_score[sk] = 1
+			g_score[sk] = step_cost
 			parent[sk] = -1
-			open_arr.append([1 + hv, 1, sy, sx])
+			open_arr.append([step_cost + hv, step_cost, sy, sx])
 
 		var found_end: int = -1
 		var steps: int = 0
@@ -826,7 +939,8 @@ class PortCityGridState extends RefCounted:
 				var nk: int = (ny << 16) | (nx & 0xFFFF)
 				if footprint.has(nk) or not is_cell_walkable_for_road(nx, ny):
 					continue
-				var ng: int = g + 1
+				var step_cost: int = ROAD_STEP_BASE_COST + (PROTECTED_LOT_ROAD_STEP_PENALTY if protected_cells.has(nk) else 0)
+				var ng: int = g + step_cost
 				if ng < int(g_score.get(nk, LARGE_INT)):
 					g_score[nk] = ng
 					parent[nk] = ck
@@ -853,7 +967,13 @@ class PortCityGridState extends RefCounted:
 			})
 		return out
 
-	func _plan_auto_road_cells(gx: int, gy: int, w: int, h: int, facing: String = FACING_SW) -> Array:
+	func _plan_auto_road_cells(
+			gx: int,
+			gy: int,
+			w: int,
+			h: int,
+			facing: String = FACING_SW,
+			prefer_unprotected_front: bool = false) -> Array:
 		var targets: Dictionary = _target_set()
 		if targets.is_empty():
 			return []
@@ -876,6 +996,8 @@ class PortCityGridState extends RefCounted:
 				if not footprint.has(nk) and targets.has(nk):
 					return []
 
+		var protected_cells: Dictionary = _protected_buildable_2x2_cells(footprint)
+
 		var seen_front: Dictionary = {}
 		var front_starts: Array = []
 		for dc_v in door_adjacent_cells(gx, gy, w, h, facing):
@@ -888,16 +1010,6 @@ class PortCityGridState extends RefCounted:
 				front_starts.append(dk)
 		front_starts.sort()
 
-		var target_keys: Array = targets.keys()
-		target_keys.sort()
-
-		# Phase A: prefer connecting road to the building's front door edge
-		if not front_starts.is_empty():
-			var door_path: Array = _run_astar_from_starts(front_starts, footprint, targets, target_keys)
-			if not door_path.is_empty():
-				return door_path
-
-		# Phase B: fallback to any open flank edge (guarantees reachability under 田-shaped occlusion)
 		var seen_flank: Dictionary = {}
 		var flank_starts: Array = []
 		for fk_v in fp_keys:
@@ -915,7 +1027,38 @@ class PortCityGridState extends RefCounted:
 					seen_flank[nk] = true
 					flank_starts.append(nk)
 		flank_starts.sort()
-		return _run_astar_from_starts(flank_starts, footprint, targets, target_keys)
+
+		var target_keys: Array = targets.keys()
+		target_keys.sort()
+
+		# When facing is auto-selected, avoid punching the road into an intact vacant 2×2 lot
+		# if an unprotected corridor front or flank start is reachable.
+		if prefer_unprotected_front:
+			var front_open: Array = []
+			for fk_o in front_starts:
+				if not protected_cells.has(int(fk_o)):
+					front_open.append(fk_o)
+			if not front_open.is_empty():
+				var open_door_path: Array = _run_astar_from_starts(front_open, footprint, targets, target_keys, protected_cells)
+				if not open_door_path.is_empty():
+					return open_door_path
+			var flank_open: Array = []
+			for flk_o in flank_starts:
+				if not protected_cells.has(int(flk_o)):
+					flank_open.append(flk_o)
+			if not flank_open.is_empty():
+				var open_flank_path: Array = _run_astar_from_starts(flank_open, footprint, targets, target_keys, protected_cells)
+				if not open_flank_path.is_empty():
+					return open_flank_path
+
+		# Phase A: prefer connecting road to the building's front door edge
+		if not front_starts.is_empty():
+			var door_path: Array = _run_astar_from_starts(front_starts, footprint, targets, target_keys, protected_cells)
+			if not door_path.is_empty():
+				return door_path
+
+		# Phase B: fallback to any open flank edge (guarantees reachability under 田-shaped occlusion)
+		return _run_astar_from_starts(flank_starts, footprint, targets, target_keys, protected_cells)
 
 	static func _cmp_astar(a: Array, b: Array) -> bool:
 		if int(a[0]) != int(b[0]):
@@ -939,7 +1082,8 @@ class PortCityGridState extends RefCounted:
 		var policy: String = policy_override if not policy_override.is_empty() else String(rules["workshop_zone_policy"])
 		var z: String = zone_of_cell(template, gx, gy)
 		var lscore: int = location_score_for_cell(template, wall_stage, gx, gy, rules)
-		var eff_facing: String = (FACING_SE if facing.strip_edges().to_upper() == FACING_SE else FACING_SW) if not facing.is_empty() else choose_auto_facing(gx, gy, w, h)
+		var explicit_facing: bool = not facing.is_empty()
+		var eff_facing: String = (FACING_SE if facing.strip_edges().to_upper() == FACING_SE else FACING_SW) if explicit_facing else choose_auto_facing(gx, gy, w, h)
 		var light_goods: Dictionary = template["light_industry_goods"]
 		for dy in range(h):
 			for dx in range(w):
@@ -957,7 +1101,7 @@ class PortCityGridState extends RefCounted:
 						"zone": cz, "location_score": lscore, "auto_road_cells": [],
 						"cash_cost": 0, "material_cost": {}, "facing": eff_facing,
 					}
-		var auto_roads: Array = _plan_auto_road_cells(gx, gy, w, h, eff_facing)
+		var auto_roads: Array = _plan_auto_road_cells(gx, gy, w, h, eff_facing, not explicit_facing)
 		return {
 			"ok": true, "error": "", "gx": gx, "gy": gy, "w": w, "h": h,
 			"zone": z, "location_score": lscore, "auto_road_cells": auto_roads,

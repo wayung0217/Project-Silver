@@ -2172,19 +2172,31 @@ func _handle_building_click(b: Dictionary) -> void:
 		"housing":
 			if is_player:
 				close_acquisition_card()
-				_emit_modal_route("bldg_player_housing", "city_housing")
+				var h_bid: String = String(b.get("building_id", ""))
+				_emit_modal_route(
+					h_bid if not h_bid.is_empty() else "bldg_player_housing",
+					"city_housing",
+					{"selected_building_id": h_bid, "default_tab": 0}
+				)
 			else:
 				open_acquisition_card("housing", String(b.get("building_id", "")))
 		"workshop":
 			if is_player:
 				close_acquisition_card()
-				_emit_modal_route("bldg_player_workshop", "city_workshop")
+				var w_bid: String = String(b.get("building_id", ""))
+				_emit_modal_route(
+					w_bid if not w_bid.is_empty() else "bldg_player_workshop",
+					"city_workshop",
+					{"selected_building_id": w_bid, "default_tab": 0, "output_good_id": String(b.get("good_id", ""))}
+				)
 			else:
 				open_acquisition_card("workshop", String(b.get("building_id", "")))
 
 
-func _emit_modal_route(bldg_id: String, modal_id: String) -> void:
+func _emit_modal_route(bldg_id: String, modal_id: String, extra: Dictionary = {}) -> void:
 	var ctx: Dictionary = {"city_id": _city_id, "port_id": _city_id, "building_id": bldg_id}
+	for k in extra.keys():
+		ctx[k] = extra[k]
 	building_route_requested.emit(modal_id, ctx)
 
 

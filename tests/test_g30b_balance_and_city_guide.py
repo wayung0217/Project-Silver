@@ -27,7 +27,7 @@ def test_g30b_anping_rebalanced_and_world_salt_sugar_preserved() -> None:
     for ws in cities["anping"].workshops:
         out_g = recipes[ws.recipe_id].output_good_id
         anp_counts[out_g] = anp_counts.get(out_g, 0) + 1
-    assert anp_counts == {"rice": 7, "salt": 2, "sugar": 2, "timber": 1}
+    assert anp_counts == {"rice": 5, "salt": 2, "sugar": 2, "timber": 1}  # G33 10,598 人全鏈配平
 
     # 釜山無鹽坊契約維持，鹽／糖／米全圖總工坊健康
     busan_outs = {recipes[ws.recipe_id].output_good_id for ws in cities["busan"].workshops}
@@ -38,9 +38,9 @@ def test_g30b_anping_rebalanced_and_world_salt_sugar_preserved() -> None:
         for ws in city.workshops:
             out_g = recipes[ws.recipe_id].output_good_id
             tot_counts[out_g] = tot_counts.get(out_g, 0) + 1
-    assert tot_counts["salt"] == 30
-    assert tot_counts["sugar"] == 30
-    assert tot_counts["rice"] == 83
+    assert tot_counts["salt"] == 29
+    assert tot_counts["sugar"] == 29
+    assert tot_counts["rice"] == 64
 
 
 def test_g30b_anping_30day_conservation_and_no_floor_collapse() -> None:

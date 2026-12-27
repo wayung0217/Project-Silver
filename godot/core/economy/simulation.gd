@@ -708,6 +708,10 @@ static func make_config(raw: Dictionary) -> Dictionary:
 	if std_beds != null:
 		std_beds = int(std_beds)
 
+	var min_ref_rates_norm: Dictionary = Pricing.parse_min_reference_rates_by_good(raw.get("min_reference_rates_by_good", {}))
+	if Int128Math.last_error != "":
+		return _fail_from_state()
+
 	return {
 		"ok": true,
 		"config": {
@@ -731,6 +735,7 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			"workshop_land_rent_by_tier": w_lr_norm,
 			"housing_zone_scores": h_scores_norm,
 			"housing_standard_beds": std_beds,
+			"min_reference_rates_by_good": min_ref_rates_norm,
 		},
 	}
 
@@ -1607,7 +1612,7 @@ func _compute_current_consumption_and_pricing_ref() -> Array:
 		daily_cons,
 		cap_specs,
 		_config["local_production_reference_weight"],
-		{},
+		_config.get("min_reference_rates_by_good", {}),
 		_config["inactive_city_workshop_production_weight"],
 		_config["active_city_workshop_min_reference_ratio"],
 		q_scale

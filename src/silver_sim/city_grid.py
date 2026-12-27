@@ -43,6 +43,10 @@ FACING_SE = "SE"
 VALID_FACINGS = (FACING_SW, FACING_SE)
 DEFAULT_SPRITE_SCALE_PERMILLE = 625
 
+# A* 自動鋪路權重常數（單位：尋路權重；來源：G33-S4 保護完整空置 2×2 可建地塊，待定佔位）
+ROAD_STEP_BASE_COST = 1  # 一般可通行巷道／既有道路外緣之單步基礎成本
+PROTECTED_LOT_ROAD_STEP_PENALTY = 12  # 踏入完整空置 2×2 里坊地塊之迴避懲罰（單步總成本 13）
+
 
 def normalize_facing(facing: str | None) -> str:
     val = str(facing or "").strip().upper()
@@ -609,15 +613,96 @@ class PortCityGridState:
             return [(gx + w, gy + dy) for dy in range(h)]
         return [(gx + dx, gy + h) for dx in range(w)]
 
+    def _is_cell_in_intact_vacant_2x2_lot(
+        self, gx: int, gy: int, footprint: set[tuple[int, int]]
+    ) -> bool:
+        if not self.is_in_bounds(gx, gy):
+            return False
+        wx, wy = self._ward_origin_of(gx, gy)
+        lx = gx - wx
+        ly = gy - wy
+        if lx < 0 or ly < 0 or lx >= self.template.ward_net_w or ly >= self.template.ward_net_h:
+            return False
+        sx = wx + (lx // 2) * 2
+        sy = wy + (ly // 2) * 2
+        if sx < 0 or sy < 0 or sx + 1 >= self.template.cols or sy + 1 >= self.template.rows:
+            return False
+        for dy in range(2):
+            for dx in range(2):
+                cx, cy = sx + dx, sy + dy
+                if (cx, cy) in footprint:
+                    return False
+                if self.is_cell_blocked_for_building(cx, cy) is not None:
+                    return False
+        return True
+
+    def _protected_buildable_2x2_cells(
+        self, footprint: set[tuple[int, int]]
+    ) -> set[tuple[int, int]]:
+        tpl = self.template
+        px = tpl.ward_period_x
+        py = tpl.ward_period_y
+        ox = tpl.ward_phase_x % px
+        oy = tpl.ward_phase_y % py
+        lot_cols = tpl.ward_net_w // 2
+        lot_rows = tpl.ward_net_h // 2
+        protected: set[tuple[int, int]] = set()
+        for wy in range(oy - py, tpl.rows - 1, py):
+            for wx in range(ox - px, tpl.cols - 1, px):
+                for row_i in range(lot_rows):
+                    for col_i in range(lot_cols):
+                        sx = wx + col_i * 2
+                        sy = wy + row_i * 2
+                        if sx < 0 or sy < 0 or sx + 1 >= tpl.cols or sy + 1 >= tpl.rows:
+                            continue
+                        c0 = (sx, sy)
+                        c1 = (sx + 1, sy)
+                        c2 = (sx, sy + 1)
+                        c3 = (sx + 1, sy + 1)
+                        if c0 in footprint or c1 in footprint or c2 in footprint or c3 in footprint:
+                            continue
+                        if (
+                            self.is_cell_blocked_for_building(sx, sy) is not None
+                            or self.is_cell_blocked_for_building(sx + 1, sy) is not None
+                            or self.is_cell_blocked_for_building(sx, sy + 1) is not None
+                            or self.is_cell_blocked_for_building(sx + 1, sy + 1) is not None
+                        ):
+                            continue
+                        protected.add(c0)
+                        protected.add(c1)
+                        protected.add(c2)
+                        protected.add(c3)
+        return protected
+
     def choose_auto_facing(self, gx: int, gy: int, w: int = 2, h: int = 2) -> str:
         targets = self._road_targets()
-        sw_adj = sum(1 for c in self.door_adjacent_cells(gx, gy, w, h, FACING_SW) if c in targets)
-        se_adj = sum(1 for c in self.door_adjacent_cells(gx, gy, w, h, FACING_SE) if c in targets)
+        sw_cells = self.door_adjacent_cells(gx, gy, w, h, FACING_SW)
+        se_cells = self.door_adjacent_cells(gx, gy, w, h, FACING_SE)
+        sw_adj = sum(1 for c in sw_cells if c in targets)
+        se_adj = sum(1 for c in se_cells if c in targets)
         if sw_adj > se_adj:
             return FACING_SW
         if se_adj > sw_adj:
             return FACING_SE
-        # Deterministic fallback when tied (both touch road or neither touches road)
+        if sw_adj == 0 and se_adj == 0:
+            footprint = {(gx + dx, gy + dy) for dy in range(h) for dx in range(w)}
+            sw_prot = sum(
+                1 for c in sw_cells if self._is_cell_in_intact_vacant_2x2_lot(c[0], c[1], footprint)
+            )
+            se_prot = sum(
+                1 for c in se_cells if self._is_cell_in_intact_vacant_2x2_lot(c[0], c[1], footprint)
+            )
+            if sw_prot < se_prot:
+                return FACING_SW
+            if se_prot < sw_prot:
+                return FACING_SE
+            sw_walk = sum(1 for c in sw_cells if self.is_cell_walkable_for_road(c[0], c[1]))
+            se_walk = sum(1 for c in se_cells if self.is_cell_walkable_for_road(c[0], c[1]))
+            if sw_walk > se_walk:
+                return FACING_SW
+            if se_walk > sw_walk:
+                return FACING_SE
+        # Deterministic fallback when tied
         return FACING_SW if ((gx + gy) % 2 == 0) else FACING_SE
 
     def _run_astar_from_starts(
@@ -626,9 +711,11 @@ class PortCityGridState:
         footprint: set[tuple[int, int]],
         targets: set[tuple[int, int]],
         target_list: list[tuple[int, int]],
+        protected_cells: set[tuple[int, int]] | None = None,
     ) -> list[dict[str, Any]]:
         if not starts:
             return []
+        prot = protected_cells if protected_cells is not None else set()
 
         def h_cost(x: int, y: int) -> int:
             best = 9999
@@ -644,9 +731,12 @@ class PortCityGridState:
         g_score: dict[tuple[int, int], int] = {}
         parent: dict[tuple[int, int], tuple[int, int] | None] = {}
         for sx, sy in sorted(starts):
-            g_score[(sx, sy)] = 1
+            step_cost = ROAD_STEP_BASE_COST + (
+                PROTECTED_LOT_ROAD_STEP_PENALTY if (sx, sy) in prot else 0
+            )
+            g_score[(sx, sy)] = step_cost
             parent[(sx, sy)] = None
-            heapq.heappush(heap, (1 + h_cost(sx, sy), 1, sy, sx))
+            heapq.heappush(heap, (step_cost + h_cost(sx, sy), step_cost, sy, sx))
 
         found_end: tuple[int, int] | None = None
         while heap:
@@ -662,7 +752,10 @@ class PortCityGridState:
             for nx, ny in ((cx, cy - 1), (cx - 1, cy), (cx + 1, cy), (cx, cy + 1)):
                 if (nx, ny) in footprint or not self.is_cell_walkable_for_road(nx, ny):
                     continue
-                ng = g + 1
+                step_cost = ROAD_STEP_BASE_COST + (
+                    PROTECTED_LOT_ROAD_STEP_PENALTY if (nx, ny) in prot else 0
+                )
+                ng = g + step_cost
                 if ng < g_score.get((nx, ny), 10**9):
                     g_score[(nx, ny)] = ng
                     parent[(nx, ny)] = (cx, cy)
@@ -686,7 +779,13 @@ class PortCityGridState:
         ]
 
     def _plan_auto_road_cells(
-        self, gx: int, gy: int, w: int, h: int, facing: str = FACING_SW
+        self,
+        gx: int,
+        gy: int,
+        w: int,
+        h: int,
+        facing: str = FACING_SW,
+        prefer_unprotected_front: bool = False,
     ) -> list[dict[str, Any]]:
         targets = self._road_targets()
         if not targets:
@@ -702,6 +801,8 @@ class PortCityGridState:
                 if (nx, ny) not in footprint and (nx, ny) in targets:
                     return []
 
+        protected_cells = self._protected_buildable_2x2_cells(footprint)
+
         door_set = set(self.door_adjacent_cells(gx, gy, w, h, facing))
         front_starts: list[tuple[int, int]] = []
         seen_front: set[tuple[int, int]] = set()
@@ -710,14 +811,6 @@ class PortCityGridState:
                 seen_front.add((nx, ny))
                 front_starts.append((nx, ny))
 
-        target_list = sorted(targets)
-        # Phase A: prefer connecting road to the building's front door edge
-        if front_starts:
-            door_path = self._run_astar_from_starts(front_starts, footprint, targets, target_list)
-            if door_path:
-                return door_path
-
-        # Phase B: fallback to any open flank edge (guarantees reachability under 田-shaped occlusion)
         flank_starts: list[tuple[int, int]] = []
         seen_flank: set[tuple[int, int]] = set()
         for fx, fy in sorted(footprint):
@@ -727,7 +820,38 @@ class PortCityGridState:
                 if self.is_cell_walkable_for_road(nx, ny):
                     seen_flank.add((nx, ny))
                     flank_starts.append((nx, ny))
-        return self._run_astar_from_starts(flank_starts, footprint, targets, target_list)
+
+        target_list = sorted(targets)
+        # When facing is auto-selected, avoid punching the road into an intact vacant 2×2 lot
+        # if an unprotected corridor front or flank start is reachable.
+        if prefer_unprotected_front:
+            front_open = [c for c in front_starts if c not in protected_cells]
+            if front_open:
+                open_door_path = self._run_astar_from_starts(
+                    front_open, footprint, targets, target_list, protected_cells
+                )
+                if open_door_path:
+                    return open_door_path
+            flank_open = [c for c in flank_starts if c not in protected_cells]
+            if flank_open:
+                open_flank_path = self._run_astar_from_starts(
+                    flank_open, footprint, targets, target_list, protected_cells
+                )
+                if open_flank_path:
+                    return open_flank_path
+
+        # Phase A: prefer connecting road to the building's front door edge
+        if front_starts:
+            door_path = self._run_astar_from_starts(
+                front_starts, footprint, targets, target_list, protected_cells
+            )
+            if door_path:
+                return door_path
+
+        # Phase B: fallback to any open flank edge (guarantees reachability under 田-shaped occlusion)
+        return self._run_astar_from_starts(
+            flank_starts, footprint, targets, target_list, protected_cells
+        )
 
     def plan_building_placement(
         self,
@@ -744,7 +868,8 @@ class PortCityGridState:
         policy = policy_override if policy_override is not None else self.rules.workshop_zone_policy
         z = zone_of_cell(self.template, gx, gy)
         loc_score = location_score_for_cell(self.template, self.wall_stage, gx, gy, self.rules)
-        eff_facing = normalize_facing(facing) if facing else self.choose_auto_facing(gx, gy, w, h)
+        explicit_facing = bool(facing)
+        eff_facing = normalize_facing(facing) if explicit_facing else self.choose_auto_facing(gx, gy, w, h)
         for dy in range(h):
             for dx in range(w):
                 reason = self.is_cell_blocked_for_building(gx + dx, gy + dy)
@@ -757,7 +882,9 @@ class PortCityGridState:
                     return PlacementPlan(
                         False, "workshop_zone_policy_denied", gx, gy, w, h, cz, loc_score, (), facing=eff_facing
                     )
-        auto_roads = self._plan_auto_road_cells(gx, gy, w, h, eff_facing)
+        auto_roads = self._plan_auto_road_cells(
+            gx, gy, w, h, eff_facing, prefer_unprotected_front=not explicit_facing
+        )
         return PlacementPlan(
             ok=True,
             error="",
