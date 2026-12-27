@@ -30,6 +30,15 @@ static func _deterministic_str_hash(s: String) -> int:
 
 var _enabled: bool = true
 var _director_enabled: bool = true
+var _property_acquisition_enabled: bool = false
+var _forbid_acquiring_player_properties: bool = true
+var _default_difficulty_preset: String = "standard"
+var _difficulty_presets: Dictionary = {}
+var _trade_fleet_profiles: Dictionary = {}
+var _industry_profiles: Dictionary = {}
+var _politics_profiles: Dictionary = {}
+var _raw_cfg: Dictionary = {}
+
 var _fleet_review_interval_days: int = 30
 var _add_ship_min_load_ratio_bps: int = 6800
 var _priority_expand_fleet_max_ships: int = 3
@@ -55,6 +64,11 @@ var _rival_home_ports: Dictionary = {}     # trader_id -> port_id
 var _rival_display_names: Dictionary = {}  # trader_id -> display_name_zh
 var _starting_preset_id: String = "humble"
 var _aggression_id: String = "standard"
+var _difficulty_preset: String = "standard"
+var _trade_fleet_profile_id: String = "standard"
+var _industry_profile_id: String = "steady"
+var _politics_profile_id: String = "pragmatic"
+var _resolved_profile: Dictionary = {}
 
 var _fleet_created_ticks: Dictionary = {}  # fleet_id -> tick_idx
 var _next_fleet_seq: Dictionary = {}       # trader_id -> next seq int
@@ -66,6 +80,219 @@ var _track_a_orders: int = 0
 var _track_b_orders: int = 0
 
 
+static func _parse_optional_bf(v: Variant) -> Array:
+	if v == null:
+		return []
+	if v is Array and (v as Array).size() == 2:
+		return v as Array
+	if typeof(v) == TYPE_INT:
+		return BigFrac.from_int(int(v))
+	if typeof(v) == TYPE_STRING:
+		var s: String = String(v).strip_edges()
+		if s.is_empty():
+			return []
+		var r: Dictionary = WorldDataLoader.parse_exact_fraction(s, "rival_tycoon")
+		if bool(r.get("ok", false)):
+			return r["value"] as Array
+	return []
+
+
+static func parse_rival_tycoon_config(raw_cfg: Dictionary) -> Dictionary:
+	var out: Dictionary = raw_cfg.duplicate(true)
+	out["property_acquisition_enabled"] = bool(raw_cfg.get("property_acquisition_enabled", false))
+	out["forbid_acquiring_player_properties"] = bool(raw_cfg.get("forbid_acquiring_player_properties", true))
+	out["default_difficulty_preset"] = String(raw_cfg.get("default_difficulty_preset", "standard"))
+	var dp_in: Variant = raw_cfg.get("difficulty_presets", {})
+	var dp_out: Dictionary = {}
+	if dp_in is Dictionary:
+		for dk in (dp_in as Dictionary):
+			var dv_v: Variant = (dp_in as Dictionary)[dk]
+			if dv_v is Dictionary:
+				var dv: Dictionary = dv_v as Dictionary
+				dp_out[String(dk)] = {
+					"trade_fleet": String(dv.get("trade_fleet", "standard")),
+					"industry": String(dv.get("industry", "steady")),
+					"politics": String(dv.get("politics", "pragmatic")),
+				}
+	out["difficulty_presets"] = dp_out
+
+	var tf_in: Variant = raw_cfg.get("trade_fleet_profiles", {})
+	var tf_out: Dictionary = {}
+	if tf_in is Dictionary:
+		for tk in (tf_in as Dictionary):
+			var tv_v: Variant = (tf_in as Dictionary)[tk]
+			if tv_v is Dictionary:
+				var tv: Dictionary = tv_v as Dictionary
+				tf_out[String(tk)] = {
+					"port_dwell_min_ticks": maxi(0, int(tv.get("port_dwell_min_ticks", 0))),
+					"port_dwell_max_ticks": maxi(0, int(tv.get("port_dwell_max_ticks", 0))),
+					"fleet_review_interval_days": maxi(1, int(tv.get("fleet_review_interval_days", raw_cfg.get("fleet_review_interval_days", 30)))),
+					"max_orders_per_review": maxi(1, int(tv.get("max_orders_per_review", raw_cfg.get("max_orders_per_review", 2)))),
+					"max_fleets_general": maxi(1, int(tv.get("max_fleets_general", raw_cfg.get("max_fleets_general", 5)))),
+					"max_fleets_wealthy": maxi(1, int(tv.get("max_fleets_wealthy", raw_cfg.get("max_fleets_wealthy", 8)))),
+					"max_ships_per_fleet": maxi(1, int(tv.get("max_ships_per_fleet", raw_cfg.get("max_ships_per_fleet", 5)))),
+					"surplus_req_bps": int(tv.get("surplus_req_bps", 10000)),
+					"load_ratio_delta_bps": int(tv.get("load_ratio_delta_bps", 0)),
+					"new_fleet_cooldown_days": maxi(0, int(tv.get("new_fleet_cooldown_days", 30))),
+				}
+	out["trade_fleet_profiles"] = tf_out
+
+	var ind_in: Variant = raw_cfg.get("industry_profiles", {})
+	var ind_out: Dictionary = {}
+	if ind_in is Dictionary:
+		for ik in (ind_in as Dictionary):
+			var iv_v: Variant = (ind_in as Dictionary)[ik]
+			if iv_v is Dictionary:
+				var iv: Dictionary = iv_v as Dictionary
+				ind_out[String(ik)] = {
+					"industrial_expansion_enabled": bool(iv.get("industrial_expansion_enabled", true)),
+					"industrial_review_interval_days": maxi(0, int(iv.get("industrial_review_interval_days", raw_cfg.get("industrial_review_interval_days", 15)))),
+					"max_warehouses_general": maxi(0, int(iv.get("max_warehouses_general", raw_cfg.get("max_warehouses_general", 4)))),
+					"max_warehouses_wealthy": maxi(0, int(iv.get("max_warehouses_wealthy", raw_cfg.get("max_warehouses_wealthy", 7)))),
+					"greenfield_max_workshops_per_city": maxi(0, int(iv.get("greenfield_max_workshops_per_city", raw_cfg.get("greenfield_max_workshops_per_city", 3)))),
+					"max_industrial_liner_fleets_general": maxi(0, int(iv.get("max_industrial_liner_fleets_general", raw_cfg.get("max_industrial_liner_fleets_general", 1)))),
+					"max_industrial_liner_fleets_wealthy": maxi(0, int(iv.get("max_industrial_liner_fleets_wealthy", raw_cfg.get("max_industrial_liner_fleets_wealthy", 2)))),
+				}
+	out["industry_profiles"] = ind_out
+
+	var pol_in: Variant = raw_cfg.get("politics_profiles", {})
+	var pol_out: Dictionary = {}
+	if pol_in is Dictionary:
+		for pk in (pol_in as Dictionary):
+			var pv_v: Variant = (pol_in as Dictionary)[pk]
+			if pv_v is Dictionary:
+				var pv: Dictionary = pv_v as Dictionary
+				pol_out[String(pk)] = {
+					"ai_governor_allow_tariff_hike": bool(pv.get("ai_governor_allow_tariff_hike", true)),
+					"ai_governor_max_workshop_land_rent_mult": String(pv.get("ai_governor_max_workshop_land_rent_mult", "")).strip_edges(),
+					"ai_governor_anti_rival_defense_enabled": bool(pv.get("ai_governor_anti_rival_defense_enabled", true)),
+				}
+	out["politics_profiles"] = pol_out
+	return out
+
+
+static func resolve_rival_profile(
+		parsed_cfg: Dictionary,
+		difficulty_preset: String = "",
+		trade_fleet: String = "",
+		industry: String = "",
+		politics: String = "") -> Dictionary:
+	var dp_map: Dictionary = parsed_cfg.get("difficulty_presets", {}) as Dictionary
+	var tf_map: Dictionary = parsed_cfg.get("trade_fleet_profiles", {}) as Dictionary
+	var ind_map: Dictionary = parsed_cfg.get("industry_profiles", {}) as Dictionary
+	var pol_map: Dictionary = parsed_cfg.get("politics_profiles", {}) as Dictionary
+	var def_dp: String = String(parsed_cfg.get("default_difficulty_preset", "standard"))
+
+	var preset_id: String = ""
+	if not difficulty_preset.is_empty() and dp_map.has(difficulty_preset):
+		preset_id = difficulty_preset
+	elif dp_map.has(def_dp):
+		preset_id = def_dp
+	elif dp_map.has("standard"):
+		preset_id = "standard"
+	elif not dp_map.is_empty():
+		var dkeys: Array = dp_map.keys()
+		dkeys.sort()
+		preset_id = String(dkeys[0])
+	else:
+		preset_id = difficulty_preset if not difficulty_preset.is_empty() else def_dp
+
+	var preset: Dictionary = dp_map.get(preset_id, {"trade_fleet": "standard", "industry": "steady", "politics": "pragmatic"}) as Dictionary
+	var tf_def: String = String(preset.get("trade_fleet", "standard"))
+	var ind_def: String = String(preset.get("industry", "steady"))
+	var pol_def: String = String(preset.get("politics", "pragmatic"))
+
+	var tf_id: String = tf_def
+	if not trade_fleet.is_empty() and tf_map.has(trade_fleet):
+		tf_id = trade_fleet
+	elif tf_map.has(tf_def):
+		tf_id = tf_def
+	elif tf_map.has("standard"):
+		tf_id = "standard"
+	elif not tf_map.is_empty():
+		var tkeys: Array = tf_map.keys()
+		tkeys.sort()
+		tf_id = String(tkeys[0])
+
+	var ind_id: String = ind_def
+	if not industry.is_empty() and ind_map.has(industry):
+		ind_id = industry
+	elif ind_map.has(ind_def):
+		ind_id = ind_def
+	elif ind_map.has("steady"):
+		ind_id = "steady"
+	elif not ind_map.is_empty():
+		var ikeys: Array = ind_map.keys()
+		ikeys.sort()
+		ind_id = String(ikeys[0])
+
+	var pol_id: String = pol_def
+	if not politics.is_empty() and pol_map.has(politics):
+		pol_id = politics
+	elif pol_map.has(pol_def):
+		pol_id = pol_def
+	elif pol_map.has("pragmatic"):
+		pol_id = "pragmatic"
+	elif not pol_map.is_empty():
+		var pkeys: Array = pol_map.keys()
+		pkeys.sort()
+		pol_id = String(pkeys[0])
+
+	var tf_prof: Dictionary
+	if tf_map.has(tf_id):
+		tf_prof = (tf_map[tf_id] as Dictionary).duplicate(true)
+	else:
+		var aggs: Dictionary = parsed_cfg.get("aggression_multipliers", {}) as Dictionary
+		var def_agg: String = String(parsed_cfg.get("default_rival_aggression", "standard"))
+		var ag: Dictionary = aggs.get(def_agg, {"surplus_req_bps": 10000, "load_ratio_delta_bps": 0, "new_fleet_cooldown_days": 30}) as Dictionary
+		tf_prof = {
+			"port_dwell_min_ticks": 0,
+			"port_dwell_max_ticks": 0,
+			"fleet_review_interval_days": maxi(1, int(parsed_cfg.get("fleet_review_interval_days", 30))),
+			"max_orders_per_review": maxi(1, int(parsed_cfg.get("max_orders_per_review", 2))),
+			"max_fleets_general": maxi(1, int(parsed_cfg.get("max_fleets_general", 5))),
+			"max_fleets_wealthy": maxi(1, int(parsed_cfg.get("max_fleets_wealthy", 8))),
+			"max_ships_per_fleet": maxi(1, int(parsed_cfg.get("max_ships_per_fleet", 5))),
+			"surplus_req_bps": int(ag.get("surplus_req_bps", 10000)),
+			"load_ratio_delta_bps": int(ag.get("load_ratio_delta_bps", 0)),
+			"new_fleet_cooldown_days": maxi(0, int(ag.get("new_fleet_cooldown_days", 30))),
+		}
+
+	var ind_prof: Dictionary
+	if ind_map.has(ind_id):
+		ind_prof = (ind_map[ind_id] as Dictionary).duplicate(true)
+	else:
+		ind_prof = {
+			"industrial_expansion_enabled": true,
+			"industrial_review_interval_days": maxi(1, int(parsed_cfg.get("industrial_review_interval_days", 15))),
+			"max_warehouses_general": maxi(0, int(parsed_cfg.get("max_warehouses_general", 4))),
+			"max_warehouses_wealthy": maxi(0, int(parsed_cfg.get("max_warehouses_wealthy", 7))),
+			"greenfield_max_workshops_per_city": maxi(0, int(parsed_cfg.get("greenfield_max_workshops_per_city", 3))),
+			"max_industrial_liner_fleets_general": maxi(0, int(parsed_cfg.get("max_industrial_liner_fleets_general", 1))),
+			"max_industrial_liner_fleets_wealthy": maxi(0, int(parsed_cfg.get("max_industrial_liner_fleets_wealthy", 2))),
+		}
+
+	var pol_prof: Dictionary
+	if pol_map.has(pol_id):
+		pol_prof = (pol_map[pol_id] as Dictionary).duplicate(true)
+	else:
+		pol_prof = {
+			"ai_governor_allow_tariff_hike": true,
+			"ai_governor_max_workshop_land_rent_mult": "",
+			"ai_governor_anti_rival_defense_enabled": true,
+		}
+
+	return {
+		"difficulty_preset": preset_id,
+		"trade_fleet_id": tf_id,
+		"industry_id": ind_id,
+		"politics_id": pol_id,
+		"trade_fleet": tf_prof,
+		"industry": ind_prof,
+		"politics": pol_prof,
+	}
+
+
 func _init(
 		raw_cfg: Dictionary,
 		rival_doctrines: Dictionary,
@@ -73,28 +300,41 @@ func _init(
 		rival_display_names: Dictionary = {},
 		starting_preset_id: String = "humble",
 		aggression_id: String = "standard",
-		initial_fleet_created_ticks: Dictionary = {}) -> void:
-	_enabled = bool(raw_cfg.get("enabled", true))
-	_director_enabled = bool(raw_cfg.get("director_enabled", true))
-	_fleet_review_interval_days = maxi(1, int(raw_cfg.get("fleet_review_interval_days", 30)))
-	var load_bf: Array = _parse_bf_safe(raw_cfg.get("add_ship_min_load_ratio", "0.68"), 68, 100)
+		initial_fleet_created_ticks: Dictionary = {},
+		difficulty_preset: String = "",
+		trade_fleet_profile: String = "",
+		industry_profile: String = "",
+		politics_profile: String = "") -> void:
+	_raw_cfg = parse_rival_tycoon_config(raw_cfg)
+	_enabled = bool(_raw_cfg.get("enabled", true))
+	_director_enabled = bool(_raw_cfg.get("director_enabled", true))
+	_property_acquisition_enabled = bool(_raw_cfg.get("property_acquisition_enabled", false))
+	_forbid_acquiring_player_properties = bool(_raw_cfg.get("forbid_acquiring_player_properties", true))
+	_default_difficulty_preset = String(_raw_cfg.get("default_difficulty_preset", "standard"))
+	_difficulty_presets = (_raw_cfg.get("difficulty_presets", {}) as Dictionary).duplicate(true)
+	_trade_fleet_profiles = (_raw_cfg.get("trade_fleet_profiles", {}) as Dictionary).duplicate(true)
+	_industry_profiles = (_raw_cfg.get("industry_profiles", {}) as Dictionary).duplicate(true)
+	_politics_profiles = (_raw_cfg.get("politics_profiles", {}) as Dictionary).duplicate(true)
+
+	_fleet_review_interval_days = maxi(1, int(_raw_cfg.get("fleet_review_interval_days", 30)))
+	var load_bf: Array = _parse_bf_safe(_raw_cfg.get("add_ship_min_load_ratio", "0.68"), 68, 100)
 	_add_ship_min_load_ratio_bps = BigFrac.floor_int(BigFrac.mul(load_bf, BigFrac.from_int(BPS_DENOM)))
-	_priority_expand_fleet_max_ships = maxi(1, int(raw_cfg.get("priority_expand_fleet_max_ships", 3)))
-	_max_orders_per_review = maxi(1, int(raw_cfg.get("max_orders_per_review", 2)))
-	_max_ships_per_fleet = maxi(1, int(raw_cfg.get("max_ships_per_fleet", 5)))
-	_max_fleets_general = maxi(1, int(raw_cfg.get("max_fleets_general", 5)))
-	_max_fleets_wealthy = maxi(1, int(raw_cfg.get("max_fleets_wealthy", 8)))
-	_wealthy_cash_threshold = _parse_bf_safe(raw_cfg.get("wealthy_cash_threshold", "120000"), 120000, 1)
-	_wealthy_preferred_min_cargo_capacity = _parse_bf_safe(raw_cfg.get("wealthy_preferred_min_cargo_capacity", "300"), 300, 1)
-	_new_fleet_min_retained_surplus = _parse_bf_safe(raw_cfg.get("new_fleet_min_retained_surplus", "18000"), 18000, 1)
-	_working_capital_reserve = _parse_bf_safe(raw_cfg.get("working_capital_reserve", "15000"), 15000, 1)
-	_working_capital_per_ship = _parse_bf_safe(raw_cfg.get("working_capital_per_ship", "2500"), 2500, 1)
-	_diversity_unowned_bonus_bps = int(raw_cfg.get("diversity_unowned_bonus_bps", 2500))
-	_escort_min_polity_tier = int(raw_cfg.get("escort_min_polity_tier", 2))
-	_escort_high_value_cash_threshold = _parse_bf_safe(raw_cfg.get("escort_high_value_cash_threshold", "45000"), 45000, 1)
+	_priority_expand_fleet_max_ships = maxi(1, int(_raw_cfg.get("priority_expand_fleet_max_ships", 3)))
+	_max_orders_per_review = maxi(1, int(_raw_cfg.get("max_orders_per_review", 2)))
+	_max_ships_per_fleet = maxi(1, int(_raw_cfg.get("max_ships_per_fleet", 5)))
+	_max_fleets_general = maxi(1, int(_raw_cfg.get("max_fleets_general", 5)))
+	_max_fleets_wealthy = maxi(1, int(_raw_cfg.get("max_fleets_wealthy", 8)))
+	_wealthy_cash_threshold = _parse_bf_safe(_raw_cfg.get("wealthy_cash_threshold", "120000"), 120000, 1)
+	_wealthy_preferred_min_cargo_capacity = _parse_bf_safe(_raw_cfg.get("wealthy_preferred_min_cargo_capacity", "300"), 300, 1)
+	_new_fleet_min_retained_surplus = _parse_bf_safe(_raw_cfg.get("new_fleet_min_retained_surplus", "18000"), 18000, 1)
+	_working_capital_reserve = _parse_bf_safe(_raw_cfg.get("working_capital_reserve", "15000"), 15000, 1)
+	_working_capital_per_ship = _parse_bf_safe(_raw_cfg.get("working_capital_per_ship", "2500"), 2500, 1)
+	_diversity_unowned_bonus_bps = int(_raw_cfg.get("diversity_unowned_bonus_bps", 2500))
+	_escort_min_polity_tier = int(_raw_cfg.get("escort_min_polity_tier", 2))
+	_escort_high_value_cash_threshold = _parse_bf_safe(_raw_cfg.get("escort_high_value_cash_threshold", "45000"), 45000, 1)
 
 	_merchant_ship_types = []
-	var mt_v: Variant = raw_cfg.get("merchant_ship_types", [])
+	var mt_v: Variant = _raw_cfg.get("merchant_ship_types", [])
 	if mt_v is Array:
 		for x in (mt_v as Array):
 			var sx: String = String(x)
@@ -102,7 +342,7 @@ func _init(
 				_merchant_ship_types.append(sx)
 
 	_doctrine_ship_affinity = {}
-	var da_v: Variant = raw_cfg.get("doctrine_ship_affinity", {})
+	var da_v: Variant = _raw_cfg.get("doctrine_ship_affinity", {})
 	if da_v is Dictionary:
 		for dk in (da_v as Dictionary):
 			var dv: Variant = (da_v as Dictionary)[dk]
@@ -113,7 +353,7 @@ func _init(
 				_doctrine_ship_affinity[String(dk)] = m
 
 	_starting_presets = {}
-	var rp_v: Variant = raw_cfg.get("starting_presets", {})
+	var rp_v: Variant = _raw_cfg.get("starting_presets", {})
 	if rp_v is Dictionary:
 		for pid in (rp_v as Dictionary):
 			var pv: Dictionary = (rp_v as Dictionary)[pid]
@@ -123,7 +363,7 @@ func _init(
 			}
 
 	_aggression_multipliers = {}
-	var ra_v: Variant = raw_cfg.get("aggression_multipliers", {})
+	var ra_v: Variant = _raw_cfg.get("aggression_multipliers", {})
 	if ra_v is Dictionary:
 		for aid in (ra_v as Dictionary):
 			var av: Dictionary = (ra_v as Dictionary)[aid]
@@ -141,6 +381,18 @@ func _init(
 	_starting_preset_id = starting_preset_id
 	_aggression_id = aggression_id if _aggression_multipliers.has(aggression_id) else "standard"
 	_fleet_created_ticks = initial_fleet_created_ticks.duplicate()
+
+	var eff_tf: String = trade_fleet_profile
+	if eff_tf.is_empty() and difficulty_preset.is_empty():
+		if aggression_id == "gentle" or aggression_id == "relaxed":
+			eff_tf = "relaxed"
+		elif _trade_fleet_profiles.has(aggression_id):
+			eff_tf = aggression_id
+	_resolved_profile = resolve_rival_profile(_raw_cfg, difficulty_preset, eff_tf, industry_profile, politics_profile)
+	_difficulty_preset = String(_resolved_profile["difficulty_preset"])
+	_trade_fleet_profile_id = String(_resolved_profile["trade_fleet_id"])
+	_industry_profile_id = String(_resolved_profile["industry_id"])
+	_politics_profile_id = String(_resolved_profile["politics_id"])
 
 
 static func _parse_bf_safe(v: Variant, num_def: int, den_def: int) -> Array:
@@ -281,6 +533,49 @@ func aggression_id() -> String:
 	return _aggression_id
 
 
+func difficulty_preset() -> String:
+	return _difficulty_preset
+
+
+func trade_fleet_profile() -> String:
+	return _trade_fleet_profile_id
+
+
+func industry_profile() -> String:
+	return _industry_profile_id
+
+
+func politics_profile() -> String:
+	return _politics_profile_id
+
+
+func resolved_profile() -> Dictionary:
+	return _resolved_profile.duplicate(true)
+
+
+func resolved_trade_fleet_profile() -> Dictionary:
+	return (_resolved_profile.get("trade_fleet", {}) as Dictionary).duplicate(true)
+
+
+func get_port_dwell_range() -> Array:
+	var tf: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+	return [int(tf.get("port_dwell_min_ticks", 0)), int(tf.get("port_dwell_max_ticks", 0))]
+
+
+func set_profiles(
+		difficulty_preset_in: String = "",
+		trade_fleet_in: String = "",
+		industry_in: String = "",
+		politics_in: String = "") -> Dictionary:
+	var eff_dp: String = difficulty_preset_in if not difficulty_preset_in.is_empty() else _difficulty_preset
+	_resolved_profile = resolve_rival_profile(_raw_cfg, eff_dp, trade_fleet_in, industry_in, politics_in)
+	_difficulty_preset = String(_resolved_profile["difficulty_preset"])
+	_trade_fleet_profile_id = String(_resolved_profile["trade_fleet_id"])
+	_industry_profile_id = String(_resolved_profile["industry_id"])
+	_politics_profile_id = String(_resolved_profile["politics_id"])
+	return _resolved_profile.duplicate(true)
+
+
 func display_name_of(trader_id: String) -> String:
 	return String(_rival_display_names.get(trader_id, trader_id))
 
@@ -298,6 +593,10 @@ func telemetry() -> Dictionary:
 		"active_rivals": _rival_doctrines.size(),
 		"starting_preset_id": _starting_preset_id,
 		"aggression_id": _aggression_id,
+		"difficulty_preset": _difficulty_preset,
+		"trade_fleet_profile": _trade_fleet_profile_id,
+		"industry_profile": _industry_profile_id,
+		"politics_profile": _politics_profile_id,
 		"orders_placed_by_type": _orders_placed_by_type.duplicate(),
 		"new_fleets_formed": _new_fleets_formed,
 		"track_a_orders": _track_a_orders,
@@ -312,6 +611,10 @@ func to_save_dict() -> Dictionary:
 		"rival_display_names": _rival_display_names.duplicate(),
 		"starting_preset_id": _starting_preset_id,
 		"aggression_id": _aggression_id,
+		"difficulty_preset": _difficulty_preset,
+		"trade_fleet_profile": _trade_fleet_profile_id,
+		"industry_profile": _industry_profile_id,
+		"politics_profile": _politics_profile_id,
 		"fleet_created_ticks": _fleet_created_ticks.duplicate(),
 		"next_fleet_seq": _next_fleet_seq.duplicate(),
 		"last_new_fleet_day": _last_new_fleet_day.duplicate(),
@@ -328,6 +631,18 @@ func restore_save_dict(d: Dictionary) -> void:
 		_starting_preset_id = String(d["starting_preset_id"])
 	if d.has("aggression_id"):
 		_aggression_id = String(d["aggression_id"])
+	if d.has("difficulty_preset") or d.has("trade_fleet_profile") or d.has("industry_profile") or d.has("politics_profile"):
+		_resolved_profile = resolve_rival_profile(
+			_raw_cfg,
+			String(d.get("difficulty_preset", _difficulty_preset)),
+			String(d.get("trade_fleet_profile", "")),
+			String(d.get("industry_profile", "")),
+			String(d.get("politics_profile", ""))
+		)
+		_difficulty_preset = String(_resolved_profile["difficulty_preset"])
+		_trade_fleet_profile_id = String(_resolved_profile["trade_fleet_id"])
+		_industry_profile_id = String(_resolved_profile["industry_id"])
+		_politics_profile_id = String(_resolved_profile["politics_id"])
 	if d.get("rival_doctrines", null) is Dictionary:
 		_rival_doctrines = (d["rival_doctrines"] as Dictionary).duplicate()
 	if d.get("rival_home_ports", null) is Dictionary:
@@ -350,7 +665,12 @@ func restore_save_dict(d: Dictionary) -> void:
 
 
 func _agg_profile() -> Dictionary:
-	return _aggression_multipliers.get(_aggression_id, {"surplus_req_bps": 10000, "load_ratio_delta_bps": 0, "new_fleet_cooldown_days": 30}) as Dictionary
+	var tf: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+	return {
+		"surplus_req_bps": int(tf.get("surplus_req_bps", 10000)),
+		"load_ratio_delta_bps": int(tf.get("load_ratio_delta_bps", 0)),
+		"new_fleet_cooldown_days": int(tf.get("new_fleet_cooldown_days", 30)),
+	}
 
 
 func _record_daily_loads(world: Variant) -> void:
@@ -404,7 +724,9 @@ func _claim_ready_orders(world: Variant, day_index: int, tick_idx: int) -> void:
 		if target_fid_v != null:
 			var tfid: String = String(target_fid_v)
 			var fl: Fleet.FleetInstance = world.fleet_registry().get_fleet(tfid)
-			if fl != null and fl.status == Fleet.STATUS_DOCKED and fl.current_port_id == order["port_id"] and not fl.is_repairing(tick_idx) and fl.ships.size() < _max_ships_per_fleet:
+			var tf_claim: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+			var claim_max_ships: int = maxi(1, int(tf_claim.get("max_ships_per_fleet", _max_ships_per_fleet)))
+			if fl != null and fl.status == Fleet.STATUS_DOCKED and fl.current_port_id == order["port_id"] and not fl.is_repairing(tick_idx) and fl.ships.size() < claim_max_ships:
 				var cr_a: Dictionary = sb.claim_order(world_ctx, String(order["order_id"]), buyer, day_index, tick_idx, tfid)
 				if bool(cr_a.get("ok", false)):
 					if world.has_method("_consume_accounting_events"):
@@ -551,7 +873,9 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 	_record_daily_loads(world)
 	_claim_ready_orders(world, day_index, tick_idx)
 
-	if day_index % _fleet_review_interval_days != 0:
+	var tf_prof: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+	var review_interval: int = int(tf_prof.get("fleet_review_interval_days", _fleet_review_interval_days))
+	if review_interval <= 0 or day_index % review_interval != 0:
 		return
 	var sb_v: Variant = world.shipbuilding_manager()
 	if sb_v == null:
@@ -570,7 +894,10 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 	var max_per_fleet: int = int(sb.config()["max_concurrent_orders_per_fleet"])
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
 	var all_fleets: Array = world.fleet_registry().list_fleets()
-	var max_orders_review: int = maxi(1, _max_orders_per_review)
+	var max_orders_review: int = maxi(1, int(tf_prof.get("max_orders_per_review", _max_orders_per_review)))
+	var max_ships_per_fleet: int = maxi(1, int(tf_prof.get("max_ships_per_fleet", _max_ships_per_fleet)))
+	var max_fleets_general_eff: int = maxi(1, int(tf_prof.get("max_fleets_general", _max_fleets_general)))
+	var max_fleets_wealthy_eff: int = maxi(1, int(tf_prof.get("max_fleets_wealthy", _max_fleets_wealthy)))
 	var prio_max_ships: int = maxi(1, _priority_expand_fleet_max_ships)
 
 	var dir_v: Variant = world.rival_tycoon_director() if world.has_method("rival_tycoon_director") else null
@@ -619,7 +946,7 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 				budget_bf = r_a1["budget_bf"] as Array
 
 		# 2) 軌道 B（保留盈餘另開新隊）：將剩餘超額保留盈餘投入開新隊
-		var max_fleets: int = _max_fleets_wealthy if BigFrac.cmp(cash_bf, _wealthy_cash_threshold) >= 0 else _max_fleets_general
+		var max_fleets: int = max_fleets_wealthy_eff if BigFrac.cmp(cash_bf, _wealthy_cash_threshold) >= 0 else max_fleets_general_eff
 		var last_new_d: int = int(_last_new_fleet_day.get(tid, -999))
 		if orders_this_review < max_orders_review and sb.open_orders_for_owner_count(acct_ref) < max_per_trader and trader_fleets.size() < max_fleets and BigFrac.cmp(budget_bf, surplus_req) >= 0 and (day_index - last_new_d) >= int(agg["new_fleet_cooldown_days"]):
 			var hp: String = String(_rival_home_ports.get(tid, ""))
@@ -635,7 +962,7 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 					var terms_b: Dictionary = pg_b.call("governor_shipyard_terms", port_b, acct_ref) as Dictionary
 					gov_prio_b = bool(terms_b.get("is_governor_priority", false))
 					fee_mult_b = terms_b.get("cash_fee_multiplier", null)
-				var po_b: Dictionary = sb.place_order(world_ctx, port_b, acct_ref, String(pick_b["ship_type_id"]), null, day_index, true, _max_ships_per_fleet, gov_prio_b, fee_mult_b)
+				var po_b: Dictionary = sb.place_order(world_ctx, port_b, acct_ref, String(pick_b["ship_type_id"]), null, day_index, true, max_ships_per_fleet, gov_prio_b, fee_mult_b)
 				if bool(po_b.get("ok", false)):
 					if world.has_method("_consume_accounting_events"):
 						world._consume_accounting_events(po_b.get("accounting_events", []))
@@ -750,7 +1077,9 @@ func _try_place_track_a(
 		max_per_fleet: int,
 		money_scale: int,
 		day_index: int) -> Dictionary:
-	if fl.ships.size() >= _max_ships_per_fleet:
+	var tf_a: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+	var max_ships_a: int = maxi(1, int(tf_a.get("max_ships_per_fleet", _max_ships_per_fleet)))
+	if fl.ships.size() >= max_ships_a:
 		return {"ok": false, "cash_bf": cash_bf, "budget_bf": budget_bf}
 	if sb.open_orders_for_fleet_count(fl.fleet_id) >= max_per_fleet:
 		return {"ok": false, "cash_bf": cash_bf, "budget_bf": budget_bf}
@@ -783,7 +1112,7 @@ func _try_place_track_a(
 		var terms_a: Dictionary = pg_a.call("governor_shipyard_terms", port_a, acct_ref) as Dictionary
 		gov_prio_a = bool(terms_a.get("is_governor_priority", false))
 		fee_mult_a = terms_a.get("cash_fee_multiplier", null)
-	var po_a: Dictionary = sb.place_order(world_ctx, port_a, acct_ref, String(pick_a["ship_type_id"]), fl.fleet_id, day_index, true, _max_ships_per_fleet, gov_prio_a, fee_mult_a)
+	var po_a: Dictionary = sb.place_order(world_ctx, port_a, acct_ref, String(pick_a["ship_type_id"]), fl.fleet_id, day_index, true, max_ships_a, gov_prio_a, fee_mult_a)
 	if not bool(po_a.get("ok", false)):
 		return {"ok": false, "cash_bf": cash_bf, "budget_bf": budget_bf}
 	if world.has_method("_consume_accounting_events"):

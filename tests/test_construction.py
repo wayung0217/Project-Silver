@@ -910,7 +910,9 @@ def test_multicity_world_24_tick_construction_and_buy_order_conservation() -> No
         r.good_id: r.construction_consumed.raw
         for r in day1.settlement.global_goods_conservation.records
     }
-    assert const_map_d1["timber"] == 25 * TEST_QTY_SCALE
+    # G32A 整數件船艙紅線：fleet_t1 對 7.5 timber 買單僅交 7 整件（避免留下 0.5 幽靈尾差貨），
+    # 剩餘 0.5 timber 於第 2 日日終步驟 4 自 city_warehouse 補足並轉入 BUILDING。
+    assert const_map_d1["timber"] == 24500
     assert const_map_d1["bricks"] == 22 * TEST_QTY_SCALE
     p_wh_a = world.get_player_warehouse("port_a", "player_1")
     assert p_wh_a is not None
@@ -960,21 +962,27 @@ def test_multicity_world_24_tick_construction_and_buy_order_conservation() -> No
         r.good_id: r.construction_consumed.raw
         for r in day2.settlement.global_goods_conservation.records
     }
-    assert const_map_d2["timber"] == 4 * TEST_QTY_SCALE
+    assert const_map_d2["timber"] == 4500
     assert const_map_d2["bricks"] == 4 * TEST_QTY_SCALE
     assert not port_a.buy_order_book.has_order(hp2_timber_oid)
     assert not port_a.buy_order_book.has_order(hp2_bricks_oid)
 
-    # 第 2 天末：3 項工程全數完工落成，城市總床位 80 -> 160、新增 1 座 bricks 工坊（active_workers=0）
+    # 第 2 天末：ws_proj 與 house_proj2 落成（total_beds 80 -> 120）；house_proj 於第 3 天末完工（120 -> 160）
     port_a_d2_rep = dict(day2.settlement.city_reports)["port_a"]
-    assert house_proj.project_id in port_a_d2_rep.completed_project_ids
     assert ws_proj.project_id in port_a_d2_rep.completed_project_ids
     assert house_proj2.project_id in port_a_d2_rep.completed_project_ids
-    assert port_a.total_beds == 160
+    assert port_a.total_beds == 120
     assert any(
         w.output_good_id == "bricks" and w.active_workers == 0 and w.completed_day == 2
         for w in port_a.workshops
     )
+    day3 = world.advance_day()
+    assert day3.settlement.money_conservation.imbalance == Money.zero(TEST_MONEY_SCALE)
+    for g_rec in day3.settlement.global_goods_conservation.records:
+        assert g_rec.imbalance.raw == 0
+    port_a_d3_rep = dict(day3.settlement.city_reports)["port_a"]
+    assert house_proj.project_id in port_a_d3_rep.completed_project_ids
+    assert port_a.total_beds == 160
     assert ledger.verify_conservation(full_replay=True).imbalance == Money.zero(
         TEST_MONEY_SCALE
     )

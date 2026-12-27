@@ -78,6 +78,12 @@ func _init(p_profiles: Dictionary, p_qty_scale: int) -> void:
 	_profiles = p_profiles.duplicate()
 
 
+func profile_of(good_id: String) -> Dictionary:
+	if _profiles.has(good_id):
+		return _profiles[good_id] as Dictionary
+	return {}
+
+
 # ---------------------------------------------------------------- 價格曲線參數
 
 ## 驗證並建立價格曲線參數字典（對應 GoodPriceProfile.__post_init__）；不合法回傳空字典並設 ValueError。

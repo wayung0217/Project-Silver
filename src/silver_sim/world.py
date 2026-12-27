@@ -254,6 +254,7 @@ class MultiCityWorld:
         property_acquisition_config=None,
         housing_cash_cost_ratio: Fraction | None = None,
         workshop_cash_cost_ratio: Fraction | None = None,
+        world_seed: int = 0,
     ) -> None:
         if not cities:
             raise ValueError("MultiCityWorld requires at least one city")
@@ -339,6 +340,13 @@ class MultiCityWorld:
         self._auto_routes: dict[str, PlayerAutoRoute] = {}
         self._current_tick = 0
         self._current_day = 0
+        self._world_seed: int = int(world_seed)
+        self._fleet_dwell_until_tick: dict[str, int] = {}
+        self._last_tick_warnings: list[str] = []
+        self._world_ctx: dict[str, Any] = {
+            "current_tick": 0,
+            "active_round_index": 1,
+        }
         self._day_start_goods: dict[str, Quantity] = self.snapshot_all_goods()
         self._phase_timings: dict[str, float] | None = None
         if self._tavern_manager is not None and self._tavern_manager.enabled:
@@ -691,6 +699,110 @@ class MultiCityWorld:
     def set_warehouse_keeper(self, keeper) -> None:
         self._warehouse_keeper = keeper
 
+    @property
+    def world_seed(self) -> int:
+        return self._world_seed
+
+    @property
+    def last_tick_warnings(self) -> tuple[str, ...]:
+        return tuple(self._last_tick_warnings)
+
+    def _sync_world_ctx_clock(self) -> None:
+        self._world_ctx["current_tick"] = self._current_tick
+        self._world_ctx["active_round_index"] = self._current_day + 1
+
+    def _rollback_tick_clock(self, prev_tick: int) -> None:
+        self._current_tick = prev_tick
+        self._sync_world_ctx_clock()
+
+    def _halt_fleet_to_standby(self, fleet: Fleet, reason: str) -> None:
+        self._last_tick_warnings.append(f"fleet={fleet.fleet_id}: {reason}")
+        self.set_fleet_dwell_until_tick(fleet.fleet_id, 0)
+        route = self._auto_routes.get(fleet.fleet_id)
+        if route is not None and route.enabled:
+            route.pause_with_alert(
+                "engine_fault",
+                fleet.current_port_id or "",
+                self._current_tick,
+                self._current_day,
+            )
+
+    def get_fleet_dwell_until_tick(self, fleet_id: str) -> int:
+        val = self._fleet_dwell_until_tick.get(fleet_id, 0)
+        return val if val > 0 else 0
+
+    def set_fleet_dwell_until_tick(self, fleet_id: str, until_tick: int) -> None:
+        if until_tick > 0:
+            self._fleet_dwell_until_tick[fleet_id] = int(until_tick)
+        else:
+            self._fleet_dwell_until_tick.pop(fleet_id, None)
+
+    def is_fleet_dwelling(
+        self, fleet_id: str, current_tick: int | None = None
+    ) -> bool:
+        tick = self._current_tick if current_tick is None else int(current_tick)
+        until_tick = self._fleet_dwell_until_tick.get(fleet_id, 0)
+        return until_tick > 0 and tick < until_tick
+
+    def export_save_state(self) -> dict[str, Any]:
+        """匯出核心協調層可持久化狀態（供存檔／回放與 G32A 無損讀寫驗證）。"""
+        dwell_clean = {
+            fid: int(until)
+            for fid, until in sorted(self._fleet_dwell_until_tick.items())
+            if int(until) > 0
+        }
+        director_state = (
+            self._rival_tycoon_director.snapshot_state()
+            if self._rival_tycoon_director is not None
+            and hasattr(self._rival_tycoon_director, "snapshot_state")
+            else None
+        )
+        keeper_state = (
+            self._warehouse_keeper.snapshot_state()
+            if self._warehouse_keeper is not None
+            and hasattr(self._warehouse_keeper, "snapshot_state")
+            else None
+        )
+        return {
+            "current_tick": self._current_tick,
+            "current_day": self._current_day,
+            "world_seed": self._world_seed,
+            "fleet_dwell_until_tick": dwell_clean,
+            "rival_tycoon_director": director_state,
+            "warehouse_keeper": keeper_state,
+        }
+
+    def restore_save_state(self, state: Mapping[str, Any] | None) -> None:
+        """從存檔狀態字典還原核心協調層狀態；缺少新欄位時安全退回預設值。"""
+        if not state:
+            return
+        if "world_seed" in state:
+            self._world_seed = int(state["world_seed"])
+        self._fleet_dwell_until_tick.clear()
+        raw_dwell = state.get("fleet_dwell_until_tick")
+        if isinstance(raw_dwell, Mapping):
+            for fid, until in raw_dwell.items():
+                until_int = int(until)
+                if until_int > 0:
+                    self._fleet_dwell_until_tick[str(fid)] = until_int
+        if (
+            self._rival_tycoon_director is not None
+            and isinstance(state.get("rival_tycoon_director"), Mapping)
+            and hasattr(self._rival_tycoon_director, "restore_state")
+        ):
+            self._rival_tycoon_director.restore_state(state["rival_tycoon_director"])
+        if (
+            self._warehouse_keeper is not None
+            and isinstance(state.get("warehouse_keeper"), Mapping)
+            and hasattr(self._warehouse_keeper, "restore_state")
+        ):
+            self._warehouse_keeper.restore_state(state["warehouse_keeper"])
+        if "current_tick" in state:
+            self._current_tick = int(state["current_tick"])
+        if "current_day" in state:
+            self._current_day = int(state["current_day"])
+        self._sync_world_ctx_clock()
+
     def get_merchant_warehouse(
         self, owner_type: WarehouseOwnerType, city_id: str, owner_id: str
     ) -> Warehouse | None:
@@ -1041,6 +1153,7 @@ class MultiCityWorld:
             route_override=route_ovr,
             undercrew_floor_ratio=undercrew_floor,
         )
+        self.set_fleet_dwell_until_tick(fleet_id, 0)
         if self._maritime_network is not None and voyage.route.segments:
             b_id = self._maritime_network.bucket_id_for_lane_dot(
                 voyage.route.segments[0], 0
@@ -1360,6 +1473,16 @@ class MultiCityWorld:
                         max_qty=remaining,
                     )
                 )
+                if mkt_chunk.raw > 0:
+                    held_now = fleet.cargo_hold.quantity_of(good_id)
+                    if mkt_chunk.raw < held_now.raw:
+                        whole_raw = (mkt_chunk.raw // mkt_chunk.scale) * mkt_chunk.scale
+                        if whole_raw <= 0:
+                            if top_order_id is None:
+                                break
+                            mkt_chunk = Quantity.zero(mkt_chunk.scale)
+                        elif whole_raw != mkt_chunk.raw:
+                            mkt_chunk = Quantity(raw=whole_raw, scale=mkt_chunk.scale)
                 if mkt_chunk.raw > 0:
                     rcpt = fleet_sell_to_market(
                         fleet=fleet,
@@ -1746,11 +1869,59 @@ class MultiCityWorld:
     def advance_tick(self) -> TickReport:
         """推進 1 個小時（tick）：海上航行與靠港 → 港口自動貿易裝卸起航 → 末 tick 日結算。"""
         timings = self._phase_timings
+        prev_tick = self._current_tick
+        self._last_tick_warnings.clear()
         self._current_tick += 1
         tick_idx = self._current_tick
         day_index = self._current_day + 1
         tick_in_day = ((tick_idx - 1) % self._config.ticks_per_day) + 1
+        self._sync_world_ctx_clock()
 
+        try:
+            return self._advance_tick_inner(timings, tick_idx, day_index, tick_in_day)
+        except Exception:
+            self._rollback_tick_clock(prev_tick)
+            raise
+
+    def _assign_trader_arrival_dwell(self, fl: Fleet, arrival_tick: int) -> None:
+        if arrival_tick <= 0:
+            return
+        if fl.owner_account.account_type is not AccountType.TRADER:
+            return
+        if (
+            self._official_staple_service is not None
+            and self._official_staple_service.handles_fleet(fl)
+        ):
+            return
+        director = self._rival_tycoon_director
+        if director is None or not hasattr(director, "get_port_dwell_range"):
+            return
+        from silver_sim import rival_tycoon_director as _rtd_mod
+
+        if not hasattr(_rtd_mod, "compute_deterministic_dwell_ticks"):
+            return
+        dwell_range = director.get_port_dwell_range()
+        if not dwell_range or len(dwell_range) < 2:
+            return
+        min_ticks = int(dwell_range[0])
+        max_ticks = int(dwell_range[1])
+        dwell = int(
+            _rtd_mod.compute_deterministic_dwell_ticks(
+                self._world_seed, arrival_tick, fl.fleet_id, min_ticks, max_ticks
+            )
+        )
+        if dwell > 0:
+            self.set_fleet_dwell_until_tick(fl.fleet_id, arrival_tick + dwell)
+        else:
+            self.set_fleet_dwell_until_tick(fl.fleet_id, 0)
+
+    def _advance_tick_inner(
+        self,
+        timings: dict[str, float] | None,
+        tick_idx: int,
+        day_index: int,
+        tick_in_day: int,
+    ) -> TickReport:
         if (
             self._shipbuilding_manager is not None
             and self._shipbuilding_manager.enabled
@@ -1803,6 +1974,7 @@ class MultiCityWorld:
                     arrived_ids.append(fl.fleet_id)
                     if completed_voyage is not None:
                         arrived_voyages.append((fl, completed_voyage))
+                    self._assign_trader_arrival_dwell(fl, tick_idx)
                     if (
                         self._intel_sync_hook is not None
                         and fl.current_port_id is not None
@@ -1911,10 +2083,17 @@ class MultiCityWorld:
             qty: Quantity,
             price_limit: Fraction | None,
         ) -> tuple[Quantity, Money]:
+            avail = target_fleet.cargo_hold.quantity_of(gid)
+            eff_qty = qty
+            if 0 < qty.raw < avail.raw:
+                whole_raw = (qty.raw // qty.scale) * qty.scale
+                if whole_raw <= 0:
+                    return Quantity.zero(avail.scale), Money.zero(self._config.money_scale)
+                eff_qty = Quantity(raw=whole_raw, scale=avail.scale)
             rep = self.sell_fleet_cargo_at_port(
                 fleet_id=target_fleet.fleet_id,
                 good_id=gid,
-                quantity=qty,
+                quantity=eff_qty,
                 min_marginal_price=price_limit,
             )
             return rep.total_sold_qty, rep.total_net_cash_delta
@@ -1960,39 +2139,44 @@ class MultiCityWorld:
                         owner_wh = self.get_merchant_warehouse(
                             wh_type, port_id, fl.owner_account.entity_id
                         )
-                        recs, next_port = execute_player_auto_route_at_port(
-                            fleet=fl,
-                            auto_route=auto_route,
-                            market=city_sim.market,
-                            player_warehouse=owner_wh,
-                            ledger=self._ledger,
-                            round_index=day_index,
-                            current_tick=tick_idx,
-                            port_min_stay_ticks=self._config.port_min_stay_ticks,
-                            per_good_spaces=self._config.per_good_cargo_spaces,
-                            default_good_cargo_space=self._config.default_good_cargo_space,
-                            sell_unified=_auto_sell_unified,
-                            hull_repair_manager=self._hull_repair_manager,
-                            phase_timings=timings,
-                            world_ref=self,
-                            tavern_manager=self._tavern_manager,
-                        )
-                        self._sync_route_pnl(fl.fleet_id, apply_delta=True)
-                        if recs:
-                            auto_records.append((fl.fleet_id, recs))
-                            if self._rival_tycoon_director is not None and fl.owner_account.account_type is AccountType.TRADER:
-                                for r_item in recs:
-                                    if r_item.executed_qty.raw > 0:
-                                        self._rival_tycoon_director.record_liner_action_qty_raw(
-                                            fl.fleet_id, r_item.executed_qty.raw
-                                        )
-                        if next_port is not None and fl.has_min_crew_to_depart:
-                            self.depart_fleet_with_hooks(
-                                fleet_id=fl.fleet_id,
-                                destination_port_id=next_port,
+                        try:
+                            recs, next_port = execute_player_auto_route_at_port(
+                                fleet=fl,
+                                auto_route=auto_route,
+                                market=city_sim.market,
+                                player_warehouse=owner_wh,
+                                ledger=self._ledger,
+                                round_index=day_index,
                                 current_tick=tick_idx,
+                                port_min_stay_ticks=self._config.port_min_stay_ticks,
+                                per_good_spaces=self._config.per_good_cargo_spaces,
+                                default_good_cargo_space=self._config.default_good_cargo_space,
+                                sell_unified=_auto_sell_unified,
+                                hull_repair_manager=self._hull_repair_manager,
+                                phase_timings=timings,
+                                world_ref=self,
+                                tavern_manager=self._tavern_manager,
                             )
-                            departed_ids.append(fl.fleet_id)
+                            self._sync_route_pnl(fl.fleet_id, apply_delta=True)
+                            if recs:
+                                auto_records.append((fl.fleet_id, recs))
+                                if self._rival_tycoon_director is not None and fl.owner_account.account_type is AccountType.TRADER:
+                                    for r_item in recs:
+                                        if r_item.executed_qty.raw > 0:
+                                            self._rival_tycoon_director.record_liner_action_qty_raw(
+                                                fl.fleet_id, r_item.executed_qty.raw
+                                            )
+                            if next_port is not None and fl.has_min_crew_to_depart:
+                                self.depart_fleet_with_hooks(
+                                    fleet_id=fl.fleet_id,
+                                    destination_port_id=next_port,
+                                    current_tick=tick_idx,
+                                )
+                                departed_ids.append(fl.fleet_id)
+                        except (ValueError, KeyError, RuntimeError, IndexError) as exc:
+                            if "conservation" in type(exc).__name__.lower():
+                                raise
+                            self._halt_fleet_to_standby(fl, f"auto_route error: {exc}")
                         if timings is not None:
                             t_pl_done = time.perf_counter()
                             hull_delta = max(
@@ -2015,23 +2199,38 @@ class MultiCityWorld:
                     and self._official_staple_service.handles_fleet(fl)
                 ):
                     t_os = time.perf_counter() if timings is not None else 0.0
-                    self._official_staple_service.handle_docked_fleet(
-                        self, fl, port_id, tick_idx
-                    )
-                    if fl.voyage is not None:
-                        departed_ids.append(fl.fleet_id)
+                    try:
+                        self._official_staple_service.handle_docked_fleet(
+                            self, fl, port_id, tick_idx
+                        )
+                        if fl.voyage is not None:
+                            departed_ids.append(fl.fleet_id)
+                    except (ValueError, KeyError, RuntimeError, IndexError) as exc:
+                        if "conservation" in type(exc).__name__.lower():
+                            raise
+                        self._halt_fleet_to_standby(fl, f"official_staple error: {exc}")
                     if timings is not None:
                         trader_elapsed += time.perf_counter() - t_os
                 elif (
                     fl.owner_account.account_type is AccountType.TRADER
                     and self._trader_ai_handler is not None
                 ):
+                    dwell_until = self.get_fleet_dwell_until_tick(fl.fleet_id)
+                    if dwell_until > 0:
+                        if tick_idx < dwell_until:
+                            continue
+                        self.set_fleet_dwell_until_tick(fl.fleet_id, 0)
                     t_tr = time.perf_counter() if timings is not None else 0.0
-                    self._trader_ai_handler.handle_docked_trader_fleet(
-                        self, fl, port_id, tick_idx
-                    )
-                    if fl.voyage is not None:
-                        departed_ids.append(fl.fleet_id)
+                    try:
+                        self._trader_ai_handler.handle_docked_trader_fleet(
+                            self, fl, port_id, tick_idx
+                        )
+                        if fl.voyage is not None:
+                            departed_ids.append(fl.fleet_id)
+                    except (ValueError, KeyError, RuntimeError, IndexError) as exc:
+                        if "conservation" in type(exc).__name__.lower():
+                            raise
+                        self._halt_fleet_to_standby(fl, f"trader_ai error: {exc}")
                     if timings is not None:
                         trader_elapsed += time.perf_counter() - t_tr
         if timings is not None:

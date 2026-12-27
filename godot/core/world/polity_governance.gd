@@ -1197,15 +1197,71 @@ func _clear_window_contrib_for_city(city_id: String) -> void:
 		_window_contrib_delta_raw.erase(kd)
 
 
-func run_ai_governor_policy_review(world_ctx: Dictionary, day_index: int) -> Array:
+static func _resolve_politics_policy(world_ctx: Dictionary, politics_profile_override: Variant = null) -> Dictionary:
+	var src: Variant = politics_profile_override
+	if src == null:
+		src = world_ctx.get("politics_profile", null)
+	if src == null:
+		var dir_v: Variant = world_ctx.get("rival_tycoon_director", null)
+		if dir_v != null and (dir_v as Object).has_method("resolved_politics_profile"):
+			src = (dir_v as Object).call("resolved_politics_profile")
+	if src == null:
+		var w_v: Variant = world_ctx.get("world", null)
+		if w_v != null and (w_v as Object).has_method("rival_tycoon_director"):
+			var dir2: Variant = (w_v as Object).call("rival_tycoon_director")
+			if dir2 != null and (dir2 as Object).has_method("resolved_politics_profile"):
+				src = (dir2 as Object).call("resolved_politics_profile")
+	if not (src is Dictionary):
+		return {
+			"allow_tariff_hike": true,
+			"max_ws_lr_mult_bf": [],
+			"max_ws_lr_mult_str": "",
+			"anti_rival_defense_enabled": true,
+		}
+	var sd: Dictionary = src as Dictionary
+	var allow_hike: bool = bool(sd.get("ai_governor_allow_tariff_hike", true))
+	var anti_rival: bool = bool(sd.get("ai_governor_anti_rival_defense_enabled", true))
+	var raw_cap_v: Variant = sd.get("ai_governor_max_workshop_land_rent_mult", "")
+	var cap_str: String = ""
+	var cap_bf: Array = []
+	if raw_cap_v is Array and BigFrac.is_valid(raw_cap_v as Array):
+		cap_bf = raw_cap_v as Array
+		var tp: Array = BigFrac.to_text_pair(cap_bf)
+		cap_str = "%s/%s" % [String(tp[0]), String(tp[1])]
+	elif raw_cap_v != null:
+		cap_str = String(raw_cap_v).strip_edges()
+		if not cap_str.is_empty():
+			cap_bf = _bf(cap_str)
+	return {
+		"allow_tariff_hike": allow_hike,
+		"max_ws_lr_mult_bf": cap_bf,
+		"max_ws_lr_mult_str": cap_str,
+		"anti_rival_defense_enabled": anti_rival,
+	}
+
+
+func run_ai_governor_policy_review(world_ctx: Dictionary, day_index: int, politics_profile_override: Variant = null) -> Array:
 	if not enabled():
 		return []
+	var pol_policy: Dictionary = _resolve_politics_policy(world_ctx, politics_profile_override)
+	var allow_tariff_hike: bool = bool(pol_policy["allow_tariff_hike"])
+	var max_ws_lr_mult_bf: Array = pol_policy["max_ws_lr_mult_bf"] as Array
+	var max_ws_lr_mult_str: String = String(pol_policy["max_ws_lr_mult_str"])
+	var anti_rival_defense: bool = bool(pol_policy["anti_rival_defense_enabled"])
+
 	var pol_interval: int = maxi(1, int(_config.get("governor_policy_review_interval_days", 15)))
 	var rev_interval: int = maxi(1, int(_config.get("governor_review_interval_days", 180)))
 	var rem_mod: int = day_index % rev_interval
 	var d_rem: int = rev_interval if rem_mod == 0 else (rev_interval - rem_mod)
 	var tariff_opts: Array = _config["governor_tariff_options"] as Array
-	var ws_lr_opts: Array = _config["governor_workshop_land_rent_options"] as Array
+	var base_ws_lr_opts: Array = _config["governor_workshop_land_rent_options"] as Array
+	var ws_lr_opts: Array = base_ws_lr_opts
+	if not max_ws_lr_mult_bf.is_empty():
+		var filtered_ws: Array = []
+		for m_v in base_ws_lr_opts:
+			if BigFrac.cmp(m_v as Array, max_ws_lr_mult_bf) <= 0:
+				filtered_ws.append(m_v)
+		ws_lr_opts = filtered_ws if not filtered_ws.is_empty() else [base_ws_lr_opts[0]]
 	var cw_map: Dictionary = _config["contribution_weights"] as Dictionary
 	var w_lr: Array = cw_map.get("land_rent", BigFrac.one()) as Array
 	var div_rate: Array = _config["governor_dividend_rate"] as Array
@@ -1331,9 +1387,17 @@ func run_ai_governor_policy_review(world_ctx: Dictionary, day_index: int) -> Arr
 					if band == Pricing.BAND_0_CRITICAL or band == Pricing.BAND_1_SHORTAGE:
 						force_min_tariff = true
 						break
-		var allowed_tariffs: Array = [tariff_opts[0]] if force_min_tariff else tariff_opts
+		var allowed_tariffs: Array = tariff_opts
+		if force_min_tariff:
+			allowed_tariffs = [tariff_opts[0]]
+		elif not allow_tariff_hike:
+			var no_hike_opts: Array = []
+			for t_nh in tariff_opts:
+				if BigFrac.cmp(t_nh as Array, cur_tau) <= 0:
+					no_hike_opts.append(t_nh)
+			allowed_tariffs = no_hike_opts if not no_hike_opts.is_empty() else [tariff_opts[0]]
 
-		# 第 3 關 (A) — 外商工坊地租「養・套・殺」
+		# 第 3 關 (A) — 外商工坊地租「養・套・殺」（受政商風氣約束）
 		var lr_others_base: int = 0
 		for b_ak_v in base_lr:
 			if String(b_ak_v) != gov_key:
@@ -1343,29 +1407,37 @@ func run_ai_governor_policy_review(world_ctx: Dictionary, day_index: int) -> Arr
 
 		var chosen_ws_mult: Array = ws_lr_opts[0] as Array
 		if lr_others_base > 0:
-			var safe_ws_opts: Array = []
-			for cand_m_v in ws_lr_opts:
-				var cand_m: Array = cand_m_v as Array
-				var any_ok: bool = false
-				for cand_t_v in allowed_tariffs:
-					if _is_policy_reelection_safe(gov_contrib_raw, gov_vel, d_rem, rivals, contrib_by_acct, vel_by_acct, base_lr, cur_ws_mult, cur_tau, cand_m, cand_t_v as Array, w_lr):
-						any_ok = true
-						break
-				if any_ok:
-					safe_ws_opts.append(cand_m)
-			if not safe_ws_opts.is_empty():
-				var best_m: Array = safe_ws_opts[0] as Array
-				var best_rev: Array = BigFrac.mul(BigFrac.mul(div_rate, best_m), BigFrac.from_int(lr_others_base))
-				for si in range(1, safe_ws_opts.size()):
-					var sm: Array = safe_ws_opts[si] as Array
-					var srev: Array = BigFrac.mul(BigFrac.mul(div_rate, sm), BigFrac.from_int(lr_others_base))
-					var cmp_r: int = BigFrac.cmp(srev, best_rev)
-					if cmp_r > 0 or (cmp_r == 0 and BigFrac.cmp(sm, best_m) < 0):
-						best_m = sm
-						best_rev = srev
-				chosen_ws_mult = best_m
+			if not anti_rival_defense:
+				var one_bf: Array = BigFrac.one()
+				var non_punitive: Array = []
+				for np_v in ws_lr_opts:
+					if BigFrac.cmp(np_v as Array, one_bf) <= 0:
+						non_punitive.append(np_v)
+				chosen_ws_mult = (non_punitive[non_punitive.size() - 1] as Array) if not non_punitive.is_empty() else (ws_lr_opts[0] as Array)
+			else:
+				var safe_ws_opts: Array = []
+				for cand_m_v in ws_lr_opts:
+					var cand_m: Array = cand_m_v as Array
+					var any_ok: bool = false
+					for cand_t_v in allowed_tariffs:
+						if _is_policy_reelection_safe(gov_contrib_raw, gov_vel, d_rem, rivals, contrib_by_acct, vel_by_acct, base_lr, cur_ws_mult, cur_tau, cand_m, cand_t_v as Array, w_lr):
+							any_ok = true
+							break
+					if any_ok:
+						safe_ws_opts.append(cand_m)
+				if not safe_ws_opts.is_empty():
+					var best_m: Array = safe_ws_opts[0] as Array
+					var best_rev: Array = BigFrac.mul(BigFrac.mul(div_rate, best_m), BigFrac.from_int(lr_others_base))
+					for si in range(1, safe_ws_opts.size()):
+						var sm: Array = safe_ws_opts[si] as Array
+						var srev: Array = BigFrac.mul(BigFrac.mul(div_rate, sm), BigFrac.from_int(lr_others_base))
+						var cmp_r: int = BigFrac.cmp(srev, best_rev)
+						if cmp_r > 0 or (cmp_r == 0 and BigFrac.cmp(sm, best_m) < 0):
+							best_m = sm
+							best_rev = srev
+					chosen_ws_mult = best_m
 
-		# 第 3 關 (B) — 外商關稅「實績拉弗曲線自適應校準」
+		# 第 3 關 (B) — 外商關稅「實績拉弗曲線自適應校準」（受允許加稅與反對手防禦約束）
 		var laffer_rollback: bool = false
 		var chosen_tau: Array = allowed_tariffs[0] as Array
 		if force_min_tariff:
@@ -1387,19 +1459,25 @@ func run_ai_governor_policy_review(world_ctx: Dictionary, day_index: int) -> Arr
 				if BigFrac.cmp(t_bf2, cur_tau) <= 0:
 					le_opts.append(t_bf2)
 			var target_tau: Array = (le_opts[le_opts.size() - 1] as Array) if not le_opts.is_empty() else (allowed_tariffs[0] as Array)
-			chosen_tau = allowed_tariffs[0] as Array
-			for ri in range(le_opts.size() - 1, -1, -1):
-				var ct: Array = le_opts[ri] as Array
-				if BigFrac.cmp(ct, target_tau) <= 0 and _is_policy_reelection_safe(gov_contrib_raw, gov_vel, d_rem, rivals, contrib_by_acct, vel_by_acct, base_lr, cur_ws_mult, cur_tau, chosen_ws_mult, ct, w_lr):
-					chosen_tau = ct
-					break
+			if not anti_rival_defense:
+				chosen_tau = target_tau
+			else:
+				chosen_tau = allowed_tariffs[0] as Array
+				for ri in range(le_opts.size() - 1, -1, -1):
+					var ct: Array = le_opts[ri] as Array
+					if BigFrac.cmp(ct, target_tau) <= 0 and _is_policy_reelection_safe(gov_contrib_raw, gov_vel, d_rem, rivals, contrib_by_acct, vel_by_acct, base_lr, cur_ws_mult, cur_tau, chosen_ws_mult, ct, w_lr):
+						chosen_tau = ct
+						break
 		else:
 			var has_non_gov_activity: bool = (cur_window_tax > 0) or (lr_others_base > 0) or (not rivals.is_empty())
 			var safe_tariffs: Array = []
-			for t_v3 in allowed_tariffs:
-				var t_bf3: Array = t_v3 as Array
-				if _is_policy_reelection_safe(gov_contrib_raw, gov_vel, d_rem, rivals, contrib_by_acct, vel_by_acct, base_lr, cur_ws_mult, cur_tau, chosen_ws_mult, t_bf3, w_lr):
-					safe_tariffs.append(t_bf3)
+			if not anti_rival_defense:
+				safe_tariffs = allowed_tariffs.duplicate()
+			else:
+				for t_v3 in allowed_tariffs:
+					var t_bf3: Array = t_v3 as Array
+					if _is_policy_reelection_safe(gov_contrib_raw, gov_vel, d_rem, rivals, contrib_by_acct, vel_by_acct, base_lr, cur_ws_mult, cur_tau, chosen_ws_mult, t_bf3, w_lr):
+						safe_tariffs.append(t_bf3)
 			if safe_tariffs.is_empty():
 				chosen_tau = allowed_tariffs[0] as Array
 			elif has_non_gov_activity:
@@ -1416,7 +1494,7 @@ func run_ai_governor_policy_review(world_ctx: Dictionary, day_index: int) -> Arr
 						le_safe.append(st_bf)
 					else:
 						le_safe.append(st_bf)
-				if not higher_safe.is_empty():
+				if (not higher_safe.is_empty()) and allow_tariff_hike:
 					chosen_tau = higher_safe[0] as Array
 				elif cur_in_safe:
 					chosen_tau = cur_tau
@@ -1452,6 +1530,9 @@ func run_ai_governor_policy_review(world_ctx: Dictionary, day_index: int) -> Arr
 			"lr_others_base_raw": lr_others_base,
 			"cur_window_tax_raw": cur_window_tax,
 			"prev_window_tax_raw": (prev_window_tax if has_prev_tax else null),
+			"politics_allow_tariff_hike": allow_tariff_hike,
+			"politics_max_workshop_land_rent_mult": max_ws_lr_mult_str,
+			"politics_anti_rival_defense_enabled": anti_rival_defense,
 		}
 		decisions.append(drec)
 		_ai_policy_history.append(drec)

@@ -647,9 +647,9 @@ static func _alloc_to_quantities_raw(
 			continue
 		var sp: Array = alloc_space[gid]
 		if BigFrac.sign_of(sp) > 0:
-			var raw: int = BigFrac.floor_int(BigFrac.div(BigFrac.mul(sp, qs_bf), unit_spaces[gid]))
-			if raw > 0:
-				qtys[gid] = raw
+			var whole_units: int = BigFrac.floor_int(BigFrac.div(sp, unit_spaces[gid]))
+			if whole_units > 0:
+				qtys[gid] = whole_units * qty_scale
 	return qtys
 
 
@@ -1047,6 +1047,7 @@ static func plan_trade_route(params: Dictionary) -> Dictionary:
 									b_lo = b_mid
 								else:
 									b_hi = b_mid - 1
+							b_lo = (b_lo / qty_scale) * qty_scale
 							if b_lo > rcur_raw:
 								var new_buy: int = int(origin_intel.quote_buy_total(rgid, b_lo)["total_cost_raw"])
 								var new_sell: int = int(dest_intel_for_new.quote_sell_net(rgid, b_lo)["net_proceeds_raw"])
@@ -1102,6 +1103,45 @@ static func plan_trade_route(params: Dictionary) -> Dictionary:
 		else travel_ticks + extra_stay_lt
 	)
 	var score: Array = BigFrac.div(eff_gain_bf, BigFrac.from_int(score_denom)) if qualifies else zero_bf
+	if qualifies and not verified_buys.is_empty():
+		var route_prio_mult: Array = one_bf
+		var ord_mult_cfg: Array = TraderIntel.parse_big_frac(config.get("shipbuilding_ordnance_urgent_priority_mult", BigFrac.one()))
+		var glut_mult_cfg: Array = TraderIntel.parse_big_frac(config.get("band4_glut_export_priority_mult", BigFrac.one()))
+		var dest_ord_goods: Variant = params.get("dest_ordnance_urgent_goods", null)
+		var dest_ord_map: Dictionary = (dest_ord_goods as Dictionary) if dest_ord_goods is Dictionary else {}
+		if not ord_mult_cfg.is_empty() and BigFrac.cmp(ord_mult_cfg, one_bf) > 0:
+			for vb in verified_buys:
+				var vgid: String = String((vb as Array)[0])
+				if vgid == "cannons" or vgid == "weapons":
+					var matched_ord: bool = dest_ord_map.has(vgid)
+					if not matched_ord:
+						for do_v in dest_intel_for_new.buy_orders_of(vgid):
+							if do_v is Dictionary and String((do_v as Dictionary).get("purpose", "")) == "shipbuilding":
+								matched_ord = true
+								break
+					if matched_ord:
+						if BigFrac.cmp(ord_mult_cfg, route_prio_mult) > 0:
+							route_prio_mult = ord_mult_cfg
+						break
+		if not glut_mult_cfg.is_empty() and BigFrac.cmp(glut_mult_cfg, route_prio_mult) > 0:
+			for vb in verified_buys:
+				var ogid: String = String((vb as Array)[0])
+				var o_band: int
+				if origin_intel.is_five_band:
+					var o_daily: Array = origin_intel.consumption_of(ogid)
+					if BigFrac.sign_of(o_daily) <= 0:
+						o_band = Pricing.BAND_4_GLUT
+					else:
+						var o_days: Array = BigFrac.div(BigFrac.make_ints(origin_intel.stock_of(ogid), qty_scale), o_daily)
+						o_band = int(origin_intel.price_model.call("band_at_days_big", ogid, o_days, origin_intel.is_specialty(ogid)))
+				else:
+					o_band = int(origin_intel.price_model.call(
+						"band_at", ogid, origin_intel.stock_of(ogid), origin_intel.consumption_if_of(ogid), origin_intel.is_specialty(ogid)))
+				if o_band == Pricing.BAND_4_GLUT:
+					route_prio_mult = glut_mult_cfg
+					break
+		if BigFrac.cmp(route_prio_mult, one_bf) > 0:
+			score = BigFrac.mul(score, route_prio_mult)
 
 	var sold_list: Array = []
 	var sold_keys: Array = dest_stock_offsets.keys()

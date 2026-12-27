@@ -192,6 +192,11 @@ var _initial_ship_type_id: String = "fuchuan"
 var _rival_count: int = 8
 var _rival_starting_preset_id: String = "humble"
 var _rival_aggression: String = "standard"
+var _mirror_player_start: bool = true
+var _rival_difficulty_preset: String = "standard"
+var _rival_trade_fleet_profile: String = "standard"
+var _rival_industry_profile: String = "steady"
+var _rival_politics_profile: String = "pragmatic"
 var _effective_seed: int = 42
 var _starting_silver_str: String = "50000"
 var _city_expansion_max_events: int = 500
@@ -333,6 +338,45 @@ func rival_starting_preset_id() -> String:
 
 func rival_aggression() -> String:
 	return _rival_aggression
+
+
+func mirror_player_start() -> bool:
+	return _mirror_player_start
+
+
+func rival_difficulty_preset() -> String:
+	return _rival_difficulty_preset
+
+
+func rival_trade_fleet_profile() -> String:
+	return _rival_trade_fleet_profile
+
+
+func rival_industry_profile() -> String:
+	return _rival_industry_profile
+
+
+func rival_politics_profile() -> String:
+	return _rival_politics_profile
+
+
+func get_rival_setup_summary() -> String:
+	var labels: Dictionary = _defaults.get("rival_difficulty_labels", {}) as Dictionary
+	var d_zh: String = String(labels.get(_rival_difficulty_preset, ""))
+	if d_zh.is_empty():
+		match _rival_difficulty_preset:
+			"relaxed": d_zh = "寬裕試航"
+			"cutthroat": d_zh = "群雄逐鹿"
+			"custom": d_zh = "自訂格局"
+			_: d_zh = "標準商戰"
+	var cnt_zh: String = ""
+	match _rival_count:
+		4: cnt_zh = "四家"
+		6: cnt_zh = "六家"
+		8: cnt_zh = "八家"
+		12: cnt_zh = "十二家"
+		_: cnt_zh = "%d家" % _rival_count
+	return "宿敵：%s（%s）" % [d_zh, cnt_zh]
 
 
 func get_allowed_starting_ship_types(ship_types_source: Variant = null) -> Array:
@@ -586,8 +630,14 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 		"create_home_warehouse": bool(player_start_overrides.get("create_home_warehouse", true)),
 	}
 	var req_r_cnt: int = int(player_start_overrides.get("rival_count", _defaults.get("default_rival_count", 8)))
+	var has_explicit_r_preset: bool = player_start_overrides.has("rival_starting_preset_id")
 	var req_r_preset: String = String(player_start_overrides.get("rival_starting_preset_id", _defaults.get("default_rival_starting_preset_id", "humble"))).strip_edges()
 	var req_r_agg: String = String(player_start_overrides.get("rival_aggression", _defaults.get("default_rival_aggression", "standard"))).strip_edges()
+	var req_mirror: bool = bool(player_start_overrides.get("mirror_player_start", (false if has_explicit_r_preset else _defaults.get("mirror_player_start", true))))
+	var req_r_diff: String = String(player_start_overrides.get("rival_difficulty_preset", _defaults.get("default_rival_difficulty", "standard"))).strip_edges()
+	var req_r_tf: String = String(player_start_overrides.get("rival_trade_fleet_profile", "")).strip_edges()
+	var req_r_ind: String = String(player_start_overrides.get("rival_industry_profile", "")).strip_edges()
+	var req_r_pol: String = String(player_start_overrides.get("rival_politics_profile", "")).strip_edges()
 	var overrides: Dictionary = {
 		"seed_override": use_seed,
 		"city_expansion_max_events": max_ce_ev,
@@ -595,7 +645,17 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 		"rival_count": req_r_cnt,
 		"rival_starting_preset_id": req_r_preset,
 		"rival_aggression": req_r_agg,
+		"mirror_player_start": req_mirror,
+		"player_starting_silver": cand_cash,
+		"player_starting_ship_type_id": cand_stype,
+		"rival_difficulty_preset": req_r_diff,
 	}
+	if not req_r_tf.is_empty():
+		overrides["rival_trade_fleet_profile"] = req_r_tf
+	if not req_r_ind.is_empty():
+		overrides["rival_industry_profile"] = req_r_ind
+	if not req_r_pol.is_empty():
+		overrides["rival_politics_profile"] = req_r_pol
 	if player_start_overrides.has("port_projects_config") and player_start_overrides["port_projects_config"] != null:
 		overrides["port_projects_config"] = player_start_overrides["port_projects_config"]
 	var res: Dictionary = WorldBuilder.build_world_from_data(pre_bundle, overrides)
@@ -616,6 +676,11 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 	_rival_count = int(_built.get("rival_count", req_r_cnt))
 	_rival_starting_preset_id = String(_built.get("rival_starting_preset_id", req_r_preset))
 	_rival_aggression = String(_built.get("rival_aggression", req_r_agg))
+	_mirror_player_start = bool(_built.get("mirror_player_start", req_mirror))
+	_rival_difficulty_preset = String(_built.get("rival_difficulty_preset", req_r_diff))
+	_rival_trade_fleet_profile = String(_built.get("rival_trade_fleet_profile", "standard"))
+	_rival_industry_profile = String(_built.get("rival_industry_profile", "steady"))
+	_rival_politics_profile = String(_built.get("rival_politics_profile", "pragmatic"))
 	_effective_seed = use_seed
 	_starting_silver_str = cand_cash
 	_city_expansion_max_events = max_ce_ev
@@ -797,7 +862,17 @@ func step_tick() -> Dictionary:
 	var res: Dictionary = _world.advance_tick()
 	if not bool(res.get("ok", false)):
 		_last_error = String(res.get("error", "推進失敗"))
-		return {"ok": false, "advanced": false, "error": _last_error}
+		set_sim_speed(0)
+		_push_notice(
+			NOTICE_KIND_ENGINE_PAUSED,
+			"模擬異常暫停",
+			"推進異常已自動暫停：%s" % _last_error,
+			"system",
+			"",
+			true,
+			true
+		)
+		return {"ok": false, "advanced": false, "auto_paused": true, "error": _last_error}
 	var day_done: bool = res.get("daily_settlement", null) != null
 	var completed_day: int = int(_world.current_day())
 	_refresh_visited_ports()
@@ -2323,7 +2398,7 @@ func format_hud_datetime() -> String:
 	var start_yr: int = int(_defaults.get("start_era_year", 1))
 	var era_name: String = String(_defaults.get("start_era_name", "嘉靖"))
 
-	var day_zero: int = maxi(0, tick) / tpd
+	var day_zero: int = maxi(0, int(_world.current_day()))
 	var tick_in_day: int = maxi(0, tick) % tpd
 	var year_num: int = start_yr + day_zero / dpy
 	var day_of_year: int = day_zero % dpy
@@ -6661,6 +6736,11 @@ func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
 		"rival_count": _rival_count,
 		"rival_starting_preset_id": _rival_starting_preset_id,
 		"rival_aggression": _rival_aggression,
+		"mirror_player_start": _mirror_player_start,
+		"rival_difficulty_preset": _rival_difficulty_preset,
+		"rival_trade_fleet_profile": _rival_trade_fleet_profile,
+		"rival_industry_profile": _rival_industry_profile,
+		"rival_politics_profile": _rival_politics_profile,
 		"effective_seed": _effective_seed,
 		"starting_silver_str": _starting_silver_str,
 		"city_expansion_max_events": _city_expansion_max_events,
@@ -6702,6 +6782,11 @@ func prepare_session_save_snapshot(
 		"rival_count": _rival_count,
 		"rival_starting_preset_id": _rival_starting_preset_id,
 		"rival_aggression": _rival_aggression,
+		"mirror_player_start": _mirror_player_start,
+		"rival_difficulty_preset": _rival_difficulty_preset,
+		"rival_trade_fleet_profile": _rival_trade_fleet_profile,
+		"rival_industry_profile": _rival_industry_profile,
+		"rival_politics_profile": _rival_politics_profile,
 	}
 	return WorldSave.prepare_world_save_snapshot(_built, meta, ui_session_save_state(ui_view_state), data_dir)
 
@@ -6750,6 +6835,11 @@ func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -
 	_rival_count = int(ui_st.get("rival_count", hdr.get("rival_count", _built.get("rival_count", 8))))
 	_rival_starting_preset_id = String(ui_st.get("rival_starting_preset_id", hdr.get("rival_starting_preset_id", _built.get("rival_starting_preset_id", "humble"))))
 	_rival_aggression = String(ui_st.get("rival_aggression", hdr.get("rival_aggression", _built.get("rival_aggression", "standard"))))
+	_mirror_player_start = bool(ui_st.get("mirror_player_start", hdr.get("mirror_player_start", _built.get("mirror_player_start", false))))
+	_rival_difficulty_preset = String(ui_st.get("rival_difficulty_preset", hdr.get("rival_difficulty_preset", _built.get("rival_difficulty_preset", "standard"))))
+	_rival_trade_fleet_profile = String(ui_st.get("rival_trade_fleet_profile", hdr.get("rival_trade_fleet_profile", _built.get("rival_trade_fleet_profile", "standard"))))
+	_rival_industry_profile = String(ui_st.get("rival_industry_profile", hdr.get("rival_industry_profile", _built.get("rival_industry_profile", "steady"))))
+	_rival_politics_profile = String(ui_st.get("rival_politics_profile", hdr.get("rival_politics_profile", _built.get("rival_politics_profile", "pragmatic"))))
 	_effective_seed = int(ui_st.get("effective_seed", hdr.get("seed", 42)))
 	_starting_silver_str = String(ui_st.get("starting_silver_str", _defaults.get("starting_silver", "50000")))
 	_city_expansion_max_events = int(ui_st.get("city_expansion_max_events", hdr.get("city_expansion_max_events", 500)))
@@ -11436,6 +11526,11 @@ const NOTICE_KIND_WORKSHOP_STARVE: String = "workshop_starve"
 const NOTICE_KIND_BREAKEVEN_HOLD: String = "breakeven_hold"
 const NOTICE_KIND_BUILD_STARTED: String = "build_started"
 const NOTICE_KIND_AUTO_ROUTE_EMPTY_WARN: String = "auto_route_empty_warn"
+const NOTICE_KIND_FLEET_SUNK: String = "fleet_sunk"
+const NOTICE_KIND_PROJECT_COMPLETED: String = "project_completed"
+const NOTICE_KIND_BANKRUPTCY_PROTECTION: String = "bankruptcy_protection"
+const NOTICE_KIND_ENGINE_PAUSED: String = "engine_paused"
+const NOTICE_KIND_STOCK_CAP: String = "stock_cap"
 const NOTICE_BACKUP_TEMPLATE_TAG: String = "備料前原線"
 ## 戰報結果中文（對應 NavalCombat 報表 outcome 代碼）。
 const BATTLE_OUTCOME_LABELS: Dictionary = {
@@ -12014,7 +12109,7 @@ func visible_pirate_patrols() -> Array:
 
 # ── 商行訊息匣（NotificationCenter）───────────────────────────────────────────
 
-const NOTICE_AUTO_EXPIRE_DAYS: int = 7
+const NOTICE_AUTO_EXPIRE_DAYS: int = 15
 
 
 func _steward_comms_config() -> Dictionary:
@@ -12028,6 +12123,10 @@ func _steward_comms_config() -> Dictionary:
 		if raw_rules.get("steward_comms", null) is Dictionary:
 			_steward_comms_cfg = (raw_rules["steward_comms"] as Dictionary).duplicate(true)
 	return _steward_comms_cfg
+
+
+func normal_message_auto_archive_days() -> int:
+	return maxi(1, int(_steward_comms_config().get("normal_message_auto_archive_days", NOTICE_AUTO_EXPIRE_DAYS)))
 
 
 func monthly_report_interval_days() -> int:
@@ -12063,18 +12162,33 @@ func set_guide_dismissed(val: bool) -> void:
 	_guide_dismissed = val
 
 
+func _notice_is_auto_pinned(kind: String) -> bool:
+	match kind:
+		NOTICE_KIND_FLEET_SUNK, NOTICE_KIND_SHIP_READY, NOTICE_KIND_PROJECT_COMPLETED, NOTICE_KIND_GOVERNOR, NOTICE_KIND_BANKRUPTCY_PROTECTION, NOTICE_KIND_ENGINE_PAUSED:
+			return true
+	return false
+
+
+func has_urgent_red_ring() -> bool:
+	for nt_v in _notices:
+		var nt: Dictionary = nt_v as Dictionary
+		if not bool(nt.get("read", false)) and bool(nt.get("urgent_red_ring", false)):
+			return true
+	return false
+
+
 func _notice_category_of_kind(kind: String) -> String:
 	var k: String = kind.strip_edges().to_lower()
 	match k:
-		"battle_start", "battle_end", "naval", "battle", "combat":
+		"battle_start", "battle_end", "fleet_sunk", "naval", "battle", "combat":
 			return "combat"
 		"monthly_report", "monthly", "accounting":
 			return "monthly"
 		"auto_route", "auto_route_pause", "auto_route_empty_warn", "route":
 			return "route"
-		"ship_ready", "shipbuilding", "workshop_starve", "breakeven_hold", "build_started", "warehouse", "workshop", "housing", "shipyard", "industry":
+		"ship_ready", "shipbuilding", "workshop_starve", "breakeven_hold", "build_started", "project_completed", "stock_cap", "warehouse", "workshop", "housing", "shipyard", "industry":
 			return "industry"
-		"procurement", "urgent", "urgent_order", "polity", "governor", "civic":
+		"procurement", "urgent", "urgent_order", "polity", "governor", "bankruptcy_protection", "engine_paused", "civic":
 			return "civic"
 	return "civic"
 
@@ -12100,9 +12214,11 @@ func _expire_stale_notices() -> void:
 	if _world == null:
 		return
 	var now_t: int = _world.current_tick()
-	var max_age_t: int = NOTICE_AUTO_EXPIRE_DAYS * maxi(1, ticks_per_day())
+	var max_age_t: int = normal_message_auto_archive_days() * maxi(1, ticks_per_day())
 	for nt_v in _notices:
 		var nt: Dictionary = nt_v
+		if bool(nt.get("pinned", false)):
+			continue
 		if not bool(nt.get("read", false)) and (now_t - int(nt.get("tick", now_t))) >= max_age_t:
 			nt["read"] = true
 
@@ -12186,8 +12302,17 @@ func notice_by_id(nid: int) -> Dictionary:
 	return {}
 
 
-func _push_notice(kind: String, title: String, body: String, target_kind: String, target_id: String) -> void:
+func _push_notice(
+		kind: String,
+		title: String,
+		body: String,
+		target_kind: String,
+		target_id: String,
+		pinned: bool = false,
+		urgent_red_ring: bool = false) -> void:
 	var now_t: int = _world.current_tick() if _world != null else 0
+	var is_pinned: bool = pinned or _notice_is_auto_pinned(kind)
+	var is_red_ring: bool = urgent_red_ring or (kind == NOTICE_KIND_FLEET_SUNK)
 	if kind == "auto_route_pause" or kind == NOTICE_KIND_AUTO_ROUTE_EMPTY_WARN:
 		for nt_v in _notices:
 			var nt: Dictionary = nt_v
@@ -12210,13 +12335,24 @@ func _push_notice(kind: String, title: String, body: String, target_kind: String
 		"target_id": target_id,
 		"repeat_count": 1,
 		"read": false,
+		"pinned": is_pinned,
+		"urgent_red_ring": is_red_ring,
 	})
 	while _notices.size() > NOTICE_QUEUE_MAX:
-		var drop_i: int = 0
+		var drop_i: int = -1
 		for i in range(_notices.size()):
-			if bool((_notices[i] as Dictionary).get("read", false)):
+			var d_ent: Dictionary = _notices[i] as Dictionary
+			if bool(d_ent.get("read", false)):
 				drop_i = i
 				break
+		if drop_i < 0:
+			for i in range(_notices.size()):
+				var d_ent2: Dictionary = _notices[i] as Dictionary
+				if not bool(d_ent2.get("pinned", false)):
+					drop_i = i
+					break
+		if drop_i < 0:
+			drop_i = 0
 		_notices.remove_at(drop_i)
 
 
@@ -12342,6 +12478,23 @@ func _poll_daily_steward_notices(completed_day_index: int, daily_settlement: Var
 					)
 					break
 
+	if wk != null and wk.has_method("consume_stock_cap_notifications"):
+		var cap_notes: Array = wk.call("consume_stock_cap_notifications") as Array
+		for cn_v in cap_notes:
+			if cn_v is Dictionary:
+				var cn: Dictionary = cn_v as Dictionary
+				var cn_cid: String = String(cn.get("city_id", ""))
+				var cn_gid: String = String(cn.get("good_id", ""))
+				var cn_have: int = int(cn.get("have_units", 0))
+				var cn_cap: int = int(cn.get("cap_units", 0))
+				_push_notice(
+					NOTICE_KIND_STOCK_CAP,
+					"囤倉已達上限",
+					"%s商棧「%s」庫存已達上限（%d／%d 件），掌櫃暫停自動補貨。" % [node_name_zh(cn_cid), good_name_zh(cn_gid), cn_have, cn_cap],
+					"warehouse",
+					cn_cid
+				)
+
 	# 3. 每 30 日月結財報簡報
 	var interval: int = monthly_report_interval_days()
 	if day_num >= interval and (day_num % interval == 0) and day_num != _last_monthly_report_day:
@@ -12411,9 +12564,14 @@ func _poll_notices() -> int:
 			if seed_only or not _report_is_player(rep):
 				continue
 			var oc: String = String(rep.get("outcome", ""))
-			_push_notice(NOTICE_KIND_BATTLE_END, "海戰戰報",
-				"%s：%s" % [String(rep.get("location_label", "")), String(BATTLE_OUTCOME_LABELS.get(oc, oc))],
-				"battle_report", rid)
+			if oc == "defeat":
+				_push_notice(NOTICE_KIND_FLEET_SUNK, "船隊覆沒",
+					"%s：%s（請立即查閱戰報）" % [String(rep.get("location_label", "")), String(BATTLE_OUTCOME_LABELS.get(oc, oc))],
+					"battle_report", rid, true, true)
+			else:
+				_push_notice(NOTICE_KIND_BATTLE_END, "海戰戰報",
+					"%s：%s" % [String(rep.get("location_label", "")), String(BATTLE_OUTCOME_LABELS.get(oc, oc))],
+					"battle_report", rid)
 	for cid_v in _world.list_city_ids():
 		var cid: String = String(cid_v)
 		if port_visibility_tier(cid) != VISIBILITY_TIER_LIVE:
@@ -15055,9 +15213,165 @@ func set_warehouse_keeper_rule(city_id: String, good_id: String, patch: Dictiona
 			var err_s: String = String(sp_res.get("error", "賣價下限格式錯誤"))
 			return {"ok": false, "error": err_s, "message": err_s}
 		core_patch["sell_custom_min_price_raw"] = int(sp_res["raw"])
+	if patch.has("max_stock_cap"):
+		core_patch["max_stock_cap"] = maxi(0, int(patch["max_stock_cap"]))
 	(wk as Object).call("set_rule", city_id, good_id, core_patch, true)
 	var msg: String = "已更新%s「%s」掌櫃託管規則" % [node_name_zh(city_id), good_name_zh(good_id)]
 	return {"ok": true, "error": "", "message": msg}
+
+
+func get_warehouse_keeper_max_stock_cap(city_id: String, good_id: String) -> int:
+	if _world == null or not is_ready():
+		return 0
+	var wk: Variant = _world.warehouse_keeper()
+	if wk == null or not (wk as Object).has_method("get_good_max_stock_cap"):
+		return 0
+	return int((wk as Object).call("get_good_max_stock_cap", city_id, good_id))
+
+
+func set_warehouse_keeper_max_stock_cap(city_id: String, good_id: String, cap_units: int) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化", "message": "世界尚未初始化"}
+	var wk: Variant = _world.warehouse_keeper()
+	if wk == null or not (wk as Object).has_method("set_good_max_stock_cap"):
+		return {"ok": false, "error": "商棧掌櫃尚未支援囤倉上限", "message": "商棧掌櫃尚未支援囤倉上限"}
+	var res_v: Variant = (wk as Object).call("set_good_max_stock_cap", city_id, good_id, maxi(0, cap_units))
+	if res_v is Dictionary:
+		return res_v as Dictionary
+	return {"ok": true, "error": "", "cap_units": maxi(0, cap_units)}
+
+
+func get_shipyard_order_missing_materials(city_id: String, order_id: String) -> Dictionary:
+	var out: Dictionary = {}
+	if _world == null or not is_ready() or city_id.is_empty() or order_id.is_empty():
+		return out
+	var orders: Array = _world.list_shipbuilding_orders(city_id, _player_account_ref)
+	var target: Dictionary = {}
+	for od_v in orders:
+		var od: Dictionary = od_v as Dictionary
+		if String(od.get("order_id", "")) == order_id:
+			target = od
+			break
+	if target.is_empty():
+		return out
+	var st_s: String = String(target.get("status", ""))
+	if st_s != Shipbuilding.STATUS_PENDING and st_s != Shipbuilding.STATUS_GATHERING_MATERIALS:
+		return out
+	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	var qs: int = maxi(1, qty_scale())
+	var req_d: Dictionary = target.get("required_materials_raw", target.get("required_materials", {})) as Dictionary
+	var del_d: Dictionary = target.get("delivered_materials_raw", target.get("delivered_materials", {})) as Dictionary
+	for gid_k in req_d.keys():
+		var gid: String = String(gid_k)
+		var req_raw: int = int(req_d[gid_k])
+		var del_raw: int = int(del_d.get(gid_k, 0))
+		var rem_raw: int = maxi(0, req_raw - del_raw)
+		if rem_raw <= 0:
+			continue
+		var wh_raw: int = wh.quantity_of(gid) if wh != null else 0
+		var net_raw: int = maxi(0, rem_raw - wh_raw)
+		if net_raw > 0:
+			out[gid] = (net_raw + qs - 1) / qs
+	return out
+
+
+func get_workshop_cross_port_preview(city_id: String, good_id: String) -> Dictionary:
+	if _world == null or not is_ready() or city_id.is_empty() or good_id.is_empty():
+		return {"ok": false, "reason_zh": "待探明外港市價"}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {"ok": false, "reason_zh": "待探明外港市價"}
+	var res_opts: Dictionary = _world.list_player_buildable_workshops(player_account_ref(), city_id)
+	var opt: Dictionary = {}
+	if bool(res_opts.get("ok", false)):
+		for ov in (res_opts.get("options", []) as Array):
+			var od: Dictionary = ov
+			if String(od.get("output_good_id", "")) == good_id:
+				opt = od
+				break
+	if opt.is_empty():
+		return {"ok": false, "reason_zh": "查無對應工坊配方"}
+	var mkt: Market = sim.market()
+	var pa_ref: Array = player_account_ref()
+	var m_scale: int = maxi(1, money_scale())
+	var qs: int = maxi(1, qty_scale())
+	var out_raw: int = int(opt.get("full_output_qty_raw", 0))
+	var wcls: int = int(opt.get("worker_class", Settlement.ResidentClass.POOR))
+	var req_workers: int = int(opt.get("max_workers", DEFAULT_WORKSHOP_WORKERS))
+	var lr_raw: int = int(opt.get("daily_land_rent_raw", 0))
+	var t_eff_if: PackedInt64Array = mkt.effective_trade_tax_rate(pa_ref)
+	var t_eff_bf: Array = BigFrac.from_int_frac(t_eff_if) if not t_eff_if.is_empty() else BigFrac.zero()
+
+	var bi_v: Variant = _built.get("broker_intel", null)
+	var owner_snaps: Dictionary = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref) if bi_v is BrokerIntel else {}
+	var best_port_id: String = ""
+	var best_port_px_bf: Array = []
+	for ocid_v in _world.list_city_ids():
+		var ocid: String = String(ocid_v)
+		if ocid == city_id:
+			continue
+		var vis_tier: int = port_visibility_tier(ocid)
+		var px_bf: Array = []
+		if vis_tier == VISIBILITY_TIER_LIVE:
+			var osim: SingleCitySimulation = _world.get_city(ocid)
+			if osim != null:
+				var opx_if: PackedInt64Array = osim.market().current_price(good_id)
+				if not opx_if.is_empty():
+					px_bf = BigFrac.from_int_frac(opx_if)
+		else:
+			var osnap: TraderIntel.CityMarketIntel = owner_snaps.get(ocid, null) as TraderIntel.CityMarketIntel
+			if osnap != null and osnap.observed_tick > 0:
+				px_bf = osnap.current_price_big(good_id)
+		if not px_bf.is_empty():
+			if best_port_px_bf.is_empty() or BigFrac.cmp(px_bf, best_port_px_bf) > 0:
+				best_port_px_bf = px_bf
+				best_port_id = ocid
+	if best_port_id.is_empty():
+		return {"ok": false, "reason_zh": "待探明外港市價"}
+
+	var rev_bf: Array = BigFrac.mul(BigFrac.make_ints(out_raw, qs), best_port_px_bf)
+	var inp_cost_bf: Array = BigFrac.zero()
+	var local_wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+	for pair_v in (opt.get("full_input_demands", []) as Array):
+		if pair_v is Array and (pair_v as Array).size() >= 2:
+			var ig: String = String((pair_v as Array)[0])
+			var iq_raw: int = int((pair_v as Array)[1])
+			var have_raw: int = local_wh.quantity_of(ig) if local_wh != null else 0
+			var ig_px_bf: Array = BigFrac.zero()
+			if have_raw >= iq_raw and local_wh != null:
+				var avg_if: PackedInt64Array = local_wh.avg_unit_cost_of(ig) if local_wh.has_method("avg_unit_cost_of") else PackedInt64Array()
+				if not avg_if.is_empty():
+					ig_px_bf = BigFrac.from_int_frac(avg_if)
+			if ig_px_bf.is_empty() or BigFrac.sign_of(ig_px_bf) <= 0:
+				var ig_px_if: PackedInt64Array = mkt.current_price(ig)
+				ig_px_bf = BigFrac.from_int_frac(ig_px_if) if not ig_px_if.is_empty() else BigFrac.zero()
+			inp_cost_bf = BigFrac.add(inp_cost_bf, BigFrac.mul(BigFrac.make_ints(iq_raw, qs), ig_px_bf))
+	var inp_taxed_bf: Array = BigFrac.mul(inp_cost_bf, BigFrac.add(BigFrac.one(), t_eff_bf))
+	var sim_cfg: Dictionary = sim.config()
+	var wages_map: Dictionary = sim_cfg.get("wages_by_class", {}) as Dictionary
+	var w_unit_v: Variant = wages_map.get(wcls, wages_map.get(str(wcls), null))
+	var w_unit_bf: Array = BigFrac.zero()
+	if w_unit_v is Array and (w_unit_v as Array).size() == 2:
+		w_unit_bf = w_unit_v as Array
+	elif w_unit_v is PackedInt64Array and not (w_unit_v as PackedInt64Array).is_empty():
+		w_unit_bf = BigFrac.from_int_frac(w_unit_v as PackedInt64Array)
+	elif w_unit_v is int:
+		w_unit_bf = BigFrac.make_ints(int(w_unit_v), m_scale)
+	var wage_bf: Array = BigFrac.mul(BigFrac.from_int(req_workers), w_unit_bf)
+	var rent_bf: Array = BigFrac.make_ints(lr_raw, m_scale)
+	var net_bf: Array = BigFrac.sub(BigFrac.sub(BigFrac.sub(rev_bf, inp_taxed_bf), wage_bf), rent_bf)
+	var net_raw: int = Pricing.big_frac_to_money_raw(net_bf, m_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+	var abs_txt: String = format_money_raw(absi(net_raw), HUD_SILVER_DECIMALS)
+	var signed_txt: String = ("+" if net_raw >= 0 else "-") + abs_txt
+	return {
+		"ok": true,
+		"daily_profit_raw": net_raw,
+		"cross_port_daily_profit_raw": net_raw,
+		"cross_port_est_profit_str": "%s 兩/日" % signed_txt,
+		"best_export_port_id": best_port_id,
+		"best_export_port_name": node_name_zh(best_port_id),
+		"target_port_name_zh": node_name_zh(best_port_id),
+	}
 
 
 func set_warehouse_keeper_cash_floor(floor_taels_text: String) -> Dictionary:

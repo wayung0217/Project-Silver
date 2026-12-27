@@ -46,6 +46,7 @@ DEFAULT_AUTO_BUY_STOCKPILE_MAX_BASE_RATIO: Fraction = Fraction("0.85")  # 囤貨
 DEFAULT_AUTO_SELL_CONSIGNMENT_MIN_MARGIN_RATIO: Fraction = Fraction("0.05")  # 外港寄售自動賣價最低毛利加價率（無因次；規格已定）
 DEFAULT_AUTO_ENABLE_ON_PLAYER_WORKSHOP_START: bool = True  # 玩家取得／開辦工坊時自動啟用對應規則（規格已定）
 DEFAULT_AUTO_SUPPLY_LOCAL_SHIPBUILDING_FROM_WAREHOUSE: bool = True  # 商棧自動交料本地造船單開關（規格已定）
+DEFAULT_MAX_STOCK_CAP: int = 200  # 商棧自動補貨單品庫存硬上限預設值（單位：件，0=不限；來源：data/economy_rules.json，規格已定）
 
 DEFAULT_MONEY_SCALE: int = 100  # 貨幣定點精度分母（最小單位 / 元；規格已定）
 DEFAULT_QTY_SCALE: int = 1000  # 貨物數量定點精度分母（最小單位 / 件；規格已定）
@@ -56,7 +57,9 @@ MODE_AUTO: str = "auto"
 MODE_CUSTOM: str = "custom"
 _VALID_MODES: frozenset[str] = frozenset({MODE_AUTO, MODE_CUSTOM})
 
-_RULE_BOOL_FIELDS: frozenset[str] = frozenset({"buy_enabled", "sell_enabled", "user_touched"})
+_RULE_BOOL_FIELDS: frozenset[str] = frozenset(
+    {"buy_enabled", "sell_enabled", "user_touched", "stock_cap_notified"}
+)
 _RULE_MODE_FIELDS: frozenset[str] = frozenset(
     {"buy_qty_mode", "buy_price_mode", "sell_keep_mode", "sell_price_mode"}
 )
@@ -66,6 +69,7 @@ _RULE_INT_FIELDS: frozenset[str] = frozenset(
         "buy_custom_max_price_raw",
         "sell_custom_keep_raw",
         "sell_custom_min_price_raw",
+        "max_stock_cap",
     }
 )
 _ALL_RULE_FIELDS: frozenset[str] = _RULE_BOOL_FIELDS | _RULE_MODE_FIELDS | _RULE_INT_FIELDS
@@ -167,11 +171,16 @@ class WarehouseKeeperConfig:
     auto_supply_local_shipbuilding_from_warehouse: bool = (
         DEFAULT_AUTO_SUPPLY_LOCAL_SHIPBUILDING_FROM_WAREHOUSE
     )
+    default_max_stock_cap: int = DEFAULT_MAX_STOCK_CAP
 
     def __post_init__(self) -> None:
         if isinstance(self.auto_input_buffer_days, bool) or self.auto_input_buffer_days < 0:
             raise ValueError(
                 f"auto_input_buffer_days must be >= 0 int, got {self.auto_input_buffer_days!r}"
+            )
+        if isinstance(self.default_max_stock_cap, bool) or self.default_max_stock_cap < 0:
+            raise ValueError(
+                f"default_max_stock_cap must be >= 0 int, got {self.default_max_stock_cap!r}"
             )
         if self.default_cash_reserve_floor < 0:
             raise ValueError("default_cash_reserve_floor must be >= 0")
@@ -257,6 +266,11 @@ def parse_warehouse_keeper_config(
         )
         if "auto_supply_local_shipbuilding_from_warehouse" in raw
         else DEFAULT_AUTO_SUPPLY_LOCAL_SHIPBUILDING_FROM_WAREHOUSE,
+        default_max_stock_cap=_parse_int(
+            raw["default_max_stock_cap"], "default_max_stock_cap", min_value=0
+        )
+        if "default_max_stock_cap" in raw
+        else DEFAULT_MAX_STOCK_CAP,
     )
 
 
@@ -275,6 +289,8 @@ class KeeperGoodRule:
     sell_price_mode: str = MODE_AUTO
     sell_custom_min_price_raw: int = 0
     user_touched: bool = False
+    max_stock_cap: int = DEFAULT_MAX_STOCK_CAP
+    stock_cap_notified: bool = False
 
     def __post_init__(self) -> None:
         _validate_mode(self.buy_qty_mode, "buy_qty_mode")
@@ -289,6 +305,7 @@ class KeeperGoodRule:
         _validate_non_negative_int(
             self.sell_custom_min_price_raw, "sell_custom_min_price_raw"
         )
+        _validate_non_negative_int(self.max_stock_cap, "max_stock_cap")
 
     def copy(self) -> KeeperGoodRule:
         return KeeperGoodRule(
@@ -303,6 +320,8 @@ class KeeperGoodRule:
             sell_price_mode=self.sell_price_mode,
             sell_custom_min_price_raw=self.sell_custom_min_price_raw,
             user_touched=self.user_touched,
+            max_stock_cap=self.max_stock_cap,
+            stock_cap_notified=self.stock_cap_notified,
         )
 
     def to_save_dict(self) -> dict[str, Any]:
@@ -318,6 +337,8 @@ class KeeperGoodRule:
             "sell_price_mode": self.sell_price_mode,
             "sell_custom_min_price_raw": self.sell_custom_min_price_raw,
             "user_touched": self.user_touched,
+            "max_stock_cap": self.max_stock_cap,
+            "stock_cap_notified": self.stock_cap_notified,
         }
 
     @classmethod
@@ -350,6 +371,12 @@ class KeeperGoodRule:
                 data.get("sell_custom_min_price_raw", 0), "sell_custom_min_price_raw"
             ),
             user_touched=_parse_bool(data.get("user_touched", False), "user_touched"),
+            max_stock_cap=_validate_non_negative_int(
+                data.get("max_stock_cap", DEFAULT_MAX_STOCK_CAP), "max_stock_cap"
+            ),
+            stock_cap_notified=_parse_bool(
+                data.get("stock_cap_notified", False), "stock_cap_notified"
+            ),
         )
 
 
@@ -412,6 +439,7 @@ class WarehouseKeeper:
             self.config.default_cash_reserve_floor, money_scale
         )
         self.rules_by_city: dict[str, dict[str, KeeperGoodRule]] = {}
+        self._pending_stock_cap_notifications: list[dict[str, Any]] = []
 
     @property
     def enabled(self) -> bool:
@@ -433,15 +461,42 @@ class WarehouseKeeper:
         city_rules = self.rules_by_city.get(city_id)
         if city_rules is not None and good_id in city_rules:
             return city_rules[good_id]
-        return KeeperGoodRule()
+        return KeeperGoodRule(max_stock_cap=self.config.default_max_stock_cap)
 
     def _ensure_rule(self, city_id: str, good_id: str) -> KeeperGoodRule:
         city_rules = self.rules_by_city.setdefault(city_id, {})
         rule = city_rules.get(good_id)
         if rule is None:
-            rule = KeeperGoodRule()
+            rule = KeeperGoodRule(max_stock_cap=self.config.default_max_stock_cap)
             city_rules[good_id] = rule
         return rule
+
+    def get_good_max_stock_cap(self, city_id: str, good_id: str) -> int:
+        """查詢指定城市貨物之自動補貨單品庫存硬上限（件數；0=不限）。"""
+        return self.get_rule(city_id, good_id).max_stock_cap
+
+    def set_good_max_stock_cap(
+        self, city_id: str, good_id: str, cap_units: int
+    ) -> KeeperGoodRule:
+        """設定指定城市貨物之自動補貨單品庫存硬上限（件數；0=不限），並重設單次達上限提醒旗標。"""
+        if not city_id or not good_id:
+            raise ValueError("city_id and good_id must be non-empty")
+        validated_cap = _validate_non_negative_int(cap_units, "max_stock_cap")
+        rule = self._ensure_rule(city_id, good_id).copy()
+        if rule.max_stock_cap != validated_cap:
+            rule.max_stock_cap = validated_cap
+            rule.stock_cap_notified = False
+        rule.user_touched = True
+        self.rules_by_city.setdefault(city_id, {})[good_id] = rule
+        return rule
+
+    def consume_stock_cap_notifications(self) -> list[dict[str, Any]]:
+        """取出並清空待顯示之單品庫存達上限單次提醒清單。"""
+        if not self._pending_stock_cap_notifications:
+            return []
+        out = list(self._pending_stock_cap_notifications)
+        self._pending_stock_cap_notifications.clear()
+        return out
 
     def set_rule(
         self,
@@ -458,6 +513,7 @@ class WarehouseKeeper:
             raise ValueError(f"Unknown KeeperGoodRule patch fields: {sorted(unknown)}")
 
         rule = self._ensure_rule(city_id, good_id).copy()
+        prev_cap = rule.max_stock_cap
         for key, val in patch.items():
             if key in _RULE_BOOL_FIELDS:
                 setattr(rule, key, _parse_bool(val, key))
@@ -465,6 +521,12 @@ class WarehouseKeeper:
                 setattr(rule, key, _validate_mode(val, key))
             elif key in _RULE_INT_FIELDS:
                 setattr(rule, key, _validate_non_negative_int(val, key))
+        if (
+            "max_stock_cap" in patch
+            and "stock_cap_notified" not in patch
+            and rule.max_stock_cap != prev_cap
+        ):
+            rule.stock_cap_notified = False
         if mark_user_touched:
             rule.user_touched = True
         self.rules_by_city.setdefault(city_id, {})[good_id] = rule
@@ -556,12 +618,16 @@ class WarehouseKeeper:
 
         sb = world.shipbuilding_manager
         if sb is not None and sb.enabled:
-            for order in sb.list_orders(
-                port_id=city_id,
-                buyer_account=player_acct,
-                status=ShipbuildingStatus.GATHERING_MATERIALS,
+            for sb_status in (
+                ShipbuildingStatus.PENDING,
+                ShipbuildingStatus.GATHERING_MATERIALS,
             ):
-                shortfall_raw += order.remaining_material_raw(good_id)
+                for order in sb.list_orders(
+                    port_id=city_id,
+                    buyer_account=player_acct,
+                    status=sb_status,
+                ):
+                    shortfall_raw += order.remaining_material_raw(good_id)
 
         return shortfall_raw
 
@@ -966,7 +1032,26 @@ class WarehouseKeeper:
             else int(metrics["auto_target_buy_raw"])
         )
         have_raw = wh.quantity_of(good_id).raw
+        cap_units = rule.max_stock_cap
+        cap_raw = cap_units * qty_scale if cap_units > 0 else 0
+        if cap_raw > 0:
+            if have_raw >= cap_raw:
+                if not rule.stock_cap_notified:
+                    rule.stock_cap_notified = True
+                    self._pending_stock_cap_notifications.append(
+                        {
+                            "city_id": city_id,
+                            "good_id": good_id,
+                            "have_units": have_raw // qty_scale,
+                            "cap_units": cap_units,
+                        }
+                    )
+                return
+            elif rule.stock_cap_notified:
+                rule.stock_cap_notified = False
         deficit_raw = target_raw - have_raw
+        if cap_raw > 0:
+            deficit_raw = min(deficit_raw, cap_raw - have_raw)
         if deficit_raw <= 0:
             return
 
@@ -1010,6 +1095,16 @@ class WarehouseKeeper:
             quantity=buy_q,
             buyer_warehouse=wh,
         )
+        if cap_raw > 0 and wh.quantity_of(good_id).raw >= cap_raw and not rule.stock_cap_notified:
+            rule.stock_cap_notified = True
+            self._pending_stock_cap_notifications.append(
+                {
+                    "city_id": city_id,
+                    "good_id": good_id,
+                    "have_units": wh.quantity_of(good_id).raw // qty_scale,
+                    "cap_units": cap_units,
+                }
+            )
 
     def _run_auto_sell_for_good(
         self,

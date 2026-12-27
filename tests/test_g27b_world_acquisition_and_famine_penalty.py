@@ -185,6 +185,8 @@ def test_rival_director_distressed_snipe_and_full_grid_acquisition() -> None:
     assert q.can_acquire
     assert q.valuation_basis == VALUATION_BASIS_NAV_FLOOR
 
+    from dataclasses import replace as _dc_replace
+    rtd._config = _dc_replace(rtd._config, property_acquisition_enabled=True)  # noqa: SLF001
     ok = rtd._try_acquire_property(  # noqa: SLF001
         w, tid, [city_id], Fraction(900000, 1), distressed_only=True
     )

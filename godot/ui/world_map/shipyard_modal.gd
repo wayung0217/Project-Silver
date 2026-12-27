@@ -1218,6 +1218,22 @@ func _render_page_build(ov: Dictionary) -> void:
 
 				mat_rows_c.append({"mg_lbl": mg_lbl, "mq_lbl": mq_lbl, "m_bar": m_bar, "m_hint_lbl": m_hint_lbl})
 
+			var missing_summary_panel := PanelContainer.new()
+			missing_summary_panel.name = "OrderMissingSummaryPanel_%s" % oid
+			missing_summary_panel.visible = false
+			missing_summary_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			missing_summary_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5, Color(0.95, 0.91, 0.82, 1.0)))
+			vb.add_child(missing_summary_panel)
+
+			var missing_summary_lbl := Label.new()
+			missing_summary_lbl.name = "OrderMissingSummaryLabel_%s" % oid
+			missing_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			missing_summary_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			missing_summary_lbl.add_theme_font_size_override("font_size", 12)
+			missing_summary_lbl.add_theme_color_override("font_color", INK_BRONZE)
+			_tb.apply_numeric_font(missing_summary_lbl)
+			missing_summary_panel.add_child(missing_summary_lbl)
+
 			var bld_wrap := HBoxContainer.new()
 			bld_wrap.add_theme_constant_override("separation", 8)
 			vb.add_child(bld_wrap)
@@ -1408,6 +1424,8 @@ func _render_page_build(ov: Dictionary) -> void:
 				"st_lbl": st_lbl,
 				"money_lbl": money_lbl,
 				"mat_rows": mat_rows_c,
+				"missing_summary_panel": missing_summary_panel,
+				"missing_summary_lbl": missing_summary_lbl,
 				"bld_wrap": bld_wrap,
 				"b_lbl": b_lbl,
 				"b_bar": b_bar,
@@ -1505,13 +1523,25 @@ func _render_page_build(ov: Dictionary) -> void:
 		var btn_cxl2: Button = oc["btn_cxl"]
 		var blk_cxl2: Label = oc["blk_cxl"]
 		claim_hb2.visible = can_claim2
-		var needed_units2: Dictionary = _calc_order_needed_units(o2) if is_gathering2 else {}
-		if is_gathering2 and not needed_units2.is_empty():
+		var has_raw_shortfall2: bool = false
+		for mr_chk_v in mats2:
+			if int((mr_chk_v as Dictionary).get("remaining_raw", 0)) > 0:
+				has_raw_shortfall2 = true
+				break
+		var needed_units2: Dictionary = _calc_order_missing_after_wh(o2) if is_pending_or_gathering2 else {}
+		var miss_txt2: String = _format_missing_materials_text(needed_units2, has_raw_shortfall2) if (not can_claim2 and is_pending_or_gathering2) else ""
+		var miss_panel2: PanelContainer = oc.get("missing_summary_panel", null) as PanelContainer
+		var miss_lbl2: Label = oc.get("missing_summary_lbl", null) as Label
+		if miss_panel2 != null and miss_lbl2 != null:
+			miss_panel2.visible = not miss_txt2.is_empty()
+			miss_lbl2.text = miss_txt2
+			miss_lbl2.add_theme_color_override("font_color", INK_LOSS if not needed_units2.is_empty() else INK_PROFIT)
+		if is_pending_or_gathering2 and not needed_units2.is_empty():
 			_order_procure_needed_map[oid2] = needed_units2
 		else:
 			_order_procure_needed_map.erase(oid2)
 			_order_procure_open_ids.erase(oid2)
-		var can_procure2: bool = (not can_claim2) and is_gathering2 and (not needed_units2.is_empty())
+		var can_procure2: bool = (not can_claim2) and is_pending_or_gathering2 and (not needed_units2.is_empty())
 		btn_sup_loc2.visible = (not can_claim2) and can_sup_loc2
 		if btn_sup_loc2.visible:
 			btn_sup_loc2.disabled = false
@@ -2412,6 +2442,64 @@ func _calc_order_needed_units(order_dict: Dictionary) -> Dictionary:
 	return out
 
 
+func _calc_order_missing_after_wh(order_dict: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	var oid: String = String(order_dict.get("order_id", ""))
+	if _session != null and not oid.is_empty() and _session.has_method("get_shipyard_order_missing_materials"):
+		var api_v: Variant = _session.call("get_shipyard_order_missing_materials", _city_id, oid)
+		if api_v is Dictionary:
+			var api_d: Dictionary = api_v as Dictionary
+			var src_map: Dictionary = api_d
+			if api_d.has("missing_materials") and api_d["missing_materials"] is Dictionary:
+				src_map = api_d["missing_materials"] as Dictionary
+			elif api_d.has("items") and api_d["items"] is Dictionary:
+				src_map = api_d["items"] as Dictionary
+			for k_v in src_map:
+				var k_s: String = String(k_v)
+				var q_v: int = int(src_map[k_v])
+				if not k_s.is_empty() and q_v > 0:
+					out[k_s] = q_v
+			return out
+	for fld in ["missing_materials", "remaining_materials", "shortfall_items"]:
+		if order_dict.has(fld) and order_dict[fld] is Dictionary:
+			var fd: Dictionary = order_dict[fld] as Dictionary
+			for fk_v in fd:
+				var fk_s: String = String(fk_v)
+				var fq_v: int = int(fd[fk_v])
+				if not fk_s.is_empty() and fq_v > 0:
+					out[fk_s] = fq_v
+			return out
+	var qs: int = maxi(1, _session.qty_scale()) if _session != null else 1
+	for mr_v in (order_dict.get("material_rows", []) as Array):
+		var mr: Dictionary = mr_v
+		var gid: String = String(mr.get("good_id", ""))
+		var rem_raw: int = int(mr.get("remaining_raw", 0))
+		var wh_raw: int = int(mr.get("local_warehouse_qty_raw", 0))
+		var net_raw: int = maxi(0, rem_raw - wh_raw)
+		if not gid.is_empty() and net_raw > 0:
+			out[gid] = int((net_raw + qs - 1) / qs)
+	return out
+
+
+func _format_missing_materials_text(missing_units: Dictionary, has_raw_shortfall: bool) -> String:
+	if not missing_units.is_empty():
+		var keys: Array = missing_units.keys()
+		keys.sort()
+		var parts: PackedStringArray = PackedStringArray()
+		for k_v in keys:
+			var gid: String = String(k_v)
+			var qty: int = int(missing_units[k_v])
+			if qty <= 0:
+				continue
+			var gname: String = _session.good_name_zh(gid) if _session != null else gid
+			parts.append("%s（%d）" % [gname, qty])
+		if not parts.is_empty():
+			return "預計尚缺材料（已扣本港商棧庫存）：%s" % "、".join(parts)
+	if has_raw_shortfall:
+		return "預計尚缺材料（已扣本港商棧庫存）：本港商棧已備齊，待排期交料"
+	return ""
+
+
 static func _format_procurement_plan_text(opts: Dictionary) -> String:
 	var target_name: String = String(opts.get("target_city_name_zh", ""))
 	var source_plan: Array = opts.get("source_plan", []) as Array
@@ -2462,6 +2550,38 @@ func _set_order_procure_panel_open(order_id: String, open_state: bool) -> void:
 		if open_state:
 			_refresh_order_procure_panel(order_id, oc)
 	call_deferred("_snap_build_scrolls")
+	if open_state:
+		call_deferred("_scroll_procure_panel_into_view", order_id)
+
+
+func _scroll_procure_panel_into_view(order_id: String) -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if not is_inside_tree() or not visible:
+		return
+	if _orders_scroll == null or not is_instance_valid(_orders_scroll):
+		return
+	if not _order_row_cards.has(order_id):
+		return
+	if not bool(_order_procure_open_ids.get(order_id, false)):
+		return
+	_snap_build_scrolls()
+	var oc: Dictionary = _order_row_cards[order_id]
+	var panel: Control = oc.get("procure_panel", null) as Control
+	var btn_cfm: Control = oc.get("proc_confirm_btn", null) as Control
+	var target: Control = btn_cfm if (btn_cfm != null and is_instance_valid(btn_cfm) and btn_cfm.visible) else panel
+	if panel == null or not is_instance_valid(panel) or not panel.visible:
+		return
+	if target == null or not is_instance_valid(target):
+		return
+	_orders_scroll.ensure_control_visible(target)
+	var sc_rect: Rect2 = _orders_scroll.get_global_rect()
+	var tg_rect: Rect2 = target.get_global_rect()
+	var bottom_pad: float = 16.0
+	var overflow_b: float = (tg_rect.position.y + tg_rect.size.y + bottom_pad) - (sc_rect.position.y + sc_rect.size.y)
+	if overflow_b > 0.0:
+		_orders_scroll.scroll_vertical += int(ceilf(overflow_b))
 
 
 func _refresh_order_procure_panel(order_id: String, oc: Dictionary) -> void:

@@ -46,6 +46,56 @@ class AggressionProfile:
 
 
 @dataclass(frozen=True)
+class DifficultyPreset:
+    trade_fleet: str = "standard"
+    industry: str = "steady"
+    politics: str = "pragmatic"
+
+
+@dataclass(frozen=True)
+class TradeFleetProfile:
+    port_dwell_min_ticks: int = 0
+    port_dwell_max_ticks: int = 0
+    fleet_review_interval_days: int = 30
+    max_orders_per_review: int = 2
+    max_fleets_general: int = 5
+    max_fleets_wealthy: int = 8
+    max_ships_per_fleet: int = 5
+    surplus_req_bps: int = 10000
+    load_ratio_delta_bps: int = 0
+    new_fleet_cooldown_days: int = 30
+
+
+@dataclass(frozen=True)
+class IndustryProfile:
+    industrial_expansion_enabled: bool = True
+    industrial_review_interval_days: int = 15
+    max_warehouses_general: int = 4
+    max_warehouses_wealthy: int = 7
+    greenfield_max_workshops_per_city: int = 3
+    max_industrial_liner_fleets_general: int = 1
+    max_industrial_liner_fleets_wealthy: int = 2
+
+
+@dataclass(frozen=True)
+class PoliticsProfile:
+    ai_governor_allow_tariff_hike: bool = True
+    ai_governor_max_workshop_land_rent_mult: Fraction | None = None
+    ai_governor_anti_rival_defense_enabled: bool = True
+
+
+@dataclass(frozen=True)
+class ResolvedRivalProfile:
+    difficulty_preset: str
+    trade_fleet_id: str
+    industry_id: str
+    politics_id: str
+    trade_fleet: TradeFleetProfile
+    industry: IndustryProfile
+    politics: PoliticsProfile
+
+
+@dataclass(frozen=True)
 class StartingPreset:
     starting_silver: Fraction = Fraction(20000, 1)
     ship_type_id: str = ""
@@ -98,6 +148,125 @@ class RivalTycoonConfig:
     doctrine_ship_affinity: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
     starting_presets: Mapping[str, StartingPreset] = field(default_factory=dict)
     aggression_multipliers: Mapping[str, AggressionProfile] = field(default_factory=dict)
+    property_acquisition_enabled: bool = False
+    forbid_acquiring_player_properties: bool = True
+    default_difficulty_preset: str = "standard"
+    difficulty_presets: Mapping[str, DifficultyPreset] = field(default_factory=dict)
+    trade_fleet_profiles: Mapping[str, TradeFleetProfile] = field(default_factory=dict)
+    industry_profiles: Mapping[str, IndustryProfile] = field(default_factory=dict)
+    politics_profiles: Mapping[str, PoliticsProfile] = field(default_factory=dict)
+
+
+def _parse_optional_fraction(val: Any) -> Fraction | None:
+    if val is None:
+        return None
+    if isinstance(val, Fraction):
+        return val
+    s = str(val).strip()
+    if not s:
+        return None
+    return Fraction(s)
+
+
+def _fallback_trade_fleet_profile(config: RivalTycoonConfig) -> TradeFleetProfile:
+    agg = config.aggression_multipliers.get(config.default_rival_aggression, AggressionProfile())
+    return TradeFleetProfile(
+        port_dwell_min_ticks=0,
+        port_dwell_max_ticks=0,
+        fleet_review_interval_days=max(1, config.fleet_review_interval_days),
+        max_orders_per_review=max(1, config.max_orders_per_review),
+        max_fleets_general=max(1, config.max_fleets_general),
+        max_fleets_wealthy=max(1, config.max_fleets_wealthy),
+        max_ships_per_fleet=max(1, config.max_ships_per_fleet),
+        surplus_req_bps=agg.surplus_req_bps,
+        load_ratio_delta_bps=agg.load_ratio_delta_bps,
+        new_fleet_cooldown_days=agg.new_fleet_cooldown_days,
+    )
+
+
+def _fallback_industry_profile(config: RivalTycoonConfig) -> IndustryProfile:
+    return IndustryProfile(
+        industrial_expansion_enabled=True,
+        industrial_review_interval_days=max(1, config.industrial_review_interval_days),
+        max_warehouses_general=max(0, config.max_warehouses_general),
+        max_warehouses_wealthy=max(0, config.max_warehouses_wealthy),
+        greenfield_max_workshops_per_city=max(0, config.greenfield_max_workshops_per_city),
+        max_industrial_liner_fleets_general=max(0, config.max_industrial_liner_fleets_general),
+        max_industrial_liner_fleets_wealthy=max(0, config.max_industrial_liner_fleets_wealthy),
+    )
+
+
+def resolve_rival_profile(
+    config: RivalTycoonConfig,
+    difficulty_preset: str = "",
+    trade_fleet: str = "",
+    industry: str = "",
+    politics: str = "",
+) -> ResolvedRivalProfile:
+    """解析三維宿敵難度設定（trade_fleet / industry / politics），零浮點且向後相容舊測試。"""
+    if difficulty_preset and difficulty_preset in config.difficulty_presets:
+        preset_id = difficulty_preset
+    elif config.default_difficulty_preset in config.difficulty_presets:
+        preset_id = config.default_difficulty_preset
+    elif "standard" in config.difficulty_presets:
+        preset_id = "standard"
+    elif config.difficulty_presets:
+        preset_id = next(iter(sorted(config.difficulty_presets.keys())))
+    else:
+        preset_id = difficulty_preset or config.default_difficulty_preset or "standard"
+
+    preset = config.difficulty_presets.get(preset_id, DifficultyPreset())
+
+    if trade_fleet and trade_fleet in config.trade_fleet_profiles:
+        tf_id = trade_fleet
+    elif preset.trade_fleet in config.trade_fleet_profiles:
+        tf_id = preset.trade_fleet
+    elif "standard" in config.trade_fleet_profiles:
+        tf_id = "standard"
+    elif config.trade_fleet_profiles:
+        tf_id = next(iter(sorted(config.trade_fleet_profiles.keys())))
+    else:
+        tf_id = trade_fleet or preset.trade_fleet or "standard"
+
+    if industry and industry in config.industry_profiles:
+        ind_id = industry
+    elif preset.industry in config.industry_profiles:
+        ind_id = preset.industry
+    elif "steady" in config.industry_profiles:
+        ind_id = "steady"
+    elif config.industry_profiles:
+        ind_id = next(iter(sorted(config.industry_profiles.keys())))
+    else:
+        ind_id = industry or preset.industry or "steady"
+
+    if politics and politics in config.politics_profiles:
+        pol_id = politics
+    elif preset.politics in config.politics_profiles:
+        pol_id = preset.politics
+    elif "pragmatic" in config.politics_profiles:
+        pol_id = "pragmatic"
+    elif config.politics_profiles:
+        pol_id = next(iter(sorted(config.politics_profiles.keys())))
+    else:
+        pol_id = politics or preset.politics or "pragmatic"
+
+    tf_prof = config.trade_fleet_profiles.get(tf_id) or _fallback_trade_fleet_profile(config)
+    ind_prof = config.industry_profiles.get(ind_id) or _fallback_industry_profile(config)
+    pol_prof = config.politics_profiles.get(pol_id) or PoliticsProfile(
+        ai_governor_allow_tariff_hike=True,
+        ai_governor_max_workshop_land_rent_mult=None,
+        ai_governor_anti_rival_defense_enabled=True,
+    )
+
+    return ResolvedRivalProfile(
+        difficulty_preset=preset_id,
+        trade_fleet_id=tf_id,
+        industry_id=ind_id,
+        politics_id=pol_id,
+        trade_fleet=tf_prof,
+        industry=ind_prof,
+        politics=pol_prof,
+    )
 
 
 def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfig:
@@ -143,6 +312,87 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
         for dk, dv in raw_aff.items():
             if isinstance(dv, Mapping):
                 doc_aff[str(dk)] = {str(sk): int(sv) for sk, sv in dv.items()}
+
+    diff_presets: dict[str, DifficultyPreset] = {}
+    raw_dp = raw.get("difficulty_presets", {})
+    if isinstance(raw_dp, Mapping):
+        for dk, dv in raw_dp.items():
+            if isinstance(dv, Mapping):
+                diff_presets[str(dk)] = DifficultyPreset(
+                    trade_fleet=str(dv.get("trade_fleet", "standard")),
+                    industry=str(dv.get("industry", "steady")),
+                    politics=str(dv.get("politics", "pragmatic")),
+                )
+
+    tf_profiles: dict[str, TradeFleetProfile] = {}
+    raw_tf = raw.get("trade_fleet_profiles", {})
+    if isinstance(raw_tf, Mapping):
+        for tk, tv in raw_tf.items():
+            if isinstance(tv, Mapping):
+                tf_profiles[str(tk)] = TradeFleetProfile(
+                    port_dwell_min_ticks=max(0, int(tv.get("port_dwell_min_ticks", 0))),
+                    port_dwell_max_ticks=max(0, int(tv.get("port_dwell_max_ticks", 0))),
+                    fleet_review_interval_days=max(
+                        1, int(tv.get("fleet_review_interval_days", raw.get("fleet_review_interval_days", 30)))
+                    ),
+                    max_orders_per_review=max(
+                        1, int(tv.get("max_orders_per_review", raw.get("max_orders_per_review", 2)))
+                    ),
+                    max_fleets_general=max(
+                        1, int(tv.get("max_fleets_general", raw.get("max_fleets_general", 5)))
+                    ),
+                    max_fleets_wealthy=max(
+                        1, int(tv.get("max_fleets_wealthy", raw.get("max_fleets_wealthy", 8)))
+                    ),
+                    max_ships_per_fleet=max(
+                        1, int(tv.get("max_ships_per_fleet", raw.get("max_ships_per_fleet", 5)))
+                    ),
+                    surplus_req_bps=int(tv.get("surplus_req_bps", 10000)),
+                    load_ratio_delta_bps=int(tv.get("load_ratio_delta_bps", 0)),
+                    new_fleet_cooldown_days=max(0, int(tv.get("new_fleet_cooldown_days", 30))),
+                )
+
+    ind_profiles: dict[str, IndustryProfile] = {}
+    raw_ind = raw.get("industry_profiles", {})
+    if isinstance(raw_ind, Mapping):
+        for ik, iv in raw_ind.items():
+            if isinstance(iv, Mapping):
+                ind_profiles[str(ik)] = IndustryProfile(
+                    industrial_expansion_enabled=bool(iv.get("industrial_expansion_enabled", True)),
+                    industrial_review_interval_days=max(
+                        0, int(iv.get("industrial_review_interval_days", raw.get("industrial_review_interval_days", 15)))
+                    ),
+                    max_warehouses_general=max(
+                        0, int(iv.get("max_warehouses_general", raw.get("max_warehouses_general", 4)))
+                    ),
+                    max_warehouses_wealthy=max(
+                        0, int(iv.get("max_warehouses_wealthy", raw.get("max_warehouses_wealthy", 7)))
+                    ),
+                    greenfield_max_workshops_per_city=max(
+                        0, int(iv.get("greenfield_max_workshops_per_city", raw.get("greenfield_max_workshops_per_city", 3)))
+                    ),
+                    max_industrial_liner_fleets_general=max(
+                        0, int(iv.get("max_industrial_liner_fleets_general", raw.get("max_industrial_liner_fleets_general", 1)))
+                    ),
+                    max_industrial_liner_fleets_wealthy=max(
+                        0, int(iv.get("max_industrial_liner_fleets_wealthy", raw.get("max_industrial_liner_fleets_wealthy", 2)))
+                    ),
+                )
+
+    pol_profiles: dict[str, PoliticsProfile] = {}
+    raw_pol = raw.get("politics_profiles", {})
+    if isinstance(raw_pol, Mapping):
+        for pk, pv in raw_pol.items():
+            if isinstance(pv, Mapping):
+                pol_profiles[str(pk)] = PoliticsProfile(
+                    ai_governor_allow_tariff_hike=bool(pv.get("ai_governor_allow_tariff_hike", True)),
+                    ai_governor_max_workshop_land_rent_mult=_parse_optional_fraction(
+                        pv.get("ai_governor_max_workshop_land_rent_mult")
+                    ),
+                    ai_governor_anti_rival_defense_enabled=bool(
+                        pv.get("ai_governor_anti_rival_defense_enabled", True)
+                    ),
+                )
 
     return RivalTycoonConfig(
         enabled=bool(raw.get("enabled", True)),
@@ -234,6 +484,15 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
         doctrine_ship_affinity=doc_aff,
         starting_presets=presets,
         aggression_multipliers=aggs,
+        property_acquisition_enabled=bool(raw.get("property_acquisition_enabled", False)),
+        forbid_acquiring_player_properties=bool(
+            raw.get("forbid_acquiring_player_properties", True)
+        ),
+        default_difficulty_preset=str(raw.get("default_difficulty_preset", "standard")),
+        difficulty_presets=diff_presets,
+        trade_fleet_profiles=tf_profiles,
+        industry_profiles=ind_profiles,
+        politics_profiles=pol_profiles,
     )
 
 
@@ -407,6 +666,10 @@ class RivalFleetEvolver:
         rival_starting_preset_id: str = "humble",
         rival_aggression: str = "standard",
         initial_fleet_created_ticks: Mapping[str, int] | None = None,
+        difficulty_preset: str = "",
+        trade_fleet_profile: str = "",
+        industry_profile: str = "",
+        politics_profile: str = "",
     ) -> None:
         self._config = config
         self._rival_doctrines: dict[str, str] = dict(rival_doctrines)
@@ -418,6 +681,23 @@ class RivalFleetEvolver:
             if rival_aggression in config.aggression_multipliers
             else config.default_rival_aggression
         )
+        eff_tf = trade_fleet_profile
+        if not eff_tf and not difficulty_preset and rival_aggression in ("gentle", "relaxed"):
+            eff_tf = "relaxed"
+        elif not eff_tf and not difficulty_preset and rival_aggression in config.trade_fleet_profiles:
+            eff_tf = rival_aggression
+        self._resolved_profile = resolve_rival_profile(
+            config,
+            difficulty_preset=difficulty_preset,
+            trade_fleet=eff_tf,
+            industry=industry_profile,
+            politics=politics_profile,
+        )
+        self._difficulty_preset = self._resolved_profile.difficulty_preset
+        self._trade_fleet_profile_id = self._resolved_profile.trade_fleet_id
+        self._industry_profile_id = self._resolved_profile.industry_id
+        self._politics_profile_id = self._resolved_profile.politics_id
+
         self._fleet_created_ticks: dict[str, int] = dict(initial_fleet_created_ticks or {})
         self._next_fleet_seq: dict[str, int] = {}
         self._last_new_fleet_day: dict[str, int] = {}
@@ -444,6 +724,53 @@ class RivalFleetEvolver:
         return self._starting_preset_id
 
     @property
+    def difficulty_preset(self) -> str:
+        return self._difficulty_preset
+
+    @property
+    def trade_fleet_profile(self) -> str:
+        return self._trade_fleet_profile_id
+
+    @property
+    def industry_profile(self) -> str:
+        return self._industry_profile_id
+
+    @property
+    def politics_profile(self) -> str:
+        return self._politics_profile_id
+
+    def resolved_profile(self) -> ResolvedRivalProfile:
+        return self._resolved_profile
+
+    def resolved_trade_fleet_profile(self) -> TradeFleetProfile:
+        return self._resolved_profile.trade_fleet
+
+    def get_port_dwell_range(self) -> tuple[int, int]:
+        tf = self._resolved_profile.trade_fleet
+        return (int(tf.port_dwell_min_ticks), int(tf.port_dwell_max_ticks))
+
+    def set_profiles(
+        self,
+        *,
+        difficulty_preset: str = "",
+        trade_fleet_profile: str = "",
+        industry_profile: str = "",
+        politics_profile: str = "",
+    ) -> ResolvedRivalProfile:
+        self._resolved_profile = resolve_rival_profile(
+            self._config,
+            difficulty_preset=difficulty_preset or self._difficulty_preset,
+            trade_fleet=trade_fleet_profile,
+            industry=industry_profile,
+            politics=politics_profile,
+        )
+        self._difficulty_preset = self._resolved_profile.difficulty_preset
+        self._trade_fleet_profile_id = self._resolved_profile.trade_fleet_id
+        self._industry_profile_id = self._resolved_profile.industry_id
+        self._politics_profile_id = self._resolved_profile.politics_id
+        return self._resolved_profile
+
+    @property
     def fleet_created_ticks(self) -> Mapping[str, int]:
         return self._fleet_created_ticks
 
@@ -453,6 +780,10 @@ class RivalFleetEvolver:
             "active_rivals": len(self._rival_doctrines),
             "starting_preset_id": self._starting_preset_id,
             "aggression_id": self._aggression_id,
+            "difficulty_preset": self._difficulty_preset,
+            "trade_fleet_profile": self._trade_fleet_profile_id,
+            "industry_profile": self._industry_profile_id,
+            "politics_profile": self._politics_profile_id,
             "orders_placed_by_type": dict(self._orders_placed_by_type),
             "new_fleets_formed": self._new_fleets_formed,
             "track_a_orders": self._track_a_orders,
@@ -475,6 +806,10 @@ class RivalFleetEvolver:
             "rival_display_names": dict(self._rival_display_names),
             "starting_preset_id": self._starting_preset_id,
             "aggression_id": self._aggression_id,
+            "difficulty_preset": self._difficulty_preset,
+            "trade_fleet_profile": self._trade_fleet_profile_id,
+            "industry_profile": self._industry_profile_id,
+            "politics_profile": self._politics_profile_id,
             "fleet_created_ticks": dict(self._fleet_created_ticks),
             "next_fleet_seq": dict(self._next_fleet_seq),
             "last_new_fleet_day": dict(self._last_new_fleet_day),
@@ -485,6 +820,9 @@ class RivalFleetEvolver:
             "track_b_orders": self._track_b_orders,
         }
 
+    def to_save_dict(self) -> dict[str, Any]:
+        return self.snapshot_state()
+
     def restore_state(self, state: Mapping[str, Any] | None) -> None:
         if not state:
             return
@@ -492,6 +830,23 @@ class RivalFleetEvolver:
             self._starting_preset_id = str(state["starting_preset_id"])
         if "aggression_id" in state:
             self._aggression_id = str(state["aggression_id"])
+        if (
+            "difficulty_preset" in state
+            or "trade_fleet_profile" in state
+            or "industry_profile" in state
+            or "politics_profile" in state
+        ):
+            self._resolved_profile = resolve_rival_profile(
+                self._config,
+                difficulty_preset=str(state.get("difficulty_preset", self._difficulty_preset)),
+                trade_fleet=str(state.get("trade_fleet_profile", "")),
+                industry=str(state.get("industry_profile", "")),
+                politics=str(state.get("politics_profile", "")),
+            )
+            self._difficulty_preset = self._resolved_profile.difficulty_preset
+            self._trade_fleet_profile_id = self._resolved_profile.trade_fleet_id
+            self._industry_profile_id = self._resolved_profile.industry_id
+            self._politics_profile_id = self._resolved_profile.politics_id
         if isinstance(state.get("fleet_created_ticks"), Mapping):
             self._fleet_created_ticks = {
                 str(k): int(v) for k, v in state["fleet_created_ticks"].items()
@@ -518,9 +873,15 @@ class RivalFleetEvolver:
         self._track_a_orders = int(state.get("track_a_orders", 0))
         self._track_b_orders = int(state.get("track_b_orders", 0))
 
+    def restore_save_dict(self, state: Mapping[str, Any] | None) -> None:
+        self.restore_state(state)
+
     def _agg_profile(self) -> AggressionProfile:
-        return self._config.aggression_multipliers.get(
-            self._aggression_id, AggressionProfile()
+        tf = self._resolved_profile.trade_fleet
+        return AggressionProfile(
+            surplus_req_bps=tf.surplus_req_bps,
+            load_ratio_delta_bps=tf.load_ratio_delta_bps,
+            new_fleet_cooldown_days=tf.new_fleet_cooldown_days,
         )
 
     def _record_daily_loads(self, world: MultiCityWorld) -> None:
@@ -566,7 +927,7 @@ class RivalFleetEvolver:
                         fl.status is FleetStatus.DOCKED
                         and fl.current_port_id == order.port_id
                         and not fl.is_repairing(tick_idx)
-                        and len(fl.ships) < self._config.max_ships_per_fleet
+                        and len(fl.ships) < self._resolved_profile.trade_fleet.max_ships_per_fleet
                     ):
                         sb.claim_order(
                             world=world,
@@ -746,7 +1107,9 @@ class RivalFleetEvolver:
         self._record_daily_loads(world)
         self._claim_ready_orders(world, day_index, tick_idx)
 
-        if day_index % self._config.fleet_review_interval_days != 0:
+        tf = self._resolved_profile.trade_fleet
+        review_interval = tf.fleet_review_interval_days
+        if review_interval <= 0 or day_index % review_interval != 0:
             return
         sb = world.shipbuilding_manager
         if sb is None or not sb.enabled:
@@ -768,7 +1131,8 @@ class RivalFleetEvolver:
         reserve = self._config.working_capital_reserve
 
         all_fleets = list(world.fleet_registry.list_fleets())
-        max_orders_review = max(1, self._config.max_orders_per_review)
+        max_orders_review = max(1, tf.max_orders_per_review)
+        max_ships_per_fleet = max(1, tf.max_ships_per_fleet)
         prio_max_ships = max(1, self._config.priority_expand_fleet_max_ships)
 
         def _try_place_track_a(
@@ -779,7 +1143,7 @@ class RivalFleetEvolver:
             cash_frac: Fraction,
             budget_frac: Fraction,
         ) -> tuple[bool, Fraction, Fraction]:
-            if len(fl.ships) >= self._config.max_ships_per_fleet:
+            if len(fl.ships) >= max_ships_per_fleet:
                 return False, cash_frac, budget_frac
             if sb.open_orders_for_fleet_count(fl.fleet_id) >= sb.config.max_concurrent_orders_per_fleet:
                 return False, cash_frac, budget_frac
@@ -819,7 +1183,7 @@ class RivalFleetEvolver:
                     target_fleet_id=fl.fleet_id,
                     approved_day=day_index,
                     enforce_concurrent_limits=True,
-                    max_ships_per_fleet=self._config.max_ships_per_fleet,
+                    max_ships_per_fleet=max_ships_per_fleet,
                     is_governor_priority=gov_prio_a,
                     cash_fee_multiplier=fee_mult_a,
                 )
@@ -876,9 +1240,9 @@ class RivalFleetEvolver:
 
             # 2) 軌道 B（保留盈餘另開新隊）：將剩餘超額保留盈餘投入開新隊
             max_fleets = (
-                self._config.max_fleets_wealthy
+                tf.max_fleets_wealthy
                 if cash >= self._config.wealthy_cash_threshold
-                else self._config.max_fleets_general
+                else tf.max_fleets_general
             )
             last_new_d = self._last_new_fleet_day.get(tid, -999)
             if (
@@ -922,7 +1286,7 @@ class RivalFleetEvolver:
                             target_fleet_id=None,
                             approved_day=day_index,
                             enforce_concurrent_limits=True,
-                            max_ships_per_fleet=self._config.max_ships_per_fleet,
+                            max_ships_per_fleet=max_ships_per_fleet,
                             is_governor_priority=gov_prio_b,
                             cash_fee_multiplier=fee_mult_b,
                         )

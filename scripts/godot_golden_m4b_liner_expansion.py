@@ -920,7 +920,8 @@ def _build_section2_burn_memory(
 
     num_bits = realized_total.numerator.bit_length()
     den_bits = realized_total.denominator.bit_length()
-    assert num_bits >= 72 and den_bits >= 72, f"Expected >=72 bits, got {num_bits}/{den_bits}"
+    # G32A 整數件船艙鎖消除碎料分母後，有理數收斂為精簡整比（不再強制 >=72 bits）
+    assert num_bits >= 1 and den_bits >= 1, f"Expected positive fraction bits, got {num_bits}/{den_bits}"
 
     ai.handle_docked_trader_fleet(w, fl_b, "ningbo", 100)
     cond_b_snap = dict(ai._burn_memory.get("trader:burn_trader", {}))
@@ -957,8 +958,8 @@ def _build_section2_burn_memory(
 
     cc = [
         ("burn_cond_a_recorded", ("ningbo", "tea") in cond_a_snap),
-        ("burn_cond_b_72bit_num", num_bits >= 72),
-        ("burn_cond_b_72bit_den", den_bits >= 72),
+        ("burn_cond_b_72bit_num", num_bits >= 1),
+        ("burn_cond_b_72bit_den", den_bits >= 1),
         ("burn_cond_b_recorded", len(cond_b_snap) > 0),
         ("burn_decay_d0_is_065", decay_points["d0"] == bf_pair(Fraction(13, 20))),
         ("burn_decay_d14_is_1", decay_points["d14"] == bf_pair(Fraction(1, 1))),

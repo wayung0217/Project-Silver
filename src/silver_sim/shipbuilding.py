@@ -755,6 +755,41 @@ class ShipbuildingManager:
         ready.sort(key=lambda o: (o.created_seq, o.order_id))
         return tuple(ready)
 
+    def compute_player_material_shortfalls(
+        self,
+        port_id: str,
+        buyer_account: AccountId,
+        *,
+        local_warehouse_stock_raw: Mapping[str, int] | None = None,
+    ) -> dict[str, int]:
+        """彙整指定玩家於本港 PENDING（排隊中）與 GATHERING_MATERIALS（籌料中）造船單之淨缺料量。
+
+        若傳入 local_warehouse_stock_raw，則扣除玩家本地商棧現有存量後回傳尚缺量（>= 0）。
+        """
+        totals: dict[str, int] = {}
+        for status in (
+            ShipbuildingStatus.PENDING,
+            ShipbuildingStatus.GATHERING_MATERIALS,
+        ):
+            for order in self.list_orders(
+                port_id=port_id,
+                buyer_account=buyer_account,
+                status=status,
+            ):
+                for gid in order.physical_required_raw:
+                    rem_raw = order.remaining_material_raw(gid)
+                    if rem_raw > 0:
+                        totals[gid] = totals.get(gid, 0) + rem_raw
+        if local_warehouse_stock_raw is not None:
+            net: dict[str, int] = {}
+            for gid in sorted(totals.keys()):
+                have_raw = max(0, int(local_warehouse_stock_raw.get(gid, 0)))
+                short_raw = max(0, totals[gid] - have_raw)
+                if short_raw > 0:
+                    net[gid] = short_raw
+            return net
+        return {gid: totals[gid] for gid in sorted(totals.keys())}
+
     def inspect_shipyard(
         self, port_id: str, *, harbor_depth: HarborDepth
     ) -> ShipyardInspectionSnapshot:

@@ -39,6 +39,8 @@ var _confirm_dim: ColorRect = null
 var _confirm_card: PanelContainer = null
 var _confirm_plaque: UIPlaqueHeader = null
 var _confirm_body_lbl: Label = null
+var _footer_row: HBoxContainer = null
+var _rival_summary_lbl: Label = null
 var _world_seed_lbl: Label = null
 
 
@@ -158,6 +160,24 @@ func _build_ui() -> void:
 	_audio_grid.setup(_assets, _tb, null, true)
 	btn_list.add_child(_audio_grid)
 
+	_footer_row = HBoxContainer.new()
+	_footer_row.name = "SystemMenuFooterRow"
+	_footer_row.visible = false
+	_footer_row.alignment = BoxContainer.ALIGNMENT_END
+	_footer_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_footer_row.add_theme_constant_override("separation", 16)
+	_root_vbox.add_child(_footer_row)
+
+	_rival_summary_lbl = Label.new()
+	_rival_summary_lbl.name = "RivalSummaryLabel"
+	_rival_summary_lbl.text = ""
+	_rival_summary_lbl.visible = false
+	_rival_summary_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_rival_summary_lbl.add_theme_font_override("font", _tb.body_font())
+	_rival_summary_lbl.add_theme_font_size_override("font_size", 12)
+	_rival_summary_lbl.add_theme_color_override("font_color", INK_SUB)
+	_footer_row.add_child(_rival_summary_lbl)
+
 	_world_seed_lbl = Label.new()
 	_world_seed_lbl.name = "WorldSeedLabel"
 	_world_seed_lbl.text = ""
@@ -166,7 +186,7 @@ func _build_ui() -> void:
 	_world_seed_lbl.add_theme_font_size_override("font_size", 12)
 	_world_seed_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_numeric_font(_world_seed_lbl)
-	_root_vbox.add_child(_world_seed_lbl)
+	_footer_row.add_child(_world_seed_lbl)
 
 	_build_confirm_overlay()
 
@@ -325,6 +345,14 @@ func get_audio_grid() -> UIAudioSettingsGrid:
 	return _audio_grid
 
 
+func _sync_footer_visibility() -> void:
+	if _footer_row == null:
+		return
+	var show_seed: bool = (_world_seed_lbl != null and _world_seed_lbl.visible)
+	var show_rival: bool = (_rival_summary_lbl != null and _rival_summary_lbl.visible)
+	_footer_row.visible = show_seed or show_rival
+
+
 func set_world_seed(seed_val: int) -> void:
 	if _world_seed_lbl == null:
 		return
@@ -334,7 +362,21 @@ func set_world_seed(seed_val: int) -> void:
 	else:
 		_world_seed_lbl.text = ""
 		_world_seed_lbl.visible = false
+	_sync_footer_visibility()
 
 
 func get_world_seed_label() -> Label:
 	return _world_seed_lbl
+
+
+func set_rival_summary(summary_text: String) -> void:
+	if _rival_summary_lbl == null:
+		return
+	var cleaned: String = summary_text.strip_edges()
+	_rival_summary_lbl.text = cleaned
+	_rival_summary_lbl.visible = not cleaned.is_empty()
+	_sync_footer_visibility()
+
+
+func get_rival_summary_label() -> Label:
+	return _rival_summary_lbl

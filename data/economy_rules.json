@@ -115,7 +115,9 @@
     "stop_loss_local_small_cargo_ratio": "0.15",
     "stop_loss_relocation_require_gain_above_wages": true,
     "stop_loss_max_relocation_voyage_ticks": 120,
-    "stop_loss_dust_clear_ratio": "0.03"
+    "stop_loss_dust_clear_ratio": "0.03",
+    "shipbuilding_ordnance_urgent_priority_mult": "2.00",
+    "band4_glut_export_priority_mult": "1.35"
   },
   "broker_intel": {
     "enabled": true,
@@ -282,7 +284,14 @@
     "workshop_cash_distress_stop_loss_enabled": true,
     "workshop_chronic_loss_bypass_glut_days": 14,
     "lord_allow_higher_tier_workshops": false,
-    "lord_fallback_housing_occupancy_ratio": "0.90"
+    "lord_fallback_housing_occupancy_ratio": "0.90",
+    "excess_market_direct_buy_enabled": true,
+    "excess_market_direct_buy_max_base_ratio": "1.00",
+    "band4_glut_throttle_enabled": true,
+    "band4_glut_throttle_trigger_stock_days": 45,
+    "band4_glut_throttle_recover_stock_days": 25,
+    "band4_glut_throttle_zero_consume_daily_output_mult": 45,
+    "band4_glut_throttle_output_rate_bps": 2500
   },
   "land_rent": {
     "enabled": true,
@@ -2615,6 +2624,114 @@
       "unit": "圈（整數）",
       "status": "規格已定",
       "source": "G31B"
+    },
+    "rival_tycoon.property_acquisition_enabled": {
+      "purpose": "是否啟用 AI 主動收購／併購其他商號產業",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "rival_tycoon.forbid_acquiring_player_properties": {
+      "purpose": "永久硬紅線：禁止 AI 對玩家名下工坊與民宅發起估價或收購",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "rival_tycoon.default_difficulty_preset": {
+      "purpose": "預設宿敵總難度預設檔（relaxed / standard / cutthroat）",
+      "unit": "字串枚舉",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "rival_tycoon.difficulty_presets": {
+      "purpose": "宿敵總難度對應三維度行為預設組合",
+      "unit": "對應表",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "rival_tycoon.trade_fleet_profiles": {
+      "purpose": "宿敵跑商船隊維度設定檔（歇腳、檢視週期、隊數、單隊上限、盈餘與滿載門檻）",
+      "unit": "對應表",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "rival_tycoon.industry_profiles": {
+      "purpose": "宿敵實業維度設定檔（是否擴建、檢視週期、商棧、工坊與專線上限）",
+      "unit": "對應表",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "rival_tycoon.politics_profiles": {
+      "purpose": "宿敵政爭維度設定檔（加稅許可、工坊地租倍率上限、排他防禦開關）",
+      "unit": "對應表",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.excess_market_direct_buy_enabled": {
+      "purpose": "是否啟用城主／公庫未結急單每日市集超額現貨直購",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.excess_market_direct_buy_max_base_ratio": {
+      "purpose": "城主／公庫急單超額直購之基準價安全上限倍率",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.band4_glut_throttle_enabled": {
+      "purpose": "是否啟用城主工坊 Band 4 深跌爆倉自動降載",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.band4_glut_throttle_trigger_stock_days": {
+      "purpose": "城主工坊觸發深跌降載之本地庫存天數門檻",
+      "unit": "天",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.band4_glut_throttle_recover_stock_days": {
+      "purpose": "城主工坊恢復滿載之本地庫存天數門檻",
+      "unit": "天",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.band4_glut_throttle_zero_consume_daily_output_mult": {
+      "purpose": "零本地消耗特產觸發深跌降載之日產倍數安全帽",
+      "unit": "倍",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.band4_glut_throttle_output_rate_bps": {
+      "purpose": "城主工坊深跌降載時之開工率（bps，2500=25%）",
+      "unit": "bps",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "trader_ai.shipbuilding_ordnance_urgent_priority_mult": {
+      "purpose": "AI 跑商對跨港造船軍械急單（cannons/weapons）之路線評分倍率",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "trader_ai.band4_glut_export_priority_mult": {
+      "purpose": "AI 跑商對 Band 4 深跌特產外銷搬運之路線評分倍率",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "warehouse_keeper.default_max_stock_cap": {
+      "purpose": "貨棧掌櫃預設每貨品保本囤倉上限（0 代表不限）",
+      "unit": "件",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "steward_comms.normal_message_auto_archive_days": {
+      "purpose": "大掌櫃常規訊息自動歸檔天數",
+      "unit": "天",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
     }
   },
   "maritime_network": {
@@ -3028,13 +3145,24 @@
   },
   "official_staple_service": {
     "enabled": true,
-    "allowed_goods": ["rice", "salt", "timber", "bricks"],
-    "emergency_goods": ["rice", "salt"],
+    "allowed_goods": [
+      "rice",
+      "salt",
+      "timber",
+      "bricks"
+    ],
+    "emergency_goods": [
+      "rice",
+      "salt"
+    ],
     "emergency_stock_days": "7",
     "emergency_target_stock_days": "14",
     "dest_safety_stock_days": "16",
     "origin_min_reserve_days": "4",
-    "construction_goods": ["timber", "bricks"],
+    "construction_goods": [
+      "timber",
+      "bricks"
+    ],
     "construction_dest_max_days": "16",
     "construction_origin_min_days": "5",
     "idle_recheck_ticks": 6,
@@ -3122,9 +3250,18 @@
       }
     },
     "starting_presets": {
-      "humble": { "starting_silver": "20000", "ship_type_id": "niaochuan" },
-      "steady": { "starting_silver": "50000", "ship_type_id": "fuchuan" },
-      "wealthy": { "starting_silver": "100000", "ship_type_id": "shachuan" }
+      "humble": {
+        "starting_silver": "20000",
+        "ship_type_id": "niaochuan"
+      },
+      "steady": {
+        "starting_silver": "50000",
+        "ship_type_id": "fuchuan"
+      },
+      "wealthy": {
+        "starting_silver": "100000",
+        "ship_type_id": "shachuan"
+      }
     },
     "aggression_multipliers": {
       "gentle": {
@@ -3141,6 +3278,110 @@
         "surplus_req_bps": 8000,
         "load_ratio_delta_bps": -500,
         "new_fleet_cooldown_days": 20
+      }
+    },
+    "property_acquisition_enabled": false,
+    "forbid_acquiring_player_properties": true,
+    "default_difficulty_preset": "standard",
+    "difficulty_presets": {
+      "relaxed": {
+        "trade_fleet": "relaxed",
+        "industry": "maritime_only",
+        "politics": "benevolent"
+      },
+      "standard": {
+        "trade_fleet": "standard",
+        "industry": "steady",
+        "politics": "pragmatic"
+      },
+      "cutthroat": {
+        "trade_fleet": "cutthroat",
+        "industry": "tycoon",
+        "politics": "ruthless"
+      }
+    },
+    "trade_fleet_profiles": {
+      "relaxed": {
+        "port_dwell_min_ticks": 8,
+        "port_dwell_max_ticks": 12,
+        "fleet_review_interval_days": 60,
+        "max_orders_per_review": 1,
+        "max_fleets_general": 2,
+        "max_fleets_wealthy": 3,
+        "max_ships_per_fleet": 3,
+        "surplus_req_bps": 12500,
+        "load_ratio_delta_bps": 500,
+        "new_fleet_cooldown_days": 60
+      },
+      "standard": {
+        "port_dwell_min_ticks": 4,
+        "port_dwell_max_ticks": 8,
+        "fleet_review_interval_days": 45,
+        "max_orders_per_review": 1,
+        "max_fleets_general": 3,
+        "max_fleets_wealthy": 5,
+        "max_ships_per_fleet": 4,
+        "surplus_req_bps": 10000,
+        "load_ratio_delta_bps": 0,
+        "new_fleet_cooldown_days": 45
+      },
+      "cutthroat": {
+        "port_dwell_min_ticks": 0,
+        "port_dwell_max_ticks": 0,
+        "fleet_review_interval_days": 30,
+        "max_orders_per_review": 2,
+        "max_fleets_general": 5,
+        "max_fleets_wealthy": 8,
+        "max_ships_per_fleet": 5,
+        "surplus_req_bps": 8000,
+        "load_ratio_delta_bps": -500,
+        "new_fleet_cooldown_days": 20
+      }
+    },
+    "industry_profiles": {
+      "maritime_only": {
+        "industrial_expansion_enabled": false,
+        "industrial_review_interval_days": 0,
+        "max_warehouses_general": 0,
+        "max_warehouses_wealthy": 0,
+        "greenfield_max_workshops_per_city": 0,
+        "max_industrial_liner_fleets_general": 0,
+        "max_industrial_liner_fleets_wealthy": 0
+      },
+      "steady": {
+        "industrial_expansion_enabled": true,
+        "industrial_review_interval_days": 30,
+        "max_warehouses_general": 2,
+        "max_warehouses_wealthy": 4,
+        "greenfield_max_workshops_per_city": 2,
+        "max_industrial_liner_fleets_general": 1,
+        "max_industrial_liner_fleets_wealthy": 1
+      },
+      "tycoon": {
+        "industrial_expansion_enabled": true,
+        "industrial_review_interval_days": 15,
+        "max_warehouses_general": 4,
+        "max_warehouses_wealthy": 7,
+        "greenfield_max_workshops_per_city": 3,
+        "max_industrial_liner_fleets_general": 1,
+        "max_industrial_liner_fleets_wealthy": 2
+      }
+    },
+    "politics_profiles": {
+      "benevolent": {
+        "ai_governor_allow_tariff_hike": false,
+        "ai_governor_max_workshop_land_rent_mult": "1.00",
+        "ai_governor_anti_rival_defense_enabled": false
+      },
+      "pragmatic": {
+        "ai_governor_allow_tariff_hike": true,
+        "ai_governor_max_workshop_land_rent_mult": "1.25",
+        "ai_governor_anti_rival_defense_enabled": false
+      },
+      "ruthless": {
+        "ai_governor_allow_tariff_hike": true,
+        "ai_governor_max_workshop_land_rent_mult": "",
+        "ai_governor_anti_rival_defense_enabled": true
       }
     }
   },
@@ -3174,12 +3415,14 @@
     "auto_buy_stockpile_max_base_ratio": "0.85",
     "auto_sell_consignment_min_margin_ratio": "0.05",
     "auto_enable_on_player_workshop_start": true,
-    "auto_supply_local_shipbuilding_from_warehouse": true
+    "auto_supply_local_shipbuilding_from_warehouse": true,
+    "default_max_stock_cap": 200
   },
   "steward_comms": {
     "monthly_report_interval_days": 30,
     "workshop_starve_alert_days": 3,
     "industry_alert_cooldown_days": 15,
-    "empty_loop_warn_threshold": 2
+    "empty_loop_warn_threshold": 2,
+    "normal_message_auto_archive_days": 15
   }
 }

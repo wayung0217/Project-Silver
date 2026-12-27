@@ -18,6 +18,10 @@ const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
 const FixedPoint = preload("res://core/num/fixed_point.gd")
 const Settlement = preload("res://core/economy/settlement.gd")
 
+const FNV_OFFSET_64: int = -3750763034362895579  # 0xcbf29ce484222325 two's complement signed int64
+const FNV_PRIME_64: int = 1099511628211  # 0x100000001b3
+const MASK_63: int = 0x7fffffffffffffff
+
 const PRIORITY_T2_T3_GOODS: Array[String] = [
 	"cloth", "tools", "liquor", "porcelain", "silk", "lacquerware", "tung_oil", "weapons", "cannons",
 ]
@@ -31,8 +35,17 @@ const DOCTRINE_GOOD_AFFINITY: Dictionary = {
 	"bulk_lifeline": {"cloth": true, "salt": true, "timber": true, "bricks": true, "tools": true, "liquor": true},
 }
 
+var _raw_cfg: Dictionary = {}
 var _enabled: bool = true
 var _director_enabled: bool = true
+var _property_acquisition_enabled: bool = false
+var _forbid_acquiring_player_properties: bool = true
+var _difficulty_preset: String = "standard"
+var _trade_fleet_profile_id: String = "standard"
+var _industry_profile_id: String = "steady"
+var _politics_profile_id: String = "pragmatic"
+var _resolved_profile: Dictionary = {}
+
 var _industrial_review_interval_days: int = 15
 var _liner_review_interval_days: int = 45
 var _max_ships_per_fleet: int = 5
@@ -93,44 +106,80 @@ var _housings_acquired_rival: int = 0
 var _private_inputs_procured_qty_raw: int = 0
 
 
+static func compute_deterministic_dwell_ticks(
+		world_seed: int,
+		arrival_tick: int,
+		fleet_id: String,
+		min_ticks: int,
+		max_ticks: int) -> int:
+	## 跨語言（Python / GDScript）逐位元一致之 FNV-1a 64-bit 港口停泊延遲 tick 計算。
+	if max_ticks <= 0 or arrival_tick <= 0:
+		return 0
+	var lo: int = mini(min_ticks, max_ticks)
+	if lo < 0:
+		lo = 0
+	var hi: int = max_ticks
+	var span: int = hi - lo + 1
+	if span <= 1:
+		return lo
+	var bytes: PackedByteArray = ("%d:%d:%s" % [world_seed, arrival_tick, fleet_id]).to_utf8_buffer()
+	var h: int = FNV_OFFSET_64
+	for b in bytes:
+		h = (h ^ int(b)) * FNV_PRIME_64
+	return lo + ((h & MASK_63) % span)
+
+
 func _init(
 		raw_cfg: Dictionary,
 		rival_doctrines: Dictionary,
 		rival_home_ports: Dictionary,
 		starting_preset_id: String = "humble",
-		city_circles: Dictionary = {}) -> void:
-	_enabled = bool(raw_cfg.get("enabled", true))
-	_director_enabled = bool(raw_cfg.get("director_enabled", true))
-	_industrial_review_interval_days = maxi(1, int(raw_cfg.get("industrial_review_interval_days", 15)))
-	_liner_review_interval_days = maxi(1, int(raw_cfg.get("liner_review_interval_days", 45)))
-	_max_ships_per_fleet = maxi(1, int(raw_cfg.get("max_ships_per_fleet", 5)))
-	_max_warehouses_general = maxi(1, int(raw_cfg.get("max_warehouses_general", 4)))
-	_max_warehouses_wealthy = maxi(1, int(raw_cfg.get("max_warehouses_wealthy", 7)))
-	_max_liners_general = maxi(0, int(raw_cfg.get("max_industrial_liner_fleets_general", 1)))
-	_max_liners_wealthy = maxi(0, int(raw_cfg.get("max_industrial_liner_fleets_wealthy", 2)))
-	_wealthy_cash_threshold = _parse_bf_safe(raw_cfg.get("wealthy_cash_threshold", "120000"), 120000, 1)
-	_working_capital_reserve = _parse_bf_safe(raw_cfg.get("working_capital_reserve", "15000"), 15000, 1)
-	_working_capital_per_ship = _parse_bf_safe(raw_cfg.get("working_capital_per_ship", "2500"), 2500, 1)
-	_warehouse_establish_fee = _parse_bf_safe(raw_cfg.get("warehouse_establish_fee", "5000"), 5000, 1)
-	_housing_trigger_occupancy_ratio = _parse_bf_safe(raw_cfg.get("housing_trigger_occupancy_ratio", "0.85"), 85, 100)
-	_zombie_idle_days_threshold = maxi(1, int(raw_cfg.get("zombie_idle_days_threshold", 30)))
-	_prefer_greenfield_when_land_available = bool(raw_cfg.get("prefer_greenfield_when_land_available", true))
-	_opportunistic_mna_min_tier_when_land_available = maxi(1, int(raw_cfg.get("opportunistic_mna_min_tier_when_land_available", 2)))
-	_use_active_workers_for_greenfield_check = bool(raw_cfg.get("use_active_workers_for_greenfield_check", true))
-	_workshop_input_buffer_days = maxi(1, int(raw_cfg.get("workshop_input_buffer_days", 2)))
-	_greenfield_max_workshops_per_city = maxi(1, int(raw_cfg.get("greenfield_max_workshops_per_city", 3)))
-	_greenfield_materials_buffer_multiplier = _parse_bf_safe(raw_cfg.get("greenfield_materials_buffer_multiplier", "1.5"), 3, 2)
-	_greenfield_max_price_band = int(raw_cfg.get("greenfield_max_price_band", 2))
-	_greenfield_shortage_band_threshold = int(raw_cfg.get("greenfield_shortage_band_threshold", 1))
-	_greenfield_require_shortage_or_high_price = bool(raw_cfg.get("greenfield_require_shortage_or_high_price", false))
-	_greenfield_t2_t3_score_bonus = _parse_bf_safe(raw_cfg.get("greenfield_t2_t3_score_bonus", "500"), 500, 1)
-	_greenfield_doctrine_affinity_bonus = _parse_bf_safe(raw_cfg.get("greenfield_doctrine_affinity_bonus", "250"), 250, 1)
-	_greenfield_shortage_score_bonus = _parse_bf_safe(raw_cfg.get("greenfield_shortage_score_bonus", "300"), 300, 1)
+		city_circles: Dictionary = {},
+		difficulty_preset_in: String = "",
+		trade_fleet_in: String = "",
+		industry_in: String = "",
+		politics_in: String = "") -> void:
+	_raw_cfg = RivalFleetEvolver.parse_rival_tycoon_config(raw_cfg)
+	_enabled = bool(_raw_cfg.get("enabled", true))
+	_director_enabled = bool(_raw_cfg.get("director_enabled", true))
+	_property_acquisition_enabled = bool(_raw_cfg.get("property_acquisition_enabled", false))
+	_forbid_acquiring_player_properties = bool(_raw_cfg.get("forbid_acquiring_player_properties", true))
+	_industrial_review_interval_days = maxi(1, int(_raw_cfg.get("industrial_review_interval_days", 15)))
+	_liner_review_interval_days = maxi(1, int(_raw_cfg.get("liner_review_interval_days", 45)))
+	_max_ships_per_fleet = maxi(1, int(_raw_cfg.get("max_ships_per_fleet", 5)))
+	_max_warehouses_general = maxi(1, int(_raw_cfg.get("max_warehouses_general", 4)))
+	_max_warehouses_wealthy = maxi(1, int(_raw_cfg.get("max_warehouses_wealthy", 7)))
+	_max_liners_general = maxi(0, int(_raw_cfg.get("max_industrial_liner_fleets_general", 1)))
+	_max_liners_wealthy = maxi(0, int(_raw_cfg.get("max_industrial_liner_fleets_wealthy", 2)))
+	_wealthy_cash_threshold = _parse_bf_safe(_raw_cfg.get("wealthy_cash_threshold", "120000"), 120000, 1)
+	_working_capital_reserve = _parse_bf_safe(_raw_cfg.get("working_capital_reserve", "15000"), 15000, 1)
+	_working_capital_per_ship = _parse_bf_safe(_raw_cfg.get("working_capital_per_ship", "2500"), 2500, 1)
+	_warehouse_establish_fee = _parse_bf_safe(_raw_cfg.get("warehouse_establish_fee", "5000"), 5000, 1)
+	_housing_trigger_occupancy_ratio = _parse_bf_safe(_raw_cfg.get("housing_trigger_occupancy_ratio", "0.85"), 85, 100)
+	_zombie_idle_days_threshold = maxi(1, int(_raw_cfg.get("zombie_idle_days_threshold", 30)))
+	_prefer_greenfield_when_land_available = bool(_raw_cfg.get("prefer_greenfield_when_land_available", true))
+	_opportunistic_mna_min_tier_when_land_available = maxi(1, int(_raw_cfg.get("opportunistic_mna_min_tier_when_land_available", 2)))
+	_use_active_workers_for_greenfield_check = bool(_raw_cfg.get("use_active_workers_for_greenfield_check", true))
+	_workshop_input_buffer_days = maxi(1, int(_raw_cfg.get("workshop_input_buffer_days", 2)))
+	_greenfield_max_workshops_per_city = maxi(1, int(_raw_cfg.get("greenfield_max_workshops_per_city", 3)))
+	_greenfield_materials_buffer_multiplier = _parse_bf_safe(_raw_cfg.get("greenfield_materials_buffer_multiplier", "1.5"), 3, 2)
+	_greenfield_max_price_band = int(_raw_cfg.get("greenfield_max_price_band", 2))
+	_greenfield_shortage_band_threshold = int(_raw_cfg.get("greenfield_shortage_band_threshold", 1))
+	_greenfield_require_shortage_or_high_price = bool(_raw_cfg.get("greenfield_require_shortage_or_high_price", false))
+	_greenfield_t2_t3_score_bonus = _parse_bf_safe(_raw_cfg.get("greenfield_t2_t3_score_bonus", "500"), 500, 1)
+	_greenfield_doctrine_affinity_bonus = _parse_bf_safe(_raw_cfg.get("greenfield_doctrine_affinity_bonus", "250"), 250, 1)
+	_greenfield_shortage_score_bonus = _parse_bf_safe(_raw_cfg.get("greenfield_shortage_score_bonus", "300"), 300, 1)
 
 	_rival_doctrines = rival_doctrines.duplicate()
 	_rival_home_ports = rival_home_ports.duplicate()
 	_starting_preset_id = starting_preset_id
 	_city_circles = city_circles.duplicate()
+
+	_resolved_profile = RivalFleetEvolver.resolve_rival_profile(_raw_cfg, difficulty_preset_in, trade_fleet_in, industry_in, politics_in)
+	_difficulty_preset = String(_resolved_profile["difficulty_preset"])
+	_trade_fleet_profile_id = String(_resolved_profile["trade_fleet_id"])
+	_industry_profile_id = String(_resolved_profile["industry_id"])
+	_politics_profile_id = String(_resolved_profile["politics_id"])
 
 
 static func _parse_bf_safe(v: Variant, num_def: int, den_def: int) -> Array:
@@ -147,6 +196,61 @@ static func _parse_bf_safe(v: Variant, num_def: int, den_def: int) -> Array:
 
 func enabled() -> bool:
 	return _enabled and _director_enabled
+
+
+func property_acquisition_enabled() -> bool:
+	return _property_acquisition_enabled
+
+
+func difficulty_preset() -> String:
+	return _difficulty_preset
+
+
+func trade_fleet_profile() -> String:
+	return _trade_fleet_profile_id
+
+
+func industry_profile() -> String:
+	return _industry_profile_id
+
+
+func politics_profile() -> String:
+	return _politics_profile_id
+
+
+func resolved_profile() -> Dictionary:
+	return _resolved_profile.duplicate(true)
+
+
+func resolved_trade_fleet_profile() -> Dictionary:
+	return (_resolved_profile.get("trade_fleet", {}) as Dictionary).duplicate(true)
+
+
+func resolved_industry_profile() -> Dictionary:
+	return (_resolved_profile.get("industry", {}) as Dictionary).duplicate(true)
+
+
+func resolved_politics_profile() -> Dictionary:
+	return (_resolved_profile.get("politics", {}) as Dictionary).duplicate(true)
+
+
+func get_port_dwell_range() -> Array:
+	var tf: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+	return [int(tf.get("port_dwell_min_ticks", 0)), int(tf.get("port_dwell_max_ticks", 0))]
+
+
+func set_profiles(
+		difficulty_preset_in: String = "",
+		trade_fleet_in: String = "",
+		industry_in: String = "",
+		politics_in: String = "") -> Dictionary:
+	var eff_dp: String = difficulty_preset_in if not difficulty_preset_in.is_empty() else _difficulty_preset
+	_resolved_profile = RivalFleetEvolver.resolve_rival_profile(_raw_cfg, eff_dp, trade_fleet_in, industry_in, politics_in)
+	_difficulty_preset = String(_resolved_profile["difficulty_preset"])
+	_trade_fleet_profile_id = String(_resolved_profile["trade_fleet_id"])
+	_industry_profile_id = String(_resolved_profile["industry_id"])
+	_politics_profile_id = String(_resolved_profile["politics_id"])
+	return _resolved_profile.duplicate(true)
 
 
 func active_rival_ids() -> Array[String]:
@@ -168,6 +272,10 @@ func record_liner_action_qty_raw(fleet_id: String, qty_raw: int) -> void:
 
 func telemetry() -> Dictionary:
 	return {
+		"difficulty_preset": _difficulty_preset,
+		"trade_fleet_profile": _trade_fleet_profile_id,
+		"industry_profile": _industry_profile_id,
+		"politics_profile": _politics_profile_id,
 		"warehouses_established": _warehouses_established,
 		"workshops_started": _workshops_started,
 		"workshops_t2_t3_started": _workshops_t2_t3_started,
@@ -196,6 +304,10 @@ func to_save_dict() -> Dictionary:
 		"rival_doctrines": _rival_doctrines.duplicate(),
 		"rival_home_ports": _rival_home_ports.duplicate(),
 		"starting_preset_id": _starting_preset_id,
+		"difficulty_preset": _difficulty_preset,
+		"trade_fleet_profile": _trade_fleet_profile_id,
+		"industry_profile": _industry_profile_id,
+		"politics_profile": _politics_profile_id,
 		"city_circles": _city_circles.duplicate(),
 		"fleet_idle_days": _fleet_idle_days.duplicate(),
 		"investment_paused": _investment_paused.duplicate(),
@@ -228,6 +340,18 @@ func to_save_dict() -> Dictionary:
 func restore_save_dict(d: Dictionary) -> void:
 	if d.has("starting_preset_id"):
 		_starting_preset_id = String(d["starting_preset_id"])
+	if d.has("difficulty_preset") or d.has("trade_fleet_profile") or d.has("industry_profile") or d.has("politics_profile"):
+		_resolved_profile = RivalFleetEvolver.resolve_rival_profile(
+			_raw_cfg,
+			String(d.get("difficulty_preset", _difficulty_preset)),
+			String(d.get("trade_fleet_profile", "")),
+			String(d.get("industry_profile", "")),
+			String(d.get("politics_profile", ""))
+		)
+		_difficulty_preset = String(_resolved_profile["difficulty_preset"])
+		_trade_fleet_profile_id = String(_resolved_profile["trade_fleet_id"])
+		_industry_profile_id = String(_resolved_profile["industry_id"])
+		_politics_profile_id = String(_resolved_profile["politics_id"])
 	if d.get("rival_doctrines", null) is Dictionary:
 		_rival_doctrines = (d["rival_doctrines"] as Dictionary).duplicate()
 	if d.get("rival_home_ports", null) is Dictionary:
@@ -272,11 +396,17 @@ func _is_wealthy_tier(cash_bf: Array) -> bool:
 
 
 func _max_warehouses(cash_bf: Array) -> int:
-	return _max_warehouses_wealthy if _is_wealthy_tier(cash_bf) else _max_warehouses_general
+	var ind: Dictionary = _resolved_profile.get("industry", {}) as Dictionary
+	var w_cap: int = int(ind.get("max_warehouses_wealthy", _max_warehouses_wealthy))
+	var g_cap: int = int(ind.get("max_warehouses_general", _max_warehouses_general))
+	return w_cap if _is_wealthy_tier(cash_bf) else g_cap
 
 
 func _max_liners(cash_bf: Array) -> int:
-	return _max_liners_wealthy if _is_wealthy_tier(cash_bf) else _max_liners_general
+	var ind: Dictionary = _resolved_profile.get("industry", {}) as Dictionary
+	var w_cap: int = int(ind.get("max_industrial_liner_fleets_wealthy", _max_liners_wealthy))
+	var g_cap: int = int(ind.get("max_industrial_liner_fleets_general", _max_liners_general))
+	return w_cap if _is_wealthy_tier(cash_bf) else g_cap
 
 
 func _known_ports_for(world: Variant, trader_id: String) -> Dictionary:
@@ -422,11 +552,13 @@ func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int
 				return a.fleet_id < b.fleet_id
 			)
 			var target: Fleet.FleetInstance = grp[0]
+			var tf_z: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+			var eff_max_ships: int = maxi(1, int(tf_z.get("max_ships_per_fleet", _max_ships_per_fleet)))
 			for i in range(1, grp.size()):
-				if target.ships.size() >= _max_ships_per_fleet:
+				if target.ships.size() >= eff_max_ships:
 					break
 				var donor: Fleet.FleetInstance = grp[i]
-				if target.ships.size() + donor.ships.size() <= _max_ships_per_fleet:
+				if target.ships.size() + donor.ships.size() <= eff_max_ships:
 					var donor_ships: Array = donor.ships.duplicate()
 					var ae = world.accounting_engine()
 					if ae != null:
@@ -440,7 +572,7 @@ func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int
 					_fleets_consolidated += 1
 					_last_consolidate_day[tid] = day_index
 				else:
-					var slots: int = _max_ships_per_fleet - target.ships.size()
+					var slots: int = eff_max_ships - target.ships.size()
 					var donor_ships_p: Array = donor.ships.duplicate()
 					if slots <= 0 or slots >= donor_ships_p.size():
 						continue
@@ -494,6 +626,9 @@ func _try_establish_branch_warehouse(
 		known_ports: Dictionary,
 		cash_bf: Array,
 		avail_bf: Array) -> bool:
+	var ind_wh: Dictionary = _resolved_profile.get("industry", {}) as Dictionary
+	if not bool(ind_wh.get("industrial_expansion_enabled", true)):
+		return false
 	var owned_ports: Array[String] = _trader_warehouse_ports(world, trader_id)
 	if owned_ports.size() >= _max_warehouses(cash_bf):
 		return false
@@ -834,6 +969,9 @@ func _try_start_housing(
 		cash_bf: Array,
 		avail_bf: Array,
 		day_index: int) -> bool:
+	var ind_h: Dictionary = _resolved_profile.get("industry", {}) as Dictionary
+	if not bool(ind_h.get("industrial_expansion_enabled", true)):
+		return false
 	if cat.is_empty():
 		return false
 	if _count_active_construction_sites(world, trader_id) >= _max_concurrent_constructions(cash_bf):
@@ -940,6 +1078,10 @@ func _try_start_workshop(
 		cash_bf: Array,
 		avail_bf: Array,
 		day_index: int) -> bool:
+	var ind_w: Dictionary = _resolved_profile.get("industry", {}) as Dictionary
+	if not bool(ind_w.get("industrial_expansion_enabled", true)):
+		return false
+	var max_gf_ws_per_city: int = int(ind_w.get("greenfield_max_workshops_per_city", _greenfield_max_workshops_per_city))
 	if cat.is_empty():
 		return false
 	if _count_active_construction_sites(world, trader_id) >= _max_concurrent_constructions(cash_bf):
@@ -984,7 +1126,7 @@ func _try_start_workshop(
 		for ws in sim.workshops():
 			if ws.owner_account.size() >= 2 and String(ws.owner_account[0]) == trader_type and String(ws.owner_account[1]) == trader_id:
 				owned_ws += 1
-		if owned_ws >= _greenfield_max_workshops_per_city:
+		if owned_ws >= max_gf_ws_per_city:
 			continue
 		var mkt = sim.market()
 		var tracked: PackedStringArray = sim.tracked_goods()
@@ -1139,6 +1281,9 @@ func _review_liners(
 						active_liners.erase(fl_l)
 						detached_now[fl_l.fleet_id] = true
 
+	var ind_l: Dictionary = _resolved_profile.get("industry", {}) as Dictionary
+	if not bool(ind_l.get("industrial_expansion_enabled", true)):
+		return
 	var cap: int = _max_liners(cash_bf)
 	if workshops.is_empty() or active_liners.size() >= cap:
 		return
@@ -1321,6 +1466,8 @@ func _try_acquire_property(
 		avail_bf: Array,
 		distressed_only: bool,
 		cash_bf: Array = []) -> bool:
+	if not _property_acquisition_enabled:
+		return false
 	if wh_ports.is_empty() or BigFrac.sign_of(avail_bf) <= 0:
 		return false
 	var eff_cash_bf: Array = cash_bf
@@ -1509,9 +1656,16 @@ func _try_acquire_property(
 func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 	if not enabled():
 		return
+	# 關鍵紅線：即使 maritime_only（關閉實業擴張），仍必須每日常駐防僵屍自癒與投資暫停巡檢
 	_update_idle_and_heal_zombies(world, day_index, tick_idx)
+	var ind: Dictionary = _resolved_profile.get("industry", {}) as Dictionary
+	if not bool(ind.get("industrial_expansion_enabled", true)):
+		for tid_m in active_rival_ids():
+			detach_orphaned_liners_for_trader(world, tid_m)
+		return
 	var cat: Dictionary = world.player_build_catalog() if world.has_method("player_build_catalog") else {}
-	var ind_due: bool = (day_index > 0 and day_index % _industrial_review_interval_days == 0)
+	var ind_interval: int = int(ind.get("industrial_review_interval_days", _industrial_review_interval_days))
+	var ind_due: bool = (ind_interval > 0 and day_index > 0 and day_index % ind_interval == 0)
 	var liner_due: bool = (day_index > 0 and day_index % _liner_review_interval_days == 0)
 
 	for tid in active_rival_ids():

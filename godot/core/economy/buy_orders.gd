@@ -1032,6 +1032,12 @@ func execute_fleet_delivery(
 					deliver_raw = BigInt.to_int(r_max_b)
 		if deliver_raw <= 0:
 			continue
+		var held_raw: int = fleet.cargo_hold.quantity_of(good_id)
+		if deliver_raw < held_raw and (deliver_raw % _qty_scale) != 0:
+			var whole_raw: int = (deliver_raw / _qty_scale) * _qty_scale
+			if whole_raw <= 0:
+				continue
+			deliver_raw = whole_raw
 
 		var receipt: Dictionary = execute_fleet_delivery_to_order(
 			order["order_id"],

@@ -37,6 +37,7 @@ const DEFAULT_BUY_CONSTRUCTION_RATIO_NUM: int = 120
 const DEFAULT_BUY_STOCKPILE_RATIO_NUM: int = 85
 const DEFAULT_SELL_CONSIGNMENT_MARGIN_NUM: int = 5
 const DEFAULT_RATIO_DEN: int = 100
+const DEFAULT_MAX_STOCK_CAP: int = 200
 
 var _enabled: bool = true
 var _default_cash_reserve_floor_bf: Array = []
@@ -48,12 +49,14 @@ var _auto_buy_stockpile_max_base_ratio: Array = []
 var _auto_sell_consignment_min_margin_ratio: Array = []
 var _auto_enable_on_player_workshop_start: bool = true
 var _auto_supply_local_shipbuilding_from_warehouse: bool = true
+var _default_max_stock_cap: int = DEFAULT_MAX_STOCK_CAP
 
 var _money_scale: int = DEFAULT_MONEY_SCALE
 var _qty_scale: int = DEFAULT_QTY_SCALE
 var _cash_reserve_floor_raw: int = 0
 var _rules_by_city: Dictionary = {}
 var _last_summary: Dictionary = {}
+var _pending_stock_cap_notifications: Array = []
 
 
 func _init(
@@ -93,6 +96,7 @@ func _init(
 	)
 	_auto_enable_on_player_workshop_start = bool(cfg.get("auto_enable_on_player_workshop_start", true))
 	_auto_supply_local_shipbuilding_from_warehouse = bool(cfg.get("auto_supply_local_shipbuilding_from_warehouse", true))
+	_default_max_stock_cap = maxi(0, int(cfg.get("default_max_stock_cap", DEFAULT_MAX_STOCK_CAP)))
 
 	_cash_reserve_floor_raw = maxi(
 		0,
@@ -100,6 +104,7 @@ func _init(
 	)
 	_rules_by_city = {}
 	_last_summary = {}
+	_pending_stock_cap_notifications = []
 
 
 # ================================================================ 公開設定與規則 API
@@ -120,6 +125,7 @@ func config() -> Dictionary:
 		"auto_sell_consignment_min_margin_ratio": BigFrac.to_text_pair(_auto_sell_consignment_min_margin_ratio),
 		"auto_enable_on_player_workshop_start": _auto_enable_on_player_workshop_start,
 		"auto_supply_local_shipbuilding_from_warehouse": _auto_supply_local_shipbuilding_from_warehouse,
+		"default_max_stock_cap": _default_max_stock_cap,
 	}
 
 
@@ -131,7 +137,7 @@ func set_cash_reserve_floor_raw(floor_raw: int) -> void:
 	_cash_reserve_floor_raw = maxi(0, floor_raw)
 
 
-static func _default_rule() -> Dictionary:
+func _default_rule() -> Dictionary:
 	return {
 		"buy_enabled": false,
 		"buy_qty_mode": MODE_AUTO,
@@ -144,6 +150,8 @@ static func _default_rule() -> Dictionary:
 		"sell_price_mode": MODE_AUTO,
 		"sell_custom_min_price_raw": 0,
 		"user_touched": false,
+		"max_stock_cap": _default_max_stock_cap,
+		"stock_cap_notified": false,
 	}
 
 
@@ -156,7 +164,7 @@ static func _normalize_mode(v: Variant, fallback: String = MODE_AUTO) -> String:
 	return fallback
 
 
-static func _normalize_rule(raw: Dictionary) -> Dictionary:
+func _normalize_rule(raw: Dictionary) -> Dictionary:
 	var def: Dictionary = _default_rule()
 	return {
 		"buy_enabled": bool(raw.get("buy_enabled", def["buy_enabled"])),
@@ -170,6 +178,8 @@ static func _normalize_rule(raw: Dictionary) -> Dictionary:
 		"sell_price_mode": _normalize_mode(raw.get("sell_price_mode", def["sell_price_mode"])),
 		"sell_custom_min_price_raw": maxi(0, int(raw.get("sell_custom_min_price_raw", def["sell_custom_min_price_raw"]))),
 		"user_touched": bool(raw.get("user_touched", def["user_touched"])),
+		"max_stock_cap": maxi(0, int(raw.get("max_stock_cap", def["max_stock_cap"]))),
+		"stock_cap_notified": bool(raw.get("stock_cap_notified", def["stock_cap_notified"])),
 	}
 
 
@@ -181,6 +191,33 @@ func get_rule(city_id: String, good_id: String) -> Dictionary:
 	return _default_rule()
 
 
+func get_good_max_stock_cap(city_id: String, good_id: String) -> int:
+	return int(get_rule(city_id, good_id).get("max_stock_cap", _default_max_stock_cap))
+
+
+func set_good_max_stock_cap(city_id: String, good_id: String, cap_units: int) -> Dictionary:
+	if city_id.is_empty() or good_id.is_empty():
+		return _default_rule()
+	var valid_cap: int = maxi(0, cap_units)
+	var cur: Dictionary = get_rule(city_id, good_id)
+	if int(cur.get("max_stock_cap", _default_max_stock_cap)) != valid_cap:
+		cur["max_stock_cap"] = valid_cap
+		cur["stock_cap_notified"] = false
+	cur["user_touched"] = true
+	if not _rules_by_city.has(city_id):
+		_rules_by_city[city_id] = {}
+	(_rules_by_city[city_id] as Dictionary)[good_id] = cur
+	return cur.duplicate()
+
+
+func consume_stock_cap_notifications() -> Array:
+	if _pending_stock_cap_notifications.is_empty():
+		return []
+	var out: Array = _pending_stock_cap_notifications.duplicate(true)
+	_pending_stock_cap_notifications.clear()
+	return out
+
+
 func set_rule(
 		city_id: String,
 		good_id: String,
@@ -189,6 +226,7 @@ func set_rule(
 	if city_id.is_empty() or good_id.is_empty():
 		return _default_rule()
 	var cur: Dictionary = get_rule(city_id, good_id)
+	var prev_cap: int = int(cur.get("max_stock_cap", _default_max_stock_cap))
 	if patch.has("buy_enabled"):
 		cur["buy_enabled"] = bool(patch["buy_enabled"])
 	if patch.has("buy_qty_mode"):
@@ -209,6 +247,12 @@ func set_rule(
 		cur["sell_price_mode"] = _normalize_mode(patch["sell_price_mode"], String(cur["sell_price_mode"]))
 	if patch.has("sell_custom_min_price_raw"):
 		cur["sell_custom_min_price_raw"] = maxi(0, int(patch["sell_custom_min_price_raw"]))
+	if patch.has("max_stock_cap"):
+		cur["max_stock_cap"] = maxi(0, int(patch["max_stock_cap"]))
+	if patch.has("stock_cap_notified"):
+		cur["stock_cap_notified"] = bool(patch["stock_cap_notified"])
+	elif patch.has("max_stock_cap") and int(cur["max_stock_cap"]) != prev_cap:
+		cur["stock_cap_notified"] = false
 	if patch.has("user_touched"):
 		cur["user_touched"] = bool(patch["user_touched"])
 	elif mark_user_touched:
@@ -661,17 +705,18 @@ func _compute_local_build_shortfall_raw(
 
 	var sb: Variant = world.call("shipbuilding_manager")
 	if sb != null and bool((sb as Object).call("enabled")):
-		var orders: Array = (sb as Object).call(
-			"list_orders", city_id, player_ref, null, Shipbuilding.STATUS_GATHERING_MATERIALS
-		) as Array
-		for ord_v in orders:
-			var ord: Dictionary = ord_v as Dictionary
-			var phys_req: Dictionary = ord.get("physical_required_raw", {}) as Dictionary
-			if not phys_req.has(good_id):
-				continue
-			var req_s: int = int(phys_req[good_id])
-			var recv_s: int = int((ord.get("physical_received_raw", {}) as Dictionary).get(good_id, 0))
-			total_short += maxi(0, req_s - recv_s)
+		for sb_status in [Shipbuilding.STATUS_PENDING, Shipbuilding.STATUS_GATHERING_MATERIALS]:
+			var orders: Array = (sb as Object).call(
+				"list_orders", city_id, player_ref, null, sb_status
+			) as Array
+			for ord_v in orders:
+				var ord: Dictionary = ord_v as Dictionary
+				var phys_req: Dictionary = ord.get("physical_required_raw", {}) as Dictionary
+				if not phys_req.has(good_id):
+					continue
+				var req_s: int = int(phys_req[good_id])
+				var recv_s: int = int((ord.get("physical_received_raw", {}) as Dictionary).get(good_id, 0))
+				total_short += maxi(0, req_s - recv_s)
 	return total_short
 
 
@@ -984,7 +1029,26 @@ func _run_step_b_buy(
 		if String(rule.get("buy_qty_mode", MODE_AUTO)) == MODE_AUTO
 		else maxi(0, int(rule.get("buy_custom_target_raw", 0)))
 	)
-	var deficit_raw: int = target_raw - int(metrics["stock_raw"])
+	var have_raw: int = int(metrics["stock_raw"])
+	var cap_units: int = maxi(0, int(rule.get("max_stock_cap", _default_max_stock_cap)))
+	var cap_raw: int = cap_units * _qty_scale if cap_units > 0 else 0
+	var already_notified: bool = bool(rule.get("stock_cap_notified", false))
+	if cap_raw > 0:
+		if have_raw >= cap_raw:
+			if not already_notified:
+				_set_stock_cap_notified(city_id, good_id, true)
+				_pending_stock_cap_notifications.append({
+					"city_id": city_id,
+					"good_id": good_id,
+					"have_units": have_raw / _qty_scale,
+					"cap_units": cap_units,
+				})
+			return {"qty_raw": 0, "spent_raw": 0}
+		elif already_notified:
+			_set_stock_cap_notified(city_id, good_id, false)
+	var deficit_raw: int = target_raw - have_raw
+	if cap_raw > 0:
+		deficit_raw = mini(deficit_raw, cap_raw - have_raw)
 	if deficit_raw <= 0:
 		return {"qty_raw": 0, "spent_raw": 0}
 
@@ -1046,11 +1110,31 @@ func _run_step_b_buy(
 		return {"qty_raw": 0, "spent_raw": 0}
 	if acc_eng != null and receipt.has("accounting_events"):
 		(acc_eng as Object).call("consume_events", receipt["accounting_events"] as Array)
+	var after_raw: int = wh.quantity_of(good_id)
+	if cap_raw > 0 and after_raw >= cap_raw and not already_notified:
+		_set_stock_cap_notified(city_id, good_id, true)
+		_pending_stock_cap_notifications.append({
+			"city_id": city_id,
+			"good_id": good_id,
+			"have_units": after_raw / _qty_scale,
+			"cap_units": cap_units,
+		})
 	var r_quote: Dictionary = receipt["quote"] as Dictionary
 	return {
 		"qty_raw": buy_qty_raw,
 		"spent_raw": int(r_quote["trade_amount_raw"]) + int(r_quote["tax_amount_raw"]),
 	}
+
+
+func _set_stock_cap_notified(city_id: String, good_id: String, flag: bool) -> void:
+	if not _rules_by_city.has(city_id):
+		return
+	var cmap: Dictionary = _rules_by_city[city_id] as Dictionary
+	if not cmap.has(good_id):
+		return
+	var cur: Dictionary = cmap[good_id] as Dictionary
+	cur["stock_cap_notified"] = flag
+	cmap[good_id] = cur
 
 
 func _run_step_c_sell(

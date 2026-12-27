@@ -17,7 +17,11 @@ from typing import TYPE_CHECKING
 
 ROLLING_PROFIT_WINDOW_DAYS: int = 30  # 建築估值近 30 日滾動營業利益視窗（單位：日；規格已定 G27BA）
 
-from silver_sim.buy_orders import BuyOrderDeliveryReceipt, PortBuyOrderBook
+from silver_sim.buy_orders import (
+    BuyOrderDeliveryReceipt,
+    BuyOrderPurpose,
+    PortBuyOrderBook,
+)
 from silver_sim.construction import (
     ConstructionKind,
     ConstructionManager,
@@ -29,7 +33,14 @@ from silver_sim.construction import (
 )
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import Fleet
-from silver_sim.ledger import AccountId, AccountType, Ledger
+from silver_sim.ledger import (
+    AccountId,
+    AccountType,
+    ExpenseNature,
+    Ledger,
+    MoneyFlowCategory,
+    TransferSpec,
+)
 from silver_sim.market import CityMarket
 
 if TYPE_CHECKING:
@@ -45,6 +56,7 @@ from silver_sim.population import (
 )
 from silver_sim.pricing import (
     DailyConsumptionSnapshot,
+    FiveBandPriceModel,
     PriceBand,
     PriceModel,
     WorkshopDemandSpec,
@@ -1338,6 +1350,260 @@ class SingleCitySimulation:
         self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
         self._invalidate_workshop_caches()
         return tuple(changed)
+
+    def set_workshop_capacity_ratio(
+        self,
+        *,
+        workshop_id: str,
+        capacity_ratio: Fraction,
+        day: int | None = None,
+    ) -> WorkshopState:
+        """單獨調整指定工坊之產能檔位（不影響同城其他工坊與已封存工坊）。"""
+        if capacity_ratio < 0 or capacity_ratio > 1:
+            raise ValueError(
+                f"capacity_ratio must be in [0, 1], got {capacity_ratio}"
+            )
+        resolved_day = self._current_round if day is None else day
+        updated_list: list[WorkshopState] = []
+        target_ws: WorkshopState | None = None
+        for ws in self._workshops:
+            if ws.workshop_id == workshop_id:
+                target_ws = ws.with_capacity_ratio(capacity_ratio, day=resolved_day)
+                updated_list.append(target_ws)
+            else:
+                updated_list.append(ws)
+        if target_ws is None:
+            raise KeyError(f"Workshop not found in {self._city_id!r}: {workshop_id!r}")
+        self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
+        self._invalidate_workshop_caches()
+        return target_ws
+
+    def _equilibrium_stock_raw_for_price_ratio(
+        self, good_id: str, max_base_ratio: Fraction
+    ) -> int | None:
+        """依五段折線反推價格恰好等於 base_price * max_base_ratio 時之均衡庫存 raw（向上取整）。"""
+        pm = self._market.price_model
+        if not isinstance(pm, FiveBandPriceModel):
+            return None
+        ref_rate = self._market.pricing_reference_rate.consumption_of(good_id)
+        if ref_rate <= 0:
+            # 零消耗特產在地板價以下皆屬過剩，均衡庫存視為 0
+            return 0
+        profile = pm.profile_of(good_id)
+        target_px = profile.base_price * max_base_ratio
+        knots = pm.clamped_days_knots(
+            good_id, is_specialty=self._market.is_specialty(good_id)
+        )
+        if not knots:
+            return None
+        if knots[-1][1] > target_px:
+            return None
+        if knots[0][1] <= target_px:
+            d_eq = knots[0][0]
+        else:
+            d_eq = knots[-1][0]
+            for idx in range(len(knots) - 1):
+                xa, ya = knots[idx]
+                xb, yb = knots[idx + 1]
+                if ya >= target_px >= yb:
+                    if ya == target_px or ya == yb:
+                        d_eq = xa
+                    else:
+                        d_eq = xa + (xb - xa) * (ya - target_px) / (ya - yb)
+                    break
+        qty_scale = self._market.city_warehouse.qty_scale
+        return Quantity.from_fraction_ceil(d_eq * ref_rate, qty_scale).raw
+
+    def _execute_shipyard_direct_buy_any_account(
+        self,
+        *,
+        round_index: int,
+        buyer_account: AccountId,
+        good_id: str,
+        quantity: Quantity,
+        memo: str,
+    ) -> int:
+        """執行造船急單市場直購（支援 CITY_TREASURY 與 CITY_LORD，零漏出）。回傳實際貨款 raw。"""
+        if buyer_account.account_type in (
+            AccountType.DOCKYARD,
+            AccountType.CITY,
+            AccountType.CITY_TREASURY,
+            AccountType.PLAYER,
+        ):
+            receipt = self._market.execute_shipyard_direct_buy(
+                round_index=round_index,
+                buyer_account=buyer_account,
+                good_id=good_id,
+                quantity=quantity,
+                memo=memo,
+            )
+            return receipt.quote.trade_amount.raw
+        # CITY_LORD 專用同曲線原子直購（免貿易稅、PASSIVE）
+        stock_before = self._market.city_warehouse.quantity_of(good_id)
+        stock_after = stock_before - quantity
+        ref_rate = self._market.pricing_reference_rate.consumption_of(good_id)
+        raw_area = self._market.price_model.trade_value(
+            good_id,
+            stock_before,
+            stock_after,
+            ref_rate,
+            is_specialty=self._market.is_specialty(good_id),
+        )
+        trade_amount = Money.from_fraction(
+            raw_area,
+            self._ledger.money_scale,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        )
+        city_acct = self._market._city_account  # noqa: SLF001
+        if trade_amount.raw > 0 and buyer_account != city_acct:
+            self._ledger.transfer(
+                round_index,
+                TransferSpec(
+                    category=MoneyFlowCategory.MARKET_TRADE,
+                    from_account=buyer_account,
+                    to_account=city_acct,
+                    amount=trade_amount,
+                    nature=ExpenseNature.PASSIVE,
+                    memo=memo,
+                ),
+            )
+        _, city_acct_cogs_raw = self._market.city_warehouse.withdraw_with_accounting(
+            good_id, quantity
+        )
+        self._ledger.assert_conservation()
+        acct_engine = self._market.accounting_engine
+        if acct_engine is not None:
+            acct_engine.record_shipyard_direct_material_buy(
+                city_account=city_acct,
+                buyer_account=buyer_account,
+                trade_amount_raw=trade_amount.raw,
+                city_cogs_raw=city_acct_cogs_raw,
+            )
+        return trade_amount.raw
+
+    def settle_excess_market_direct_buys(
+        self,
+        *,
+        day_index: int,
+        max_base_ratio: Fraction = Fraction(1, 1),
+        safety_reserve_raw: int = 0,
+    ) -> dict[str, int]:
+        """每日掃描本地 CITY_LORD / CITY_TREASURY 之未滿城建／造船收購單。
+
+        僅當本城該貨當前市價 <= base_price * max_base_ratio 時，計算高於均衡庫存的過剩量，
+        並受限於剩餘收購量與買方可用餘額（含安全準備金），走五段曲線積分直接消化餘料。
+        """
+        if self._buy_order_book.is_empty():
+            return {}
+        pm = self._market.price_model
+        if not isinstance(pm, FiveBandPriceModel):
+            return {}
+        qty_scale = self._market.city_warehouse.qty_scale
+        money_scale = self._ledger.money_scale
+        city_acct = self._market._city_account  # noqa: SLF001
+        on_construction = self._make_construction_delivery_callback()
+        on_shipbuilding = self._make_shipbuilding_delivery_callback()
+        bought_by_good: dict[str, int] = {}
+
+        for order in self._buy_order_book.list_active_orders():
+            if order.owner_account.account_type not in (
+                AccountType.CITY_LORD,
+                AccountType.CITY_TREASURY,
+            ):
+                continue
+            if order.purpose not in (
+                BuyOrderPurpose.CONSTRUCTION,
+                BuyOrderPurpose.SHIPBUILDING,
+            ):
+                continue
+            if order.purpose is BuyOrderPurpose.CONSTRUCTION and on_construction is None:
+                continue
+            if order.purpose is BuyOrderPurpose.SHIPBUILDING and on_shipbuilding is None:
+                continue
+
+            gid = order.good_id
+            base_px = pm.profile_of(gid).base_price
+            target_px = base_px * max_base_ratio
+            cur_px = self._market.current_price(gid)
+            if cur_px > target_px:
+                continue
+
+            eq_stock_raw = self._equilibrium_stock_raw_for_price_ratio(
+                gid, max_base_ratio
+            )
+            if eq_stock_raw is None:
+                continue
+            stock_before_raw = self._market.city_warehouse.quantity_of(gid).raw
+            excess_raw = stock_before_raw - eq_stock_raw
+            if excess_raw <= 0:
+                continue
+
+            max_buy_raw = min(excess_raw, order.remaining_qty.raw)
+            if max_buy_raw <= 0:
+                continue
+
+            # 若買方非市場收款本人帳戶，則受餘額（扣除安全準備金）約束
+            if order.owner_account != city_acct:
+                avail_cash_raw = (
+                    self._ledger.balance_of(order.owner_account).raw
+                    - max(0, safety_reserve_raw)
+                )
+                if avail_cash_raw <= 0:
+                    continue
+                ref_rate = self._market.pricing_reference_rate.consumption_of(gid)
+                is_spec = self._market.is_specialty(gid)
+                stock_before_q = Quantity(raw=stock_before_raw, scale=qty_scale)
+
+                def _cost_for_raw(cand_raw: int) -> int:
+                    cand_after = Quantity(raw=stock_before_raw - cand_raw, scale=qty_scale)
+                    raw_area = pm.trade_value(
+                        gid, stock_before_q, cand_after, ref_rate, is_specialty=is_spec
+                    )
+                    return Money.from_fraction(
+                        raw_area, money_scale, rounding=MoneyRounding.CITY_RECEIVES
+                    ).raw
+
+                if _cost_for_raw(max_buy_raw) > avail_cash_raw:
+                    lo, hi, best_r = 1, max_buy_raw, 0
+                    while lo <= hi:
+                        mid = (lo + hi) // 2
+                        if _cost_for_raw(mid) <= avail_cash_raw:
+                            best_r = mid
+                            lo = mid + 1
+                        else:
+                            hi = mid - 1
+                    max_buy_raw = best_r
+                if max_buy_raw <= 0:
+                    continue
+
+            buy_qty = Quantity(raw=max_buy_raw, scale=qty_scale)
+            memo = f"excess_direct:{order.order_id}:{gid}"
+            if order.purpose is BuyOrderPurpose.CONSTRUCTION:
+                receipt = self._market.execute_construction_direct_buy(
+                    round_index=day_index,
+                    buyer_account=order.owner_account,
+                    good_id=gid,
+                    quantity=buy_qty,
+                    is_housing_construction=(order.construction_kind == "housing"),
+                    memo=memo,
+                )
+                self._buy_order_book.reduce_order(order.order_id, buy_qty)
+                assert on_construction is not None
+                on_construction(order.target_id, gid, buy_qty)
+            else:
+                paid_raw = self._execute_shipyard_direct_buy_any_account(
+                    round_index=day_index,
+                    buyer_account=order.owner_account,
+                    good_id=gid,
+                    quantity=buy_qty,
+                    memo=memo,
+                )
+                self._buy_order_book.reduce_order(order.order_id, buy_qty)
+                assert on_shipbuilding is not None
+                on_shipbuilding(order.target_id, gid, buy_qty, paid_raw)
+            bought_by_good[gid] = bought_by_good.get(gid, 0) + max_buy_raw
+
+        return bought_by_good
 
     def update_housing_location_scores(
         self, score_updates: Mapping[str, int]

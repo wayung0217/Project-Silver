@@ -104,6 +104,18 @@ func quantity_of(good_id: String) -> int:
 	return _slot_or_empty(good_id)[SLOT_QTY]
 
 
+static func floor_whole_unit_raw(qty_raw: int, p_qty_scale: int) -> int:
+	if qty_raw <= 0 or p_qty_scale < 1:
+		return 0
+	return (qty_raw / p_qty_scale) * p_qty_scale
+
+
+func whole_units_of(good_id: String) -> int:
+	if qty_scale < 1:
+		return 0
+	return quantity_of(good_id) / qty_scale
+
+
 func total_cost_of(good_id: String) -> int:
 	var s: PackedInt64Array = _slot_or_empty(good_id)
 	return 0 if s[SLOT_QTY] == 0 else s[SLOT_COST]

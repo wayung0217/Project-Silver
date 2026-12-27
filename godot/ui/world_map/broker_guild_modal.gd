@@ -19,11 +19,13 @@ const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
+const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 const MacroStatsTableView = preload("res://ui/world_map/macro_stats_table_view.gd")
 
 const TAB_MACRO: int = 0
 const TAB_DETAILS: int = 1
 const TAB_CIRCLES: int = 2
+const TAB_PROPERTY_ACQ: int = 3
 
 # 兼容既有外部呼叫常數別名
 const TAB_ARBITRAGE: int = TAB_MACRO
@@ -38,6 +40,7 @@ const TAB_LABELS: PackedStringArray = [
 	"天下供需與價位統計",
 	"四海貨價與急單明細",
 	"海疆風聞與五大商圈",
+	"產權洽購",
 ]
 
 const FRAME_MARGIN_PX: int = 36
@@ -45,6 +48,7 @@ const SCROLL_GUTTER_PX: int = 16
 const ROW_H_PX: int = 34
 const ROW_SEP_PX: int = 3
 const INITIAL_ORDER_POOL: int = 12
+const INITIAL_ACQ_POOL: int = 12
 const CHOKEPOINT_POOL: int = 13
 const CIRCLE_POOL: int = 5
 
@@ -65,6 +69,8 @@ var _observer_port_id: String = ""
 var _selected_good_id: String = ""
 var _selected_port_id: String = ""
 var _order_good_filter: String = ""
+var _acq_kind_filter: String = ""
+var _acq_port_id: String = ""
 var _last_data: Dictionary = {}
 
 var _backdrop: ColorRect = null
@@ -111,6 +117,18 @@ var _order_focus_buttons: Array[Button] = []
 var _page_circles: VBoxContainer = null
 var _cp_rows: Array[Dictionary] = []
 var _circle_cards: Array[Dictionary] = []
+
+# 分頁四：產權洽購（僅限已有駐船或本號商棧之港口）
+var _page_property_acq: VBoxContainer = null
+var _acq_protection_lbl: Label = null
+var _acq_kind_chips: Dictionary = {}
+var _acq_port_chips: Dictionary = {}
+var _acq_count_lbl: Label = null
+var _acq_empty_lbl: Label = null
+var _acq_status_lbl: Label = null
+var _acq_rows_vbox: VBoxContainer = null
+var _acq_rows: Array[Dictionary] = []
+var _acq_row_targets: Array[Dictionary] = []
 
 var _row_sb_even: StyleBoxFlat = null
 var _row_sb_odd: StyleBoxFlat = null
@@ -190,7 +208,7 @@ func _build_ui() -> void:
 	_frame_panel.add_child(_root_vbox)
 
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "牙行商會總館", "公私雙簿 · 四海明細 · 海疆風聞與商圈", true, false)
+	_plaque.setup(_assets, _tb, "牙行商會總館", "公私雙簿 · 四海明細 · 風聞商圈 · 產權洽購", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -202,12 +220,13 @@ func _build_ui() -> void:
 
 	_tab_bar = UITabBar.new()
 	_tab_bar.name = "BrokerGuildMainTabBar"
-	_tab_bar.custom_minimum_size = Vector2(720.0, 38.0)
+	_tab_bar.custom_minimum_size = Vector2(920.0, 38.0)
 	_tab_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_tab_bar.setup(_assets, _tb, [
 		{"id": "macro", "label": TAB_LABELS[0]},
 		{"id": "details", "label": TAB_LABELS[1]},
 		{"id": "circles", "label": TAB_LABELS[2]},
+		{"id": "property_acq", "label": TAB_LABELS[3]},
 	], 0, false, 38, 12)
 	_tab_bar.tab_changed.connect(func(idx: int, _tid: String) -> void: set_active_tab(idx))
 	_root_vbox.add_child(_tab_bar)
@@ -229,6 +248,7 @@ func _build_ui() -> void:
 	_build_tab_macro(pages_host)
 	_build_tab_details(pages_host)
 	_build_tab_circles(pages_host)
+	_build_tab_property_acq(pages_host)
 
 
 func _make_cell_lbl(txt: String, ratio: float, align_mode: HorizontalAlignment, fsz: int, col: Color, is_num: bool = false) -> Label:
@@ -823,6 +843,203 @@ func _build_tab_circles(host: Control) -> void:
 		})
 
 
+# ---------------------------------------------------------------- 分頁四：產權洽購（受迷霧保護＋永久護產公告）
+
+func _build_tab_property_acq(host: Control) -> void:
+	_page_property_acq = VBoxContainer.new()
+	_page_property_acq.name = "PagePropertyAcq"
+	_page_property_acq.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_page_property_acq.add_theme_constant_override("separation", 8)
+	_page_property_acq.visible = false
+	host.add_child(_page_property_acq)
+
+	# 永久產權保護宣告橫幅
+	var protect_banner := PanelContainer.new()
+	protect_banner.name = "PropertyProtectionBanner"
+	protect_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	protect_banner.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, Color(0.90, 0.94, 0.88, 1.0)))
+	_page_property_acq.add_child(protect_banner)
+
+	var pb_hb := HBoxContainer.new()
+	pb_hb.add_theme_constant_override("separation", 10)
+	protect_banner.add_child(pb_hb)
+
+	var seal := UISealBadge.new()
+	seal.setup(_assets, _tb, "護產", 34)
+	seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pb_hb.add_child(seal)
+
+	var pb_vb := VBoxContainer.new()
+	pb_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pb_vb.add_theme_constant_override("separation", 2)
+	pb_hb.add_child(pb_vb)
+
+	_acq_protection_lbl = Label.new()
+	_acq_protection_lbl.name = "PropertyProtectionLabel"
+	_acq_protection_lbl.text = "本號名下工坊與民宅受永久產權保護，同行商號不得強購"
+	_acq_protection_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_acq_protection_lbl.add_theme_font_override("font", _tb.bold_font())
+	_acq_protection_lbl.add_theme_font_size_override("font_size", 14)
+	_acq_protection_lbl.add_theme_color_override("font_color", INK_POS)
+	pb_vb.add_child(_acq_protection_lbl)
+
+	var protect_sub := Label.new()
+	protect_sub.text = "僅顯示已有我方駐船或本號商棧之港口可洽購同行與公產物業；未駐留港口受海疆情報遮蔽。"
+	protect_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	protect_sub.add_theme_font_size_override("font_size", 12)
+	protect_sub.add_theme_color_override("font_color", INK_SUB)
+	pb_vb.add_child(protect_sub)
+
+	# 篩選列：產業類別 + 計數
+	var flt_row := HBoxContainer.new()
+	flt_row.add_theme_constant_override("separation", 10)
+	_page_property_acq.add_child(flt_row)
+
+	var kind_hb := HBoxContainer.new()
+	kind_hb.name = "AcqKindChipsBox"
+	kind_hb.add_theme_constant_override("separation", 6)
+	flt_row.add_child(kind_hb)
+
+	_acq_kind_chips.clear()
+	for spec in [
+		{"id": "", "label": "全部"},
+		{"id": "workshop", "label": "工坊"},
+		{"id": "housing", "label": "民宅"},
+	]:
+		var kid: String = String(spec["id"])
+		var kb: Button = _make_chip_button(
+			String(spec["label"]),
+			"BtnAcqKind_%s" % (kid if not kid.is_empty() else "all"),
+			func() -> void: set_acq_kind_filter(kid)
+		)
+		kind_hb.add_child(kb)
+		_acq_kind_chips[kid] = kb
+
+	var flt_sp := Control.new()
+	flt_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	flt_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flt_row.add_child(flt_sp)
+
+	_acq_count_lbl = Label.new()
+	_acq_count_lbl.name = "AcqCountLabel"
+	_acq_count_lbl.text = "可洽購產業（0）"
+	_acq_count_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_acq_count_lbl.add_theme_font_size_override("font_size", 13)
+	_acq_count_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	_tb.apply_numeric_font(_acq_count_lbl)
+	flt_row.add_child(_acq_count_lbl)
+
+	# 預池化港口切換鈕（M7-3：僅顯示玩家目前有駐船或商棧之港口）
+	var p_chips := HFlowContainer.new()
+	p_chips.name = "AcqPortChipsFlow"
+	p_chips.add_theme_constant_override("h_separation", 6)
+	p_chips.add_theme_constant_override("v_separation", 5)
+	_page_property_acq.add_child(p_chips)
+
+	_acq_port_chips.clear()
+	var cids: PackedStringArray = _session.all_city_ids_sorted() if _session != null else PackedStringArray()
+	for cid_v in cids:
+		var cid: String = String(cid_v)
+		var btn: Button = _make_chip_button(_session.node_name_zh(cid), "BtnAcqPortChip_%s" % cid, func() -> void: set_acq_port_id(cid))
+		btn.visible = false
+		p_chips.add_child(btn)
+		_acq_port_chips[cid] = btn
+
+	var frame := UIPaperGridFrame.new()
+	frame.name = "PropertyAcqPaperFrame"
+	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	frame.setup(_assets, _tb, [], false)
+	_page_property_acq.add_child(frame)
+
+	var vb: VBoxContainer = frame.body_container()
+	vb.add_theme_constant_override("separation", 4)
+
+	_make_table_header(vb, [
+		{"title": "類別", "ratio": 0.55, "align": HORIZONTAL_ALIGNMENT_CENTER},
+		{"title": "物業名稱與地段", "ratio": 1.45, "align": HORIZONTAL_ALIGNMENT_LEFT},
+		{"title": "原主產籍", "ratio": 0.95, "align": HORIZONTAL_ALIGNMENT_LEFT},
+		{"title": "估值標籤", "ratio": 0.75, "align": HORIZONTAL_ALIGNMENT_CENTER},
+		{"title": "洽購總價", "ratio": 0.90, "align": HORIZONTAL_ALIGNMENT_RIGHT},
+		{"title": "操作", "ratio": 0.65, "align": HORIZONTAL_ALIGNMENT_CENTER},
+	])
+
+	_acq_rows_vbox = _make_gutter_scroll(vb, "PropertyAcqScroll")
+	_acq_empty_lbl = Label.new()
+	_acq_empty_lbl.name = "PropertyAcqEmptyLabel"
+	_acq_empty_lbl.text = "本港暫無符合條件之可洽購同行或公產物業"
+	_acq_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_acq_empty_lbl.add_theme_font_size_override("font_size", 14)
+	_acq_empty_lbl.add_theme_color_override("font_color", INK_SUB)
+	_acq_rows_vbox.add_child(_acq_empty_lbl)
+
+	_acq_rows.clear()
+	_acq_row_targets.clear()
+	_ensure_acq_pool(INITIAL_ACQ_POOL)
+
+	_acq_status_lbl = Label.new()
+	_acq_status_lbl.name = "PropertyAcqStatusLabel"
+	_acq_status_lbl.text = ""
+	_acq_status_lbl.custom_minimum_size = Vector2(0.0, 20.0)
+	_acq_status_lbl.add_theme_font_size_override("font_size", 13)
+	_acq_status_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_acq_status_lbl)
+	_page_property_acq.add_child(_acq_status_lbl)
+
+
+func _ensure_acq_pool(needed: int) -> void:
+	while _acq_rows.size() < needed:
+		var idx: int = _acq_rows.size()
+		var rp := PanelContainer.new()
+		rp.name = "AcqRow_%d" % idx
+		rp.custom_minimum_size = Vector2(0.0, float(ROW_H_PX + 4))
+		rp.add_theme_stylebox_override("panel", _row_sb_even if (idx % 2 == 0) else _row_sb_odd)
+		rp.visible = false
+
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 8)
+
+		var l_kind := _make_cell_lbl("—", 0.55, HORIZONTAL_ALIGNMENT_CENTER, 12, INK_BRONZE)
+		var l_title := _make_cell_lbl("—", 1.45, HORIZONTAL_ALIGNMENT_LEFT, 13, INK_DARK)
+		var l_owner := _make_cell_lbl("—", 0.95, HORIZONTAL_ALIGNMENT_LEFT, 12, INK_SUB)
+		var l_badge := _make_cell_lbl("—", 0.75, HORIZONTAL_ALIGNMENT_CENTER, 12, INK_POS)
+		var l_price := _make_cell_lbl("0.00 兩", 0.90, HORIZONTAL_ALIGNMENT_RIGHT, 13, INK_DARK, true)
+
+		var act_wrap := HBoxContainer.new()
+		act_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		act_wrap.size_flags_stretch_ratio = 0.65
+		act_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+		var btn_acq := Button.new()
+		btn_acq.name = "BtnAcqRow_%d" % idx
+		btn_acq.text = "洽購"
+		btn_acq.focus_mode = Control.FOCUS_NONE
+		btn_acq.custom_minimum_size = Vector2(76.0, 28.0)
+		btn_acq.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		btn_acq.add_theme_font_size_override("font_size", 13)
+		_tb.style_compact_primary_button(btn_acq, [10, 2])
+		UIMotion.attach_button_feedback(btn_acq)
+		var cap_idx: int = idx
+		btn_acq.pressed.connect(func() -> void: _on_acq_row_pressed(cap_idx))
+		act_wrap.add_child(btn_acq)
+
+		for l in [l_kind, l_title, l_owner, l_badge, l_price]:
+			hb.add_child(l)
+		hb.add_child(act_wrap)
+		rp.add_child(hb)
+		_acq_rows_vbox.add_child(rp)
+
+		_acq_rows.append({
+			"panel": rp,
+			"kind": l_kind,
+			"title": l_title,
+			"owner": l_owner,
+			"badge": l_badge,
+			"price": l_price,
+			"btn": btn_acq,
+		})
+		_acq_row_targets.append({})
+
+
 # ---------------------------------------------------------------- 狀態與刷新
 
 func _default_observer_port() -> String:
@@ -844,8 +1061,10 @@ func open_modal(opts: Dictionary = {}) -> void:
 	_observer_port_id = req_obs if not req_obs.is_empty() else _default_observer_port()
 	if _selected_port_id.is_empty():
 		_selected_port_id = _observer_port_id
+	if _acq_port_id.is_empty():
+		_acq_port_id = _observer_port_id
 	if opts.has("tab_idx"):
-		_active_tab = clampi(int(opts["tab_idx"]), TAB_MACRO, TAB_CIRCLES)
+		_active_tab = clampi(int(opts["tab_idx"]), TAB_MACRO, TAB_PROPERTY_ACQ)
 	if opts.has("subview_idx"):
 		_details_subview = clampi(int(opts["subview_idx"]), SUB_BY_GOOD, SUB_ORDERS)
 	visible = true
@@ -863,7 +1082,7 @@ func close_modal() -> void:
 
 
 func set_active_tab(idx: int) -> void:
-	_active_tab = clampi(idx, TAB_MACRO, TAB_CIRCLES)
+	_active_tab = clampi(idx, TAB_MACRO, TAB_PROPERTY_ACQ)
 	if _tab_bar != null:
 		_tab_bar.set_active_index(_active_tab, false)
 	if _page_macro != null:
@@ -872,6 +1091,8 @@ func set_active_tab(idx: int) -> void:
 		_page_details.visible = (_active_tab == TAB_DETAILS)
 	if _page_circles != null:
 		_page_circles.visible = (_active_tab == TAB_CIRCLES)
+	if _page_property_acq != null:
+		_page_property_acq.visible = (_active_tab == TAB_PROPERTY_ACQ)
 	if visible:
 		refresh()
 
@@ -908,6 +1129,18 @@ func set_order_good_filter(gid: String) -> void:
 		_refresh_sub_orders()
 
 
+func set_acq_kind_filter(kind: String) -> void:
+	_acq_kind_filter = kind
+	if visible:
+		_refresh_tab_property_acq()
+
+
+func set_acq_port_id(cid: String) -> void:
+	_acq_port_id = cid
+	if visible:
+		_refresh_tab_property_acq()
+
+
 func refresh() -> void:
 	if not visible or _session == null or not _session.is_ready():
 		return
@@ -915,6 +1148,8 @@ func refresh() -> void:
 		_observer_port_id = _default_observer_port()
 	if _selected_port_id.is_empty():
 		_selected_port_id = _observer_port_id
+	if _acq_port_id.is_empty():
+		_acq_port_id = _observer_port_id
 	if _selected_good_id.is_empty():
 		var goods: Array = _session.active_goods_list()
 		if not goods.is_empty():
@@ -925,13 +1160,17 @@ func refresh() -> void:
 	_page_macro.visible = (_active_tab == TAB_MACRO)
 	_page_details.visible = (_active_tab == TAB_DETAILS)
 	_page_circles.visible = (_active_tab == TAB_CIRCLES)
+	if _page_property_acq != null:
+		_page_property_acq.visible = (_active_tab == TAB_PROPERTY_ACQ)
 
 	var obs_nm: String = _session.node_name_zh(_observer_port_id) if not _observer_port_id.is_empty() else "本號總部"
-	_plaque.set_title("牙行商會總館", "以%s牙行公簿對照本號私簿" % obs_nm)
+	_plaque.set_title("牙行商會總館", "以%s牙行公簿對照本號私簿 · 產權洽購" % obs_nm)
 
 	_refresh_tab_macro()
 	_refresh_tab_details()
 	_refresh_tab_circles()
+	if _active_tab == TAB_PROPERTY_ACQ:
+		_refresh_tab_property_acq()
 
 
 func _refresh_tab_macro() -> void:
@@ -1094,6 +1333,138 @@ func _refresh_tab_circles() -> void:
 		(c["members"] as Label).text = "、".join(mem_parts) if not mem_parts.is_empty() else "—"
 
 
+func _is_port_live_visible(cid: String) -> bool:
+	if _session == null or cid.is_empty():
+		return false
+	var w_obj = _session.world()
+	var has_wh: bool = (w_obj != null and w_obj.has_player_warehouse(cid, _session.player_id()))
+	var has_dock: bool = not _session.docked_player_fleets_at(cid).is_empty()
+	return has_wh or has_dock
+
+
+func _sanitize_owner_label_zh(raw_lbl: String) -> String:
+	var s: String = raw_lbl.strip_edges()
+	if s.is_empty():
+		return "民間坊廂產籍"
+	var low: String = s.to_lower()
+	if ("trader_" in low) or ("player_" in low) or ("ai_" in low):
+		return "同行商號" if ("trader_" in low) else "民間坊廂產籍"
+	return s
+
+
+func _refresh_tab_property_acq() -> void:
+	if _page_property_acq == null or _session == null or not _session.is_ready():
+		return
+	for fk in _acq_kind_chips:
+		_set_chip_active(_acq_kind_chips[fk] as Button, String(fk) == _acq_kind_filter)
+
+	# 僅開放玩家目前有駐船或本號商棧之港口（嚴守非全知邊界＋M7-3 僅切可見性不拆毀節點）
+	var live_ports: Array[String] = []
+	for cid_k in _acq_port_chips:
+		var cid_s: String = String(cid_k)
+		var is_live: bool = _is_port_live_visible(cid_s)
+		var pbtn: Button = _acq_port_chips[cid_k] as Button
+		pbtn.visible = is_live
+		if is_live:
+			live_ports.append(cid_s)
+	if live_ports.is_empty():
+		_acq_port_id = ""
+	elif not live_ports.has(_acq_port_id):
+		_acq_port_id = _observer_port_id if live_ports.has(_observer_port_id) else live_ports[0]
+	for cid_k2 in _acq_port_chips:
+		var cid_s2: String = String(cid_k2)
+		_set_chip_active(_acq_port_chips[cid_k2] as Button, cid_s2 == _acq_port_id)
+
+	var combined_rows: Array = []
+	if not _acq_port_id.is_empty() and _session.has_method("list_acquirable_properties"):
+		var kinds_to_query: Array[String] = []
+		if _acq_kind_filter.is_empty():
+			kinds_to_query = ["workshop", "housing"]
+		else:
+			kinds_to_query = [_acq_kind_filter]
+		for pk in kinds_to_query:
+			var fetched: Variant = _session.call("list_acquirable_properties", _acq_port_id, pk)
+			if fetched is Array:
+				for rv in (fetched as Array):
+					var rd: Dictionary = (rv as Dictionary).duplicate()
+					rd["_acq_kind"] = pk
+					rd["_acq_city_id"] = _acq_port_id
+					combined_rows.append(rd)
+
+	_last_data["property_acq_rows"] = combined_rows
+	var port_zh: String = _session.node_name_zh(_acq_port_id) if not _acq_port_id.is_empty() else "無駐留港"
+	if _acq_count_lbl != null:
+		_acq_count_lbl.text = "%s可洽購產業（%d）" % [port_zh, combined_rows.size()]
+	if _acq_empty_lbl != null:
+		_acq_empty_lbl.visible = combined_rows.is_empty()
+		if _acq_port_id.is_empty():
+			_acq_empty_lbl.text = "目前尚無駐船或本號商棧之港口，請先派船停泊或設立商棧"
+		else:
+			_acq_empty_lbl.text = "%s暫無符合條件之可洽購同行或公產物業" % port_zh
+
+	_ensure_acq_pool(combined_rows.size())
+	for i in range(_acq_rows.size()):
+		var w: Dictionary = _acq_rows[i]
+		var rp: PanelContainer = w["panel"] as PanelContainer
+		if i >= combined_rows.size():
+			rp.visible = false
+			_acq_row_targets[i] = {}
+			continue
+		rp.visible = true
+		var r: Dictionary = combined_rows[i] as Dictionary
+		var pk_s: String = String(r.get("_acq_kind", "workshop"))
+		var city_s: String = String(r.get("_acq_city_id", _acq_port_id))
+		var tid_s: String = String(r.get("target_id", ""))
+		var can_b: bool = bool(r.get("can_acquire", false))
+		var reject_zh: String = String(r.get("reject_reason_zh", "暫不符合收購條件")).strip_edges()
+		var is_dist: bool = bool(r.get("is_distressed", false))
+		var title_s: String = String(r.get("title_zh", "工坊" if pk_s == "workshop" else "民宅"))
+		var zone_s: String = String(r.get("zone_label_zh", "")).strip_edges()
+		if not zone_s.is_empty() and not (zone_s in title_s):
+			title_s = "%s（%s）" % [title_s, zone_s]
+		var px_txt: String = String(r.get("final_price_text", "0.00 兩"))
+		_acq_row_targets[i] = {
+			"city_id": city_s,
+			"kind": pk_s,
+			"target_id": tid_s,
+			"can_acquire": can_b,
+		}
+		(w["kind"] as Label).text = "工坊" if pk_s == "workshop" else "民宅"
+		(w["title"] as Label).text = title_s
+		(w["owner"] as Label).text = _sanitize_owner_label_zh(String(r.get("owner_label_zh", "")))
+		var bl: Label = w["badge"] as Label
+		bl.text = String(r.get("valuation_badge_zh", "收益估值"))
+		bl.add_theme_color_override("font_color", INK_NEG if is_dist else INK_POS)
+		(w["price"] as Label).text = px_txt
+		var b_btn: Button = w["btn"] as Button
+		b_btn.disabled = not can_b
+		b_btn.text = "洽購"
+		b_btn.tooltip_text = ("斥資 %s 立即過戶" % px_txt) if can_b else reject_zh
+		UIMotion.sync_button_state(b_btn)
+
+
+func _on_acq_row_pressed(row_idx: int) -> void:
+	if _session == null or row_idx < 0 or row_idx >= _acq_row_targets.size():
+		return
+	var tgt: Dictionary = _acq_row_targets[row_idx]
+	var city_s: String = String(tgt.get("city_id", ""))
+	var pk_s: String = String(tgt.get("kind", ""))
+	var tid_s: String = String(tgt.get("target_id", ""))
+	if city_s.is_empty() or pk_s.is_empty() or tid_s.is_empty():
+		return
+	if not _session.has_method("execute_property_acquisition"):
+		return
+	var res: Dictionary = _session.execute_property_acquisition(city_s, pk_s, tid_s)
+	if _acq_status_lbl != null:
+		if bool(res.get("ok", false)):
+			_acq_status_lbl.text = String(res.get("message", "已完成產權過戶"))
+			_acq_status_lbl.add_theme_color_override("font_color", INK_POS)
+		else:
+			_acq_status_lbl.text = String(res.get("message", res.get("error", "暫不符合收購條件")))
+			_acq_status_lbl.add_theme_color_override("font_color", INK_NEG)
+	_refresh_tab_property_acq()
+
+
 # ---------------------------------------------------------------- 測試與稽核介面
 
 func get_frame_panel() -> PanelContainer:
@@ -1148,4 +1519,8 @@ func get_controls() -> Dictionary:
 		"order_rows": _order_rows,
 		"chokepoint_rows": _cp_rows,
 		"circle_cards": _circle_cards,
+		"acq_kind_chips": _acq_kind_chips,
+		"acq_port_chips": _acq_port_chips,
+		"acq_rows": _acq_rows,
+		"property_protection_label": _acq_protection_lbl,
 	}

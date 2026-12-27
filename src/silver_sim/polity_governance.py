@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from silver_sim.buy_orders import BuyOrderPurpose, PortBuyOrder
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
@@ -1106,22 +1106,65 @@ class PolityGovernanceSystem:
         for k in to_del:
             del self._window_contrib_delta_raw[k]
 
+    @staticmethod
+    def _resolve_politics_policy(
+        world: MultiCityWorld,
+        politics_profile: Any = None,
+    ) -> tuple[bool, Fraction | None, bool]:
+        src = politics_profile
+        if src is None:
+            director = getattr(world, "rival_tycoon_director", None)
+            fn = getattr(director, "resolved_politics_profile", None) if director is not None else None
+            if callable(fn):
+                src = fn()
+        if src is None:
+            return (True, None, True)
+        if isinstance(src, Mapping):
+            allow_hike = bool(src.get("ai_governor_allow_tariff_hike", True))
+            raw_cap = src.get("ai_governor_max_workshop_land_rent_mult", "")
+            anti_rival = bool(src.get("ai_governor_anti_rival_defense_enabled", True))
+        else:
+            allow_hike = bool(getattr(src, "ai_governor_allow_tariff_hike", True))
+            raw_cap = getattr(src, "ai_governor_max_workshop_land_rent_mult", None)
+            anti_rival = bool(getattr(src, "ai_governor_anti_rival_defense_enabled", True))
+        max_mult: Fraction | None
+        if raw_cap is None:
+            max_mult = None
+        elif isinstance(raw_cap, Fraction):
+            max_mult = raw_cap
+        else:
+            s = str(raw_cap).strip()
+            max_mult = Fraction(s) if s else None
+        return (allow_hike, max_mult, anti_rival)
+
     def run_ai_governor_policy_review(
-        self, world: MultiCityWorld, day_index: int
+        self,
+        world: MultiCityWorld,
+        day_index: int,
+        politics_profile: Any = None,
     ) -> tuple[dict[str, object], ...]:
-        """G28 Slice 2：零魔術數字 AI 商首施政決策樹（連任不等式 ＋ 缺糧救市 ＋ 養套殺地租 ＋ 實績拉弗曲線）。"""
+        """G28 Slice 2 + G32A 政商風氣三檔：零魔術數字 AI 商首施政決策樹（連任不等式 ＋ 缺糧救市 ＋ 養套殺地租 ＋ 實績拉弗曲線）。"""
         if not self._config.enabled:
             return ()
         from silver_sim.pricing import PriceBand
         from silver_sim.settlement import ResidentClass
         from silver_sim.warehouse import WarehouseOwnerType
 
+        allow_tariff_hike, max_ws_lr_mult, anti_rival_defense = self._resolve_politics_policy(
+            world, politics_profile
+        )
+
         pol_interval = max(1, self._config.governor_policy_review_interval_days)
         rev_interval = max(1, self._config.governor_review_interval_days)
         rem_mod = day_index % rev_interval
         d_rem = rev_interval if rem_mod == 0 else (rev_interval - rem_mod)
         tariff_opts = tuple(sorted(self._config.governor_tariff_options))
-        ws_lr_opts = tuple(sorted(self._config.governor_workshop_land_rent_options))
+        base_ws_lr_opts = tuple(sorted(self._config.governor_workshop_land_rent_options))
+        if max_ws_lr_mult is not None:
+            filtered_ws = tuple(m for m in base_ws_lr_opts if m <= max_ws_lr_mult)
+            ws_lr_opts = filtered_ws if filtered_ws else (base_ws_lr_opts[0],)
+        else:
+            ws_lr_opts = base_ws_lr_opts
         w_lr = self._config.contribution_weights.get("land_rent", Fraction(1, 1))
         div_rate = self._config.governor_dividend_rate
         decisions: list[dict[str, object]] = []
@@ -1204,9 +1247,15 @@ class PolityGovernanceSystem:
                         if band in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE):
                             force_min_tariff = True
                             break
-            allowed_tariffs = (tariff_opts[0],) if force_min_tariff else tariff_opts
+            if force_min_tariff:
+                allowed_tariffs = (tariff_opts[0],)
+            elif not allow_tariff_hike:
+                no_hike_opts = tuple(t for t in tariff_opts if t <= cur_tau)
+                allowed_tariffs = no_hike_opts if no_hike_opts else (tariff_opts[0],)
+            else:
+                allowed_tariffs = tariff_opts
 
-            # 第 3 關 (A) — 外商工坊地租「養・套・殺」
+            # 第 3 關 (A) — 外商工坊地租「養・套・殺」（受政商風氣約束）
             lr_others_base = sum(
                 ws_b for owner, (ws_b, _h_b) in base_lr.items() if owner != gov
             )
@@ -1215,6 +1264,9 @@ class PolityGovernanceSystem:
 
             if lr_others_base == 0:
                 chosen_ws_mult = ws_lr_opts[0]
+            elif not anti_rival_defense:
+                non_punitive = [m for m in ws_lr_opts if m <= Fraction(1, 1)]
+                chosen_ws_mult = non_punitive[-1] if non_punitive else ws_lr_opts[0]
             else:
                 safe_ws_opts: list[Fraction] = []
                 for cand_m in ws_lr_opts:
@@ -1244,7 +1296,7 @@ class PolityGovernanceSystem:
                 else:
                     chosen_ws_mult = ws_lr_opts[0]
 
-            # 第 3 關 (B) — 外商關稅「實績拉弗曲線自適應校準」
+            # 第 3 關 (B) — 外商關稅「實績拉弗曲線自適應校準」（受允許加稅與反對手防禦約束）
             laffer_rollback = False
             if force_min_tariff:
                 chosen_tau = tariff_opts[0]
@@ -1265,51 +1317,57 @@ class PolityGovernanceSystem:
                 )
                 le_opts = [t for t in allowed_tariffs if t <= cur_tau]
                 target_tau = le_opts[-1] if le_opts else allowed_tariffs[0]
-                chosen_tau = allowed_tariffs[0]
-                for cand_t in reversed([t for t in allowed_tariffs if t <= target_tau]):
-                    if self._is_policy_reelection_safe(
-                        gov_contrib_raw=gov_contrib_raw,
-                        gov_vel=gov_vel,
-                        d_rem=d_rem,
-                        rivals=rivals,
-                        contrib_by_acct=contrib_by_acct,
-                        vel_by_acct=vel_by_acct,
-                        base_lr=base_lr,
-                        cur_ws_mult=cur_ws_mult,
-                        cur_tau=cur_tau,
-                        cand_ws_mult=chosen_ws_mult,
-                        cand_tau=cand_t,
-                        w_lr=w_lr,
-                    ):
-                        chosen_tau = cand_t
-                        break
+                if not anti_rival_defense:
+                    chosen_tau = target_tau
+                else:
+                    chosen_tau = allowed_tariffs[0]
+                    for cand_t in reversed([t for t in allowed_tariffs if t <= target_tau]):
+                        if self._is_policy_reelection_safe(
+                            gov_contrib_raw=gov_contrib_raw,
+                            gov_vel=gov_vel,
+                            d_rem=d_rem,
+                            rivals=rivals,
+                            contrib_by_acct=contrib_by_acct,
+                            vel_by_acct=vel_by_acct,
+                            base_lr=base_lr,
+                            cur_ws_mult=cur_ws_mult,
+                            cur_tau=cur_tau,
+                            cand_ws_mult=chosen_ws_mult,
+                            cand_tau=cand_t,
+                            w_lr=w_lr,
+                        ):
+                            chosen_tau = cand_t
+                            break
             else:
                 has_non_gov_activity = (
                     cur_window_tax > 0 or lr_others_base > 0 or len(rivals) > 0
                 )
-                safe_tariffs = [
-                    t
-                    for t in allowed_tariffs
-                    if self._is_policy_reelection_safe(
-                        gov_contrib_raw=gov_contrib_raw,
-                        gov_vel=gov_vel,
-                        d_rem=d_rem,
-                        rivals=rivals,
-                        contrib_by_acct=contrib_by_acct,
-                        vel_by_acct=vel_by_acct,
-                        base_lr=base_lr,
-                        cur_ws_mult=cur_ws_mult,
-                        cur_tau=cur_tau,
-                        cand_ws_mult=chosen_ws_mult,
-                        cand_tau=t,
-                        w_lr=w_lr,
-                    )
-                ]
+                if not anti_rival_defense:
+                    safe_tariffs = list(allowed_tariffs)
+                else:
+                    safe_tariffs = [
+                        t
+                        for t in allowed_tariffs
+                        if self._is_policy_reelection_safe(
+                            gov_contrib_raw=gov_contrib_raw,
+                            gov_vel=gov_vel,
+                            d_rem=d_rem,
+                            rivals=rivals,
+                            contrib_by_acct=contrib_by_acct,
+                            vel_by_acct=vel_by_acct,
+                            base_lr=base_lr,
+                            cur_ws_mult=cur_ws_mult,
+                            cur_tau=cur_tau,
+                            cand_ws_mult=chosen_ws_mult,
+                            cand_tau=t,
+                            w_lr=w_lr,
+                        )
+                    ]
                 if not safe_tariffs:
                     chosen_tau = allowed_tariffs[0]
                 elif has_non_gov_activity:
                     higher_safe = [t for t in safe_tariffs if t > cur_tau]
-                    if higher_safe:
+                    if higher_safe and allow_tariff_hike:
                         chosen_tau = higher_safe[0]
                     elif cur_tau in safe_tariffs:
                         chosen_tau = cur_tau
@@ -1346,6 +1404,11 @@ class PolityGovernanceSystem:
                 "lr_others_base_raw": lr_others_base,
                 "cur_window_tax_raw": cur_window_tax,
                 "prev_window_tax_raw": prev_window_tax,
+                "politics_allow_tariff_hike": allow_tariff_hike,
+                "politics_max_workshop_land_rent_mult": (
+                    "" if max_ws_lr_mult is None else str(max_ws_lr_mult)
+                ),
+                "politics_anti_rival_defense_enabled": anti_rival_defense,
             }
             decisions.append(rec)
             self._ai_policy_history.append(rec)

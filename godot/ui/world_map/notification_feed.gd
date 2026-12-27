@@ -93,6 +93,7 @@ var _gap: int = DEFAULT_DRAWER_GAP_PX
 var _bubble_btn: Button = null
 var _unread_badge: PanelContainer = null
 var _unread_badge_lbl: Label = null
+var _urgent_ring: PanelContainer = null
 var _combat_btn: Button = null
 var _combat_callback: Callable = Callable()
 var _combat_active: bool = false
@@ -199,9 +200,12 @@ func _build_steward_bubble() -> void:
 	_bubble_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_bubble_btn.tooltip_text = "掌櫃通報總匣（點擊展開）"
 
-	var sb_norm: StyleBoxTexture = _assets.build_configured_stylebox(MEDALLION_FRAME_KEY, [4, 4, 4, 4], BUBBLE_NORMAL_TINT, "full")
-	var sb_hov: StyleBoxTexture = _assets.build_configured_stylebox(MEDALLION_FRAME_KEY, [4, 4, 4, 4], BUBBLE_HOVER_TINT, "full")
-	var sb_prs: StyleBoxTexture = _assets.build_configured_stylebox(MEDALLION_FRAME_KEY, [4, 4, 4, 4], BUBBLE_PRESS_TINT, "full")
+	var cfg: Dictionary = _assets.manifest_config() if _assets != null else {}
+	var frame_key: String = String(cfg.get("steward_frame_icon_key", MEDALLION_FRAME_KEY))
+	var avatar_scale_pct: int = clampi(int(cfg.get("steward_avatar_scale_pct", 85)), 50, 100)
+	var sb_norm: StyleBoxTexture = _assets.build_configured_stylebox(frame_key, [4, 4, 4, 4], BUBBLE_NORMAL_TINT, "full")
+	var sb_hov: StyleBoxTexture = _assets.build_configured_stylebox(frame_key, [4, 4, 4, 4], BUBBLE_HOVER_TINT, "full")
+	var sb_prs: StyleBoxTexture = _assets.build_configured_stylebox(frame_key, [4, 4, 4, 4], BUBBLE_PRESS_TINT, "full")
 	_bubble_btn.add_theme_stylebox_override("normal", sb_norm)
 	_bubble_btn.add_theme_stylebox_override("hover", sb_hov)
 	_bubble_btn.add_theme_stylebox_override("pressed", sb_prs)
@@ -210,20 +214,33 @@ func _build_steward_bubble() -> void:
 	_bubble_btn.pressed.connect(_on_bubble_pressed)
 	add_child(_bubble_btn)
 
-	var icon_px: int = maxi(32, _bubble_sz - 16)
+	var icon_px: int = maxi(32, int((_bubble_sz * avatar_scale_pct) / 100))
+	var inset_px: float = maxf(2.0, float(_bubble_sz - icon_px) * 0.5)
 	var avatar := TextureRect.new()
 	avatar.name = "StewardAvatarIcon"
 	avatar.texture = _assets.get_scaled_icon_texture(_avatar_icon_key, icon_px)
 	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	avatar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	avatar.offset_left = 7.0
-	avatar.offset_top = 7.0
-	avatar.offset_right = -7.0
-	avatar.offset_bottom = -7.0
+	avatar.offset_left = inset_px
+	avatar.offset_top = inset_px
+	avatar.offset_right = -inset_px
+	avatar.offset_bottom = -inset_px
 	avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	avatar.add_to_group("ui_decorative")
 	_bubble_btn.add_child(avatar)
+
+	_urgent_ring = PanelContainer.new()
+	_urgent_ring.name = "StewardUrgentRing"
+	_urgent_ring.visible = false
+	_urgent_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_urgent_ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_urgent_ring.add_theme_stylebox_override(
+		"panel",
+		_assets.build_configured_stylebox(frame_key, [4, 4, 4, 4], Color(0.95, 0.25, 0.18, 0.92), "full")
+	)
+	_urgent_ring.add_to_group("ui_decorative")
+	_bubble_btn.add_child(_urgent_ring)
 
 	_unread_badge = PanelContainer.new()
 	_unread_badge.name = "StewardUnreadBadge"
@@ -628,7 +645,16 @@ func refresh(force: bool = false) -> void:
 	var unread_total: int = _session_unread_count()
 	_update_unread_badge(unread_total)
 
-	# 選擇最新 1 則未讀、未消音、且未自動收斂之通報作為氣泡
+	var any_urgent_red: bool = false
+	for nu_v in all_notices:
+		var nu: Dictionary = nu_v as Dictionary
+		if not bool(nu.get("read", false)) and bool(nu.get("urgent_red_ring", false)):
+			any_urgent_red = true
+			break
+	if _urgent_ring != null:
+		_urgent_ring.visible = any_urgent_red
+
+	# 選擇最新 1 則未讀、未消音（urgent_red_ring 豁免消音）、且未自動收斂之通報作為氣泡
 	var chosen: Dictionary = {}
 	if not _drawer_open:
 		for i in range(all_notices.size() - 1, -1, -1):
@@ -638,9 +664,10 @@ func refresh(force: bool = false) -> void:
 			var nid_c: int = int(n.get("nid", -1))
 			if nid_c < 0:
 				continue
-			if is_category_muted(_notice_category(n)):
+			var bypass_mute: bool = bool(n.get("urgent_red_ring", false))
+			if not bypass_mute and is_category_muted(_notice_category(n)):
 				continue
-			if not UIMotion.is_instant() and _auto_hidden_nids.has(nid_c):
+			if not bypass_mute and not UIMotion.is_instant() and _auto_hidden_nids.has(nid_c):
 				continue
 			chosen = n
 			break

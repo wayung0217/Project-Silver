@@ -690,7 +690,15 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 		"housing_build_materials": h_mats,
 		"workshop_build_materials_by_tier": ws_mats_by_tier,
 	}
-	for bk in [["enabled", null], ["city_wallet_gate_enabled", null], ["separate_city_treasury_enabled", false], ["workshop_cash_distress_stop_loss_enabled", true], ["lord_allow_higher_tier_workshops", true]]:
+	for bk in [
+		["enabled", null],
+		["city_wallet_gate_enabled", null],
+		["separate_city_treasury_enabled", false],
+		["workshop_cash_distress_stop_loss_enabled", true],
+		["lord_allow_higher_tier_workshops", true],
+		["excess_market_direct_buy_enabled", false],
+		["band4_glut_throttle_enabled", false],
+	]:
 		var k: String = String(bk[0])
 		var v: Variant = raw_ce.get(k, bk[1]) if bk[1] != null else raw_ce.get(k, null)
 		var br: Dictionary = parse_strict_bool(v, "city_expansion.%s" % k)
@@ -724,6 +732,10 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 		["workshop_reopen_cooldown_days", null], ["workshop_t1_emergency_reopen_cooldown_days", null],
 		["ping_pong_window_days", null], ["min_external_consumer_ports", DEF_MIN_EXTERNAL_PORTS],
 		["min_external_producer_ports", DEF_MIN_EXTERNAL_PORTS],
+		["band4_glut_throttle_trigger_stock_days", 45],
+		["band4_glut_throttle_recover_stock_days", 25],
+		["band4_glut_throttle_zero_consume_daily_output_mult", 45],
+		["band4_glut_throttle_output_rate_bps", 2500],
 	]:
 		var k: String = String(ik[0])
 		var v: Variant = raw_ce.get(k, ik[1]) if ik[1] != null else raw_ce.get(k, null)
@@ -746,6 +758,7 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 		["severe_loss_margin_threshold", null], ["mothball_extreme_glut_stock_days", null],
 		["reopen_min_input_buffer_days", null], ["reopen_local_max_stock_days", null],
 		["reopen_export_max_stock_days", null],
+		["excess_market_direct_buy_max_base_ratio", DEF_ONE_STR],
 	]:
 		var k: String = String(fk[0])
 		var v: Variant = raw_ce.get(k, fk[1]) if fk[1] != null else raw_ce.get(k, null)
@@ -890,7 +903,26 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		"rival_tycoon_raw": raw.get("rival_tycoon", null),
 		"property_acquisition_raw": raw.get("property_acquisition", null),
 		"warehouse_keeper_raw": raw.get("warehouse_keeper", null),
+		"steward_comms_raw": raw.get("steward_comms", null),
 	}
+
+	var wk_cap_raw: Variant = raw.get("warehouse_keeper", null)
+	if wk_cap_raw is Dictionary:
+		var wk_cap_r: Dictionary = parse_strict_int((wk_cap_raw as Dictionary).get("default_max_stock_cap", 0), "warehouse_keeper.default_max_stock_cap")
+		if not wk_cap_r["ok"]:
+			return wk_cap_r
+		out["warehouse_keeper_default_max_stock_cap"] = int(wk_cap_r["value"])
+	else:
+		out["warehouse_keeper_default_max_stock_cap"] = 0
+
+	var sc_raw: Variant = raw.get("steward_comms", null)
+	if sc_raw is Dictionary:
+		var sc_arch_r: Dictionary = parse_strict_int((sc_raw as Dictionary).get("normal_message_auto_archive_days", 15), "steward_comms.normal_message_auto_archive_days")
+		if not sc_arch_r["ok"]:
+			return sc_arch_r
+		out["steward_normal_message_auto_archive_days"] = int(sc_arch_r["value"])
+	else:
+		out["steward_normal_message_auto_archive_days"] = 15
 
 	var int_specs: Array = [
 		["money_scale", precision, "money_scale", "precision.money_scale", null],
@@ -987,6 +1019,8 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		["trader_preventive_restock_priority_multiplier", trader, "preventive_restock_priority_multiplier", "trader_ai.preventive_restock_priority_multiplier", DEF_PREVENTIVE_PRIORITY_MULT_STR],
 		["trader_stop_loss_local_small_cargo_ratio", trader, "stop_loss_local_small_cargo_ratio", "trader_ai.stop_loss_local_small_cargo_ratio", DEF_STOP_LOSS_SMALL_CARGO_STR],
 		["trader_stop_loss_dust_clear_ratio", trader, "stop_loss_dust_clear_ratio", "trader_ai.stop_loss_dust_clear_ratio", DEF_ZERO_STR],
+		["trader_shipbuilding_ordnance_urgent_priority_mult", trader, "shipbuilding_ordnance_urgent_priority_mult", "trader_ai.shipbuilding_ordnance_urgent_priority_mult", DEF_ONE_STR],
+		["trader_band4_glut_export_priority_mult", trader, "band4_glut_export_priority_mult", "trader_ai.band4_glut_export_priority_mult", DEF_ONE_STR],
 		["default_good_cargo_space", shipping, "default_good_cargo_space", "shipping.default_good_cargo_space", null],
 		["sailor_wage_per_day", shipping, "sailor_wage_per_day", "shipping.sailor_wage_per_day", null],
 	]

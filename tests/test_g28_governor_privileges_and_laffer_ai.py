@@ -297,7 +297,7 @@ def test_g28_ai_governor_nurture_harvest_retreat_famine_and_laffer() -> None:
 
     # ① 養：城內無任何外商工坊 -> 自動開 0.80x 寬政
     _appoint_governor(built, city_id, ai_gov, day_index=180)
-    decs1 = pg.run_ai_governor_policy_review(w, 180)
+    decs1 = pg.run_ai_governor_policy_review(w, 180, politics_profile="ruthless")
     d1 = next(d for d in decs1 if d["city_id"] == city_id)
     assert d1["non_gov_workshop_land_rent_mult"] == Fraction(80, 100)
     assert city.non_governor_workshop_land_rent_mult == Fraction(80, 100)
@@ -308,7 +308,7 @@ def test_g28_ai_governor_nurture_harvest_retreat_famine_and_laffer() -> None:
     pg.record_contribution(city_id, ai_gov, 200000 * m_scale, "market_trade")
     pg._policy_cooldown_exempt[city_id] = True  # noqa: SLF001
     pg._last_policy_change_day.pop(city_id, None)  # noqa: SLF001
-    decs2 = pg.run_ai_governor_policy_review(w, 195)
+    decs2 = pg.run_ai_governor_policy_review(w, 195, politics_profile="ruthless")
     d2 = next(d for d in decs2 if d["city_id"] == city_id)
     assert d2["non_gov_workshop_land_rent_mult"] == Fraction(3, 1)
     assert city.non_governor_workshop_land_rent_mult == Fraction(3, 1)
@@ -318,7 +318,7 @@ def test_g28_ai_governor_nurture_harvest_retreat_famine_and_laffer() -> None:
     pg._port_contribution_raw[(player, city_id)] = gov_c - 10 * m_scale  # noqa: SLF001
     pg._policy_cooldown_exempt[city_id] = False  # noqa: SLF001
     pg._window_contrib_delta_raw.clear()  # noqa: SLF001
-    decs3 = pg.run_ai_governor_policy_review(w, 210)
+    decs3 = pg.run_ai_governor_policy_review(w, 210, politics_profile="ruthless")
     d3 = next(d for d in decs3 if d["city_id"] == city_id)
     assert d3["non_gov_workshop_land_rent_mult"] < Fraction(3, 1)
 

@@ -782,6 +782,8 @@ class TraderAIConfig:
     perf_max_fleet_evals_per_tick: int = 0
     perf_enable_tick_intel_cache: bool = False
     perf_enable_fast_candidate_pruning: bool = False
+    shipbuilding_ordnance_urgent_priority_mult: Fraction = Fraction(1, 1)
+    band4_glut_export_priority_mult: Fraction = Fraction(1, 1)
     _min_dispatch_profit_f: float = field(init=False, repr=False, compare=False)
     _min_dispatch_roi_f: float = field(init=False, repr=False, compare=False)
     _hop_discount_step_f: float = field(init=False, repr=False, compare=False)
@@ -915,6 +917,16 @@ class TraderAIConfig:
             raise ValueError(
                 "preventive_restock_priority_multiplier must be >= 1, "
                 f"got {self.preventive_restock_priority_multiplier}"
+            )
+        if self.shipbuilding_ordnance_urgent_priority_mult < 1:
+            raise ValueError(
+                "shipbuilding_ordnance_urgent_priority_mult must be >= 1, "
+                f"got {self.shipbuilding_ordnance_urgent_priority_mult}"
+            )
+        if self.band4_glut_export_priority_mult < 1:
+            raise ValueError(
+                "band4_glut_export_priority_mult must be >= 1, "
+                f"got {self.band4_glut_export_priority_mult}"
             )
         if (
             self.stop_loss_local_small_cargo_ratio < 0
@@ -1125,12 +1137,16 @@ class _MutableFleetTelemetry:
         )
 
 
+SHIPBUILDING_ORDNANCE_GOOD_IDS: frozenset[str] = frozenset({"cannons", "weapons"})
+
+
 @dataclass(frozen=True)
 class BuyOrderIntelEntry:
     """港口情報快照中可見之單張有效 PortBuyOrder 資訊（嚴禁跨船預扣）。"""
 
     remaining_qty: Quantity
     effective_unit_price: Fraction
+    purpose: str = ""
 
     def __post_init__(self) -> None:
         if self.remaining_qty.raw <= 0:
@@ -1941,6 +1957,7 @@ def capture_live_city_intel(
                     BuyOrderIntelEntry(
                         remaining_qty=o.remaining_qty,
                         effective_unit_price=effective_buy_order_unit_price(o, market),
+                        purpose=o.purpose.value,
                     )
                     for o in active
                 )
@@ -2712,11 +2729,13 @@ def _alloc_to_quantities(
         sp = alloc_space.get(gid)
         if sp is not None and sp.numerator > 0:
             u_sp = unit_spaces[gid]
-            raw = (sp.numerator * u_sp.denominator * qty_scale) // (
+            whole_units = (sp.numerator * u_sp.denominator) // (
                 sp.denominator * u_sp.numerator
             )
-            if raw > 0:
-                qtys[gid] = Quantity._from_trusted_raw(raw, qty_scale)  # noqa: SLF001
+            if whole_units > 0:
+                qtys[gid] = Quantity._from_trusted_raw(  # noqa: SLF001
+                    whole_units * qty_scale, qty_scale
+                )
     return qtys
 
 
@@ -3122,6 +3141,7 @@ def plan_trade_route(
                                 b_lo = b_mid
                             else:
                                 b_hi = b_mid - 1
+                        b_lo = (b_lo // qty_scale) * qty_scale
                         if b_lo > cur_raw:
                             new_q = Quantity._from_trusted_raw(b_lo, qty_scale)  # noqa: SLF001
                             new_buy = origin_intel.quote_buy_total(gid, new_q)[2].raw
@@ -3191,6 +3211,34 @@ def plan_trade_route(
         if qualifies
         else _ZERO_FRACTION
     )
+    if qualifies and verified_buys:
+        one_frac = Fraction(1, 1)
+        route_prio_mult = one_frac
+        ord_mult_cfg = config.shipbuilding_ordnance_urgent_priority_mult
+        glut_mult_cfg = config.band4_glut_export_priority_mult
+        if ord_mult_cfg > one_frac:
+            for gid, _ in verified_buys:
+                if gid in SHIPBUILDING_ORDNANCE_GOOD_IDS:
+                    dest_orders = dest_intel_for_new.buy_orders_of(gid)
+                    if any(
+                        getattr(e, "purpose", "") == "shipbuilding" for e in dest_orders
+                    ):
+                        if ord_mult_cfg > route_prio_mult:
+                            route_prio_mult = ord_mult_cfg
+                        break
+        if glut_mult_cfg > one_frac and glut_mult_cfg > route_prio_mult:
+            for gid, _ in verified_buys:
+                orig_band = origin_intel.price_model.band_at(
+                    gid,
+                    origin_intel.stock_of(gid),
+                    origin_intel.consumption_of(gid),
+                    is_specialty=origin_intel.is_specialty(gid),
+                )
+                if orig_band is PriceBand.BAND_4_GLUT:
+                    route_prio_mult = glut_mult_cfg
+                    break
+        if route_prio_mult > one_frac:
+            score *= route_prio_mult
     lighterage_fee_money = Money._from_trusted_raw(  # noqa: SLF001
         max(0, dest_lighterage_fee_raw), money_scale
     )
@@ -6041,6 +6089,9 @@ class TrampTraderAI:
                     min_marginal_price=mkt_limit,
                     max_qty=remaining,
                 )
+                if mkt_chunk.raw > 0 and mkt_chunk.raw < held.raw:
+                    whole_raw = (mkt_chunk.raw // qty_scale) * qty_scale
+                    mkt_chunk = Quantity(raw=whole_raw, scale=qty_scale)
                 if mkt_chunk.raw > 0:
                     quote = local_market.quote_sell(
                         good_id, mkt_chunk, counterparty=fleet.owner_account
@@ -7178,6 +7229,11 @@ class TrampTraderAI:
                 )
             if buy_qty.raw <= 0:
                 continue
+            whole_buy_raw = (buy_qty.raw // buy_qty.scale) * buy_qty.scale
+            if whole_buy_raw <= 0:
+                continue
+            if whole_buy_raw != buy_qty.raw:
+                buy_qty = Quantity(raw=whole_buy_raw, scale=buy_qty.scale)
             fleet_buy_from_market(
                 fleet=fleet,
                 market=market,

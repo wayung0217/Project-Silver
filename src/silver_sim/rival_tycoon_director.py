@@ -24,14 +24,49 @@ from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import FleetStatus
 from silver_sim.ledger import AccountId, AccountType
 from silver_sim.rival_fleet_evolver import (
+    IndustryProfile,
+    PoliticsProfile,
+    ResolvedRivalProfile,
     RivalTycoonConfig,
+    TradeFleetProfile,
     compute_rival_capital_guard,
+    resolve_rival_profile,
 )
 from silver_sim.settlement import ResidentClass
 from silver_sim.warehouse import WarehouseOwnerType
 
 if TYPE_CHECKING:
     from silver_sim.world import MultiCityWorld
+
+FNV_OFFSET_64: int = 0xCBF29CE484222325  # FNV-1a 64-bit offset basis（規格已定，跨語言 1:1）
+FNV_PRIME_64: int = 0x100000001B3  # FNV-1a 64-bit prime（規格已定，跨語言 1:1）
+MASK_64: int = 0xFFFFFFFFFFFFFFFF  # 64-bit unsigned wrap mask
+MASK_63: int = 0x7FFFFFFFFFFFFFFF  # 63-bit positive modulo mask
+
+
+def compute_deterministic_dwell_ticks(
+    world_seed: int,
+    arrival_tick: int,
+    fleet_id: str,
+    min_ticks: int,
+    max_ticks: int,
+) -> int:
+    """跨語言（Python / GDScript）逐位元一致之 FNV-1a 64-bit 港口停泊延遲 tick 計算。"""
+    if max_ticks <= 0 or arrival_tick <= 0:
+        return 0
+    lo = min(min_ticks, max_ticks)
+    if lo < 0:
+        lo = 0
+    hi = max_ticks
+    span = hi - lo + 1
+    if span <= 1:
+        return lo
+    payload = f"{world_seed}:{arrival_tick}:{fleet_id}".encode("utf-8")
+    h = FNV_OFFSET_64
+    for b in payload:
+        h = ((h ^ b) * FNV_PRIME_64) & MASK_64
+    return lo + ((h & MASK_63) % span)
+
 
 PRIORITY_T2_T3_GOODS: tuple[str, ...] = (
     "cloth",
@@ -106,12 +141,28 @@ class RivalTycoonDirector:
         rival_home_ports: Mapping[str, str],
         rival_starting_preset_id: str = "humble",
         build_catalog: RivalBuildCatalog | None = None,
+        difficulty_preset: str = "",
+        trade_fleet_profile: str = "",
+        industry_profile: str = "",
+        politics_profile: str = "",
     ) -> None:
         self._config = config
         self._rival_doctrines: dict[str, str] = dict(rival_doctrines)
         self._rival_home_ports: dict[str, str] = dict(rival_home_ports)
         self._starting_preset_id = rival_starting_preset_id
         self._build_catalog = build_catalog
+
+        self._resolved_profile = resolve_rival_profile(
+            config,
+            difficulty_preset=difficulty_preset,
+            trade_fleet=trade_fleet_profile,
+            industry=industry_profile,
+            politics=politics_profile,
+        )
+        self._difficulty_preset = self._resolved_profile.difficulty_preset
+        self._trade_fleet_profile_id = self._resolved_profile.trade_fleet_id
+        self._industry_profile_id = self._resolved_profile.industry_id
+        self._politics_profile_id = self._resolved_profile.politics_id
 
         self._fleet_last_state: dict[str, tuple[str, bool, int]] = {}
         self._fleet_idle_days: dict[str, int] = {}
@@ -150,8 +201,65 @@ class RivalTycoonDirector:
         return tuple(sorted(self._rival_doctrines.keys()))
 
     @property
+    def difficulty_preset(self) -> str:
+        return self._difficulty_preset
+
+    @property
+    def trade_fleet_profile(self) -> str:
+        return self._trade_fleet_profile_id
+
+    @property
+    def industry_profile(self) -> str:
+        return self._industry_profile_id
+
+    @property
+    def politics_profile(self) -> str:
+        return self._politics_profile_id
+
+    def resolved_profile(self) -> ResolvedRivalProfile:
+        return self._resolved_profile
+
+    def resolved_trade_fleet_profile(self) -> TradeFleetProfile:
+        return self._resolved_profile.trade_fleet
+
+    def resolved_industry_profile(self) -> IndustryProfile:
+        return self._resolved_profile.industry
+
+    def resolved_politics_profile(self) -> PoliticsProfile:
+        return self._resolved_profile.politics
+
+    def get_port_dwell_range(self) -> tuple[int, int]:
+        tf = self._resolved_profile.trade_fleet
+        return (int(tf.port_dwell_min_ticks), int(tf.port_dwell_max_ticks))
+
+    def set_profiles(
+        self,
+        *,
+        difficulty_preset: str = "",
+        trade_fleet_profile: str = "",
+        industry_profile: str = "",
+        politics_profile: str = "",
+    ) -> ResolvedRivalProfile:
+        self._resolved_profile = resolve_rival_profile(
+            self._config,
+            difficulty_preset=difficulty_preset or self._difficulty_preset,
+            trade_fleet=trade_fleet_profile,
+            industry=industry_profile,
+            politics=politics_profile,
+        )
+        self._difficulty_preset = self._resolved_profile.difficulty_preset
+        self._trade_fleet_profile_id = self._resolved_profile.trade_fleet_id
+        self._industry_profile_id = self._resolved_profile.industry_id
+        self._politics_profile_id = self._resolved_profile.politics_id
+        return self._resolved_profile
+
+    @property
     def telemetry(self) -> dict[str, Any]:
         return {
+            "difficulty_preset": self._difficulty_preset,
+            "trade_fleet_profile": self._trade_fleet_profile_id,
+            "industry_profile": self._industry_profile_id,
+            "politics_profile": self._politics_profile_id,
             "warehouses_established": self._warehouses_established,
             "workshops_started": self._workshops_started,
             "workshops_t2_t3_started": self._workshops_t2_t3_started,
@@ -189,6 +297,10 @@ class RivalTycoonDirector:
             "rival_doctrines": dict(self._rival_doctrines),
             "rival_home_ports": dict(self._rival_home_ports),
             "starting_preset_id": self._starting_preset_id,
+            "difficulty_preset": self._difficulty_preset,
+            "trade_fleet_profile": self._trade_fleet_profile_id,
+            "industry_profile": self._industry_profile_id,
+            "politics_profile": self._politics_profile_id,
             "fleet_idle_days": dict(self._fleet_idle_days),
             "investment_paused": dict(self._investment_paused),
             "liner_assigned_day": dict(self._liner_assigned_day),
@@ -216,11 +328,31 @@ class RivalTycoonDirector:
             "private_inputs_procured_qty_raw": self._private_inputs_procured_qty_raw,
         }
 
+    def to_save_dict(self) -> dict[str, Any]:
+        return self.snapshot_state()
+
     def restore_state(self, state: Mapping[str, Any] | None) -> None:
         if not state:
             return
         if "starting_preset_id" in state:
             self._starting_preset_id = str(state["starting_preset_id"])
+        if (
+            "difficulty_preset" in state
+            or "trade_fleet_profile" in state
+            or "industry_profile" in state
+            or "politics_profile" in state
+        ):
+            self._resolved_profile = resolve_rival_profile(
+                self._config,
+                difficulty_preset=str(state.get("difficulty_preset", self._difficulty_preset)),
+                trade_fleet=str(state.get("trade_fleet_profile", "")),
+                industry=str(state.get("industry_profile", "")),
+                politics=str(state.get("politics_profile", "")),
+            )
+            self._difficulty_preset = self._resolved_profile.difficulty_preset
+            self._trade_fleet_profile_id = self._resolved_profile.trade_fleet_id
+            self._industry_profile_id = self._resolved_profile.industry_id
+            self._politics_profile_id = self._resolved_profile.politics_id
         if isinstance(state.get("fleet_idle_days"), Mapping):
             self._fleet_idle_days = {str(k): int(v) for k, v in state["fleet_idle_days"].items()}
         if isinstance(state.get("investment_paused"), Mapping):
@@ -255,6 +387,9 @@ class RivalTycoonDirector:
         self._housings_acquired_rival = int(state.get("housings_acquired_rival", 0))
         self._private_inputs_procured_qty_raw = int(state.get("private_inputs_procured_qty_raw", 0))
 
+    def restore_save_dict(self, state: Mapping[str, Any] | None) -> None:
+        self.restore_state(state)
+
     def _is_wealthy_tier(self, cash: Fraction) -> bool:
         return (
             self._starting_preset_id == "wealthy"
@@ -262,17 +397,19 @@ class RivalTycoonDirector:
         )
 
     def _max_warehouses(self, cash: Fraction) -> int:
+        ind = self._resolved_profile.industry
         return (
-            self._config.max_warehouses_wealthy
+            ind.max_warehouses_wealthy
             if self._is_wealthy_tier(cash)
-            else self._config.max_warehouses_general
+            else ind.max_warehouses_general
         )
 
     def _max_liners(self, cash: Fraction) -> int:
+        ind = self._resolved_profile.industry
         return (
-            self._config.max_industrial_liner_fleets_wealthy
+            ind.max_industrial_liner_fleets_wealthy
             if self._is_wealthy_tier(cash)
-            else self._config.max_industrial_liner_fleets_general
+            else ind.max_industrial_liner_fleets_general
         )
 
     def _known_ports_for(self, world: MultiCityWorld, trader_id: str) -> set[str]:
@@ -372,7 +509,7 @@ class RivalTycoonDirector:
                 ):
                     idle_by_port.setdefault(fl.current_port_id, []).append(fl)
 
-            max_ships = self._config.max_ships_per_fleet
+            max_ships = max(1, self._resolved_profile.trade_fleet.max_ships_per_fleet)
             acct = AccountId(AccountType.TRADER, tid)
             for pid in sorted(idle_by_port.keys()):
                 group = sorted(idle_by_port[pid], key=lambda f: (-len(f.ships), f.fleet_id))
@@ -460,6 +597,8 @@ class RivalTycoonDirector:
         avail: Fraction,
         day_index: int,
     ) -> bool:
+        if not self._resolved_profile.industry.industrial_expansion_enabled:
+            return False
         owned_wh_ports = set(self._trader_warehouse_ports(world, trader_id))
         if len(owned_wh_ports) >= self._max_warehouses(cash):
             return False
@@ -779,6 +918,8 @@ class RivalTycoonDirector:
         avail: Fraction,
         day_index: int,
     ) -> bool:
+        if not self._resolved_profile.industry.industrial_expansion_enabled:
+            return False
         if self._count_active_construction_sites(world, trader_id) >= self._max_concurrent_constructions(cash):
             return False
         acct = AccountId(AccountType.TRADER, trader_id)
@@ -900,6 +1041,9 @@ class RivalTycoonDirector:
         avail: Fraction,
         day_index: int,
     ) -> bool:
+        ind = self._resolved_profile.industry
+        if not ind.industrial_expansion_enabled:
+            return False
         if self._count_active_construction_sites(world, trader_id) >= self._max_concurrent_constructions(cash):
             return False
         acct = AccountId(AccountType.TRADER, trader_id)
@@ -922,7 +1066,7 @@ class RivalTycoonDirector:
                 for p in cm.active_projects()
             ):
                 continue
-            if sum(1 for ws in sim.workshops if ws.owner_account == acct) >= self._config.greenfield_max_workshops_per_city:
+            if sum(1 for ws in sim.workshops if ws.owner_account == acct) >= ind.greenfield_max_workshops_per_city:
                 continue
             mkt = sim.market
             for gid in sorted(cat.recipes_by_output.keys()):
@@ -1100,6 +1244,8 @@ class RivalTycoonDirector:
                             detached_now.add(fl.fleet_id)
 
         # 2) 指派空閒船隊掛載 MerchantAutoRoute 服務自家工坊鏈（排除當輪剛卸載或已停滯超門檻之船隊，交回 TraderAI 脫困）
+        if not self._resolved_profile.industry.industrial_expansion_enabled:
+            return
         cap = self._max_liners(cash)
         if not workshops or len(active_liners) >= cap:
             return
@@ -1291,6 +1437,8 @@ class RivalTycoonDirector:
     ) -> bool:
         from silver_sim.property_acquisition import VALUATION_BASIS_NAV_FLOOR
 
+        if not self._config.property_acquisition_enabled:
+            return False
         if not wh_ports or avail <= 0:
             return False
         acct = AccountId(AccountType.TRADER, trader_id)
@@ -1443,10 +1591,18 @@ class RivalTycoonDirector:
     def on_day_end(self, world: MultiCityWorld, day_index: int, tick_idx: int) -> None:
         if not self._config.enabled or not self._config.director_enabled:
             return
+        # 關鍵紅線：即使 maritime_only（關閉實業擴張），仍必須每日常駐防僵屍自癒與投資暫停巡檢
         self._update_idle_and_heal_zombies(world, day_index, tick_idx)
 
+        ind = self._resolved_profile.industry
+        if not ind.industrial_expansion_enabled:
+            for tid in self.active_rival_ids:
+                self.detach_orphaned_liners_for_trader(world, tid)
+            return
+
         cat = self._build_catalog or _default_build_catalog_from_world(world)
-        ind_due = (day_index > 0 and day_index % self._config.industrial_review_interval_days == 0)
+        ind_interval = ind.industrial_review_interval_days
+        ind_due = (ind_interval > 0 and day_index > 0 and day_index % ind_interval == 0)
         liner_due = (day_index > 0 and day_index % self._config.liner_review_interval_days == 0)
         prefer_gf = bool(self._config.prefer_greenfield_when_land_available)
 

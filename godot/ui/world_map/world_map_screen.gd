@@ -2375,6 +2375,8 @@ func open_system_menu() -> void:
 	if _system_menu_modal != null:
 		if _session != null and _session.is_ready():
 			_system_menu_modal.set_world_seed(_session.effective_seed())
+			if _system_menu_modal.has_method("set_rival_summary") and _session.has_method("get_rival_setup_summary"):
+				_system_menu_modal.set_rival_summary(_session.get_rival_setup_summary())
 		_system_menu_modal.open_modal()
 
 

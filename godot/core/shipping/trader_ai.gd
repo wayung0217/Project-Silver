@@ -2276,11 +2276,18 @@ func _sell_fleet_cargo_at_port(
 				top_order_px = eff_px
 				break
 
-		var cur_mkt_px: Array = BigFrac.from_int_frac(local_market.current_price(good_id))
-		var prefer_market: bool = (top_order == null or BigFrac.cmp(cur_mkt_px, top_order_px) > 0) and BigFrac.cmp(cur_mkt_px, min_mkt_price_bf) >= 0
+		var cur_mkt_px_if: PackedInt64Array = local_market.current_price(good_id)
+		var cur_mkt_px: Array = BigFrac.from_int_frac(cur_mkt_px_if) if not cur_mkt_px_if.is_empty() else []
+		var prefer_market: bool = (
+			not cur_mkt_px.is_empty()
+			and (top_order == null or (not top_order_px.is_empty() and BigFrac.cmp(cur_mkt_px, top_order_px) > 0))
+			and (min_mkt_price_bf.is_empty() or BigFrac.cmp(cur_mkt_px, min_mkt_price_bf) >= 0)
+		)
 		if prefer_market:
 			var mkt_limit: Array = min_mkt_price_bf if top_order == null else BigFrac.max_val(min_mkt_price_bf, top_order_px)
 			var mkt_chunk: int = _max_sell_qty_market(local_market, good_id, mkt_limit, remaining_raw)
+			if mkt_chunk > 0 and mkt_chunk < held_raw:
+				mkt_chunk = Fleet.floor_to_whole_units_raw(mkt_chunk, qty_scale)
 			if mkt_chunk > 0:
 				var q_sell: Dictionary = local_market.quote_sell(good_id, mkt_chunk, fleet.owner_account_ref)
 				if not q_sell.is_empty():
@@ -2608,6 +2615,9 @@ func _execute_outbound_plan(
 					intel_r["intel"], gid, buy_raw, ledger.balance_of(fleet.owner_account_idx))
 				if bool(cap_r.get("ok", false)):
 					buy_raw = int(cap_r["qty_raw"])
+		if buy_raw <= 0:
+			continue
+		buy_raw = Fleet.floor_to_whole_units_raw(buy_raw, qty_scale)
 		if buy_raw <= 0:
 			continue
 		var buy_rcpt: Dictionary = Fleet.fleet_buy_from_market(
@@ -3027,6 +3037,21 @@ func _find_best_outbound_plan_with_rank(
 		var lt_pair: Array = _lighterage_penalty_for(world_ctx, fleet, dest_id)
 		var lt_ext: int = int(lt_pair[0])
 		var lt_fee_raw: int = int(lt_pair[1])
+		var dest_ord_urgent_goods: Dictionary = {}
+		if not d_intel.is_unknown_fallback:
+			var w_cities: Variant = world_ctx.get("cities", null)
+			if w_cities is Dictionary and (w_cities as Dictionary).has(dest_id):
+				var dest_city_sim: Variant = (w_cities as Dictionary)[dest_id]
+				if dest_city_sim is Object and (dest_city_sim as Object).has_method("buy_order_book"):
+					var d_book: Variant = (dest_city_sim as Object).call("buy_order_book")
+					if d_book != null and not bool((d_book as Object).call("is_empty")):
+						for og in ["cannons", "weapons"]:
+							if bool((d_book as Object).call("has_orders_for_good", og)):
+								for ord_v in (d_book as Object).call("list_active_orders"):
+									var od: Dictionary = ord_v as Dictionary
+									if String(od.get("good_id", "")) == og and String(od.get("purpose", "")) == BuyOrders.PURPOSE_SHIPBUILDING:
+										dest_ord_urgent_goods[og] = true
+										break
 		var pr_res: Dictionary = TraderRoutePlanner.plan_trade_route({
 			"origin_intel": origin_intel,
 			"dest_intel": d_intel,
@@ -3042,6 +3067,7 @@ func _find_best_outbound_plan_with_rank(
 			"ticks_per_day": tpd,
 			"dest_lighterage_extra_ticks": lt_ext,
 			"dest_lighterage_fee_raw": lt_fee_raw,
+			"dest_ordnance_urgent_goods": dest_ord_urgent_goods,
 		})
 		if not pr_res.get("ok", false):
 			continue

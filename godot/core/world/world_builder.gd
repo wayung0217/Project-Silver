@@ -183,6 +183,111 @@ static func _ship_entry_to_intfrac_spec(entry: Dictionary) -> Dictionary:
 
 # ---------------------------------------------------------------- 公開世界建構入口
 
+## 解析宿敵總難度與三維度設定檔（1:1 對齊 world_data.py resolve_rival_3d_profile）。
+static func resolve_rival_3d_profile(
+		rt_raw: Dictionary,
+		rival_difficulty_preset: String = "",
+		rival_trade_fleet_profile: String = "",
+		rival_industry_profile: String = "",
+		rival_politics_profile: String = "",
+		legacy_aggression_override: String = "") -> Dictionary:
+	var merged: Dictionary = rt_raw.duplicate(true)
+	var diff_presets_v: Variant = merged.get("difficulty_presets", null)
+	var tf_profiles_v: Variant = merged.get("trade_fleet_profiles", null)
+	var ind_profiles_v: Variant = merged.get("industry_profiles", null)
+	var pol_profiles_v: Variant = merged.get("politics_profiles", null)
+
+	if not (diff_presets_v is Dictionary) or (diff_presets_v as Dictionary).is_empty():
+		var fb_diff: String = rival_difficulty_preset if not rival_difficulty_preset.is_empty() else String(merged.get("default_difficulty_preset", "standard"))
+		return {
+			"difficulty_preset": fb_diff,
+			"trade_fleet_profile": rival_trade_fleet_profile,
+			"industry_profile": rival_industry_profile,
+			"politics_profile": rival_politics_profile,
+			"merged": merged,
+		}
+
+	var diff_presets: Dictionary = diff_presets_v as Dictionary
+	var def_diff: String = String(merged.get("default_difficulty_preset", "standard"))
+	if not diff_presets.has(def_diff):
+		var dkeys: Array = diff_presets.keys()
+		dkeys.sort()
+		def_diff = String(dkeys[0])
+
+	var has_3d_override: bool = (
+		not rival_difficulty_preset.is_empty()
+		or not rival_trade_fleet_profile.is_empty()
+		or not rival_industry_profile.is_empty()
+		or not rival_politics_profile.is_empty()
+	)
+	var base_diff: String = def_diff
+	if not rival_difficulty_preset.is_empty() and diff_presets.has(rival_difficulty_preset):
+		base_diff = rival_difficulty_preset
+	var base_entry: Dictionary = diff_presets.get(base_diff, {}) as Dictionary
+
+	var eff_tf: String = String(base_entry.get("trade_fleet", ""))
+	if not rival_trade_fleet_profile.is_empty() and tf_profiles_v is Dictionary and (tf_profiles_v as Dictionary).has(rival_trade_fleet_profile):
+		eff_tf = rival_trade_fleet_profile
+	var eff_ind: String = String(base_entry.get("industry", ""))
+	if not rival_industry_profile.is_empty() and ind_profiles_v is Dictionary and (ind_profiles_v as Dictionary).has(rival_industry_profile):
+		eff_ind = rival_industry_profile
+	var eff_pol: String = String(base_entry.get("politics", ""))
+	if not rival_politics_profile.is_empty() and pol_profiles_v is Dictionary and (pol_profiles_v as Dictionary).has(rival_politics_profile):
+		eff_pol = rival_politics_profile
+
+	var eff_diff: String = "custom"
+	for dpid_v in diff_presets:
+		var dpd: Variant = diff_presets[dpid_v]
+		if dpd is Dictionary:
+			var dd: Dictionary = dpd as Dictionary
+			if (
+				String(dd.get("trade_fleet", "")) == eff_tf
+				and String(dd.get("industry", "")) == eff_ind
+				and String(dd.get("politics", "")) == eff_pol
+			):
+				eff_diff = String(dpid_v)
+				break
+
+	if has_3d_override or legacy_aggression_override.is_empty():
+		if tf_profiles_v is Dictionary and (tf_profiles_v as Dictionary).has(eff_tf):
+			var tf_d: Dictionary = (tf_profiles_v as Dictionary)[eff_tf] as Dictionary
+			for k in [
+				"port_dwell_min_ticks", "port_dwell_max_ticks", "fleet_review_interval_days",
+				"max_orders_per_review", "max_fleets_general", "max_fleets_wealthy", "max_ships_per_fleet",
+			]:
+				if tf_d.has(k):
+					merged[k] = tf_d[k]
+		if ind_profiles_v is Dictionary and (ind_profiles_v as Dictionary).has(eff_ind):
+			var ind_d: Dictionary = (ind_profiles_v as Dictionary)[eff_ind] as Dictionary
+			for k in [
+				"industrial_expansion_enabled", "industrial_review_interval_days",
+				"max_warehouses_general", "max_warehouses_wealthy", "greenfield_max_workshops_per_city",
+				"max_industrial_liner_fleets_general", "max_industrial_liner_fleets_wealthy",
+			]:
+				if ind_d.has(k):
+					merged[k] = ind_d[k]
+		if pol_profiles_v is Dictionary and (pol_profiles_v as Dictionary).has(eff_pol):
+			var pol_d: Dictionary = (pol_profiles_v as Dictionary)[eff_pol] as Dictionary
+			for k in [
+				"ai_governor_allow_tariff_hike", "ai_governor_max_workshop_land_rent_mult",
+				"ai_governor_anti_rival_defense_enabled",
+			]:
+				if pol_d.has(k):
+					merged[k] = pol_d[k]
+
+	merged["difficulty_preset"] = eff_diff
+	merged["trade_fleet_profile"] = eff_tf
+	merged["industry_profile"] = eff_ind
+	merged["politics_profile"] = eff_pol
+	return {
+		"difficulty_preset": eff_diff,
+		"trade_fleet_profile": eff_tf,
+		"industry_profile": eff_ind,
+		"politics_profile": eff_pol,
+		"merged": merged,
+	}
+
+
 static func load_and_build_world(data_dir: String = "", overrides: Dictionary = {}) -> Dictionary:
 	var load_res: Dictionary = WorldDataLoader.load_world_data(data_dir)
 	if not load_res.get("ok", false):
@@ -734,7 +839,39 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		return _fail_from_state()
 
 	var os_raw_d: Dictionary = rules.get("official_staple_service_raw", {}) as Dictionary if rules.get("official_staple_service_raw", null) is Dictionary else {}
-	var rt_raw_d: Dictionary = rules.get("rival_tycoon_raw", {}) as Dictionary if rules.get("rival_tycoon_raw", null) is Dictionary else {}
+	var rt_raw_orig: Dictionary = rules.get("rival_tycoon_raw", {}) as Dictionary if rules.get("rival_tycoon_raw", null) is Dictionary else {}
+	var req_r_diff: String = String(overrides.get("rival_difficulty_preset", ""))
+	var req_r_tf: String = String(overrides.get("rival_trade_fleet_profile", ""))
+	var req_r_ind: String = String(overrides.get("rival_industry_profile", ""))
+	var req_r_pol: String = String(overrides.get("rival_politics_profile", ""))
+	var legacy_r_agg_req: String = String(overrides.get("rival_aggression", ""))
+	var resolved_3d: Dictionary = resolve_rival_3d_profile(
+		rt_raw_orig, req_r_diff, req_r_tf, req_r_ind, req_r_pol, legacy_r_agg_req
+	)
+	var eff_r_diff: String = String(resolved_3d["difficulty_preset"])
+	var eff_r_tf: String = String(resolved_3d["trade_fleet_profile"])
+	var eff_r_ind: String = String(resolved_3d["industry_profile"])
+	var eff_r_pol: String = String(resolved_3d["politics_profile"])
+	var rt_raw_d: Dictionary = resolved_3d["merged"] as Dictionary
+
+	var eff_mirror_player_start: bool = bool(overrides.get("mirror_player_start", false))
+	var ps_peek: Variant = overrides.get("player_start", null)
+	var eff_mirror_silver_bf: Array = []
+	var eff_mirror_ship_type: String = ""
+	if eff_mirror_player_start:
+		var ms_v: Variant = overrides.get("player_starting_silver", null)
+		if ms_v == null and ps_peek is Dictionary and (ps_peek as Dictionary).has("starting_cash"):
+			ms_v = (ps_peek as Dictionary)["starting_cash"]
+		if ms_v != null:
+			eff_mirror_silver_bf = _to_big_frac(ms_v)
+		var mst_v: Variant = overrides.get("player_starting_ship_type_id", null)
+		if mst_v == null and ps_peek is Dictionary and (ps_peek as Dictionary).has("ship_type_id"):
+			mst_v = (ps_peek as Dictionary)["ship_type_id"]
+		if mst_v != null:
+			var mst_s: String = String(mst_v).strip_edges()
+			if ship_type_specs.has(mst_s):
+				eff_mirror_ship_type = mst_s
+
 	var city_circles_sel: Dictionary = {}
 	for c_sel_v in world_map["cities"]:
 		var c_sel: Dictionary = c_sel_v
@@ -750,7 +887,6 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		else:
 			rival_pool.append(tr_split)
 
-	var ps_peek: Variant = overrides.get("player_start", null)
 	var p_home_peek: String = String((ps_peek as Dictionary).get("home_port_id", "")) if ps_peek is Dictionary else ""
 	var def_r_cnt: int = int(rt_raw_d.get("default_rival_count", rival_pool.size()))
 	var req_r_cnt: int = int(overrides.get("rival_count", def_r_cnt))
@@ -764,9 +900,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	var eff_r_preset: String = String(overrides["rival_starting_preset_id"]) if has_explicit_r_preset else def_r_preset
 	var chosen_r_preset: Dictionary = RivalFleetEvolver.resolve_starting_preset(rt_raw_d, eff_r_preset)
 	var def_r_agg: String = String(rt_raw_d.get("default_rival_aggression", "standard"))
-	var eff_r_agg: String = String(overrides.get("rival_aggression", def_r_agg))
-	if eff_r_agg.is_empty():
-		eff_r_agg = def_r_agg
+	var eff_r_agg: String = legacy_r_agg_req if not legacy_r_agg_req.is_empty() else def_r_agg
 
 	var official_routes: Dictionary = {}
 	var official_names: Dictionary = {}
@@ -802,8 +936,11 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			rival_names[tid] = disp_nm
 
 		var cash_bf: Array = tr["initial_cash"] if cash_ov_v == null else cash_ov_bf
-		if cash_ov_v == null and not is_off and not rt_raw_d.is_empty():
-			cash_bf = chosen_r_preset["starting_silver"] as Array
+		if cash_ov_v == null and not is_off:
+			if eff_mirror_player_start and not eff_mirror_silver_bf.is_empty():
+				cash_bf = eff_mirror_silver_bf
+			elif not rt_raw_d.is_empty():
+				cash_bf = chosen_r_preset["starting_silver"] as Array
 		var init_tr_raw: int = Pricing.big_frac_to_money_raw(
 			cash_bf, money_scale, FixedPoint.MoneyRounding.CITY_PAYS
 		)
@@ -818,8 +955,11 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			for sh_v in fl_d["ships"]:
 				var sh_d: Dictionary = sh_v
 				var st_use: String = String(sh_d["ship_type_id"])
-				if not is_off and has_explicit_r_preset and ship_type_specs.has(String(chosen_r_preset["ship_type_id"])):
-					st_use = String(chosen_r_preset["ship_type_id"])
+				if not is_off:
+					if eff_mirror_player_start and not eff_mirror_ship_type.is_empty():
+						st_use = eff_mirror_ship_type
+					elif has_explicit_r_preset and ship_type_specs.has(String(chosen_r_preset["ship_type_id"])):
+						st_use = String(chosen_r_preset["ship_type_id"])
 				var mk_s: Dictionary = Fleet.make_ship(
 					String(sh_d["ship_id"]), ship_type_specs[st_use], null, ship_hull_scale
 				)
@@ -932,6 +1072,8 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"stop_loss_relocation_require_gain_above_wages": rules["trader_stop_loss_relocation_require_gain_above_wages"],
 		"stop_loss_max_relocation_voyage_ticks": rules["trader_stop_loss_max_relocation_voyage_ticks"],
 		"stop_loss_dust_clear_ratio": rules["trader_stop_loss_dust_clear_ratio"],
+		"shipbuilding_ordnance_urgent_priority_mult": rules.get("trader_shipbuilding_ordnance_urgent_priority_mult", BigFrac.one()),
+		"band4_glut_export_priority_mult": rules.get("trader_band4_glut_export_priority_mult", BigFrac.one()),
 		"perf_enabled": bool((rules["trader_ai_perf"] as Dictionary)["enabled"]) if rules.get("trader_ai_perf", null) is Dictionary else false,
 		"perf_idle_replan_cooldown_hours": int((rules["trader_ai_perf"] as Dictionary)["idle_replan_cooldown_hours"]) if rules.get("trader_ai_perf", null) is Dictionary else 0,
 		"perf_advisor_replan_interval_days": int((rules["trader_ai_perf"] as Dictionary)["advisor_replan_interval_days"]) if rules.get("trader_ai_perf", null) is Dictionary else 0,
@@ -1534,6 +1676,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"player_build_catalog": player_build_catalog,
 		"property_acquisition_raw": rules.get("property_acquisition_raw", null),
 		"auto_route_rules": rules.get("auto_route", null),
+		"world_seed": effective_seed,
 	})
 	if not world_res.get("ok", false):
 		return world_res
@@ -1547,14 +1690,16 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	if not rival_doctrines.is_empty() and not rt_raw_d.is_empty():
 		rival_evolver = RivalFleetEvolver.new(
 			rt_raw_d, rival_doctrines, rival_home_ports, rival_names,
-			eff_r_preset, eff_r_agg, initial_fleet_created_ticks
+			eff_r_preset, eff_r_agg, initial_fleet_created_ticks,
+			eff_r_diff, eff_r_tf, eff_r_ind, eff_r_pol
 		)
 		world.set_rival_fleet_evolver(rival_evolver)
 		if bool(rt_raw_d.get("director_enabled", true)):
 			var RTD = load("res://core/shipping/rival_tycoon_director.gd")
 			if RTD != null:
 				rival_director = RTD.new(
-					rt_raw_d, rival_doctrines, rival_home_ports, eff_r_preset, city_circles_sel
+					rt_raw_d, rival_doctrines, rival_home_ports, eff_r_preset, city_circles_sel,
+					eff_r_diff, eff_r_tf, eff_r_ind, eff_r_pol
 				)
 				world.set_rival_tycoon_director(rival_director)
 	var warehouse_keeper: Variant = null
@@ -1601,6 +1746,13 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"rival_count": selected_rivals.size(),
 			"rival_starting_preset_id": eff_r_preset,
 			"rival_aggression": eff_r_agg,
+			"mirror_player_start": eff_mirror_player_start,
+			"rival_difficulty_preset": eff_r_diff,
+			"rival_trade_fleet_profile": eff_r_tf,
+			"rival_industry_profile": eff_r_ind,
+			"rival_politics_profile": eff_r_pol,
+			"steward_normal_message_auto_archive_days": int(rules.get("steward_normal_message_auto_archive_days", 15)),
+			"warehouse_keeper_default_max_stock_cap": int(rules.get("warehouse_keeper_default_max_stock_cap", 0)),
 			"ship_types": ship_type_specs,
 			"gov_accounts": gov_accounts,
 			"city_accounts": city_accounts,

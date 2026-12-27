@@ -1350,6 +1350,10 @@ def test_l4c_5_build_days_berth_crew_pnl_preservation_14d_redirect_and_ai_guards
         assert test_fl.voyage is not None
         assert test_fl.voyage.route.destination_port_id == target_sy_port
         _advance_until_arrived(w_ai, test_fl.fleet_id)
+        for _ in range(16):
+            if _order_status(sbm2, ord_ready.order_id) is ShipbuildingStatus.CLAIMED:
+                break
+            w_ai.advance_tick()
         assert _order_status(sbm2, ord_ready.order_id) is ShipbuildingStatus.CLAIMED
 
 

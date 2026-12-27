@@ -103,34 +103,34 @@
     "total_ticks": 72,
     "total_days": 3,
     "final_balances_raw": {
-      "city:port_consumer": -432687,
-      "city:port_farm": 724806,
-      "city:port_market": -200000,
-      "gov:gov_world": 32512,
-      "mars_pool:MARS_POOL": -315245,
-      "trader:trader_1": 686211,
-      "trader:trader_2": 504403
+      "city:port_consumer": -424650,
+      "city:port_farm": 666852,
+      "city:port_market": -147019,
+      "gov:gov_world": 29860,
+      "mars_pool:MARS_POOL": -317364,
+      "trader:trader_1": 684439,
+      "trader:trader_2": 507882
     },
     "min_balances_raw": {
-      "trader:trader_1": 190398,
-      "trader:trader_2": 348351
+      "trader:trader_1": 198149,
+      "trader:trader_2": 359430
     },
     "cities_after": {
       "port_consumer": {
-        "grain_qty_raw": 110272,
-        "jewelry_qty_raw": 17687,
+        "grain_qty_raw": 110000,
+        "jewelry_qty_raw": 17000,
         "poor_pop": 20,
         "poor_sat": [85, 1]
       },
       "port_farm": {
-        "grain_qty_raw": 365831,
-        "jewelry_qty_raw": 24660,
+        "grain_qty_raw": 398000,
+        "jewelry_qty_raw": 27000,
         "poor_pop": 20,
         "poor_sat": [85, 1]
       },
       "port_market": {
-        "grain_qty_raw": 68897,
-        "jewelry_qty_raw": 9653,
+        "grain_qty_raw": 37000,
+        "jewelry_qty_raw": 8000,
         "poor_pop": 10,
         "poor_sat": [85, 1]
       }
@@ -138,26 +138,26 @@
     "fleets_after": {
       "f_t1": {
         "status": "docked",
-        "current_port_id": "port_market",
-        "arrived_tick": 61,
+        "current_port_id": "port_farm",
+        "arrived_tick": 57,
         "grain_qty_raw": 0,
         "jewelry_qty_raw": 0
       },
       "f_t2": {
         "status": "docked",
-        "current_port_id": "port_market",
-        "arrived_tick": 65,
+        "current_port_id": "port_consumer",
+        "arrived_tick": 57,
         "grain_qty_raw": 0,
         "jewelry_qty_raw": 0
       }
     },
     "telemetry": {
-      "decision_evaluations": 29,
-      "idle_cooldown_skips": 76,
-      "quick_reject_skips": 215,
-      "trade_dispatches": 8,
-      "reposition_dispatches": 5,
-      "stop_loss_local_liquidations": 2,
+      "decision_evaluations": 28,
+      "idle_cooldown_skips": 86,
+      "quick_reject_skips": 194,
+      "trade_dispatches": 6,
+      "reposition_dispatches": 4,
+      "stop_loss_local_liquidations": 0,
       "stop_loss_relocation_dispatches": 0
     },
     "money_imbalance_raw": 0,

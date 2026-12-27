@@ -424,6 +424,17 @@ static func make_config(raw: Dictionary) -> Dictionary:
 				if raw.get("lord_fallback_housing_occupancy_ratio", null) != null
 				else null
 			),
+			"excess_market_direct_buy_enabled": bool(raw.get("excess_market_direct_buy_enabled", false)),
+			"excess_market_direct_buy_max_base_ratio": (
+				_to_bf(raw["excess_market_direct_buy_max_base_ratio"])
+				if raw.has("excess_market_direct_buy_max_base_ratio")
+				else BigFrac.one()
+			),
+			"band4_glut_throttle_enabled": bool(raw.get("band4_glut_throttle_enabled", false)),
+			"band4_glut_throttle_trigger_stock_days": int(raw.get("band4_glut_throttle_trigger_stock_days", 45)),
+			"band4_glut_throttle_recover_stock_days": int(raw.get("band4_glut_throttle_recover_stock_days", 25)),
+			"band4_glut_throttle_zero_consume_daily_output_mult": int(raw.get("band4_glut_throttle_zero_consume_daily_output_mult", 45)),
+			"band4_glut_throttle_output_rate_bps": int(raw.get("band4_glut_throttle_output_rate_bps", 2500)),
 		},
 	}
 
@@ -559,7 +570,10 @@ var _last_step_up_by_city_good: Dictionary = {}
 var _last_ws_full_or_start_by_city_good: Dictionary = {}
 var _stats_by_city: Dictionary = {}
 var _workshop_expansion_skip_reasons: Dictionary = {}
+const BPS_DENOMINATOR: int = 10000
+
 var _events: Array = []
+var _band4_glut_throttled: Dictionary = {}
 var _max_recorded_events: int = 0
 var _d1_elapsed_usec_total: int = 0
 
@@ -2071,7 +2085,90 @@ static func _unwrap_intel_map(raw_res: Variant) -> Dictionary:
 	return d
 
 
-## 每日結算步驟 9：記錄營運損益與市況，再依排定相位對到期城市執行 20% 檔位調控與擴建。
+## 針對處於 Band 4 地板價且庫存超過觸發門檻（45 天；零消耗特產採 45 × 日滿產能）之貨物，
+## 僅將 CITY_LORD / CITY 自營且未封存之工坊自動調降至 25%（2500 bps）。
+## 庫存回落至嚴格低於恢復門檻（25 天或 25 × 日滿產能）時恢復至 100%。
+## PLAYER 與 TRADER 工坊 100% 豁免；已封存工坊不覆寫。
+func apply_band4_glut_auto_throttle(city: SingleCitySimulation, day_index: int) -> Array:
+	if not bool(_config.get("band4_glut_throttle_enabled", false)):
+		return []
+	var cid: String = city.city_id()
+	if not _band4_glut_throttled.has(cid):
+		_band4_glut_throttled[cid] = {}
+	var throttled_map: Dictionary = _band4_glut_throttled[cid] as Dictionary
+	var rate_bps: int = int(_config.get("band4_glut_throttle_output_rate_bps", 2500))
+	var target_ratio_bf: Array = BigFrac.make_ints(rate_bps, BPS_DENOMINATOR)
+	var trig_days_bf: Array = BigFrac.from_int(int(_config.get("band4_glut_throttle_trigger_stock_days", 45)))
+	var recov_days_bf: Array = BigFrac.from_int(int(_config.get("band4_glut_throttle_recover_stock_days", 25)))
+	var zero_mult_bf: Array = BigFrac.from_int(int(_config.get("band4_glut_throttle_zero_consume_daily_output_mult", 45)))
+	var changed_goods: Array = []
+
+	var city_ws_by_good: Dictionary = {}
+	for ws_v in city.workshops():
+		var ws: SingleCitySimulation.WorkshopState = ws_v
+		if not ws.is_city_owned():
+			continue
+		if not city_ws_by_good.has(ws.output_good_id):
+			city_ws_by_good[ws.output_good_id] = []
+		(city_ws_by_good[ws.output_good_id] as Array).append(ws)
+
+	var good_keys: Array = city_ws_by_good.keys()
+	good_keys.sort()
+	var mkt: Variant = city.market()
+	var qty_scale: int = city.city_warehouse().qty_scale
+	for gid_v in good_keys:
+		var gid: String = String(gid_v)
+		var group_ws: Array = city_ws_by_good[gid] as Array
+		var active_ws: Array = []
+		for ws_v in group_ws:
+			var ws: SingleCitySimulation.WorkshopState = ws_v
+			if not ws.is_mothballed:
+				active_ws.append(ws)
+		if active_ws.is_empty():
+			throttled_map.erase(gid)
+			continue
+		var stock_bf: Array = BigFrac.make_ints(city.city_warehouse().quantity_of(gid), qty_scale)
+		var daily_cons_bf: Array = _to_bf(mkt.daily_consumption.get(gid, IntFrac.zero()))
+		var trigger_stock_bf: Array
+		var recover_stock_bf: Array
+		if BigFrac.sign_of(daily_cons_bf) > 0:
+			trigger_stock_bf = BigFrac.mul(daily_cons_bf, trig_days_bf)
+			recover_stock_bf = BigFrac.mul(daily_cons_bf, recov_days_bf)
+		else:
+			var out_cap_bf: Array = BigFrac.zero()
+			for ws_v in group_ws:
+				var ws: SingleCitySimulation.WorkshopState = ws_v
+				out_cap_bf = BigFrac.add(out_cap_bf, BigFrac.make_ints(ws.full_output_qty_raw, qty_scale))
+			trigger_stock_bf = BigFrac.mul(out_cap_bf, zero_mult_bf)
+			recover_stock_bf = BigFrac.mul(out_cap_bf, recov_days_bf)
+
+		if not throttled_map.has(gid):
+			var local_band: int = int(mkt.current_band(gid))
+			if local_band == Pricing.BAND_4_GLUT and BigFrac.sign_of(trigger_stock_bf) > 0 and BigFrac.cmp(stock_bf, trigger_stock_bf) > 0:
+				var did_throttle: bool = false
+				for ws_v in active_ws:
+					var ws: SingleCitySimulation.WorkshopState = ws_v
+					if BigFrac.cmp(ws.effective_capacity_ratio(), target_ratio_bf) > 0:
+						city.set_workshop_capacity_ratio(ws.workshop_id, target_ratio_bf, day_index)
+						did_throttle = true
+				if did_throttle:
+					throttled_map[gid] = true
+					changed_goods.append(gid)
+		else:
+			if BigFrac.cmp(stock_bf, recover_stock_bf) < 0:
+				var did_restore: bool = false
+				for ws_v in active_ws:
+					var ws: SingleCitySimulation.WorkshopState = ws_v
+					if BigFrac.eq(ws.effective_capacity_ratio(), target_ratio_bf):
+						city.set_workshop_capacity_ratio(ws.workshop_id, BigFrac.one(), day_index)
+						did_restore = true
+				throttled_map.erase(gid)
+				if did_restore:
+					changed_goods.append(gid)
+	return changed_goods
+
+
+## 每日結算步驟 9：記錄營運損益與市況，執行超額直購與 Band 4 自動降載，再依排定相位對到期城市執行 20% 檔位調控與擴建。
 func on_daily_settlement_step9(
 		world_ctx: Dictionary,
 		day_index: int,
@@ -2082,10 +2179,23 @@ func on_daily_settlement_step9(
 	if not _phases_initialized:
 		initialize_phases(city_ids)
 
+	var money_scale: int = int(world_ctx.get("money_scale", (world_ctx.get("config", {}) as Dictionary).get("money_scale", 100)))
+	var safety_reserve_raw: int = 0
+	if bool(_config.get("city_wallet_gate_enabled", false)):
+		safety_reserve_raw = _bf_to_scaled_int(_config["city_wallet_safety_reserve"], money_scale, true)
+
 	for cid_v in city_ids:
 		var cid: String = String(cid_v)
 		var city: SingleCitySimulation = _resolve_city_sim(world_ctx, cid)
 		_record_daily_city_observations(city, day_index, pre_step9_by_city[cid])
+		if bool(_config.get("excess_market_direct_buy_enabled", false)):
+			city.settle_excess_market_direct_buys(
+				day_index,
+				_config.get("excess_market_direct_buy_max_base_ratio", BigFrac.one()),
+				safety_reserve_raw
+			)
+		if bool(_config.get("band4_glut_throttle_enabled", false)):
+			apply_band4_glut_auto_throttle(city, day_index)
 
 	if not bool(_config["enabled"]):
 		_d1_elapsed_usec_total += maxi(0, Time.get_ticks_usec() - t_start)
@@ -2234,6 +2344,7 @@ func export_save_state() -> Dictionary:
 		"last_ws_full_or_start_by_city_good": _last_ws_full_or_start_by_city_good.duplicate(true),
 		"stats_by_city": _stats_by_city.duplicate(true),
 		"workshop_expansion_skip_reasons": _workshop_expansion_skip_reasons.duplicate(true),
+		"band4_glut_throttled": _band4_glut_throttled.duplicate(true),
 		"events": _events.duplicate(true),
 		"max_recorded_events": _max_recorded_events,
 	}
@@ -2306,6 +2417,8 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	_last_ws_full_or_start_by_city_good = (st["last_ws_full_or_start_by_city_good"] as Dictionary).duplicate(true)
 	_stats_by_city = (st["stats_by_city"] as Dictionary).duplicate(true)
 	_workshop_expansion_skip_reasons = (st["workshop_expansion_skip_reasons"] as Dictionary).duplicate(true)
+	var b4_in: Variant = st.get("band4_glut_throttled", {})
+	_band4_glut_throttled = (b4_in as Dictionary).duplicate(true) if b4_in is Dictionary else {}
 	_events = (st["events"] as Array).duplicate(true)
 	_max_recorded_events = int(st["max_recorded_events"])
 	_d1_elapsed_usec_total = 0

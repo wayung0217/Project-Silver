@@ -759,9 +759,144 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 		)
 		if not BigFrac.eq(hl_sum, one_bf):
 			_push_issue(issues, CODE_RULE_INVALID, "rules.harbor_lighterage 預設四方分流比例總和須為 1，實際為 %s" % _fmt_bf(hl_sum))
+	if ce.has("excess_market_direct_buy_max_base_ratio") and BigFrac.sign_of(ce["excess_market_direct_buy_max_base_ratio"]) < 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.excess_market_direct_buy_max_base_ratio 須 >= 0")
+	if ce.has("band4_glut_throttle_trigger_stock_days") and int(ce["band4_glut_throttle_trigger_stock_days"]) < MIN_POSITIVE_INT:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_throttle_trigger_stock_days 須 >= 1")
+	if ce.has("band4_glut_throttle_recover_stock_days") and ce.has("band4_glut_throttle_trigger_stock_days"):
+		var rec_d: int = int(ce["band4_glut_throttle_recover_stock_days"])
+		var trig_d: int = int(ce["band4_glut_throttle_trigger_stock_days"])
+		if rec_d < MIN_NON_NEG_INT or rec_d > trig_d:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_throttle_recover_stock_days 須介於 [0, trigger_stock_days]")
+	if ce.has("band4_glut_throttle_zero_consume_daily_output_mult") and int(ce["band4_glut_throttle_zero_consume_daily_output_mult"]) < MIN_POSITIVE_INT:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_throttle_zero_consume_daily_output_mult 須 >= 1")
+	if ce.has("band4_glut_throttle_output_rate_bps"):
+		var out_bps: int = int(ce["band4_glut_throttle_output_rate_bps"])
+		if out_bps < 0 or out_bps > 10000:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_throttle_output_rate_bps 須介於 [0, 10000]")
+	if rules.has("trader_shipbuilding_ordnance_urgent_priority_mult") and BigFrac.cmp(rules["trader_shipbuilding_ordnance_urgent_priority_mult"], one_bf) < 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.trader_ai.shipbuilding_ordnance_urgent_priority_mult 須 >= 1")
+	if rules.has("trader_band4_glut_export_priority_mult") and BigFrac.cmp(rules["trader_band4_glut_export_priority_mult"], one_bf) < 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.trader_ai.band4_glut_export_priority_mult 須 >= 1")
+	if rules.has("warehouse_keeper_default_max_stock_cap") and int(rules["warehouse_keeper_default_max_stock_cap"]) < MIN_NON_NEG_INT:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.warehouse_keeper.default_max_stock_cap 須 >= 0")
+	if rules.has("steward_normal_message_auto_archive_days") and int(rules["steward_normal_message_auto_archive_days"]) < MIN_NON_NEG_INT:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.steward_comms.normal_message_auto_archive_days 須 >= 0")
 	if rules.get("warehouse_keeper_raw", null) != null and not (rules["warehouse_keeper_raw"] is Dictionary):
 		_push_issue(issues, CODE_RULE_INVALID, "rules.warehouse_keeper 須為 JSON 物件")
+	if rules.get("steward_comms_raw", null) != null and not (rules["steward_comms_raw"] is Dictionary):
+		_push_issue(issues, CODE_RULE_INVALID, "rules.steward_comms 須為 JSON 物件")
+	if rules.get("rival_tycoon_raw", null) != null:
+		if not (rules["rival_tycoon_raw"] is Dictionary):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon 須為 JSON 物件")
+		else:
+			_validate_rival_tycoon_profiles(rules["rival_tycoon_raw"] as Dictionary, issues)
 	var _unused_zero := zero_bf
+
+
+static func _validate_rival_tycoon_profiles(rt_raw: Dictionary, issues: Array) -> void:
+	if rt_raw.has("property_acquisition_enabled") and typeof(rt_raw["property_acquisition_enabled"]) != TYPE_BOOL:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.property_acquisition_enabled 須為布林值")
+	if rt_raw.has("forbid_acquiring_player_properties") and typeof(rt_raw["forbid_acquiring_player_properties"]) != TYPE_BOOL:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.forbid_acquiring_player_properties 須為布林值")
+
+	var diff_presets_v: Variant = rt_raw.get("difficulty_presets", null)
+	var tf_profiles_v: Variant = rt_raw.get("trade_fleet_profiles", null)
+	var ind_profiles_v: Variant = rt_raw.get("industry_profiles", null)
+	var pol_profiles_v: Variant = rt_raw.get("politics_profiles", null)
+
+	if tf_profiles_v != null:
+		if not (tf_profiles_v is Dictionary):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.trade_fleet_profiles 須為 JSON 物件")
+		else:
+			var tf_profiles: Dictionary = tf_profiles_v as Dictionary
+			for pid_v in tf_profiles:
+				var pid: String = String(pid_v)
+				var pv: Variant = tf_profiles[pid_v]
+				if not (pv is Dictionary):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.trade_fleet_profiles.%s 須為 JSON 物件" % pid)
+					continue
+				var pd: Dictionary = pv as Dictionary
+				var d_min_v: Variant = pd.get("port_dwell_min_ticks", 0)
+				var d_max_v: Variant = pd.get("port_dwell_max_ticks", 0)
+				if typeof(d_min_v) != TYPE_INT or typeof(d_max_v) != TYPE_INT or int(d_min_v) < 0 or int(d_max_v) < int(d_min_v):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.trade_fleet_profiles.%s 須滿足 0 <= port_dwell_min_ticks <= port_dwell_max_ticks" % pid)
+				for req_pos in ["fleet_review_interval_days", "max_orders_per_review", "max_fleets_general", "max_fleets_wealthy", "max_ships_per_fleet"]:
+					if pd.has(req_pos):
+						var rv: Variant = pd[req_pos]
+						if typeof(rv) != TYPE_INT or int(rv) < 1:
+							_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.trade_fleet_profiles.%s.%s 須為 >= 1 整數" % [pid, req_pos])
+				if typeof(pd.get("max_fleets_general", null)) == TYPE_INT and typeof(pd.get("max_fleets_wealthy", null)) == TYPE_INT:
+					if int(pd["max_fleets_wealthy"]) < int(pd["max_fleets_general"]):
+						_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.trade_fleet_profiles.%s max_fleets_wealthy 須 >= max_fleets_general" % pid)
+
+	if ind_profiles_v != null:
+		if not (ind_profiles_v is Dictionary):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.industry_profiles 須為 JSON 物件")
+		else:
+			var ind_profiles: Dictionary = ind_profiles_v as Dictionary
+			for pid_v in ind_profiles:
+				var pid: String = String(pid_v)
+				var pv: Variant = ind_profiles[pid_v]
+				if not (pv is Dictionary):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.industry_profiles.%s 須為 JSON 物件" % pid)
+					continue
+				var pd: Dictionary = pv as Dictionary
+				if pd.has("industrial_expansion_enabled") and typeof(pd["industrial_expansion_enabled"]) != TYPE_BOOL:
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.industry_profiles.%s.industrial_expansion_enabled 須為布林值" % pid)
+				for req_nn in [
+					"industrial_review_interval_days", "max_warehouses_general", "max_warehouses_wealthy",
+					"greenfield_max_workshops_per_city", "max_industrial_liner_fleets_general", "max_industrial_liner_fleets_wealthy",
+				]:
+					if pd.has(req_nn):
+						var rv: Variant = pd[req_nn]
+						if typeof(rv) != TYPE_INT or int(rv) < 0:
+							_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.industry_profiles.%s.%s 須為 >= 0 整數" % [pid, req_nn])
+
+	if pol_profiles_v != null:
+		if not (pol_profiles_v is Dictionary):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.politics_profiles 須為 JSON 物件")
+		else:
+			var pol_profiles: Dictionary = pol_profiles_v as Dictionary
+			for pid_v in pol_profiles:
+				var pid: String = String(pid_v)
+				var pv: Variant = pol_profiles[pid_v]
+				if not (pv is Dictionary):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.politics_profiles.%s 須為 JSON 物件" % pid)
+					continue
+				var pd: Dictionary = pv as Dictionary
+				for bk in ["ai_governor_allow_tariff_hike", "ai_governor_anti_rival_defense_enabled"]:
+					if pd.has(bk) and typeof(pd[bk]) != TYPE_BOOL:
+						_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.politics_profiles.%s.%s 須為布林值" % [pid, bk])
+				var mr: Variant = pd.get("ai_governor_max_workshop_land_rent_mult", "")
+				if mr != null and String(mr) != "":
+					var m_res: Dictionary = WorldDataLoader.parse_exact_fraction(mr, "rival_tycoon.politics_profiles.%s.ai_governor_max_workshop_land_rent_mult" % pid)
+					if not bool(m_res.get("ok", false)):
+						_push_issue(issues, CODE_RULE_INVALID, String(m_res.get("error", "")))
+					elif BigFrac.sign_of(m_res["value"]) <= 0:
+						_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.politics_profiles.%s.ai_governor_max_workshop_land_rent_mult 須 > 0" % pid)
+
+	if diff_presets_v != null:
+		if not (diff_presets_v is Dictionary):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.difficulty_presets 須為 JSON 物件")
+		else:
+			var diff_presets: Dictionary = diff_presets_v as Dictionary
+			var def_dp: Variant = rt_raw.get("default_difficulty_preset", null)
+			if def_dp != null and (typeof(def_dp) != TYPE_STRING or not diff_presets.has(String(def_dp))):
+				_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.default_difficulty_preset 不在 difficulty_presets 中")
+			for dpid_v in diff_presets:
+				var dpid: String = String(dpid_v)
+				var dpv: Variant = diff_presets[dpid_v]
+				if not (dpv is Dictionary):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.difficulty_presets.%s 須為 JSON 物件" % dpid)
+					continue
+				var dpd: Dictionary = dpv as Dictionary
+				if tf_profiles_v is Dictionary and not (tf_profiles_v as Dictionary).has(String(dpd.get("trade_fleet", ""))):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.difficulty_presets.%s.trade_fleet 無效" % dpid)
+				if ind_profiles_v is Dictionary and not (ind_profiles_v as Dictionary).has(String(dpd.get("industry", ""))):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.difficulty_presets.%s.industry 無效" % dpid)
+				if pol_profiles_v is Dictionary and not (pol_profiles_v as Dictionary).has(String(dpd.get("politics", ""))):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.difficulty_presets.%s.politics 無效" % dpid)
 
 
 # ================================================================ 完整世界資料防呆檢核

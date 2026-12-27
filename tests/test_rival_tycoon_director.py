@@ -58,11 +58,16 @@ def test_g27_config_tiers_and_working_capital_guardrail() -> None:
     d = w.rival_tycoon_director
     assert d is not None
     cfg = d.config
-    assert cfg.max_warehouses_general == 4
-    assert cfg.max_warehouses_wealthy == 7
-    assert cfg.max_fleets_wealthy == 8
+    # G32A 預設宿敵難度為 standard（steady 實業 + standard 跑商）
+    assert cfg.max_warehouses_general == 2
+    assert cfg.max_warehouses_wealthy == 4
+    assert cfg.max_fleets_wealthy == 5
     assert cfg.max_industrial_liner_fleets_general == 1
-    assert cfg.max_industrial_liner_fleets_wealthy == 2
+    assert cfg.max_industrial_liner_fleets_wealthy == 1
+    assert cfg.industry_profiles["tycoon"].max_warehouses_general == 4
+    assert cfg.industry_profiles["tycoon"].max_warehouses_wealthy == 7
+    assert cfg.trade_fleet_profiles["cutthroat"].max_fleets_wealthy == 8
+    assert cfg.industry_profiles["tycoon"].max_industrial_liner_fleets_wealthy == 2
     assert cfg.working_capital_per_ship == Fraction(2500, 1)
     assert cfg.housing_trigger_occupancy_ratio == Fraction(85, 100)
 

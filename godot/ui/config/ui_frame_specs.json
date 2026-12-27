@@ -1236,6 +1236,62 @@
         20
       ],
       "label": "船帆帆布耐久條"
+    },
+    "UI_Map_Cartouche_Normal": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Map_Cartouche_Normal.png",
+      "slice_mode": "9-slice",
+      "source_size": [
+        874,
+        274
+      ],
+      "texture_margin": [
+        87,
+        66,
+        87,
+        66
+      ],
+      "safe_inset": [
+        105,
+        71,
+        105,
+        71
+      ],
+      "display_height_range": [
+        48,
+        128
+      ],
+      "scale_rule": "海圖器物城名牌常態 874x274，保護左右耳飾與上下銅框",
+      "label": "海圖城名牌常態"
+    },
+    "UI_Map_Cartouche_Selected": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Map_Cartouche_Selected.png",
+      "slice_mode": "9-slice",
+      "source_size": [
+        926,
+        230
+      ],
+      "texture_margin": [
+        93,
+        55,
+        93,
+        55
+      ],
+      "safe_inset": [
+        111,
+        60,
+        111,
+        60
+      ],
+      "display_height_range": [
+        48,
+        128
+      ],
+      "scale_rule": "海圖器物城名牌選中 926x230，保護左右耳飾與上下銅框",
+      "label": "海圖城名牌選中"
     }
   }
 }

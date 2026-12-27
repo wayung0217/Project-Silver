@@ -105,7 +105,8 @@ def test_zombie_heal_partial_transfer_when_combined_exceeds_max_ships() -> None:
     w = built.world
     d = w.rival_tycoon_director
     assert d is not None
-    assert d.config.max_ships_per_fleet == 5
+    assert d.config.max_ships_per_fleet == 4
+    assert d.config.trade_fleet_profiles["cutthroat"].max_ships_per_fleet == 5
 
     tid = d.active_rival_ids[0]
     acct = AccountId(AccountType.TRADER, tid)
@@ -143,8 +144,8 @@ def test_zombie_heal_partial_transfer_when_combined_exceeds_max_ships() -> None:
     assert [len(f.ships) for f in owner_fleets_before] == [3, 3]
     target_before, donor_before = owner_fleets_before[0], owner_fleets_before[1]
     all_ship_ids_before = {sh.ship_id for f in owner_fleets_before for sh in f.ships}
-    expected_moved_ids = {sh.ship_id for sh in donor_before.ships[-2:]}
-    expected_kept_ids = {sh.ship_id for sh in donor_before.ships[:-2]}
+    expected_moved_ids = {sh.ship_id for sh in donor_before.ships[-1:]}
+    expected_kept_ids = {sh.ship_id for sh in donor_before.ships[:-1]}
 
     threshold = d.config.zombie_idle_days_threshold
     for fl in owner_fleets_before:
@@ -159,12 +160,12 @@ def test_zombie_heal_partial_transfer_when_combined_exceeds_max_ships() -> None:
     )
     assert len(remaining) == 2
     assert all(len(f.ships) > 0 for f in remaining)
-    assert [len(f.ships) for f in remaining] == [5, 1]
+    assert [len(f.ships) for f in remaining] == [4, 2]
 
     target_after = w.fleet_registry.get_fleet(target_before.fleet_id)
     donor_after = w.fleet_registry.get_fleet(donor_before.fleet_id)
-    assert len(target_after.ships) == 5
-    assert len(donor_after.ships) == 1
+    assert len(target_after.ships) == 4
+    assert len(donor_after.ships) == 2
     assert expected_moved_ids.issubset({sh.ship_id for sh in target_after.ships})
     assert {sh.ship_id for sh in donor_after.ships} == expected_kept_ids
 
@@ -183,7 +184,8 @@ def test_zombie_heal_full_merge_when_combined_within_max_ships() -> None:
     w = built.world
     d = w.rival_tycoon_director
     assert d is not None
-    assert d.config.max_ships_per_fleet == 5
+    assert d.config.max_ships_per_fleet == 4
+    assert d.config.trade_fleet_profiles["cutthroat"].max_ships_per_fleet == 5
 
     tid = d.active_rival_ids[0]
     acct = AccountId(AccountType.TRADER, tid)

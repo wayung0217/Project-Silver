@@ -274,6 +274,9 @@ var _city_grids: Dictionary = {}
 var _auto_routes: Dictionary = {}
 var _current_tick: int = 0
 var _current_day: int = 0
+var _world_seed: int = 0
+var _fleet_dwell_until_tick: Dictionary = {}
+var _last_tick_warnings: Array = []
 var _day_start_goods: Dictionary = {}
 var _phase_timings_usec: Variant = null
 
@@ -462,6 +465,9 @@ static func create(params: Dictionary) -> Dictionary:
 	if pbc_v is Dictionary:
 		world._player_build_catalog = (pbc_v as Dictionary).duplicate(true)
 
+	if params.has("world_seed"):
+		world._world_seed = int(params["world_seed"])
+
 	world._init_reusable_world_ctx()
 	if world._shipbuilding_manager != null:
 		var sb_cb: Callable = Callable(world, "_on_shipbuilding_buy_order_delivery")
@@ -619,6 +625,101 @@ func _sync_world_ctx_clock() -> void:
 	_world_ctx["active_round_index"] = active_round_index()
 
 
+func _rollback_tick_clock(prev_tick: int) -> void:
+	_current_tick = prev_tick
+	_sync_world_ctx_clock()
+
+
+func world_seed() -> int:
+	return _world_seed
+
+
+func last_tick_warnings() -> Array:
+	return _last_tick_warnings.duplicate()
+
+
+func _halt_fleet_to_standby(fl: Fleet.FleetInstance, reason: String, port_id: String = "", tick_idx: int = -1, day_idx: int = -1) -> void:
+	_last_tick_warnings.append("fleet=%s: %s" % [fl.fleet_id, reason])
+	set_fleet_dwell_until_tick(fl.fleet_id, 0)
+	if _auto_routes.has(fl.fleet_id):
+		var rc: AutoRoute.RouteController = _auto_routes[fl.fleet_id] as AutoRoute.RouteController
+		if rc != null and rc.enabled():
+			var eff_tick: int = _current_tick if tick_idx < 0 else tick_idx
+			var eff_day: int = active_round_index() if day_idx < 0 else day_idx
+			var eff_port: String = String(fl.current_port_id) if (port_id.is_empty() and fl.current_port_id != null) else port_id
+			rc.pause_with_alert(reason, eff_port, eff_tick, eff_day)
+
+
+func get_fleet_dwell_until_tick(fleet_id: String) -> int:
+	var v: int = int(_fleet_dwell_until_tick.get(fleet_id, 0))
+	return v if v > 0 else 0
+
+
+func set_fleet_dwell_until_tick(fleet_id: String, until_tick: int) -> void:
+	if until_tick > 0:
+		_fleet_dwell_until_tick[fleet_id] = until_tick
+	else:
+		_fleet_dwell_until_tick.erase(fleet_id)
+
+
+func is_fleet_dwelling(fleet_id: String, tick_override: Variant = null) -> bool:
+	var tick_val: int = _current_tick if tick_override == null else int(tick_override)
+	var until_tick: int = int(_fleet_dwell_until_tick.get(fleet_id, 0))
+	return until_tick > 0 and tick_val < until_tick
+
+
+func _export_non_zero_dwell_map() -> Dictionary:
+	var out: Dictionary = {}
+	var keys: Array = _fleet_dwell_until_tick.keys()
+	keys.sort()
+	for k_v in keys:
+		var k: String = String(k_v)
+		var v: int = int(_fleet_dwell_until_tick[k_v])
+		if v > 0:
+			out[k] = v
+	return out
+
+
+func _assign_trader_arrival_dwell(fl: Fleet.FleetInstance, arrival_tick: int) -> void:
+	if arrival_tick <= 0:
+		return
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	if fl.owner_account_ref.size() <= ACCT_TYPE_POS or String(fl.owner_account_ref[ACCT_TYPE_POS]) != trader_type:
+		return
+	if _official_staple_service != null and bool((_official_staple_service as Object).call("handles_fleet", fl)):
+		return
+	if _rival_tycoon_director == null or not (_rival_tycoon_director as Object).has_method("get_port_dwell_range"):
+		return
+	var rtd_script: Variant = (_rival_tycoon_director as Object).get_script()
+	if rtd_script == null:
+		return
+	var has_dwell_fn: bool = false
+	if (rtd_script as Object).has_method("compute_deterministic_dwell_ticks"):
+		has_dwell_fn = true
+	else:
+		for m_info in (rtd_script as GDScript).get_script_method_list():
+			if String((m_info as Dictionary).get("name", "")) == "compute_deterministic_dwell_ticks":
+				has_dwell_fn = true
+				break
+	if not has_dwell_fn:
+		return
+	var dwell_range_v: Variant = (_rival_tycoon_director as Object).call("get_port_dwell_range")
+	if not (dwell_range_v is Array):
+		return
+	var dwell_range: Array = dwell_range_v as Array
+	if dwell_range.size() < 2:
+		return
+	var min_t: int = int(dwell_range[0])
+	var max_t: int = int(dwell_range[1])
+	var dwell_t: int = int((rtd_script as Object).call(
+		"compute_deterministic_dwell_ticks", _world_seed, arrival_tick, fl.fleet_id, min_t, max_t
+	))
+	if dwell_t > 0:
+		set_fleet_dwell_until_tick(fl.fleet_id, arrival_tick + dwell_t)
+	else:
+		set_fleet_dwell_until_tick(fl.fleet_id, 0)
+
+
 # ---------------------------------------------------------------- 剖析與屬性存取器
 
 func enable_phase_profiling() -> Dictionary:
@@ -768,6 +869,8 @@ func rival_tycoon_director() -> Variant:
 
 func set_rival_tycoon_director(d: Variant) -> void:
 	_rival_tycoon_director = d
+	if _world_ctx != null:
+		_world_ctx["rival_tycoon_director"] = d
 
 
 func warehouse_keeper() -> Variant:
@@ -2368,6 +2471,10 @@ func sell_fleet_cargo_at_port(
 				if mkt_chunk_raw < 0:
 					return _fail_from_state()
 			if mkt_chunk_raw > 0:
+				var held_now: int = fl.cargo_hold.quantity_of(good_id)
+				if mkt_chunk_raw < held_now:
+					mkt_chunk_raw = Fleet.floor_to_whole_units_raw(mkt_chunk_raw, fl.cargo_hold.qty_scale)
+			if mkt_chunk_raw > 0:
 				var rcpt_s: Dictionary = Fleet.fleet_sell_to_market(
 					fl, market, active_round_index(), good_id, mkt_chunk_raw
 				)
@@ -2464,6 +2571,7 @@ func depart_fleet_with_hooks(
 	)
 	if not dep_res.get("ok", false):
 		return dep_res
+	set_fleet_dwell_until_tick(fleet_id, 0)
 	if _maritime_network != null and dep_res.has("voyage"):
 		var voy_d: Dictionary = dep_res["voyage"]
 		var segs: Array = (voy_d.get("route", {}) as Dictionary).get("segments", [])
@@ -3284,7 +3392,13 @@ func inspect_player_workshop_groups(player_account: Variant, city_id: String = "
 
 func _auto_sell_unified(target_fleet: Variant, good_id: String, qty_raw: int, price_limit: Variant) -> Dictionary:
 	var fl: Fleet.FleetInstance = target_fleet
-	var rep: Dictionary = sell_fleet_cargo_at_port(fl.fleet_id, good_id, qty_raw, price_limit)
+	var avail_raw: int = fl.cargo_hold.quantity_of(good_id)
+	var eff_qty_raw: int = qty_raw
+	if qty_raw > 0 and qty_raw < avail_raw:
+		eff_qty_raw = Fleet.floor_to_whole_units_raw(qty_raw, fl.cargo_hold.qty_scale)
+		if eff_qty_raw <= 0:
+			return {"ok": true, "executed_qty_raw": 0, "net_cash_delta_raw": 0, "accounting_events": []}
+	var rep: Dictionary = sell_fleet_cargo_at_port(fl.fleet_id, good_id, eff_qty_raw, price_limit)
 	if not rep.get("ok", false):
 		return rep
 	# sell_fleet_cargo_at_port 已完整消費普通市場與急單交貨之會計事件，此處固定回傳 [] 避免 auto_route 重複消費。
@@ -3601,6 +3715,8 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 func advance_tick() -> Dictionary:
 	Int128Math.clear_error()
 	var track_time: bool = _phase_timings_usec != null
+	var prev_tick: int = _current_tick
+	_last_tick_warnings.clear()
 	_current_tick += 1
 	var tick_idx: int = _current_tick
 	var day_index: int = _current_day + FIRST_DAY_INDEX
@@ -3614,9 +3730,11 @@ func advance_tick() -> Dictionary:
 		var acct_before_act: int = _acct_usec_now() if track_time else 0
 		var act_res: Dictionary = _shipbuilding_manager.activate_pending_orders(_world_ctx, day_index, tick_idx)
 		if not act_res.get("ok", false):
+			_rollback_tick_clock(prev_tick)
 			return act_res
 		var acc_act: Dictionary = _consume_accounting_events(act_res.get("accounting_events", []))
 		if not acc_act.get("ok", false):
+			_rollback_tick_clock(prev_tick)
 			return acc_act
 		_record_shipbuilding_consumed_by_port(act_res.get("shipbuilding_consumed_by_port", {}))
 		if track_time:
@@ -3651,11 +3769,13 @@ func advance_tick() -> Dictionary:
 			arrived_ids.append(fl.fleet_id)
 			if completed_voyage != null:
 				arrived_voyages.append([fl, completed_voyage])
+			_assign_trader_arrival_dwell(fl, tick_idx)
 			if _intel_sync_hook != null and fl.current_port_id != null and _cities.has(String(fl.current_port_id)):
 				var arr_hook_res: Variant = (_intel_sync_hook as Object).call(
 					"on_fleet_arrival", _world_ctx, fl, String(fl.current_port_id), tick_idx
 				)
 				if arr_hook_res is Dictionary and not bool((arr_hook_res as Dictionary).get("ok", true)):
+					_rollback_tick_clock(prev_tick)
 					return arr_hook_res as Dictionary
 			if _broker_macro_stats != null and fl.current_port_id != null and _cities.has(String(fl.current_port_id)):
 				if fl.owner_account_ref.size() >= 1 and String(fl.owner_account_ref[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
@@ -3683,12 +3803,15 @@ func advance_tick() -> Dictionary:
 				arrived_fl.to_repair_dict(), comp_voyage, tick_idx
 			)
 			if not wear_res.get("ok", false):
+				_rollback_tick_clock(prev_tick)
 				return wear_res
 			if wear_res.get("fleet_update", null) != null:
 				if not arrived_fl.apply_repair_update(wear_res["fleet_update"]):
+					_rollback_tick_clock(prev_tick)
 					return _fail_from_state()
 			var acc_wear: Dictionary = _consume_accounting_events(wear_res.get("accounting_events", []))
 			if not acc_wear.get("ok", false):
+				_rollback_tick_clock(prev_tick)
 				return acc_wear
 		if track_time:
 			_add_phase_usec("tick_hull_wear_and_repair", Time.get_ticks_usec() - t_hull)
@@ -3706,11 +3829,13 @@ func advance_tick() -> Dictionary:
 					arrived_fl2.to_lighterage_dict(), port_id, _ledger, day_index, tick_idx, port_min_stay_ticks
 				)
 				if lt_res.has("error"):
+					_rollback_tick_clock(prev_tick)
 					return {"ok": false, "error": String(lt_res["error"])}
 				if bool(lt_res.get("applied", false)):
 					arrived_fl2.apply_lighterage_timing_update(lt_res.get("fleet_timing_update", null))
 					var acc_lt: Dictionary = _consume_accounting_events(lt_res.get("accounting_events", []))
 					if not acc_lt.get("ok", false):
+						_rollback_tick_clock(prev_tick)
 						return acc_lt
 					if _has_active_player_auto_route(arrived_fl2):
 						_sync_route_pnl(arrived_fl2.fleet_id, true)
@@ -3767,11 +3892,13 @@ func advance_tick() -> Dictionary:
 						_tavern_manager
 					)
 					if not auto_res.get("ok", false):
-						return auto_res
+						_halt_fleet_to_standby(fl, "auto_route error: %s" % String(auto_res.get("error", "")), port_id, tick_idx, day_index)
+						continue
 					var route_ctrl: AutoRoute.RouteController = route_v as AutoRoute.RouteController
 					var auto_events: Array = auto_res.get("accounting_events", [])
 					var acc_auto: Dictionary = _consume_accounting_events(auto_events)
 					if not acc_auto.get("ok", false):
+						_rollback_tick_clock(prev_tick)
 						return acc_auto
 					_sync_route_pnl(fl.fleet_id, true)
 					var recs: Array = auto_res.get("records", [])
@@ -3807,7 +3934,8 @@ func advance_tick() -> Dictionary:
 					if next_port != null and fl.has_min_crew_to_depart:
 						var dep_r: Dictionary = depart_fleet_with_hooks(fl.fleet_id, String(next_port), tick_idx)
 						if not dep_r.get("ok", false):
-							return dep_r
+							_halt_fleet_to_standby(fl, "auto_route depart error: %s" % String(dep_r.get("error", "")), port_id, tick_idx, day_index)
+							continue
 						departed_ids.append(fl.fleet_id)
 						route_ctrl.append_log_entry({
 							"day_index": day_index,
@@ -3823,14 +3951,24 @@ func advance_tick() -> Dictionary:
 				var t_os: int = Time.get_ticks_usec() if track_time else 0
 				var os_res: Variant = (_official_staple_service as Object).call("handle_docked_fleet", self, fl, port_id, tick_idx)
 				if os_res is Dictionary:
-					var acc_os: Dictionary = _consume_accounting_events((os_res as Dictionary).get("accounting_events", []))
+					var os_d: Dictionary = os_res as Dictionary
+					if not bool(os_d.get("ok", true)):
+						_halt_fleet_to_standby(fl, "official_staple error: %s" % String(os_d.get("error", "")), port_id, tick_idx, day_index)
+						continue
+					var acc_os: Dictionary = _consume_accounting_events(os_d.get("accounting_events", []))
 					if not bool(acc_os.get("ok", true)):
+						_rollback_tick_clock(prev_tick)
 						return acc_os
 				if fl.voyage != null:
 					departed_ids.append(fl.fleet_id)
 				if track_time:
 					trader_elapsed += Time.get_ticks_usec() - t_os
 			elif owner_type_str == trader_type and _trader_ai_handler != null:
+				var dwell_until: int = get_fleet_dwell_until_tick(fl.fleet_id)
+				if dwell_until > 0:
+					if tick_idx < dwell_until:
+						continue
+					set_fleet_dwell_until_tick(fl.fleet_id, 0)
 				var t_tr: int = Time.get_ticks_usec() if track_time else 0
 				var tr_res: Variant = (_trader_ai_handler as Object).call(
 					"handle_docked_trader_fleet", _world_ctx, fl, port_id, tick_idx
@@ -3838,9 +3976,11 @@ func advance_tick() -> Dictionary:
 				if tr_res is Dictionary:
 					var trd: Dictionary = tr_res
 					if not bool(trd.get("ok", true)):
-						return trd
+						_halt_fleet_to_standby(fl, "trader_ai error: %s" % String(trd.get("error", "")), port_id, tick_idx, day_index)
+						continue
 					var acc_tr: Dictionary = _consume_accounting_events(trd.get("accounting_events", []))
 					if not acc_tr.get("ok", false):
+						_rollback_tick_clock(prev_tick)
 						return acc_tr
 					var sb_delta: Variant = trd.get("shipbuilding_consumed_delta", null)
 					if sb_delta is Dictionary and not (sb_delta as Dictionary).is_empty():
@@ -3870,6 +4010,7 @@ func advance_tick() -> Dictionary:
 	if tick_in_day == ticks_per_day:
 		var day_res: Dictionary = _run_world_daily_settlement(day_index)
 		if not day_res.get("ok", false):
+			_rollback_tick_clock(prev_tick)
 			return day_res
 		daily_settlement = day_res
 
@@ -3946,6 +4087,8 @@ func export_save_state() -> Dictionary:
 		"warehouse_keeper": (_warehouse_keeper as Object).call("to_save_dict") if _warehouse_keeper != null else null,
 		"trader_display_names": _trader_display_names.duplicate(),
 		"trader_actor_tiers": _trader_actor_tiers.duplicate(),
+		"world_seed": _world_seed,
+		"fleet_dwell_until_tick": _export_non_zero_dwell_map(),
 	}
 
 
@@ -4059,6 +4202,15 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 		_trader_display_names = (st["trader_display_names"] as Dictionary).duplicate()
 	if st.get("trader_actor_tiers", null) is Dictionary:
 		_trader_actor_tiers = (st["trader_actor_tiers"] as Dictionary).duplicate()
+	if st.has("world_seed"):
+		_world_seed = int(st["world_seed"])
+	_fleet_dwell_until_tick.clear()
+	var dwell_in_v: Variant = st.get("fleet_dwell_until_tick", null)
+	if dwell_in_v is Dictionary:
+		for fid_v in (dwell_in_v as Dictionary):
+			var until_v: int = int((dwell_in_v as Dictionary)[fid_v])
+			if until_v > 0:
+				_fleet_dwell_until_tick[String(fid_v)] = until_v
 
 	_city_grids.clear()
 	_ensure_city_grid_catalog_loaded()

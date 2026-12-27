@@ -457,6 +457,10 @@ class CargoHold:
             return Quantity.zero(self._qty_scale)
         return slot.quantity
 
+    def whole_units_of(self, good_id: str) -> int:
+        """回傳船艙內指定貨物之整數件數（向下取整，不含 < 1 件餘料）。"""
+        return self.quantity_of(good_id).raw // self._qty_scale
+
     def total_cost_of(self, good_id: str) -> Money:
         slot = self._slots.get(good_id)
         if slot is None or slot.quantity.raw == 0:
@@ -1111,6 +1115,13 @@ def _ensure_docked_at_port(fleet: Fleet, port_id: str) -> None:
         )
 
 
+def floor_to_whole_units_raw(raw: int, qty_scale: int) -> int:
+    """將 raw 數量向下取整至整數件（避免船艙產生 < 1 件之幽靈餘料）。"""
+    if raw <= 0 or qty_scale < 1:
+        return 0
+    return (raw // qty_scale) * qty_scale
+
+
 def fleet_buy_from_market(
     *,
     fleet: Fleet,
@@ -1122,15 +1133,26 @@ def fleet_buy_from_market(
     per_good_spaces: Mapping[str, Fraction] | None = None,
     default_good_cargo_space: Fraction,
 ) -> TradeReceipt:
-    """停港船隊向城市市場買貨上船（含 2% 貿易稅進船艙總成本）。"""
+    """停港船隊向城市市場買貨上船（含 2% 貿易稅進船艙總成本；強制整數件入艙杜絕 < 1 件幽靈餘料）。"""
     _ensure_docked_at_port(fleet, market.city_id)
     if quantity.scale != fleet.cargo_hold.qty_scale:
         raise ValueError(
             f"Quantity scale {quantity.scale} != fleet qty_scale {fleet.cargo_hold.qty_scale}"
         )
+    whole_raw = floor_to_whole_units_raw(quantity.raw, fleet.cargo_hold.qty_scale)
+    if whole_raw <= 0:
+        raise ValueError(
+            f"Fleet buy quantity must be at least 1 whole unit (qty_scale={fleet.cargo_hold.qty_scale}), "
+            f"got raw={quantity.raw}"
+        )
+    effective_qty = (
+        quantity
+        if whole_raw == quantity.raw
+        else Quantity(raw=whole_raw, scale=quantity.scale)
+    )
     fleet.ensure_can_load(
         good_id,
-        quantity,
+        effective_qty,
         per_good_spaces=per_good_spaces,
         default_space=default_good_cargo_space,
     )
@@ -1138,14 +1160,14 @@ def fleet_buy_from_market(
         round_index=round_index,
         buyer_account=fleet.owner_account,
         good_id=good_id,
-        quantity=quantity,
+        quantity=effective_qty,
         buyer_warehouse=None,
         fleet_id=fleet.fleet_id,
     )
     total_cost_with_tax = receipt.quote.trade_amount + receipt.quote.tax_amount
     fleet.cargo_hold.deposit_with_total_cost(
         good_id,
-        quantity,
+        effective_qty,
         total_cost_with_tax,
         loaded_tick=current_tick,
         ex_tax_cost_raw=receipt.quote.trade_amount.raw,
@@ -1161,7 +1183,7 @@ def fleet_sell_to_market(
     good_id: str,
     quantity: Quantity,
 ) -> TradeReceipt:
-    """停港船隊將船艙貨物賣給城市市場（賣出金額扣稅後進業主錢包，船艙扣減對應成本）。"""
+    """停港船隊將船艙貨物賣給城市市場（部分賣出強制整數件；全槽清倉允許一次歸零清除舊餘料）。"""
     _ensure_docked_at_port(fleet, market.city_id)
     if quantity.scale != fleet.cargo_hold.qty_scale:
         raise ValueError(
@@ -1175,16 +1197,30 @@ def fleet_sell_to_market(
             f"Fleet {fleet.fleet_id!r} has insufficient {good_id!r} to sell: "
             f"available_raw={available.raw}, requested_raw={quantity.raw}"
         )
+    if quantity.raw < available.raw:
+        whole_raw = floor_to_whole_units_raw(quantity.raw, fleet.cargo_hold.qty_scale)
+        if whole_raw <= 0:
+            raise ValueError(
+                f"Partial fleet sell quantity must be at least 1 whole unit (qty_scale={fleet.cargo_hold.qty_scale}), "
+                f"got raw={quantity.raw}"
+            )
+        effective_qty = (
+            quantity
+            if whole_raw == quantity.raw
+            else Quantity(raw=whole_raw, scale=quantity.scale)
+        )
+    else:
+        effective_qty = quantity
     receipt = market.sell_to_city(
         round_index=round_index,
         seller_account=fleet.owner_account,
         good_id=good_id,
-        quantity=quantity,
+        quantity=effective_qty,
         seller_warehouse=None,
         defer_accounting=True,
     )
     _, seller_ex_tax_cogs_raw = fleet.cargo_hold.withdraw_with_ex_tax(
-        good_id, quantity
+        good_id, effective_qty
     )
     market.record_fleet_sell_accounting(
         receipt=receipt,
@@ -1242,7 +1278,7 @@ def transfer_warehouse_to_fleet(
     per_good_spaces: Mapping[str, Fraction] | None = None,
     default_good_cargo_space: Fraction,
 ) -> Money:
-    """從玩家本地邏輯倉庫裝貨上自家停港船隊（免稅、無現金流、照原均價移轉總成本）。"""
+    """從玩家本地邏輯倉庫裝貨上自家停港船隊（免稅、無現金流、照原均價移轉總成本；強制整數件入艙）。"""
     _validate_player_warehouse_transfer(fleet, warehouse)
     if quantity.scale != warehouse.qty_scale:
         raise ValueError(
@@ -1256,16 +1292,29 @@ def transfer_warehouse_to_fleet(
             f"Warehouse {warehouse.warehouse_id} has insufficient {good_id!r}: "
             f"available_raw={available.raw}, requested_raw={quantity.raw}"
         )
+    whole_raw = floor_to_whole_units_raw(quantity.raw, warehouse.qty_scale)
+    if whole_raw <= 0:
+        raise ValueError(
+            f"Warehouse-to-fleet transfer must be at least 1 whole unit (qty_scale={warehouse.qty_scale}), "
+            f"got raw={quantity.raw}"
+        )
+    effective_qty = (
+        quantity
+        if whole_raw == quantity.raw
+        else Quantity(raw=whole_raw, scale=quantity.scale)
+    )
     fleet.ensure_can_load(
         good_id,
-        quantity,
+        effective_qty,
         per_good_spaces=per_good_spaces,
         default_space=default_good_cargo_space,
     )
-    moved_cost, moved_acct_raw = warehouse.withdraw_with_accounting(good_id, quantity)
+    moved_cost, moved_acct_raw = warehouse.withdraw_with_accounting(
+        good_id, effective_qty
+    )
     fleet.cargo_hold.deposit_with_total_cost(
         good_id,
-        quantity,
+        effective_qty,
         moved_cost,
         loaded_tick=current_tick,
         ex_tax_cost_raw=moved_acct_raw,
@@ -1280,7 +1329,7 @@ def transfer_fleet_to_warehouse(
     good_id: str,
     quantity: Quantity,
 ) -> Money:
-    """將停港船隊貨物卸入玩家本地邏輯倉庫（免稅、無現金流、照原均價移轉總成本）。"""
+    """將停港船隊貨物卸入玩家本地邏輯倉庫（部分卸貨強制整數件；全槽卸空允許清除舊餘料）。"""
     _validate_player_warehouse_transfer(fleet, warehouse)
     if quantity.scale != fleet.cargo_hold.qty_scale:
         raise ValueError(
@@ -1294,12 +1343,26 @@ def transfer_fleet_to_warehouse(
             f"Fleet {fleet.fleet_id!r} has insufficient {good_id!r}: "
             f"available_raw={available.raw}, requested_raw={quantity.raw}"
         )
+    if quantity.raw < available.raw:
+        whole_raw = floor_to_whole_units_raw(quantity.raw, fleet.cargo_hold.qty_scale)
+        if whole_raw <= 0:
+            raise ValueError(
+                f"Partial fleet-to-warehouse transfer must be at least 1 whole unit (qty_scale={fleet.cargo_hold.qty_scale}), "
+                f"got raw={quantity.raw}"
+            )
+        effective_qty = (
+            quantity
+            if whole_raw == quantity.raw
+            else Quantity(raw=whole_raw, scale=quantity.scale)
+        )
+    else:
+        effective_qty = quantity
     moved_cost, moved_ex_tax_raw = fleet.cargo_hold.withdraw_with_ex_tax(
-        good_id, quantity
+        good_id, effective_qty
     )
     warehouse.deposit_with_total_cost(
         good_id,
-        quantity,
+        effective_qty,
         moved_cost,
         accounting_cost_raw=moved_ex_tax_raw,
     )

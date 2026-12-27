@@ -440,6 +440,11 @@ static func prepare_world_save_snapshot(
 		"rival_count": int(meta.get("rival_count", 0)),
 		"rival_starting_preset_id": String(meta.get("rival_starting_preset_id", "")),
 		"rival_aggression": String(meta.get("rival_aggression", "")),
+		"mirror_player_start": bool(meta.get("mirror_player_start", built.get("mirror_player_start", false))),
+		"rival_difficulty_preset": String(meta.get("rival_difficulty_preset", built.get("rival_difficulty_preset", ""))),
+		"rival_trade_fleet_profile": String(meta.get("rival_trade_fleet_profile", built.get("rival_trade_fleet_profile", ""))),
+		"rival_industry_profile": String(meta.get("rival_industry_profile", built.get("rival_industry_profile", ""))),
+		"rival_politics_profile": String(meta.get("rival_politics_profile", built.get("rival_politics_profile", ""))),
 	}
 	return {
 		"ok": true,
@@ -560,6 +565,19 @@ static func load_world_from_save_dict(save_dict: Dictionary, data_dir: String = 
 	var rag_saved: String = String(hdr.get("rival_aggression", ""))
 	if not rag_saved.is_empty():
 		build_overrides["rival_aggression"] = rag_saved
+	build_overrides["mirror_player_start"] = false
+	var rdiff_saved: String = String(hdr.get("rival_difficulty_preset", ""))
+	if not rdiff_saved.is_empty():
+		build_overrides["rival_difficulty_preset"] = rdiff_saved
+	var rtf_saved: String = String(hdr.get("rival_trade_fleet_profile", ""))
+	if not rtf_saved.is_empty():
+		build_overrides["rival_trade_fleet_profile"] = rtf_saved
+	var rind_saved: String = String(hdr.get("rival_industry_profile", ""))
+	if not rind_saved.is_empty():
+		build_overrides["rival_industry_profile"] = rind_saved
+	var rpol_saved: String = String(hdr.get("rival_politics_profile", ""))
+	if not rpol_saved.is_empty():
+		build_overrides["rival_politics_profile"] = rpol_saved
 
 	var p_id: String = String(hdr.get("player_id", ""))
 	var home_pid: String = String(hdr.get("home_port_id", ""))

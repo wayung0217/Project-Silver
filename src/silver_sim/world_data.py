@@ -292,6 +292,13 @@ class CityExpansionRulesData:
     workshop_chronic_loss_bypass_glut_days: int = 14
     lord_allow_higher_tier_workshops: bool = True
     lord_fallback_housing_occupancy_ratio: Fraction | None = None
+    excess_market_direct_buy_enabled: bool = False
+    excess_market_direct_buy_max_base_ratio: Fraction = Fraction(1, 1)
+    band4_glut_throttle_enabled: bool = False
+    band4_glut_throttle_trigger_stock_days: int = 45
+    band4_glut_throttle_recover_stock_days: int = 25
+    band4_glut_throttle_zero_consume_daily_output_mult: int = 45
+    band4_glut_throttle_output_rate_bps: int = 2500
 
     def to_city_expansion_config(
         self,
@@ -300,6 +307,34 @@ class CityExpansionRulesData:
         land_rent_enabled: bool = False,
         workshop_land_rent_by_tier: Mapping[int, Fraction] | None = None,
     ) -> CityExpansionConfig:
+        opt_kwargs: dict[str, Any] = {}
+        ce_fields = getattr(CityExpansionConfig, "__dataclass_fields__", {})
+        for k, v in (
+            ("excess_market_direct_buy_enabled", self.excess_market_direct_buy_enabled),
+            (
+                "excess_market_direct_buy_max_base_ratio",
+                self.excess_market_direct_buy_max_base_ratio,
+            ),
+            ("band4_glut_throttle_enabled", self.band4_glut_throttle_enabled),
+            (
+                "band4_glut_throttle_trigger_stock_days",
+                self.band4_glut_throttle_trigger_stock_days,
+            ),
+            (
+                "band4_glut_throttle_recover_stock_days",
+                self.band4_glut_throttle_recover_stock_days,
+            ),
+            (
+                "band4_glut_throttle_zero_consume_daily_output_mult",
+                self.band4_glut_throttle_zero_consume_daily_output_mult,
+            ),
+            (
+                "band4_glut_throttle_output_rate_bps",
+                self.band4_glut_throttle_output_rate_bps,
+            ),
+        ):
+            if k in ce_fields:
+                opt_kwargs[k] = v
         return CityExpansionConfig(
             enabled=self.enabled if enabled_override is None else enabled_override,
             decision_interval_days=self.decision_interval_days,
@@ -385,6 +420,7 @@ class CityExpansionRulesData:
             lord_fallback_housing_occupancy_ratio=(
                 self.lord_fallback_housing_occupancy_ratio
             ),
+            **opt_kwargs,
         )
 
     def to_construction_rules_config(self) -> ConstructionRulesConfig:
@@ -821,6 +857,10 @@ class EconomyRulesData:
     trader_stop_loss_relocation_require_gain_above_wages: bool = True
     trader_stop_loss_max_relocation_voyage_ticks: int = 120
     trader_stop_loss_dust_clear_ratio: Fraction = Fraction(0)
+    trader_shipbuilding_ordnance_urgent_priority_mult: Fraction = Fraction(1)
+    trader_band4_glut_export_priority_mult: Fraction = Fraction(1)
+    warehouse_keeper_default_max_stock_cap: int = 0
+    steward_normal_message_auto_archive_days: int = 15
     broker_intel: BrokerIntelRulesData | None = None
     trader_advisor: TraderAdvisorRulesData | None = None
     hull_wear_repair: HullWearRepairRulesData | None = None
@@ -838,6 +878,7 @@ class EconomyRulesData:
     rival_tycoon_raw: Mapping[str, Any] | None = None
     property_acquisition_raw: Mapping[str, Any] | None = None
     warehouse_keeper_raw: Mapping[str, Any] | None = None
+    steward_comms_raw: Mapping[str, Any] | None = None
     auto_route: AutoRouteRulesData | None = None
     trader_ai_perf: TraderAIPerfRulesData | None = None
     save_retention: SaveRetentionRulesData | None = None
@@ -1248,6 +1289,13 @@ class BuiltWorld:
     tavern_manager: Any = None
     naval_combat: Any = None
     pirate_director: Any = None
+    rival_tycoon_director: Any = None
+    warehouse_keeper: Any = None
+    mirror_player_start: bool = False
+    rival_difficulty_preset: str = ""
+    rival_trade_fleet_profile: str = ""
+    rival_industry_profile: str = ""
+    rival_politics_profile: str = ""
 
 
 def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
@@ -1613,6 +1661,34 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             if raw_ce.get("lord_fallback_housing_occupancy_ratio") is not None
             else None
         ),
+        excess_market_direct_buy_enabled=parse_strict_bool(
+            raw_ce.get("excess_market_direct_buy_enabled", False),
+            field_name="city_expansion.excess_market_direct_buy_enabled",
+        ),
+        excess_market_direct_buy_max_base_ratio=parse_exact_fraction(
+            raw_ce.get("excess_market_direct_buy_max_base_ratio", "1.00"),
+            field_name="city_expansion.excess_market_direct_buy_max_base_ratio",
+        ),
+        band4_glut_throttle_enabled=parse_strict_bool(
+            raw_ce.get("band4_glut_throttle_enabled", False),
+            field_name="city_expansion.band4_glut_throttle_enabled",
+        ),
+        band4_glut_throttle_trigger_stock_days=parse_strict_int(
+            raw_ce.get("band4_glut_throttle_trigger_stock_days", 45),
+            field_name="city_expansion.band4_glut_throttle_trigger_stock_days",
+        ),
+        band4_glut_throttle_recover_stock_days=parse_strict_int(
+            raw_ce.get("band4_glut_throttle_recover_stock_days", 25),
+            field_name="city_expansion.band4_glut_throttle_recover_stock_days",
+        ),
+        band4_glut_throttle_zero_consume_daily_output_mult=parse_strict_int(
+            raw_ce.get("band4_glut_throttle_zero_consume_daily_output_mult", 45),
+            field_name="city_expansion.band4_glut_throttle_zero_consume_daily_output_mult",
+        ),
+        band4_glut_throttle_output_rate_bps=parse_strict_int(
+            raw_ce.get("band4_glut_throttle_output_rate_bps", 2500),
+            field_name="city_expansion.band4_glut_throttle_output_rate_bps",
+        ),
     )
 
     return EconomyRulesData(
@@ -1890,6 +1966,30 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             trader.get("stop_loss_dust_clear_ratio", "0"),
             field_name="trader_ai.stop_loss_dust_clear_ratio",
         ),
+        trader_shipbuilding_ordnance_urgent_priority_mult=parse_exact_fraction(
+            trader.get("shipbuilding_ordnance_urgent_priority_mult", "1"),
+            field_name="trader_ai.shipbuilding_ordnance_urgent_priority_mult",
+        ),
+        trader_band4_glut_export_priority_mult=parse_exact_fraction(
+            trader.get("band4_glut_export_priority_mult", "1"),
+            field_name="trader_ai.band4_glut_export_priority_mult",
+        ),
+        warehouse_keeper_default_max_stock_cap=(
+            parse_strict_int(
+                raw["warehouse_keeper"].get("default_max_stock_cap", 0),
+                field_name="warehouse_keeper.default_max_stock_cap",
+            )
+            if isinstance(raw.get("warehouse_keeper"), Mapping)
+            else 0
+        ),
+        steward_normal_message_auto_archive_days=(
+            parse_strict_int(
+                raw["steward_comms"].get("normal_message_auto_archive_days", 15),
+                field_name="steward_comms.normal_message_auto_archive_days",
+            )
+            if isinstance(raw.get("steward_comms"), Mapping)
+            else 15
+        ),
         broker_intel=_parse_broker_intel_rules(raw.get("broker_intel")),
         trader_advisor=_parse_trader_advisor_rules(raw.get("trader_advisor")),
         hull_wear_repair=_parse_hull_wear_repair_rules(raw.get("hull_wear_repair")),
@@ -1907,6 +2007,7 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         rival_tycoon_raw=raw.get("rival_tycoon"),
         property_acquisition_raw=raw.get("property_acquisition"),
         warehouse_keeper_raw=raw.get("warehouse_keeper"),
+        steward_comms_raw=raw.get("steward_comms"),
         auto_route=_parse_auto_route_rules(raw.get("auto_route")),
         trader_ai_perf=_parse_trader_ai_perf_rules(raw.get("trader_ai_perf")),
         save_retention=_parse_save_retention_rules(raw.get("save_retention")),
@@ -3947,6 +4048,38 @@ def _validate_rules(
         0 < ce.lord_fallback_housing_occupancy_ratio <= 1
     ):
         add_issue("rules.city_expansion.lord_fallback_housing_occupancy_ratio 須介於 (0, 1]")
+    if ce.excess_market_direct_buy_max_base_ratio < 0:
+        add_issue("rules.city_expansion.excess_market_direct_buy_max_base_ratio 須 >= 0")
+    if ce.band4_glut_throttle_trigger_stock_days < 1:
+        add_issue("rules.city_expansion.band4_glut_throttle_trigger_stock_days 須 >= 1")
+    if (
+        ce.band4_glut_throttle_recover_stock_days < 0
+        or ce.band4_glut_throttle_recover_stock_days
+        > ce.band4_glut_throttle_trigger_stock_days
+    ):
+        add_issue(
+            "rules.city_expansion.band4_glut_throttle_recover_stock_days 須介於 [0, trigger_stock_days]"
+        )
+    if ce.band4_glut_throttle_zero_consume_daily_output_mult < 1:
+        add_issue(
+            "rules.city_expansion.band4_glut_throttle_zero_consume_daily_output_mult 須 >= 1"
+        )
+    if not (0 <= ce.band4_glut_throttle_output_rate_bps <= 10000):
+        add_issue("rules.city_expansion.band4_glut_throttle_output_rate_bps 須介於 [0, 10000]")
+    if rules.trader_shipbuilding_ordnance_urgent_priority_mult < 1:
+        add_issue("rules.trader_ai.shipbuilding_ordnance_urgent_priority_mult 須 >= 1")
+    if rules.trader_band4_glut_export_priority_mult < 1:
+        add_issue("rules.trader_ai.band4_glut_export_priority_mult 須 >= 1")
+    if rules.warehouse_keeper_default_max_stock_cap < 0:
+        add_issue("rules.warehouse_keeper.default_max_stock_cap 須 >= 0")
+    if rules.steward_normal_message_auto_archive_days < 0:
+        add_issue("rules.steward_comms.normal_message_auto_archive_days 須 >= 0")
+
+    if rules.rival_tycoon_raw is not None:
+        if not isinstance(rules.rival_tycoon_raw, Mapping):
+            add_issue("rules.rival_tycoon 須為 JSON 物件")
+        else:
+            _validate_rival_tycoon_profiles(rules.rival_tycoon_raw, add_issue)
 
     hw = rules.hull_wear_repair
     if hw is not None:
@@ -4832,6 +4965,285 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
     return tuple(issues)
 
 
+def _validate_rival_tycoon_profiles(
+    rt_raw: Mapping[str, Any], add_issue: Callable[[str], None]
+) -> None:
+    if "property_acquisition_enabled" in rt_raw and not isinstance(
+        rt_raw["property_acquisition_enabled"], bool
+    ):
+        add_issue("rules.rival_tycoon.property_acquisition_enabled 須為布林值")
+    if "forbid_acquiring_player_properties" in rt_raw and not isinstance(
+        rt_raw["forbid_acquiring_player_properties"], bool
+    ):
+        add_issue("rules.rival_tycoon.forbid_acquiring_player_properties 須為布林值")
+
+    diff_presets = rt_raw.get("difficulty_presets")
+    tf_profiles = rt_raw.get("trade_fleet_profiles")
+    ind_profiles = rt_raw.get("industry_profiles")
+    pol_profiles = rt_raw.get("politics_profiles")
+
+    if tf_profiles is not None:
+        if not isinstance(tf_profiles, Mapping):
+            add_issue("rules.rival_tycoon.trade_fleet_profiles 須為 JSON 物件")
+        else:
+            for pid, pval in tf_profiles.items():
+                if not isinstance(pval, Mapping):
+                    add_issue(f"rules.rival_tycoon.trade_fleet_profiles.{pid} 須為 JSON 物件")
+                    continue
+                d_min = pval.get("port_dwell_min_ticks", 0)
+                d_max = pval.get("port_dwell_max_ticks", 0)
+                if (
+                    isinstance(d_min, bool)
+                    or not isinstance(d_min, int)
+                    or isinstance(d_max, bool)
+                    or not isinstance(d_max, int)
+                    or d_min < 0
+                    or d_max < d_min
+                ):
+                    add_issue(
+                        f"rules.rival_tycoon.trade_fleet_profiles.{pid} 須滿足 0 <= port_dwell_min_ticks <= port_dwell_max_ticks"
+                    )
+                for req_pos in (
+                    "fleet_review_interval_days",
+                    "max_orders_per_review",
+                    "max_fleets_general",
+                    "max_fleets_wealthy",
+                    "max_ships_per_fleet",
+                ):
+                    if req_pos in pval:
+                        v = pval[req_pos]
+                        if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+                            add_issue(
+                                f"rules.rival_tycoon.trade_fleet_profiles.{pid}.{req_pos} 須為 >= 1 整數"
+                            )
+                if (
+                    isinstance(pval.get("max_fleets_general"), int)
+                    and isinstance(pval.get("max_fleets_wealthy"), int)
+                    and pval["max_fleets_wealthy"] < pval["max_fleets_general"]
+                ):
+                    add_issue(
+                        f"rules.rival_tycoon.trade_fleet_profiles.{pid} max_fleets_wealthy 須 >= max_fleets_general"
+                    )
+
+    if ind_profiles is not None:
+        if not isinstance(ind_profiles, Mapping):
+            add_issue("rules.rival_tycoon.industry_profiles 須為 JSON 物件")
+        else:
+            for pid, pval in ind_profiles.items():
+                if not isinstance(pval, Mapping):
+                    add_issue(f"rules.rival_tycoon.industry_profiles.{pid} 須為 JSON 物件")
+                    continue
+                if "industrial_expansion_enabled" in pval and not isinstance(
+                    pval["industrial_expansion_enabled"], bool
+                ):
+                    add_issue(
+                        f"rules.rival_tycoon.industry_profiles.{pid}.industrial_expansion_enabled 須為布林值"
+                    )
+                for req_nn in (
+                    "industrial_review_interval_days",
+                    "max_warehouses_general",
+                    "max_warehouses_wealthy",
+                    "greenfield_max_workshops_per_city",
+                    "max_industrial_liner_fleets_general",
+                    "max_industrial_liner_fleets_wealthy",
+                ):
+                    if req_nn in pval:
+                        v = pval[req_nn]
+                        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+                            add_issue(
+                                f"rules.rival_tycoon.industry_profiles.{pid}.{req_nn} 須為 >= 0 整數"
+                            )
+
+    if pol_profiles is not None:
+        if not isinstance(pol_profiles, Mapping):
+            add_issue("rules.rival_tycoon.politics_profiles 須為 JSON 物件")
+        else:
+            for pid, pval in pol_profiles.items():
+                if not isinstance(pval, Mapping):
+                    add_issue(f"rules.rival_tycoon.politics_profiles.{pid} 須為 JSON 物件")
+                    continue
+                for bk in (
+                    "ai_governor_allow_tariff_hike",
+                    "ai_governor_anti_rival_defense_enabled",
+                ):
+                    if bk in pval and not isinstance(pval[bk], bool):
+                        add_issue(
+                            f"rules.rival_tycoon.politics_profiles.{pid}.{bk} 須為布林值"
+                        )
+                mult_raw = pval.get("ai_governor_max_workshop_land_rent_mult", "")
+                if mult_raw not in (None, ""):
+                    try:
+                        mult_f = parse_exact_fraction(
+                            mult_raw,
+                            field_name=f"rival_tycoon.politics_profiles.{pid}.ai_governor_max_workshop_land_rent_mult",
+                        )
+                        if mult_f <= 0:
+                            add_issue(
+                                f"rules.rival_tycoon.politics_profiles.{pid}.ai_governor_max_workshop_land_rent_mult 須 > 0"
+                            )
+                    except ValueError as exc:
+                        add_issue(f"rules.{exc}")
+
+    if diff_presets is not None:
+        if not isinstance(diff_presets, Mapping):
+            add_issue("rules.rival_tycoon.difficulty_presets 須為 JSON 物件")
+        else:
+            def_dp = rt_raw.get("default_difficulty_preset")
+            if def_dp is not None and (
+                not isinstance(def_dp, str) or def_dp not in diff_presets
+            ):
+                add_issue(
+                    f"rules.rival_tycoon.default_difficulty_preset {def_dp!r} 不在 difficulty_presets 中"
+                )
+            for dpid, dpval in diff_presets.items():
+                if not isinstance(dpval, Mapping):
+                    add_issue(f"rules.rival_tycoon.difficulty_presets.{dpid} 須為 JSON 物件")
+                    continue
+                if isinstance(tf_profiles, Mapping) and dpval.get("trade_fleet") not in tf_profiles:
+                    add_issue(
+                        f"rules.rival_tycoon.difficulty_presets.{dpid}.trade_fleet 無效"
+                    )
+                if isinstance(ind_profiles, Mapping) and dpval.get("industry") not in ind_profiles:
+                    add_issue(
+                        f"rules.rival_tycoon.difficulty_presets.{dpid}.industry 無效"
+                    )
+                if isinstance(pol_profiles, Mapping) and dpval.get("politics") not in pol_profiles:
+                    add_issue(
+                        f"rules.rival_tycoon.difficulty_presets.{dpid}.politics 無效"
+                    )
+
+
+def resolve_rival_3d_profile(
+    rt_raw: Mapping[str, Any] | None,
+    *,
+    rival_difficulty_preset: str | None = None,
+    rival_trade_fleet_profile: str | None = None,
+    rival_industry_profile: str | None = None,
+    rival_politics_profile: str | None = None,
+    legacy_aggression_override: str | None = None,
+) -> tuple[str, str, str, str, dict[str, Any]]:
+    """解析宿敵總難度與三維度設定檔，回傳 (diff, tf, ind, pol, merged_rt_raw)。"""
+    merged: dict[str, Any] = dict(rt_raw) if isinstance(rt_raw, Mapping) else {}
+    diff_presets = merged.get("difficulty_presets")
+    tf_profiles = merged.get("trade_fleet_profiles")
+    ind_profiles = merged.get("industry_profiles")
+    pol_profiles = merged.get("politics_profiles")
+
+    if not isinstance(diff_presets, Mapping) or not diff_presets:
+        return (
+            rival_difficulty_preset or str(merged.get("default_difficulty_preset", "standard")),
+            rival_trade_fleet_profile or "",
+            rival_industry_profile or "",
+            rival_politics_profile or "",
+            merged,
+        )
+
+    def_diff = str(merged.get("default_difficulty_preset", "standard"))
+    if def_diff not in diff_presets:
+        def_diff = next(iter(diff_presets.keys()))
+
+    has_3d_override = any(
+        x is not None and str(x) != ""
+        for x in (
+            rival_difficulty_preset,
+            rival_trade_fleet_profile,
+            rival_industry_profile,
+            rival_politics_profile,
+        )
+    )
+
+    if rival_difficulty_preset and rival_difficulty_preset in diff_presets:
+        base_diff = rival_difficulty_preset
+    elif legacy_aggression_override and not has_3d_override:
+        base_diff = def_diff
+    else:
+        base_diff = def_diff
+
+    base_entry = diff_presets.get(base_diff, {})
+    eff_tf = (
+        rival_trade_fleet_profile
+        if (
+            rival_trade_fleet_profile
+            and isinstance(tf_profiles, Mapping)
+            and rival_trade_fleet_profile in tf_profiles
+        )
+        else str(base_entry.get("trade_fleet", ""))
+    )
+    eff_ind = (
+        rival_industry_profile
+        if (
+            rival_industry_profile
+            and isinstance(ind_profiles, Mapping)
+            and rival_industry_profile in ind_profiles
+        )
+        else str(base_entry.get("industry", ""))
+    )
+    eff_pol = (
+        rival_politics_profile
+        if (
+            rival_politics_profile
+            and isinstance(pol_profiles, Mapping)
+            and rival_politics_profile in pol_profiles
+        )
+        else str(base_entry.get("politics", ""))
+    )
+
+    eff_diff = "custom"
+    for dpid, dpval in diff_presets.items():
+        if (
+            isinstance(dpval, Mapping)
+            and str(dpval.get("trade_fleet", "")) == eff_tf
+            and str(dpval.get("industry", "")) == eff_ind
+            and str(dpval.get("politics", "")) == eff_pol
+        ):
+            eff_diff = str(dpid)
+            break
+
+    # 僅在未指定舊版 aggression 覆寫或有明確三維度覆寫時，將三維度數值攤平合併進 merged 供董事與演化器使用
+    if has_3d_override or not legacy_aggression_override:
+        if isinstance(tf_profiles, Mapping) and eff_tf in tf_profiles:
+            tf_d = dict(tf_profiles[eff_tf])
+            for k in (
+                "port_dwell_min_ticks",
+                "port_dwell_max_ticks",
+                "fleet_review_interval_days",
+                "max_orders_per_review",
+                "max_fleets_general",
+                "max_fleets_wealthy",
+                "max_ships_per_fleet",
+            ):
+                if k in tf_d:
+                    merged[k] = tf_d[k]
+        if isinstance(ind_profiles, Mapping) and eff_ind in ind_profiles:
+            ind_d = dict(ind_profiles[eff_ind])
+            for k in (
+                "industrial_expansion_enabled",
+                "industrial_review_interval_days",
+                "max_warehouses_general",
+                "max_warehouses_wealthy",
+                "greenfield_max_workshops_per_city",
+                "max_industrial_liner_fleets_general",
+                "max_industrial_liner_fleets_wealthy",
+            ):
+                if k in ind_d:
+                    merged[k] = ind_d[k]
+        if isinstance(pol_profiles, Mapping) and eff_pol in pol_profiles:
+            pol_d = dict(pol_profiles[eff_pol])
+            for k in (
+                "ai_governor_allow_tariff_hike",
+                "ai_governor_max_workshop_land_rent_mult",
+                "ai_governor_anti_rival_defense_enabled",
+            ):
+                if k in pol_d:
+                    merged[k] = pol_d[k]
+
+    merged["difficulty_preset"] = eff_diff
+    merged["trade_fleet_profile"] = eff_tf
+    merged["industry_profile"] = eff_ind
+    merged["politics_profile"] = eff_pol
+    return eff_diff, eff_tf, eff_ind, eff_pol, merged
+
+
 def assert_valid_world_data(bundle: WorldDataBundle) -> None:
     """驗證世界資料；若有任一違反即拋出 `WorldDataValidationError`。"""
     issues = validate_world_data(bundle)
@@ -4861,6 +5273,13 @@ def build_world_from_data(
     rival_starting_preset_id: str | None = None,
     rival_aggression: str | None = None,
     player_home_port_id: str | None = None,
+    mirror_player_start: bool = False,
+    player_starting_silver: Fraction | int | str | None = None,
+    player_starting_ship_type_id: str | None = None,
+    rival_difficulty_preset: str | None = None,
+    rival_trade_fleet_profile: str | None = None,
+    rival_industry_profile: str | None = None,
+    rival_politics_profile: str | None = None,
 ) -> BuiltWorld:
     """依驗證過的世界資料組裝可直接執行的 `MultiCityWorld` 與全套模擬元件。"""
     assert_valid_world_data(bundle)
@@ -5346,7 +5765,39 @@ def build_world_from_data(
     )
 
     os_cfg = parse_official_staple_config(rules.official_staple_service_raw)
-    rt_cfg = parse_rival_tycoon_config(rules.rival_tycoon_raw)
+    (
+        eff_diff_id,
+        eff_tf_profile,
+        eff_ind_profile,
+        eff_pol_profile,
+        resolved_rt_raw,
+    ) = resolve_rival_3d_profile(
+        rules.rival_tycoon_raw,
+        rival_difficulty_preset=rival_difficulty_preset,
+        rival_trade_fleet_profile=rival_trade_fleet_profile,
+        rival_industry_profile=rival_industry_profile,
+        rival_politics_profile=rival_politics_profile,
+        legacy_aggression_override=rival_aggression,
+    )
+    rt_cfg = parse_rival_tycoon_config(resolved_rt_raw if rules.rival_tycoon_raw is not None else None)
+    eff_mirror_silver: Fraction | None = None
+    if mirror_player_start and player_starting_silver is not None:
+        eff_mirror_silver = (
+            player_starting_silver
+            if isinstance(player_starting_silver, Fraction)
+            else parse_exact_fraction(
+                player_starting_silver, field_name="player_starting_silver"
+            )
+        )
+    eff_mirror_ship_type: str | None = (
+        str(player_starting_ship_type_id).strip()
+        if (
+            mirror_player_start
+            and player_starting_ship_type_id is not None
+            and str(player_starting_ship_type_id).strip() in ship_type_specs
+        )
+        else None
+    )
     city_to_circle_map = {
         c.city_id: (c.trade_circle_id or c.gov_id) for c in bundle.world_map.cities
     }
@@ -5393,6 +5844,8 @@ def build_world_from_data(
         t_acct = AccountId(AccountType.TRADER, tr.trader_id)
         if initial_trader_cash_override is not None:
             cash_val = initial_trader_cash_override
+        elif not is_official and mirror_player_start and eff_mirror_silver is not None:
+            cash_val = eff_mirror_silver
         elif not is_official and chosen_preset is not None:
             cash_val = chosen_preset.starting_silver
         else:
@@ -5430,14 +5883,22 @@ def build_world_from_data(
                     ship_id=sh.ship_id,
                     ship_type=ship_type_specs[
                         (
-                            chosen_preset.ship_type_id
+                            eff_mirror_ship_type
                             if (
                                 not is_official
-                                and chosen_preset is not None
-                                and rival_starting_preset_id is not None
-                                and chosen_preset.ship_type_id in ship_type_specs
+                                and mirror_player_start
+                                and eff_mirror_ship_type is not None
                             )
-                            else sh.ship_type_id
+                            else (
+                                chosen_preset.ship_type_id
+                                if (
+                                    not is_official
+                                    and chosen_preset is not None
+                                    and rival_starting_preset_id is not None
+                                    and chosen_preset.ship_type_id in ship_type_specs
+                                )
+                                else sh.ship_type_id
+                            )
                         )
                     ],
                     hull_scale=ship_hull_scale,
@@ -5469,6 +5930,10 @@ def build_world_from_data(
             rival_starting_preset_id=eff_preset_id,
             rival_aggression=eff_agg_id,
             initial_fleet_created_ticks=initial_fleet_created_ticks,
+            difficulty_preset=eff_diff_id,
+            trade_fleet_profile=eff_tf_profile,
+            industry_profile=eff_ind_profile,
+            politics_profile=eff_pol_profile,
         )
         if rival_doctrines and rules.rival_tycoon_raw is not None
         else None
@@ -5541,6 +6006,20 @@ def build_world_from_data(
             rules.trader_stop_loss_max_relocation_voyage_ticks
         ),
         stop_loss_dust_clear_ratio=rules.trader_stop_loss_dust_clear_ratio,
+        **{
+            k: v
+            for k, v in (
+                (
+                    "shipbuilding_ordnance_urgent_priority_mult",
+                    rules.trader_shipbuilding_ordnance_urgent_priority_mult,
+                ),
+                (
+                    "band4_glut_export_priority_mult",
+                    rules.trader_band4_glut_export_priority_mult,
+                ),
+            )
+            if k in getattr(TraderAIConfig, "__dataclass_fields__", {})
+        },
         perf_enabled=(
             rules.trader_ai_perf.enabled if rules.trader_ai_perf is not None else False
         ),
@@ -6682,6 +7161,10 @@ def build_world_from_data(
             rival_home_ports=rival_home_ports,
             rival_starting_preset_id=eff_preset_id,
             build_catalog=rival_build_catalog,
+            difficulty_preset=eff_diff_id,
+            trade_fleet_profile=eff_tf_profile,
+            industry_profile=eff_ind_profile,
+            politics_profile=eff_pol_profile,
         )
         if rival_doctrines and rules.rival_tycoon_raw is not None and rt_cfg.director_enabled
         else None
@@ -6731,6 +7214,7 @@ def build_world_from_data(
         property_acquisition_config=property_acq_cfg,
         housing_cash_cost_ratio=h_cash_ratio,
         workshop_cash_cost_ratio=ce_cfg.construction_cash_cost_ratio_of_materials,
+        world_seed=effective_seed,
     )
     if broker_intel_net is not None:
         broker_intel_net.initialize_world(world, current_tick=0)
@@ -6773,4 +7257,11 @@ def build_world_from_data(
         tavern_manager=tavern_manager,
         naval_combat=naval_combat,
         pirate_director=pirate_director,
+        rival_tycoon_director=rival_tycoon_director,
+        warehouse_keeper=warehouse_keeper,
+        mirror_player_start=bool(mirror_player_start),
+        rival_difficulty_preset=eff_diff_id,
+        rival_trade_fleet_profile=eff_tf_profile,
+        rival_industry_profile=eff_ind_profile,
+        rival_politics_profile=eff_pol_profile,
     )

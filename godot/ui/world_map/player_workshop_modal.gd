@@ -277,7 +277,7 @@ func _build_ui() -> void:
 	# 左上：特產工坊立項朱絲框
 	var bld_frame := UIPaperGridFrame.new()
 	bld_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bld_frame.size_flags_stretch_ratio = 1.79
+	bld_frame.size_flags_stretch_ratio = 1.52
 	bld_frame.setup(_assets, _tb, [])
 	left_col.add_child(bld_frame)
 	var bld_vb: VBoxContainer = bld_frame.body_container()
@@ -304,7 +304,7 @@ func _build_ui() -> void:
 	_buildable_vbox = VBoxContainer.new()
 	_buildable_vbox.name = "WorkshopBuildableVBox"
 	_buildable_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_buildable_vbox.add_theme_constant_override("separation", 4)
+	_buildable_vbox.add_theme_constant_override("separation", 8)
 	_tb.wrap_scroll_content(bld_scroll, _buildable_vbox, 14)
 
 	# 左下：在建工坊工地朱絲框
@@ -660,12 +660,17 @@ func _render_buildable_workshops() -> void:
 
 			var card := PanelContainer.new()
 			card.name = "BuildableWorkshopCard_%s" % gid
-			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 2, CARD_BAMBOO_TINT))
+			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 4, CARD_BAMBOO_TINT))
 			_buildable_vbox.add_child(card)
+
+			var card_vb := VBoxContainer.new()
+			card_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			card_vb.add_theme_constant_override("separation", 4)
+			card.add_child(card_vb)
 
 			var hb := HBoxContainer.new()
 			hb.add_theme_constant_override("separation", 8)
-			card.add_child(hb)
+			card_vb.add_child(hb)
 
 			var islot := PanelContainer.new()
 			islot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3, CARD_BAMBOO_TINT))
@@ -726,10 +731,77 @@ func _render_buildable_workshops() -> void:
 			btn_grid_w.pressed.connect(func() -> void: city_build_requested.emit(_city_id, "workshop", cap_gid))
 			w_btn_hb.add_child(btn_grid_w)
 
+			# 雙欄並排毛利試算微卡（本地現價 vs 跨港最優銷地／自供原料）
+			var prof_row := HBoxContainer.new()
+			prof_row.name = "WorkshopProfitPreviewRow_%s" % gid
+			prof_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			prof_row.add_theme_constant_override("separation", 8)
+			card_vb.add_child(prof_row)
+
+			var lp_card := PanelContainer.new()
+			lp_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lp_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 4, Color(0.93, 0.89, 0.81, 1.0)))
+			prof_row.add_child(lp_card)
+			var lp_vb := VBoxContainer.new()
+			lp_vb.add_theme_constant_override("separation", 1)
+			lp_card.add_child(lp_vb)
+			var lp_cap := Label.new()
+			lp_cap.text = "本地買料／本地售出日估毛利"
+			lp_cap.add_theme_font_size_override("font_size", 12)
+			lp_cap.add_theme_color_override("font_color", INK_SUB)
+			lp_vb.add_child(lp_cap)
+			var lp_val := Label.new()
+			lp_val.name = "LocalProfitVal_%s" % gid
+			lp_val.text = "暫無估價"
+			lp_val.add_theme_font_size_override("font_size", 14)
+			lp_val.add_theme_color_override("font_color", INK_SUB)
+			_tb.apply_bold_numeric_font(lp_val)
+			lp_vb.add_child(lp_val)
+
+			var cp_card := PanelContainer.new()
+			cp_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cp_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 4, Color(0.93, 0.89, 0.81, 1.0)))
+			prof_row.add_child(cp_card)
+			var cp_vb := VBoxContainer.new()
+			cp_vb.add_theme_constant_override("separation", 1)
+			cp_card.add_child(cp_vb)
+			var cp_cap := Label.new()
+			cp_cap.text = "跨港最優銷地／自供原料參考日毛利"
+			cp_cap.add_theme_font_size_override("font_size", 12)
+			cp_cap.add_theme_color_override("font_color", INK_SUB)
+			cp_vb.add_child(cp_cap)
+			var cp_val := Label.new()
+			cp_val.name = "CrossPortProfitVal_%s" % gid
+			cp_val.text = "待探明外港市價"
+			cp_val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			cp_val.tooltip_text = "親訪外港或設商棧獲取市價後，自動試算跨港銷地與自供原料參考日毛利"
+			cp_val.add_theme_font_size_override("font_size", 14)
+			cp_val.add_theme_color_override("font_color", INK_SUB)
+			_tb.apply_bold_numeric_font(cp_val)
+			cp_vb.add_child(cp_val)
+
+			var labor_note_lbl := Label.new()
+			labor_note_lbl.name = "WorkshopLaborShortageHint_%s" % gid
+			labor_note_lbl.visible = false
+			labor_note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			labor_note_lbl.add_theme_font_size_override("font_size", 12)
+			labor_note_lbl.add_theme_color_override("font_color", INK_LOSS)
+			_tb.apply_numeric_font(labor_note_lbl)
+			card_vb.add_child(labor_note_lbl)
+
 			_build_buttons[gid] = btn
-			_buildable_cards[gid] = {"r1": r1, "r2": r2, "btn": btn, "grid_btn": btn_grid_w}
+			_buildable_cards[gid] = {
+				"r1": r1,
+				"r2": r2,
+				"lp_val": lp_val,
+				"cp_val": cp_val,
+				"labor_note_lbl": labor_note_lbl,
+				"btn": btn,
+				"grid_btn": btn_grid_w,
+			}
 
 	var first_block_reason: String = ""
+	var dec: int = GameSession.HUD_SILVER_DECIMALS
 	for o_v2 in opts:
 		var o2: Dictionary = o_v2
 		var gid2: String = String(o2["output_good_id"])
@@ -752,6 +824,78 @@ func _render_buildable_workshops() -> void:
 			int(o2["build_days"]),
 			String(o2["daily_land_rent_text"]),
 		]
+
+		# 本地利潤試算與閒置勞工判定
+		var prof_d: Dictionary = {}
+		if _session != null and _session.has_method("estimate_workshop_build_profitability"):
+			var pd_v: Variant = _session.call("estimate_workshop_build_profitability", _city_id, gid2)
+			if pd_v is Dictionary:
+				prof_d = pd_v as Dictionary
+
+		var lp_lbl: Label = rec["lp_val"] as Label
+		var local_txt: String = String(o2.get("local_est_profit_str", "")).strip_edges()
+		var local_raw: int = 0
+		var has_local: bool = false
+		if not local_txt.is_empty():
+			has_local = true
+			local_raw = int(o2.get("local_est_profit_raw", -1 if local_txt.begins_with("-") else 1))
+			if not ("兩" in local_txt):
+				local_txt += " 兩/日"
+		elif bool(prof_d.get("ok", false)):
+			has_local = true
+			local_raw = int(prof_d.get("daily_net_raw", 0))
+			var lp_s: String = String(prof_d.get("daily_gross_text", prof_d.get("daily_net_text", "0.00"))).strip_edges()
+			local_txt = lp_s if ("兩" in lp_s) else ("%s 兩/日" % lp_s)
+		if has_local:
+			lp_lbl.text = local_txt
+			lp_lbl.add_theme_color_override("font_color", INK_PROFIT if local_raw > 0 else (INK_LOSS if local_raw < 0 else INK_DARK))
+		else:
+			lp_lbl.text = "暫無估價"
+			lp_lbl.add_theme_color_override("font_color", INK_SUB)
+
+		# 跨港最優銷地／自供原料參考日毛利（支援可選 GameSession 方法與現有列欄位回退）
+		var cross_d: Dictionary = {}
+		if _session != null and _session.has_method("get_workshop_cross_port_preview"):
+			var cd_v: Variant = _session.call("get_workshop_cross_port_preview", _city_id, gid2)
+			if cd_v is Dictionary:
+				cross_d = cd_v as Dictionary
+		var cp_lbl: Label = rec["cp_val"] as Label
+		var cp_str: String = String(cross_d.get("cross_port_est_profit_str", o2.get("cross_port_est_profit_str", o2.get("cross_port_self_supply_profit_str", "")))).strip_edges()
+		var cp_port: String = String(cross_d.get("best_export_port_name", cross_d.get("target_port_name_zh", o2.get("best_export_port_name", o2.get("cross_port_target_name_zh", ""))))).strip_edges()
+		var cp_raw_present: bool = cross_d.has("daily_profit_raw") or cross_d.has("cross_port_daily_profit_raw") or o2.has("cross_port_daily_profit_raw")
+		var cp_raw: int = int(cross_d.get("daily_profit_raw", cross_d.get("cross_port_daily_profit_raw", o2.get("cross_port_daily_profit_raw", 0))))
+		if cp_str.is_empty() and cp_raw_present and _session != null:
+			cp_str = "%s 兩/日" % _session.format_signed_money_raw(cp_raw, dec)
+		if not cp_str.is_empty():
+			if not ("兩" in cp_str):
+				cp_str += " 兩/日"
+			var disp_cp: String = ("%s（銷往%s）" % [cp_str, cp_port]) if (not cp_port.is_empty() and not (cp_port in cp_str)) else cp_str
+			cp_lbl.text = disp_cp
+			var is_neg_cp: bool = (cp_raw < 0) or cp_str.begins_with("-")
+			var is_pos_cp: bool = (cp_raw > 0) or cp_str.begins_with("+")
+			cp_lbl.add_theme_color_override("font_color", INK_PROFIT if is_pos_cp else (INK_LOSS if is_neg_cp else INK_DARK))
+		else:
+			var cp_fb: String = String(cross_d.get("reason_zh", "")).strip_edges()
+			cp_lbl.text = cp_fb if not cp_fb.is_empty() else "待探明外港市價"
+			cp_lbl.add_theme_color_override("font_color", INK_SUB)
+
+		# 閒置勞工不足引導提示
+		var labor_short: bool = bool(o2.get("labor_shortage", false))
+		if not labor_short and o2.has("has_enough_workers"):
+			labor_short = not bool(o2.get("has_enough_workers", true))
+		if not labor_short and bool(prof_d.get("ok", false)) and prof_d.has("has_enough_workers"):
+			labor_short = not bool(prof_d.get("has_enough_workers", true))
+		var labor_lbl: Label = rec["labor_note_lbl"] as Label
+		labor_lbl.visible = labor_short
+		if labor_short:
+			if prof_d.has("required_workers") and prof_d.has("idle_workers"):
+				labor_lbl.text = "本地閒置勞工不足（需 %d 人，閒置 %d 人）：可先前往酒樓招募或興建民居增人口" % [
+					int(prof_d.get("required_workers", int(o2["max_workers"]))),
+					int(prof_d.get("idle_workers", 0)),
+				]
+			else:
+				labor_lbl.text = "本地閒置勞工不足：可先前往酒樓招募或興建民居增人口"
+
 		var btn2: Button = rec["btn"]
 		btn2.disabled = not can_b
 		btn2.tooltip_text = reason_s if not can_b else "立項興建本特產工坊"

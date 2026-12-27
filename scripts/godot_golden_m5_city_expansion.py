@@ -168,6 +168,13 @@ def _serialize_ce_config(cfg: CityExpansionConfig) -> dict[str, Any]:
             if cfg.lord_fallback_housing_occupancy_ratio is not None
             else None
         ),
+        "excess_market_direct_buy_enabled": cfg.excess_market_direct_buy_enabled,
+        "excess_market_direct_buy_max_base_ratio": _bf(cfg.excess_market_direct_buy_max_base_ratio),
+        "band4_glut_throttle_enabled": cfg.band4_glut_throttle_enabled,
+        "band4_glut_throttle_trigger_stock_days": cfg.band4_glut_throttle_trigger_stock_days,
+        "band4_glut_throttle_recover_stock_days": cfg.band4_glut_throttle_recover_stock_days,
+        "band4_glut_throttle_zero_consume_daily_output_mult": cfg.band4_glut_throttle_zero_consume_daily_output_mult,
+        "band4_glut_throttle_output_rate_bps": cfg.band4_glut_throttle_output_rate_bps,
     }
 
 

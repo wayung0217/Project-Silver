@@ -198,8 +198,8 @@
   "system_menu_modal_height": 500,
   "price_history_max_days": 30,
   "default_reputation_label": "頗具名望 · 三階",
-  "steward_avatar_icon_key": "UI_Icon_Captain",
-  "steward_bubble_size": 62,
+  "steward_avatar_icon_key": "UI_Icon_Steward_Avatar",
+  "steward_bubble_size": 68,
   "steward_bubble_margin_x": 18,
   "steward_bubble_margin_bottom": 18,
   "steward_toast_width": 410,
@@ -546,8 +546,8 @@
       "filename": "Port_Marker_Lv1_Village.png",
       "aliases": [],
       "tier": 1,
-      "width": 256,
-      "height": 256,
+      "width": 512,
+      "height": 512,
       "label": "壹・村"
     },
     {
@@ -557,8 +557,8 @@
       "filename": "Port_Marker_Lv2_Town.png",
       "aliases": [],
       "tier": 2,
-      "width": 256,
-      "height": 256,
+      "width": 512,
+      "height": 512,
       "label": "貳・鎮"
     },
     {
@@ -568,8 +568,8 @@
       "filename": "Port_Marker_Lv3_Port.png",
       "aliases": [],
       "tier": 3,
-      "width": 256,
-      "height": 256,
+      "width": 512,
+      "height": 512,
       "label": "參・港"
     },
     {
@@ -579,8 +579,8 @@
       "filename": "Port_Marker_Lv4_City.png",
       "aliases": [],
       "tier": 4,
-      "width": 256,
-      "height": 256,
+      "width": 512,
+      "height": 512,
       "label": "肆・城"
     },
     {
@@ -590,8 +590,8 @@
       "filename": "Port_Marker_Lv5_Metropolis.png",
       "aliases": [],
       "tier": 5,
-      "width": 256,
-      "height": 256,
+      "width": 512,
+      "height": 512,
       "label": "伍・埠"
     },
     {
@@ -4343,6 +4343,375 @@
       "width": 1024,
       "height": 1024,
       "label": "投降白旗"
+    },
+    {
+      "key": "UI_Icon_Steward_Avatar",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Steward_Avatar.png",
+      "aliases": [],
+      "width": 256,
+      "height": 256,
+      "label": "大掌櫃圓像"
+    },
+    {
+      "key": "UI_Frame_Steward_Medallion",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Frame_Steward_Medallion.png",
+      "aliases": [],
+      "width": 256,
+      "height": 256,
+      "label": "大掌櫃銅徽框"
+    },
+    {
+      "key": "UI_Icon_Building_Workshop",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Building_Workshop.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "工坊圖示"
+    },
+    {
+      "key": "UI_Icon_Building_Housing",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Building_Housing.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "民居圖示"
+    },
+    {
+      "key": "UI_Seal_Battle_Victory",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Battle_Victory.png",
+      "aliases": [],
+      "width": 256,
+      "height": 256,
+      "label": "海戰大捷朱印"
+    },
+    {
+      "key": "UI_Seal_Battle_Defeat",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Battle_Defeat.png",
+      "aliases": [],
+      "width": 256,
+      "height": 256,
+      "label": "海戰失利朱印"
+    },
+    {
+      "key": "UI_Icon_HomePort_Pin",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_HomePort_Pin.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "本港旗標"
+    },
+    {
+      "key": "UI_Icon_HUD_Calendar",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_HUD_Calendar.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "頂欄曆法圖示"
+    },
+    {
+      "key": "UI_Icon_HUD_Ledger",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_HUD_Ledger.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "頂欄帳冊圖示"
+    },
+    {
+      "key": "UI_Map_Cartouche_Normal",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Map_Cartouche_Normal.png",
+      "aliases": [],
+      "width": 874,
+      "height": 274,
+      "label": "海圖城名牌常態"
+    },
+    {
+      "key": "UI_Map_Cartouche_Selected",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Map_Cartouche_Selected.png",
+      "aliases": [],
+      "width": 926,
+      "height": 230,
+      "label": "海圖城名牌選中"
+    },
+    {
+      "key": "Map_VFX_Cloud_Wisp",
+      "category": "core",
+      "subdir": "Map",
+      "filename": "Map_VFX_Cloud_Wisp.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "海圖流雲貼圖"
+    },
+    {
+      "key": "Map_VFX_Seagull_Sheet",
+      "category": "core",
+      "subdir": "Map",
+      "filename": "Map_VFX_Seagull_Sheet.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "海圖海鷗序列圖"
+    },
+    {
+      "key": "Map_VFX_Ship_Wake",
+      "category": "core",
+      "subdir": "Map",
+      "filename": "Map_VFX_Ship_Wake.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "海圖船尾浪紋"
+    },
+    {
+      "key": "Map_VFX_Harbor_Beacon",
+      "category": "core",
+      "subdir": "Map",
+      "filename": "Map_VFX_Harbor_Beacon.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "港口航燈光暈"
+    },
+    {
+      "key": "City_Anim_Ov_ClothDye",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_ClothDye.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "染布坊動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_SilkLoom",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_SilkLoom.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "織絲機動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_FiberDry",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_FiberDry.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "晾麻架動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_KilnFire",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_KilnFire.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "瓷窯爐火動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_ForgeFire",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_ForgeFire.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "冶鐵爐火動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_MineHoist",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_MineHoist.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "礦井絞車動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_Waterwheel",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_Waterwheel.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "水車動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_BrewSteam",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_BrewSteam.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "釀造蒸氣動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_CraftBanners",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_CraftBanners.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "百工酒旗動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_LacquerOil",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_LacquerOil.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "漆油坊動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_SaltShimmer",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_SaltShimmer.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "曬鹽波光動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_MarketBuzz",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_MarketBuzz.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "集市煙火動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_TavernLantern",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_TavernLantern.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "酒樓燈籠動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_YamenFlags",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_YamenFlags.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "衙門旌旗動態疊層"
+    },
+    {
+      "key": "City_Anim_Ov_DockCrane",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Anim_Ov_DockCrane.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "碼頭吊架動態疊層"
+    },
+    {
+      "key": "City_Ming_Anim_Vehicles_Sheet",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Anim_Vehicles_Sheet.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "車馬序列圖"
+    },
+    {
+      "key": "City_Ming_Anim_Citizens_Rich_Sheet",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Anim_Citizens_Rich_Sheet.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "士商行人序列圖"
+    },
+    {
+      "key": "City_Ming_Anim_Sampan_Sheet",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Anim_Sampan_Sheet.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "舢舨船序列圖"
+    },
+    {
+      "key": "City_Ming_Anim_Birds_Sheet",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Anim_Birds_Sheet.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "飛鳥序列圖"
+    },
+    {
+      "key": "City_Ming_VFX_CloudShadow",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_VFX_CloudShadow.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景雲影貼圖"
+    },
+    {
+      "key": "City_Ming_VFX_PetalsLeaves_Sheet",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_VFX_PetalsLeaves_Sheet.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "落花飛葉序列圖"
     }
-  ]
+  ],
+  "steward_frame_icon_key": "UI_Frame_Steward_Medallion",
+  "steward_avatar_scale_pct": 85,
+  "home_port_pin_icon_key": "UI_Icon_HomePort_Pin",
+  "home_port_pin_anchor_px": [
+    64,
+    121
+  ],
+  "home_port_pin_display_size_px": 44,
+  "battle_report_seal_size_px": 96
 }

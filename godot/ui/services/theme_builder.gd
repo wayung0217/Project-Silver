@@ -869,6 +869,58 @@ func _build_theme() -> void:
 	_theme = th
 
 
+static func clamp_modal_rect_to_viewport(
+		desired_rect: Rect2,
+		viewport_size: Vector2,
+		top_safe_y: float = 64.0,
+		edge_margin: float = 12.0) -> Rect2:
+	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
+		return desired_rect
+	var min_x: float = edge_margin
+	var max_x: float = maxf(min_x, viewport_size.x - edge_margin)
+	var min_y: float = top_safe_y
+	var max_y: float = maxf(min_y, viewport_size.y - edge_margin)
+	if desired_rect.position.x >= min_x \
+			and desired_rect.position.y >= min_y \
+			and desired_rect.end.x <= max_x \
+			and desired_rect.end.y <= max_y:
+		return desired_rect
+	var safe_w: float = maxf(0.0, max_x - min_x)
+	var safe_h: float = maxf(0.0, max_y - min_y)
+	var new_w: float = minf(desired_rect.size.x, safe_w)
+	var new_h: float = minf(desired_rect.size.y, safe_h)
+	var max_pos_x: float = maxf(min_x, max_x - new_w)
+	var max_pos_y: float = maxf(min_y, max_y - new_h)
+	var new_x: float = clampf(desired_rect.position.x, min_x, max_pos_x)
+	var new_y: float = clampf(desired_rect.position.y, min_y, max_pos_y)
+	return Rect2(Vector2(new_x, new_y), Vector2(new_w, new_h))
+
+
+func apply_viewport_safe_clamp(
+		modal: Control,
+		desired_size: Vector2,
+		top_safe_y: float = -1.0,
+		edge_margin: float = 12.0) -> Rect2:
+	if modal == null:
+		return Rect2(Vector2.ZERO, desired_size)
+	var eff_top_y: float = top_safe_y
+	if eff_top_y < 0.0:
+		eff_top_y = float(_assets.hud_topbar_height()) if _assets != null else 64.0
+	var vp_size: Vector2 = Vector2(1920.0, 1080.0)
+	if modal.is_inside_tree() and modal.get_viewport() != null:
+		vp_size = modal.get_viewport_rect().size
+	var desired_rect := Rect2(modal.position, desired_size)
+	var clamped: Rect2 = clamp_modal_rect_to_viewport(desired_rect, vp_size, eff_top_y, edge_margin)
+	if clamped != desired_rect:
+		modal.position = clamped.position
+		if modal.custom_minimum_size.x > clamped.size.x:
+			modal.custom_minimum_size.x = clamped.size.x
+		if modal.custom_minimum_size.y > clamped.size.y:
+			modal.custom_minimum_size.y = clamped.size.y
+		modal.size = clamped.size
+	return clamped
+
+
 static func sync_option_button_items(
 		opt: OptionButton,
 		entries: Array,

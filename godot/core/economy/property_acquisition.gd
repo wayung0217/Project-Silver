@@ -314,6 +314,39 @@ static func _find_housing(city: Simulation, b_id: String) -> Simulation.HousingB
 	return null
 
 
+static func _player_owned_rejected_quote(
+		kind: String,
+		city: Simulation,
+		target_id: String,
+		buyer_ref: Array,
+		seller_ref: Array,
+		completed_day: int,
+		last_acquired_day: Variant,
+		current_day: int,
+		cooldown_days: int) -> Dictionary:
+	var cd_rem: int = _compute_cooldown_remaining(current_day, completed_day, last_acquired_day, cooldown_days)
+	return {
+		"property_kind": kind,
+		"city_id": city.city_id(),
+		"target_id": target_id,
+		"buyer_account": [String(buyer_ref[0]), String(buyer_ref[1])],
+		"seller_account": [String(seller_ref[0]), String(seller_ref[1])],
+		"payee_account": [String(seller_ref[0]), String(seller_ref[1])],
+		"money_scale": int(city.config()["money_scale"]),
+		"nav_value_raw": 0,
+		"earnings_value_raw": 0,
+		"annualized_profit_raw": 0,
+		"recorded_days": 0,
+		"valuation_basis": VALUATION_BASIS_NAV_FLOOR,
+		"control_premium_applied": BigFrac.one(),
+		"final_price_raw": 0,
+		"can_acquire": false,
+		"reject_reason": REJECT_TARGET_OWNED_BY_PLAYER,
+		"cooldown_remaining_days": cd_rem,
+		"zone_ring": "",
+	}
+
+
 static func quote_workshop_acquisition(params: Dictionary) -> Dictionary:
 	var city: Simulation = params["city"]
 	var ws_id: String = String(params["workshop_id"])
@@ -329,6 +362,13 @@ static func quote_workshop_acquisition(params: Dictionary) -> Dictionary:
 	var ws: Simulation.WorkshopState = _find_workshop(city, ws_id)
 	if ws == null:
 		return _not_found_quote("workshop", city, ws_id, buyer_ref)
+
+	# 永久硬紅線：任何買方（含 AI/TRADER）皆嚴禁對玩家工坊進行估值、出價或併購
+	if ws.owner_account.size() >= 2 and String(ws.owner_account[0]) == ACCT_PLAYER:
+		return _player_owned_rejected_quote(
+			"workshop", city, ws_id, buyer_ref, ws.owner_account,
+			ws.completed_day, ws.last_acquired_day, eff_day, int(cfg["protection_cooldown_days"])
+		)
 
 	var m_scale: int = int(city.config()["money_scale"])
 	var q_scale: int = int(city.config()["qty_scale"])
@@ -409,6 +449,13 @@ static func quote_housing_acquisition(params: Dictionary) -> Dictionary:
 	var hb: Simulation.HousingBuildingSpec = _find_housing(city, b_id)
 	if hb == null:
 		return _not_found_quote("housing", city, b_id, buyer_ref)
+
+	# 永久硬紅線：任何買方（含 AI/TRADER）皆嚴禁對玩家民宅進行估值、出價或併購
+	if hb.owner_account.size() >= 2 and String(hb.owner_account[0]) == ACCT_PLAYER:
+		return _player_owned_rejected_quote(
+			"housing", city, b_id, buyer_ref, hb.owner_account,
+			hb.completed_day, hb.last_acquired_day, eff_day, int(cfg["protection_cooldown_days"])
+		)
 
 	var m_scale: int = int(city.config()["money_scale"])
 	var q_scale: int = int(city.config()["qty_scale"])

@@ -2183,3 +2183,36 @@
 - **本機實跑驗證（14/14 全部 `EXIT=0`）**：`m6_batch1_smoke.gd`、`m6_batch2_seamap_smoke.gd`、`m6_batch3_market_smoke.gd`、`g6b_batch2_ui_saveload_smoke.gd`、`g7a_batch2_shipyard_ui_smoke.gd`、`g7b_batch2_industry_warehouse_ui_smoke.gd`、`g7b_batch3_autoroute_ui_smoke.gd`、`g7c_batch3_broker_guild_ui_smoke.gd`、`g9b_batch3_stage2_ui_smoke.gd`、`g9b_dev_naval_sandbox_smoke.gd`、`g7c_batch1_core_and_ui_stability.gd`、`g7c_batch2_yamen_mayor_ui_smoke.gd`、`g31b_steward_comms_networth_and_ux_smoke.gd`（`64/64`）、`m6_ui_smoke_runner.gd`。
 - **視覺閘門複驗**：`world_map_hud, steward_drawer`（`1920x1080, 2560x1440` × `empty, normal, stress`）**`12/12 PASS (6/6)`、`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`**。
 - **雲端 CI `naval_combat` 視覺大滿貫修補**：run `51972847797` 中全部 14 支無頭回歸與靜態審計均已全綠，僅 `naval_combat` `normal/stress` 4 張因開啟海戰窗後漏呼叫 `_sync_steward_combat_tag()`，導致左下角 `CombatStatusBtn` 維持 `visible=true` 被測出對海面 `#7D9193` 對比度 `3.04:1–3.13:1`。已於 [world_map_screen.gd](godot/ui/world_map/world_map_screen.gd) 開啟及關閉 `MODAL_NAVAL_COMBAT` 時即時同步 `_sync_steward_combat_tag()`；本機複驗 `g9b_batch3_stage2_ui_smoke.gd` **`PASS`**，`naval_combat` 雙解析度三態視覺閘門 **`6/6 PASS (5.77:1 / 5.89:1)`、`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`**，並已以 `view_file` 目檢原圖與 `_xray.png`。
+
+## G32A（核心經濟閉環、宿敵三維度鏡像系統、P0/P1 阻斷修復與 387 張美術資產全量註冊）
+- **基底**：預推貼圖分支 `G32A-Core-Balance-RivalTiers-And-Art387`（`3d4481a`，基於 G31B `fd99196`）。
+- **Phase 0（JSON 單一真相與 387 張 PNG 零孤兒註冊）**：
+  - `godot/ui/config/ui_theme_palette.json`：`Port_Marker_Lv1~5` 像素更新為 `512×512`，完整註冊 36 張新增 PNG（`UI/` 11、`Map/` 4、`City/` 21），達成 **`387 / 387` 雙向零孤兒對帳**（`procedural_count = 0`），並寫入大掌櫃圓章、母港地標 pin 與戰報印章純整數視覺鍵值。
+  - `godot/ui/config/ui_frame_specs.json`：補齊 `UI_Map_Cartouche_Normal`（`874×274`）與 `UI_Map_Cartouche_Selected`（`926×230`）純整數九宮格與 `safe_inset`。
+  - `data/economy_rules.json`（同步 `parameter_metadata`）與 `godot/ui/config/new_game_defaults.json`：新增 `rival_tycoon` 併購開關與永久保護玩家產權紅線、三難度預設與三維度 Profile（`trade_fleet` / `industry` / `politics`）、城主急單超額市集直購、城主工坊 `Band 4` 深跌降載、AI 跑商軍械急單與深跌特產倍率（`2.00` / `1.35`）、掌櫃預設 `default_max_stock_cap: 200`、大掌櫃常規訊息歸檔天數 `15` 天及 `mirror_player_start: true`。
+- **Phase 1（五路並行實作，檔案零重疊）**：
+  - **A1（宿敵三維度與產權紅線）**：`rival_tycoon_director.{py,gd}`、`rival_fleet_evolver.{py,gd}`、`property_acquisition.{py,gd}`、`polity_governance.{py,gd}`、`municipal_governance.gd`；接通三維度 Profile 動態驅動、`maritime_only` 停擴建但保留殭屍船隊自癒、`property_acquisition_enabled` 總開關、雙層永久禁止 AI 收購 `PLAYER` 工坊／民宅，以及跨語言位元一致 64-bit FNV-1a `compute_deterministic_dwell_ticks`。
+  - **A2（經濟閉環、整數件船艙與掌櫃升級）**：`city_expansion.{py,gd}`、`simulation.{py,gd}`、`buy_orders.{py,gd}`、`trader_ai.{py,gd}`、`trader_route_planner.gd`、`warehouse_keeper.{py,gd}`、`fleet.{py,gd}`、`cargo_hold.gd`、`shipbuilding.{py,gd}`；實作城主／公庫急單超額市集直購、城主工坊 `Band 4` 深跌自動降載（45d 觸發 / 25d 恢復 / `2500 bps`，玩家與散商豁免）、AI 軍械急單與深跌外銷加權、船艙整數件（`10,000 raw` 倍數）根治 `< 1 件` 幽靈尾差貨、掌櫃 `max_stock_cap` 囤倉上限與單次達上限通報、造船 `STATUS_PENDING` 缺料提前納管。
+  - **A3（原子回滾、鏡像開局與存讀檔）**：`world.{py,gd}`、`world_data.py`、`world_data_loader.gd`、`world_data_validator.gd`、`world_builder.gd`、`world_save.gd`；實作 `advance_tick()` 失敗原子回滾時鐘與單隊異常安全停航隔離、抵港歇腳 `dwell_until_tick` 接線、`mirror_player_start` 對齊同行商號起始現銀與船型（保留 13 支官督沙船隊）、存讀檔無損保存 `dwell_until_tick`／宿敵三維度 Profile／`max_stock_cap`。
+  - **A4（三彈窗 UX）**：`shipyard_modal.gd`（`STATUS_PENDING` 與籌料中皆顯示淨缺料並開放派船採購，展開後自動捲動可視）、`player_workshop_modal.gd`（並列本地買料／本地售出 vs 跨港最優銷地／自供原料日毛利，並加勞工不足引導；終驗調整 `stretch_ratio` `1.79→1.52` 與卡片間距 `4→8` 消除底緣半切）、`broker_guild_modal.gd`（新增「產權洽購」分頁與玩家產權永久保護說明）。
+  - **A5（矮視窗夾緊與專項測試）**：`theme_builder.gd`（`clamp_modal_rect_to_viewport` / `apply_viewport_safe_clamp`）、`system_menu_modal.gd`（右下角宿敵格局摘要）、`godot/tests/g32a_core_balance_rival_and_ux_smoke.gd`（`111/111 PASS`）。
+- **Phase 2（中樞接線與 Bug 修正）**：
+  - `godot/core/world/world.gd`、`godot/ui/services/game_session.gd`、`godot/ui/world_map/notification_feed.gd`、`godot/ui/world_map/world_map_screen.gd`：接通宿敵鏡像與三維度開局／摘要、失敗自動暫停並發送置頂警示、日曆對齊 `_world.current_day()`、常規訊息 `15` 天歸檔＋重大事件 Pinned（船隊覆沒掛 `urgent_red_ring` 朱砂紅圈警示且繞過消音）、`max_stock_cap` API、造船廠缺料 API、工坊跨港試算 API（修正誤呼 `_world.broker_intel()` 為 `_built.get("broker_intel")` 讀取 `owner_ledger_snapshot`）。
+  - 核心修復：`pricing.gd` 補 `profile_of`、`trader_intel.gd` 與 `world_builder.gd` 補轉發兩項 AI 優先倍率與三維度 Profile；`trader_ai.{py,gd}` 與 `world.{py,gd}` 對部分買賣量向下取整至整數件，根治 `Int128Math.last_error` 黏滯污染與 `fifo_vs_ledger` 偏差。
+
+### 已執行並通過的測試
+- **JSON 零浮點與凍結區**：`tools/visual/check_strict_json.gd` **`PASS (20/20 files)`**；`git diff docs/reports/ .github/` 為 `0` 行。
+- **跨語言黃金對照**：`gen_godot_golden.py` 重產並通過 `--check`（**31 份一致**）；Godot `golden_runner.gd` **`[PASS] 全部 409,802 項檢查通過`（`0 diff`）**。
+- **Python 全量測試（含 3 支新增 `test_g32a_*.py`）**：**`403 / 403 passed`**（`task-516` 為 `402 passed, 1 failed`；修正 `tests/test_construction.py` `active_workers == 0` 檢查時機至第 2 日末後 `6/6 passed`）。註：配合 G32A 船艙整數件規則，已更新 `tests/golden/l2_phase4_trader_ai.json`（守恆 `0 raw`、`stop_loss_local_liquidations` `2→0`）與 `tests/test_construction.py`（第 1 日 `24500`、第 2 日補足 `4500`、第 3 日總床位達 `160`）。
+- **Godot 煙霧與回歸（11 / 11 全數通過且零腳本錯誤）**：`g32a`（`111/111`）、`m6_batch1`（`387/387 PNG`, `procedural=0`）、`g7a`、`g7b`、`g7c`、`g26`（`1230/1230`）、`g27`（`52/52`）、`g27b`（`49/49`）、`g31a`、`g31b`（`64/64`）、`m6_ui_smoke_runner`（`redlines=0`）。
+- **Godot 360 天評分卡**：`m5_scorecard_runner.gd -- --days=360 --seed=42` **`[PASS]` 全部 17 項適用硬紅線為 `0`**（`258,700 ms`，平均 `718.58 ms/day`，結束記憶體 `154.95 MB`，峰值 `232.50 MB`）。
+- **雙解析度三態視覺閘門（5 場景 × 2 解析度 × 3 態 = 30 張）**：
+  - `shipyard, player_workshop, broker_guild, world_map_hud, system_menu` × `1920x1080, 2560x1440` × `empty, normal, stress`。
+  - 首輪檢出 `player_workshop` 6 張 `scroll_bottom_half_clip`（共 `18` 處，第 4 張卡 `瓷器工坊` 被捲軸下緣半切）；調整 `stretch_ratio` 與卡片間距後重拍達成 **`30 / 30 PASS (6/6)`、`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`**；已以 `view_file` 親眼目檢 5 場景原圖與 `_xray.png`。
+
+### 誠實揭露與未完成／交雲端補驗項目
+- **1,080 天雙情境壓測（`run_g29_multiyear_audit.py`，於 `trader_ai.py` 賣出整數件取整補丁前執行）**：
+  - `8:42`（`473.12s`）：五大守恆 `money=0 goods=0 cash=0 fleet=0 lord_div=0`、官督 `13` 隊 `bankrupt=0`、`M&A total=0`、地租 `3.00x=0`、人口 `10,598→9,573 (90.33%)`、工坊 `474→495`、**`zombies_60d=7`**（`ningbo` 6、`sakai` 1）。
+  - `12:42`（`521.85s`）：五大守恆 `money=0 goods=0 cash=0 fleet=0 lord_div=0`、官督 `13` 隊 `bankrupt=0`、`M&A total=0`、地租 `3.00x=0`、人口 `10,598→9,538 (90.0%)`、工坊 `474→504`、**`zombies_60d=2`**（`batavia` 86d、`ningbo` 65d）。
+  - **後續建議**：1,080 天壓測未於 `trader_ai.py` 賣出取整最終補丁後重跑，且 `ningbo` 等港仍有 60 天閒置船隊殘留，建議另案追蹤或在 G32B 接續收斂。
+- **交雲端 CI 補驗**：未改動場景之全庫 22 場景 132 張視覺大滿貫與完整 Godot 無頭回歸由本次單次 `git push` 觸發之 GitHub Actions 自動把關。

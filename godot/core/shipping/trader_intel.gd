@@ -510,6 +510,8 @@ static func make_trader_ai_config(fields: Dictionary) -> Dictionary:
 			"stop_loss_relocation_require_gain_above_wages": bool(sl_req_wages_v),
 			"stop_loss_max_relocation_voyage_ticks": int(sl_max_vt_v),
 			"stop_loss_dust_clear_ratio": sl_dust,
+			"shipbuilding_ordnance_urgent_priority_mult": _Core.parse_big_frac(fields.get("shipbuilding_ordnance_urgent_priority_mult", BigFrac.one())),
+			"band4_glut_export_priority_mult": _Core.parse_big_frac(fields.get("band4_glut_export_priority_mult", BigFrac.one())),
 			"perf_enabled": bool(fields.get("perf_enabled", false)),
 			"perf_idle_replan_cooldown_hours": int(fields.get("perf_idle_replan_cooldown_hours", 0)),
 			"perf_advisor_replan_interval_days": int(fields.get("perf_advisor_replan_interval_days", 0)),

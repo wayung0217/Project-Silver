@@ -479,6 +479,45 @@ def _empty_not_found_quote(
     )
 
 
+def _player_owned_rejected_quote(
+    property_kind: str,
+    city: SingleCitySimulation,
+    target_id: str,
+    buyer_account: AccountId,
+    seller_account: AccountId,
+    completed_day: int,
+    last_acquired_day: int | None,
+    current_day: int,
+    cooldown_days: int,
+) -> PropertyAcquisitionQuote:
+    cd_rem = _compute_cooldown_remaining(
+        current_day=current_day,
+        completed_day=completed_day,
+        last_acquired_day=last_acquired_day,
+        cooldown_days=cooldown_days,
+    )
+    return PropertyAcquisitionQuote(
+        property_kind=property_kind,
+        city_id=city.city_id,
+        target_id=target_id,
+        buyer_account=buyer_account,
+        seller_account=seller_account,
+        payee_account=seller_account,
+        money_scale=city.config.money_scale,
+        nav_value_raw=0,
+        earnings_value_raw=0,
+        annualized_profit_raw=0,
+        recorded_days=0,
+        valuation_basis=VALUATION_BASIS_NAV_FLOOR,
+        control_premium_applied=Fraction(1, 1),
+        final_price_raw=0,
+        can_acquire=False,
+        reject_reason=REJECT_TARGET_OWNED_BY_PLAYER,
+        cooldown_remaining_days=cd_rem,
+        zone_ring="",
+    )
+
+
 def quote_workshop_acquisition(
     *,
     city: SingleCitySimulation,
@@ -500,6 +539,19 @@ def quote_workshop_acquisition(
         return _empty_not_found_quote("workshop", city, workshop_id, buyer_account)
 
     eff_day = city.current_round if current_day is None else current_day
+    # 永久硬紅線：任何買方（含 AI/TRADER）皆嚴禁對玩家工坊進行估值、出價或併購
+    if ws.owner_account.account_type is AccountType.PLAYER:
+        return _player_owned_rejected_quote(
+            "workshop",
+            city,
+            workshop_id,
+            buyer_account,
+            ws.owner_account,
+            ws.completed_day,
+            ws.last_acquired_day,
+            eff_day,
+            cfg.protection_cooldown_days,
+        )
     m_scale = city.config.money_scale
     eff_zone = cfg.default_workshop_zone_ring if zone_ring is None else zone_ring
     zone_mult = cfg.zone_multipliers.get(
@@ -601,6 +653,19 @@ def quote_housing_acquisition(
         return _empty_not_found_quote("housing", city, building_id, buyer_account)
 
     eff_day = city.current_round if current_day is None else current_day
+    # 永久硬紅線：任何買方（含 AI/TRADER）皆嚴禁對玩家民宅進行估值、出價或併購
+    if hb.owner_account.account_type is AccountType.PLAYER:
+        return _player_owned_rejected_quote(
+            "housing",
+            city,
+            building_id,
+            buyer_account,
+            hb.owner_account,
+            hb.completed_day,
+            hb.last_acquired_day,
+            eff_day,
+            cfg.protection_cooldown_days,
+        )
     m_scale = city.config.money_scale
     eff_zone = _resolve_housing_zone_ring(hb, city.config.housing_zone_scores)
     zone_mult = cfg.zone_multipliers.get(

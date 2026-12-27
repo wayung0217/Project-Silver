@@ -2213,6 +2213,266 @@ func set_owner_good_capacity_ratio(
 	return {"ok": true, "workshops": changed}
 
 
+## 單獨調整指定工坊之產能檔位（不影響同城其他工坊與已封存工坊）。
+func set_workshop_capacity_ratio(
+		workshop_id: String,
+		capacity_ratio_v: Variant,
+		day: int = UNSET_ROUND_SENTINEL) -> Dictionary:
+	Int128Math.clear_error()
+	var cap_ratio: Array = _to_big_frac(capacity_ratio_v)
+	if cap_ratio.is_empty():
+		return _fail_from_state()
+	if BigFrac.cmp(cap_ratio, BigFrac.zero()) < 0 or BigFrac.cmp(cap_ratio, BigFrac.one()) > 0:
+		return _fail_dict(ERR_VALUE)
+	var resolved_day: int = _current_round if day < 0 else day
+	var updated_list: Array = []
+	var target_ws: WorkshopState = null
+	for ws_v in _workshops:
+		var ws: WorkshopState = ws_v
+		if ws.workshop_id == workshop_id:
+			var r: Dictionary = ws.with_capacity_ratio(cap_ratio, resolved_day)
+			if not r.get("ok", false):
+				return r
+			target_ws = r["workshop"]
+			updated_list.append(target_ws)
+		else:
+			updated_list.append(ws)
+	if target_ws == null:
+		return _fail_dict(ERR_KEY)
+	_workshops = _sort_workshops(updated_list)
+	_invalidate_workshop_caches()
+	return {"ok": true, "workshop": target_ws}
+
+
+func _equilibrium_stock_raw_for_price_ratio(good_id: String, max_base_ratio_bf: Array) -> int:
+	if _market.price_model == null or not _market.price_model.has_method("clamped_days_knots_big"):
+		return -1
+	var ref_raw: Variant = _market.pricing_reference_rate.get(good_id, IntFrac.zero())
+	var ref_rate: Array = _to_big_frac(ref_raw)
+	if ref_rate.is_empty() or BigFrac.sign_of(ref_rate) <= 0:
+		return 0
+	var prof: Dictionary = _market.price_model.call("profile_of", good_id)
+	if prof.is_empty():
+		return -1
+	var base_px: Array = prof["base_price"]
+	if not BigFrac.is_valid(base_px):
+		base_px = BigFrac.from_int_frac(base_px)
+	var target_px: Array = BigFrac.mul(base_px, max_base_ratio_bf)
+	var knots: Array = _market.price_model.call("clamped_days_knots_big", good_id, _market.is_specialty(good_id))
+	if knots.is_empty():
+		return -1
+	var last_pt: Array = knots[knots.size() - 1]
+	if BigFrac.cmp(last_pt[1], target_px) > 0:
+		return -1
+	var d_eq: Array = last_pt[0]
+	var first_pt: Array = knots[0]
+	if BigFrac.cmp(first_pt[1], target_px) <= 0:
+		d_eq = first_pt[0]
+	else:
+		for idx in range(knots.size() - 1):
+			var xa: Array = knots[idx][0]
+			var ya: Array = knots[idx][1]
+			var xb: Array = knots[idx + 1][0]
+			var yb: Array = knots[idx + 1][1]
+			if BigFrac.cmp(ya, target_px) >= 0 and BigFrac.cmp(target_px, yb) >= 0:
+				if BigFrac.eq(ya, target_px) or BigFrac.eq(ya, yb):
+					d_eq = xa
+				else:
+					d_eq = BigFrac.add(xa, BigFrac.div(
+						BigFrac.mul(BigFrac.sub(xb, xa), BigFrac.sub(ya, target_px)),
+						BigFrac.sub(ya, yb)))
+				break
+	var qs_bf: Array = BigFrac.from_int(_market.city_warehouse.qty_scale)
+	var eq_bf: Array = BigFrac.mul(BigFrac.mul(d_eq, ref_rate), qs_bf)
+	return maxi(0, BigFrac.ceil_int(eq_bf))
+
+
+func _execute_shipyard_direct_buy_any_account(
+		round_index: int,
+		buyer_idx: int,
+		good_id: String,
+		qty_raw: int,
+		memo: String) -> int:
+	var btype: int = _ledger.account_type_of(buyer_idx)
+	if (
+		btype == Ledger.AccountType.DOCKYARD
+		or btype == Ledger.AccountType.CITY
+		or btype == Ledger.AccountType.CITY_TREASURY
+		or btype == Ledger.AccountType.PLAYER
+	):
+		var receipt: Dictionary = _market.execute_shipyard_direct_buy(round_index, buyer_idx, good_id, qty_raw, memo)
+		if receipt.is_empty():
+			return -1
+		var rq: Dictionary = receipt["quote"] as Dictionary
+		return int(rq["trade_amount_raw"])
+	var stock_before_raw: int = _market.city_warehouse.quantity_of(good_id)
+	if qty_raw > stock_before_raw:
+		return -1
+	var ref_rate: Array = _to_big_frac(_market.pricing_reference_rate.get(good_id, IntFrac.zero()))
+	var tv: Array = _market.price_model.call(
+		"trade_value_big", good_id,
+		BigFrac.make_ints(stock_before_raw, _market.city_warehouse.qty_scale),
+		BigFrac.make_ints(stock_before_raw - qty_raw, _market.city_warehouse.qty_scale),
+		ref_rate, _market.is_specialty(good_id)
+	)
+	var trade_amount_raw: int = Pricing.big_frac_to_money_raw(tv, _ledger.money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+	var city_idx: int = _find_acct_idx(_ledger, _city_account)
+	if trade_amount_raw > 0 and buyer_idx != city_idx:
+		_ledger.transfer(
+			round_index,
+			Ledger.make_spec(
+				Ledger.MoneyFlowCategory.MARKET_TRADE,
+				buyer_idx,
+				city_idx,
+				trade_amount_raw,
+				Ledger.ExpenseNature.PASSIVE,
+				memo
+			)
+		)
+		if Int128Math.last_error != "":
+			Int128Math.take_error()
+			return -1
+	var wd: Array = _market.city_warehouse.withdraw_with_accounting(good_id, qty_raw)
+	if wd.is_empty():
+		return -1
+	return trade_amount_raw
+
+
+## 每日掃描本地 CITY_LORD / CITY_TREASURY 之未滿城建／造船收購單。
+## 僅當市價 <= base_price * max_base_ratio 時，消化高於均衡庫存之過剩量。
+func settle_excess_market_direct_buys(
+		day_index: int,
+		max_base_ratio_v: Variant = null,
+		safety_reserve_raw: int = 0) -> Dictionary:
+	if _buy_order_book.is_empty():
+		return {}
+	if _market.price_model == null or not _market.price_model.has_method("clamped_days_knots_big"):
+		return {}
+	var ratio_bf: Array = BigFrac.one() if max_base_ratio_v == null else _to_big_frac(max_base_ratio_v)
+	if ratio_bf.is_empty() or BigFrac.sign_of(ratio_bf) <= 0:
+		return {}
+	var c_cb: Callable = Callable()
+	if _construction_manager != null or _port_project_delivery_callback.is_valid() or _polity_governance != null:
+		c_cb = Callable(get_script(), "_on_construction_delivery_static").bind({
+			"pg": _polity_governance,
+			"city_id": _city_id,
+			"cm": _construction_manager,
+			"pp_cb": _port_project_delivery_callback,
+			"consumed": _pending_construction_consumed_raw,
+		})
+	var s_cb: Callable = Callable()
+	if _shipbuilding_delivery_callback.is_valid():
+		s_cb = Callable(get_script(), "_on_shipbuilding_delivery_static").bind({
+			"cb": _shipbuilding_delivery_callback,
+			"sb_consumed": _pending_shipbuilding_consumed_raw,
+		})
+	var qty_scale: int = _market.city_warehouse.qty_scale
+	var money_scale: int = _ledger.money_scale
+	var city_lord_type_s: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_LORD]
+	var city_treas_type_s: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]
+	var bought_by_good: Dictionary = {}
+
+	var orders: Array = _buy_order_book.list_active_orders()
+	for ord_v in orders:
+		var order: Dictionary = ord_v as Dictionary
+		var owner_ref: Array = order["owner_account"]
+		var ot_s: String = String(owner_ref[0])
+		if ot_s != city_lord_type_s and ot_s != city_treas_type_s:
+			continue
+		var purpose: String = String(order["purpose"])
+		if purpose != BuyOrders.PURPOSE_CONSTRUCTION and purpose != BuyOrders.PURPOSE_SHIPBUILDING:
+			continue
+		if purpose == BuyOrders.PURPOSE_CONSTRUCTION and not c_cb.is_valid():
+			continue
+		if purpose == BuyOrders.PURPOSE_SHIPBUILDING and not s_cb.is_valid():
+			continue
+
+		var gid: String = String(order["good_id"])
+		var prof: Dictionary = _market.price_model.call("profile_of", gid)
+		if prof.is_empty():
+			continue
+		var base_px: Array = prof["base_price"]
+		if not BigFrac.is_valid(base_px):
+			base_px = BigFrac.from_int_frac(base_px)
+		var target_px: Array = BigFrac.mul(base_px, ratio_bf)
+		var cur_px_raw: Variant = _market.current_price(gid)
+		var cur_px: Array = cur_px_raw as Array if (cur_px_raw is Array and BigFrac.is_valid(cur_px_raw)) else BigFrac.from_int_frac(cur_px_raw)
+		if BigFrac.cmp(cur_px, target_px) > 0:
+			continue
+
+		var eq_stock_raw: int = _equilibrium_stock_raw_for_price_ratio(gid, ratio_bf)
+		if eq_stock_raw < 0:
+			continue
+		var stock_before_raw: int = _market.city_warehouse.quantity_of(gid)
+		var excess_raw: int = stock_before_raw - eq_stock_raw
+		if excess_raw <= 0:
+			continue
+		var max_buy_raw: int = mini(excess_raw, int(order["remaining_qty_raw"]))
+		if max_buy_raw <= 0:
+			continue
+
+		var b_type: int = Ledger.AccountType.CITY_LORD if ot_s == city_lord_type_s else Ledger.AccountType.CITY_TREASURY
+		var buyer_idx: int = _ledger.find_account(b_type, String(owner_ref[1]))
+		if buyer_idx < 0:
+			continue
+		var city_acct_idx: int = _find_acct_idx(_ledger, _city_account)
+		if buyer_idx != city_acct_idx:
+			var avail_cash_raw: int = _ledger.balance_of(buyer_idx) - maxi(0, safety_reserve_raw)
+			if avail_cash_raw <= 0:
+				continue
+			var ref_rate: Array = _to_big_frac(_market.pricing_reference_rate.get(gid, IntFrac.zero()))
+			var is_spec: bool = _market.is_specialty(gid)
+			var sb_bf: Array = BigFrac.make_ints(stock_before_raw, qty_scale)
+			var tv_full: Array = _market.price_model.call(
+				"trade_value_big", gid, sb_bf,
+				BigFrac.make_ints(stock_before_raw - max_buy_raw, qty_scale),
+				ref_rate, is_spec
+			)
+			var full_cost_raw: int = Pricing.big_frac_to_money_raw(tv_full, money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+			if full_cost_raw > avail_cash_raw:
+				var lo: int = 1
+				var hi: int = max_buy_raw
+				var best_r: int = 0
+				while lo <= hi:
+					var mid: int = lo + ((hi - lo) >> 1)
+					var tv: Array = _market.price_model.call(
+						"trade_value_big", gid, sb_bf,
+						BigFrac.make_ints(stock_before_raw - mid, qty_scale),
+						ref_rate, is_spec
+					)
+					var cost_r: int = Pricing.big_frac_to_money_raw(tv, money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+					if cost_r <= avail_cash_raw:
+						best_r = mid
+						lo = mid + 1
+					else:
+						hi = mid - 1
+				max_buy_raw = best_r
+			if max_buy_raw <= 0:
+				continue
+
+		var oid: String = String(order["order_id"])
+		var memo: String = "excess_direct:%s:%s" % [oid, gid]
+		if purpose == BuyOrders.PURPOSE_CONSTRUCTION:
+			var is_housing: bool = String(order.get("construction_kind", "")) == "housing"
+			var receipt_c: Dictionary = _market.execute_construction_direct_buy(
+				day_index, buyer_idx, gid, max_buy_raw, is_housing, memo
+			)
+			if receipt_c.is_empty():
+				continue
+			_buy_order_book.reduce_order(oid, max_buy_raw)
+			c_cb.call(String(order["target_id"]), gid, max_buy_raw)
+		else:
+			var paid_raw: int = _execute_shipyard_direct_buy_any_account(
+				day_index, buyer_idx, gid, max_buy_raw, memo
+			)
+			if paid_raw < 0:
+				continue
+			_buy_order_book.reduce_order(oid, max_buy_raw)
+			s_cb.call(String(order["target_id"]), gid, max_buy_raw, paid_raw)
+		bought_by_good[gid] = int(bought_by_good.get(gid, 0)) + max_buy_raw
+	return bought_by_good
+
+
 func update_housing_location_scores(score_updates: Dictionary) -> Dictionary:
 	Int128Math.clear_error()
 	var existing: Dictionary = {}

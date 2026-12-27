@@ -302,6 +302,7 @@ def test_rival_evolver_g26b_config_and_two_order_track_a_priority() -> None:
         rival_count=4,
         rival_starting_preset_id="wealthy",
         rival_aggression="standard",
+        rival_difficulty_preset="cutthroat",
     )
     world_w = built_w.world
     ev_w = world_w.rival_fleet_evolver

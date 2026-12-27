@@ -837,6 +837,11 @@ class PortBuyOrderBook:
 
             if deliver_qty.raw <= 0:
                 continue
+            if deliver_qty < held and (deliver_qty.raw % self._qty_scale) != 0:
+                whole_raw = (deliver_qty.raw // self._qty_scale) * self._qty_scale
+                if whole_raw <= 0:
+                    continue
+                deliver_qty = Quantity(raw=whole_raw, scale=self._qty_scale)
 
             receipt = self.execute_fleet_delivery_to_order(
                 order_id=order.order_id,

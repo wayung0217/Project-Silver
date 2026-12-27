@@ -160,6 +160,8 @@ def test_g29_greenfield_first_blocks_t1_distressed_but_allows_t2_when_land_avail
     sim.mothball_workshop(t2_ws.workshop_id, day=1)
     q2 = w.quote_workshop_acquisition(buyer_acct, city_id, t2_ws.workshop_id)
     assert q2.can_acquire and q2.valuation_basis == VALUATION_BASIS_NAV_FLOOR
+    from dataclasses import replace as _dc_replace
+    rtd._config = _dc_replace(rtd._config, property_acquisition_enabled=True)  # noqa: SLF001
     assert rtd._try_acquire_property(w, buyer_id, [city_id], Fraction(900_000, 1), distressed_only=True) is True  # noqa: SLF001
     assert any(ws.workshop_id == t2_ws.workshop_id and ws.owner_account == buyer_acct for ws in sim.workshops)
     assert rtd.telemetry["workshops_acquired_rival"] >= 1
@@ -535,7 +537,8 @@ def test_g29b_rich_quorum_and_no_direct_leave() -> None:
     # 驗證 8 項 greenfield 零魔術數字欄位已完整讀入
     built = build_world_from_data(bundle, seed_override=42)
     rtd_cfg = built.world.rival_tycoon_director._config  # noqa: SLF001
-    assert rtd_cfg.greenfield_max_workshops_per_city == 3
+    assert rtd_cfg.greenfield_max_workshops_per_city == 2
+    assert rtd_cfg.industry_profiles["tycoon"].greenfield_max_workshops_per_city == 3
     assert rtd_cfg.greenfield_materials_buffer_multiplier == Fraction(3, 2)
     assert rtd_cfg.greenfield_max_price_band == 2
     assert rtd_cfg.greenfield_shortage_band_threshold == 1

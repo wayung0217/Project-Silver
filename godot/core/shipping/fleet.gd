@@ -937,7 +937,13 @@ static func _ensure_docked_at_port(fleet: FleetInstance, port_id: String) -> boo
 	return true
 
 
-## 停港船隊向城市市場買貨上船（含貿易稅進業務總成本，不含稅貨款進 _ex_tax_costs_raw）。
+static func floor_to_whole_units_raw(qty_raw: int, p_qty_scale: int) -> int:
+	if qty_raw <= 0 or p_qty_scale < 1:
+		return 0
+	return (qty_raw / p_qty_scale) * p_qty_scale
+
+
+## 停港船隊向城市市場買貨上船（含貿易稅進業務總成本，不含稅貨款進 _ex_tax_costs_raw；強制整數件入艙）。
 ## 成功回傳 M3A TradeReceipt 字典（含 accounting_events）；失敗回傳空字典並設錯誤。
 static func fleet_buy_from_market(
 		fleet: FleetInstance,
@@ -954,22 +960,26 @@ static func fleet_buy_from_market(
 	if market.city_warehouse.qty_scale != fleet.cargo_hold.qty_scale:
 		Int128Math._fail(ERR_VALUE)
 		return {}
-	if not fleet.ensure_can_load(good_id, qty_raw, per_good_spaces, default_good_cargo_space):
+	var eff_qty_raw: int = floor_to_whole_units_raw(qty_raw, fleet.cargo_hold.qty_scale)
+	if eff_qty_raw <= 0:
+		Int128Math._fail(ERR_VALUE)
+		return {}
+	if not fleet.ensure_can_load(good_id, eff_qty_raw, per_good_spaces, default_good_cargo_space):
 		return {}
 	var receipt: Dictionary = market.buy_from_city(
-		round_index, fleet.owner_account_idx, good_id, qty_raw, null, fleet.fleet_id)
+		round_index, fleet.owner_account_idx, good_id, eff_qty_raw, null, fleet.fleet_id)
 	if receipt.is_empty():
 		return {}
 	var q: Dictionary = receipt["quote"]
 	var total_cost_with_tax: int = q["trade_amount_raw"] + q["tax_amount_raw"]
 	var slot: PackedInt64Array = fleet.cargo_hold.deposit_with_total_cost(
-		good_id, qty_raw, total_cost_with_tax, current_tick, null, q["trade_amount_raw"])
+		good_id, eff_qty_raw, total_cost_with_tax, current_tick, null, q["trade_amount_raw"])
 	if slot.is_empty():
 		return {}
 	return receipt
 
 
-## 停港船隊將船艙貨物賣給城市市場（defer_accounting + 結清船艙不含稅 COGS + 補發會計事件）。
+## 停港船隊將船艙貨物賣給城市市場（部分賣出強制整數件；全槽清倉允許一次歸零清除舊餘料）。
 static func fleet_sell_to_market(
 		fleet: FleetInstance,
 		market: Market,
@@ -989,11 +999,17 @@ static func fleet_sell_to_market(
 	if qty_raw > avail:
 		Int128Math._fail(ERR_INSUFFICIENT_STOCK)
 		return {}
+	var eff_qty_raw: int = qty_raw
+	if qty_raw < avail:
+		eff_qty_raw = floor_to_whole_units_raw(qty_raw, fleet.cargo_hold.qty_scale)
+		if eff_qty_raw <= 0:
+			Int128Math._fail(ERR_VALUE)
+			return {}
 	var receipt: Dictionary = market.sell_to_city(
-		round_index, fleet.owner_account_idx, good_id, qty_raw, null, true)
+		round_index, fleet.owner_account_idx, good_id, eff_qty_raw, null, true)
 	if receipt.is_empty():
 		return {}
-	var wd: Array = fleet.cargo_hold.withdraw_with_ex_tax(good_id, qty_raw)
+	var wd: Array = fleet.cargo_hold.withdraw_with_ex_tax(good_id, eff_qty_raw)
 	if wd.is_empty():
 		return {}
 	var seller_ex_tax_cogs_raw: int = wd[1]
@@ -1033,7 +1049,7 @@ static func _validate_player_warehouse_transfer(fleet: FleetInstance, warehouse:
 	return true
 
 
-## 從玩家本地邏輯倉庫裝貨上自家停港船隊（免稅、照原均價移轉雙成本桶）；失敗回傳 -1。
+## 從玩家本地邏輯倉庫裝貨上自家停港船隊（免稅、照原均價移轉雙成本桶；強制整數件入艙）；失敗回傳 -1。
 static func transfer_warehouse_to_fleet(
 		fleet: FleetInstance,
 		warehouse: Warehouse,
@@ -1051,19 +1067,23 @@ static func transfer_warehouse_to_fleet(
 	if qty_raw > warehouse.quantity_of(good_id):
 		Int128Math._fail(ERR_INSUFFICIENT_STOCK)
 		return -1
-	if not fleet.ensure_can_load(good_id, qty_raw, per_good_spaces, default_good_cargo_space):
+	var eff_qty_raw: int = floor_to_whole_units_raw(qty_raw, warehouse.qty_scale)
+	if eff_qty_raw <= 0:
+		Int128Math._fail(ERR_VALUE)
 		return -1
-	var wd: Array = warehouse.withdraw_with_accounting(good_id, qty_raw)
+	if not fleet.ensure_can_load(good_id, eff_qty_raw, per_good_spaces, default_good_cargo_space):
+		return -1
+	var wd: Array = warehouse.withdraw_with_accounting(good_id, eff_qty_raw)
 	if wd.is_empty():
 		return -1
 	var slot: PackedInt64Array = fleet.cargo_hold.deposit_with_total_cost(
-		good_id, qty_raw, wd[0], current_tick, null, wd[1])
+		good_id, eff_qty_raw, wd[0], current_tick, null, wd[1])
 	if slot.is_empty():
 		return -1
 	return wd[0]
 
 
-## 將停港船隊貨物卸入玩家本地邏輯倉庫（免稅、照原均價移轉雙成本桶）；失敗回傳 -1。
+## 將停港船隊貨物卸入玩家本地邏輯倉庫（部分卸貨強制整數件；全槽卸空允許清除舊餘料）；失敗回傳 -1。
 static func transfer_fleet_to_warehouse(
 		fleet: FleetInstance,
 		warehouse: Warehouse,
@@ -1075,14 +1095,21 @@ static func transfer_fleet_to_warehouse(
 	if qty_raw <= 0:
 		Int128Math._fail(ERR_VALUE)
 		return -1
-	if qty_raw > fleet.cargo_hold.quantity_of(good_id):
+	var avail: int = fleet.cargo_hold.quantity_of(good_id)
+	if qty_raw > avail:
 		Int128Math._fail(ERR_INSUFFICIENT_STOCK)
 		return -1
-	var wd: Array = fleet.cargo_hold.withdraw_with_ex_tax(good_id, qty_raw)
+	var eff_qty_raw: int = qty_raw
+	if qty_raw < avail:
+		eff_qty_raw = floor_to_whole_units_raw(qty_raw, fleet.cargo_hold.qty_scale)
+		if eff_qty_raw <= 0:
+			Int128Math._fail(ERR_VALUE)
+			return -1
+	var wd: Array = fleet.cargo_hold.withdraw_with_ex_tax(good_id, eff_qty_raw)
 	if wd.is_empty():
 		return -1
 	var slot: PackedInt64Array = warehouse.deposit_with_total_cost(
-		good_id, qty_raw, wd[0], wd[1])
+		good_id, eff_qty_raw, wd[0], wd[1])
 	if slot.is_empty():
 		return -1
 	return wd[0]

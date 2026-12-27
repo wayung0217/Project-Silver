@@ -788,6 +788,41 @@ func ready_orders_for_fleet(fleet_id: String) -> Array:
 	return ready
 
 
+## 彙整指定玩家於本港 PENDING（排隊中）與 GATHERING_MATERIALS（籌料中）造船單之淨缺料量。
+## 若傳入 local_warehouse_stock_raw（Dictionary），則扣除本地商棧現有庫存後回傳尚缺量（>= 0）。
+func compute_player_material_shortfalls(
+		port_id: String,
+		buyer_account: Variant,
+		local_warehouse_stock_raw: Variant = null) -> Dictionary:
+	var totals: Dictionary = {}
+	for sb_status in [STATUS_PENDING, STATUS_GATHERING_MATERIALS]:
+		var orders: Array = list_orders(port_id, buyer_account, null, sb_status)
+		for ord_v in orders:
+			var ord: Dictionary = ord_v as Dictionary
+			var phys_req: Dictionary = ord.get("physical_required_raw", {}) as Dictionary
+			var phys_recv: Dictionary = ord.get("physical_received_raw", {}) as Dictionary
+			for gid_v in phys_req:
+				var gid: String = String(gid_v)
+				var rem_raw: int = maxi(0, int(phys_req[gid_v]) - int(phys_recv.get(gid_v, 0)))
+				if rem_raw > 0:
+					totals[gid] = int(totals.get(gid, 0)) + rem_raw
+	var keys: Array = totals.keys()
+	keys.sort()
+	var out: Dictionary = {}
+	var has_wh: bool = local_warehouse_stock_raw is Dictionary
+	var wh_map: Dictionary = (local_warehouse_stock_raw as Dictionary) if has_wh else {}
+	for gid_v in keys:
+		var gid: String = String(gid_v)
+		if has_wh:
+			var have_raw: int = maxi(0, int(wh_map.get(gid, 0)))
+			var short_raw: int = maxi(0, int(totals[gid]) - have_raw)
+			if short_raw > 0:
+				out[gid] = short_raw
+		else:
+			out[gid] = int(totals[gid])
+	return out
+
+
 func inspect_shipyard(port_id: String, harbor_depth: String) -> Dictionary:
 	Int128Math.clear_error()
 	var fac: Dictionary = facility_of(port_id)
