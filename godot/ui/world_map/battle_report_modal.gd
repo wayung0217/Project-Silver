@@ -23,6 +23,8 @@ const METRIC_VAL_FS_PX: int = 17
 const DEFAULT_SEAL_SIZE_PX: int = 96
 const METRIC_ICON_PX: int = 18
 const COUNT_ICON_PX: int = 20
+const SUMMARY_CARD_SPARSE_MIN_H_PX: float = 280.0
+const SPARSE_METRIC_THRESHOLD: int = 3
 
 const SEAL_VICTORY_KEY: String = "UI_Seal_Battle_Victory"
 const SEAL_DEFEAT_KEY: String = "UI_Seal_Battle_Defeat"
@@ -294,12 +296,8 @@ func refresh() -> void:
 			_summary_lbl.text = "目前尚無可查閱之海戰戰報紀錄。\n凡我方船隊於海上與海寇交鋒後，勝負印鑑、水手折損、貨損明細與贖金賞銀皆會自動歸檔於此。"
 			var empty_card: Control = _summary_lbl.get_parent() as Control
 			if empty_card != null:
-				empty_card.custom_minimum_size.y = 260.0
+				empty_card.custom_minimum_size.y = SUMMARY_CARD_SPARSE_MIN_H_PX
 		return
-	if _summary_lbl != null:
-		var live_card: Control = _summary_lbl.get_parent() as Control
-		if live_card != null:
-			live_card.custom_minimum_size.y = 0.0
 	var v: Dictionary = _session.battle_report_view(_battle_id)
 	if not bool(v.get("ok", false)):
 		_outcome_lbl.text = "查無此戰報"
@@ -368,6 +366,7 @@ func refresh() -> void:
 		"standing_points": {"txt": "+%d 點" % stand_pts, "show": stand_pts > 0},
 	}
 	var any_metric: bool = false
+	var visible_metric_count: int = 0
 	for mk_v in metric_vals.keys():
 		var mk: String = String(mk_v)
 		var info: Dictionary = metric_vals[mk] as Dictionary
@@ -376,12 +375,18 @@ func refresh() -> void:
 		(_metric_cards[mk] as PanelContainer).visible = show_m
 		if show_m:
 			any_metric = true
+			visible_metric_count += 1
 	_grid.visible = any_metric
 
 	var loot: Array = v["loot_rows"] as Array
 	if _loot_card != null:
 		_loot_card.visible = not loot.is_empty()
 	_loot_lbl.text = ("貨損明細：%s" % "、".join(PackedStringArray(loot))) if not loot.is_empty() else ""
+
+	if _summary_lbl != null:
+		var sum_card_live: Control = _summary_lbl.get_parent() as Control
+		if sum_card_live != null:
+			sum_card_live.custom_minimum_size.y = SUMMARY_CARD_SPARSE_MIN_H_PX if (visible_metric_count <= SPARSE_METRIC_THRESHOLD and loot.is_empty()) else 0.0
 
 	var lines: PackedStringArray = PackedStringArray()
 	for l_v in (v["summary_lines"] as Array):

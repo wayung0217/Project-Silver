@@ -2265,3 +2265,8 @@
 - **目視審查重大攔截**：B2 首版將 15 張 `City_Anim_Ov_*` 以 `scale_permille: 1000` 與 `z_index: 1` 疊上城景，實際截圖呈現巨型浮空火焰／旗幟／垂布；經 `view_file` 親眼抓包後量測各格 bbox，調降為 `220~340‰`、`alpha_permille: 720~840`、`z_index = 0`（並更新 `g23` 對應斷言），覆拍確認融入城景且不遮前方屋頂。
 - **主控接線抓包**：① 新寫之 `execute_unload_non_route_cargo_to_warehouse` 首版誤呼不存在的 `CargoHold.quantities_snapshot()`，經 `g32b` 即時抓包改為 `list_active_goods()`；② `AutoRouteErrorBannerLabel` 設 `AUTOWRAP_WORD_SMART` 在寬度 `1px` 時撐高至 `574px` 造成 `AutoRouteModal` 高度 `1162px`，經 `m6_ui_smoke_runner` 攔截後改為單行裁切＋`tooltip_text` 恢復 `960px`；③ `ui_snapshot_runner.gd` 繞過 `open_battle_report_modal` 導致壓暗圓章穿透形成 `1.56:1` 低對比誤判，改走正式生命週期後全數回到 `>= 5.93:1`。
 - **雲端全量回歸**：本次單次 `git push` 後由 GitHub Actions CI 自動把關完整雲端視覺與回歸。
+
+### CI 修復補記（Run `52075421106`）
+- **失敗原因**：`Godot Visual & Full Regression CI` 總計 `210` 張中通過 `209` 張（`Godot CI` 已綠燈、`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`），唯一失敗為 `battle_report_2560x1440_normal.png` 底板留白率 `72.8%`（超過 `normal` 上限 `65.0%`）。原因係戰報數據列隱藏為 `<= 3` 項且無貨損時，程式將摘要卡 `custom_minimum_size.y` 歸零，使 `2K` 畫面過度空曠。
+- **修復**：於 `godot/ui/world_map/battle_report_modal.gd` 新增具名常數 `SUMMARY_CARD_SPARSE_MIN_H_PX = 280.0` 與 `SPARSE_METRIC_THRESHOLD = 3`，在 `empty` 及「顯示指標 `<= 3` 且無貨損明細」之精簡 `normal` 態皆維持摘要卡最小高度 `280.0px`。
+- **本地複驗**：重跑 `tools/visual/run_visual_gate.sh --scenes=naval_combat,battle_report --res=1920x1080,2560x1440 --states=empty,normal,stress --enforce`，`12 / 12 PASS`、`xray_defects=0`；`battle_report` `normal` 留白率由 `72.8%` 降至 `45.8%`（1080p）／`46.0%`（2K），並以 `view_file` 親眼覆核 `battle_report_2560x1440_normal.png` 與 `_xray.png`。
