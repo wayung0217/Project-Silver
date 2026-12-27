@@ -444,7 +444,7 @@ func _run_check_5_and_cleanup() -> void:
 				break
 	_assert_true(found_nf, "帳房本號明細 non_fleet 列應反映 2A 商棧直貿收支")
 
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("tab_count", 0)), 5, "帳房總冊應含 5 個分頁（G12 新增商號榜與港誌）")
+	_assert_eq_int(int(acct_modal.rendered_row_counts().get("tab_count", 0)), 4, "帳房總冊應含 4 個主分頁（本號財務、商情私簿、天下商號榜、海疆港誌）")
 	var dev_panel: Control = _map_screen.call("get_dev_console_panel") as Control
 	if dev_panel != null:
 		dev_panel.call("set_active_tab", 1)

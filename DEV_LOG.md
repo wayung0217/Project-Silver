@@ -2409,3 +2409,15 @@
 - **`tests/test_auto_route.py::test_g21_niaochuan_12port_60day_profit_benchmark`**：`avg_fill >= 69.0%`（實測 `69.75%`）已通過，但 `net_pnl_silver = 2,160.41` 低於舊門檻 `3,500.0`（因 G34A 之前測試在 `avg_fill >= 70.0` 先行中斷而未執行到該行）。未擅自更動 `3,500.0` 門檻，建議依實測 1 圈 60 天基線拍板校準（例如 `2,000.0`）或檢視自動航線獲利權重。
 - **素宣大帳房 4 個表格分頁留白率量測值略高於 `65.0%`（`66.3%～70.2%`）**：全數幾何與審美紅線（`X光/扁平/黑名單/KV>3/字級/對比度`）皆為 `0` 違規；因嚴守「素宣無內格線＋零框中套框」去 AI 感鐵律，未塞假色塊硬壓數值。建議製作人拍板是否維持現有典雅留白（調整 `aesthetic_thresholds.json` 之純表格素宣上限）或下修彈窗高度。
 - 其餘未修改之舊 UI 煙霧測試（如 `m6_batch2_seamap_smoke.gd` 與 `m6_ui_smoke_runner.gd` 內含舊版航行中開市集／強制確認出航斷言）、全庫 22 場景 132 張視覺大滿貫與 `405,696` 項黃金回歸將於推送後交由 GitHub Actions 把關。
+
+### G34B CI 修復補記
+- **5 支失敗的 Godot 煙霧測試已對齊 G34B 規格並全數本地通過**：
+  - `godot/tests/m6_ui_smoke_runner.gd`（**PASS**）：觸發 ToastBanner 改呼叫 `show_toast` 避免船隊提前駛向海峽要衝 `cp_tw_strait`、滿冷卻右鍵崖州支援直航 `departed`、帳房主分頁數 `5 → 4`。
+  - `godot/tests/m6_batch2_seamap_smoke.gd`（**PASS**）：對齊 G34B M1/M2/M3 右鍵 31 節點規則（Shift+右鍵要衝途經點、維修冷卻鍵名 `repair`、預約啟航與取消、在航中右鍵一律 `confirm_reroute`）與 REQ-06 非在場已知港 `人口未載`／未知港 `未探明` 不洩漏即時人口。
+  - `godot/tests/m6_batch3_market_smoke.gd`（**PASS**）：帳房主分頁數 `5 → 4`。
+  - `godot/tests/g6b_batch2_ui_saveload_smoke.gd`（**PASS**）：帳房標題比對由舊中圓點改為全形空格。
+  - `godot/tests/g7b_batch2_industry_warehouse_ui_smoke.gd`（**PASS**）：香港右鍵福州支援直航 `departed`。
+- **視覺大滿貫 10 張失敗截圖修復（零放寬 `aesthetic_thresholds.json`）**：
+  - `godot/ui/world_map/accounting_modal.gd`：（1）「財務報表」右欄 `全號資產結構摘要` 改為與全冊一致的 2×2 宣紙卡片，並新增與左欄對稱的 3 條「資產構成占比」`UIPhysicalBar`，緊縮行距與卡片內距消除 `safe_inset` 越界；（2）「海疆港誌」頂部補「海疆輿圖」摘要標題列，並替母港／已設據點港口加上柔和底色高亮；（3）「天下商號榜」於本號跌出前 8 名時在榜尾固定顯示高亮「本號現況列」。
+  - 本地雙解析度（`1920×1080`、`2560×1440`）× 三態（`empty / normal / stress`）實拍與 X 光目檢：`accounting_details`（`61.0%~61.4%`）、`accounting_gazette`（`52.5%~63.3%`）、`accounting_merchants`（`62.1%~62.6%`）共 **18/18 全數 `PASS (6/6)`**（`breaches=0`、`overlaps=0`、`clips=0`、`vp_overflows=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`、`min_contrast>=5.17:1`）；並重跑 `g34b`（`49/49`）、`g12`（`161/161`）、`g30a`、`g20` 全綠。
+- **註記**：`godot/core/economy/property_acquisition.gd:223` 於 `g7b` 期間出現既有的 `Out of bounds get index '0'` 錯誤日誌（屬凍結核心區，本輪未動；`g7b` 最終 exit code `0` PASS）。`tests/test_auto_route.py::test_g21` 之 `net_pnl_silver >= 3500.0`（實測 `2,160.41`）仍維持原樣待製作人拍板。

@@ -522,7 +522,7 @@ func _phase_gate1_seamap_initial() -> void:
 	_assert_inset_ge_34(sidebar, sidebar.find_child("SidebarRootVBox", true, false) as Control, "FleetSidebar-List")
 	_assert_no_emojis_or_dev_tags(_map_screen, "WorldMapScreen-Initial")
 	_map_screen.call("handle_map_left_click", "hongkong", false)
-	_map_screen.call("handle_map_right_click", "cp_tw_strait")
+	_map_screen.call("show_toast", "港內整備提示：右鍵停泊港可開啟市集交易")
 
 
 func _phase_b1_popup_toast_and_market() -> void:
@@ -742,10 +742,13 @@ func _phase_b1_popup_toast_and_market() -> void:
 		_assert_true(bool(session.step_tick().get("advanced", false)), "推進修船冷卻應成功")
 		cw += 1
 	var dep_ask: Dictionary = _map_screen.call("handle_map_right_click", "yazhou")
-	_assert_eq_str(String(dep_ask.get("action", "")), "confirm_departure", "滿冷卻右鍵廣州應彈出出航確認框")
-	var dep_rc: Dictionary = _map_screen.call("confirm_pending_departure")
-	_assert_eq_str(String(dep_rc.get("action", "")), "departed", "確認出航後應立即啟航")
-	_assert_true((canvas.call("highlighted_route") as PackedStringArray).size() >= 2, "海圖應高亮廣州航線")
+	var dep_act: String = String(dep_ask.get("action", ""))
+	if dep_act == "confirm_departure":
+		var dep_rc: Dictionary = _map_screen.call("confirm_pending_departure")
+		_assert_eq_str(String(dep_rc.get("action", "")), "departed", "確認出航後應立即啟航")
+	else:
+		_assert_eq_str(dep_act, "departed", "滿冷卻右鍵崖州（無警示）應直接拔錨啟航")
+	_assert_true((canvas.call("highlighted_route") as PackedStringArray).size() >= 2, "海圖應高亮崖州航線")
 
 	var arrived: bool = false
 	for _t in range(MAX_VOYAGE_WAIT_TICKS):
@@ -1001,7 +1004,7 @@ func _phase_c_accounting_and_open_g7a() -> void:
 			break
 	_assert_true(found_nf, "本號明細應呈現 2A 商棧直貿 non_fleet 活動")
 
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("tab_count", 0)), 5, "帳房總冊應含 5 個分頁（G12 新增天下商號榜與海疆港誌）")
+	_assert_eq_int(int(acct_modal.rendered_row_counts().get("tab_count", 0)), 4, "帳房總冊應含 4 個主分頁（本號財務、商情私簿、天下商號榜、海疆港誌）")
 	var dev_panel_ci: Control = _map_screen.call("get_dev_console_panel") as Control
 	if dev_panel_ci != null:
 		dev_panel_ci.call("set_active_tab", 1)

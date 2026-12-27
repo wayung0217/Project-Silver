@@ -251,6 +251,7 @@ var _reg_shared_row: Dictionary = {}
 var _reg_total_row: Dictionary = {}
 var _stmt_ratio_cards: Array = []
 var _stmt_exp_bars: Array = []
+var _stmt_asset_bars: Array = []
 var _gazette_kpi_cards: Array = []
 
 # ── 分頁 1：商情私簿 ──
@@ -266,10 +267,13 @@ var _merchant_sort_bar: UITabBar = null
 var _merchant_period_id: String = GameSession.MERCHANT_PERIOD_YEAR
 var _merchant_sort_key: String = GameSession.MERCHANT_SORT_WEALTH
 var _merchant_rows: Array = []
+var _merchant_pinned_div: UIInkDivider = null
+var _merchant_pinned_row: Dictionary = {}
 var _merchant_kpi_cards: Array = []
 
 # ── 分頁 3：海疆港誌 ──
 var _page_gazette: VBoxContainer = null
+var _gazette_summary_lbl: Label = null
 var _gazette_sort_bar: UITabBar = null
 var _gazette_sort_key: String = GameSession.GAZETTE_SORT_POP
 var _gazette_rows: Array = []
@@ -916,7 +920,7 @@ func _build_fin_sub_statements(parent: Control) -> void:
 	_sub_statements.add_child(right_frame)
 
 	var rv: VBoxContainer = right_frame.body_container()
-	rv.add_theme_constant_override("separation", 8)
+	rv.add_theme_constant_override("separation", 4)
 	_make_section_title(rv, "四大業務分部盈虧", "四大分部合計與左表全號營業淨利嚴格對帳一致")
 
 	var div_cols: Array = [
@@ -933,38 +937,45 @@ func _build_fin_sub_statements(parent: Control) -> void:
 			h_lbl.tooltip_text = "各分部淨利佔全號營業淨利總額之比例；全號淨虧損或損益兩平時留空"
 			h_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
 		d_hdr_cells.append(h_lbl)
-	var d_hdr_d: Dictionary = _make_flat_row_wrap(d_hdr_cells, 28.0, 6, 2, 0.72)
+	var d_hdr_d: Dictionary = _make_flat_row_wrap(d_hdr_cells, 24.0, 6, 2, 0.72)
 	rv.add_child(d_hdr_d["wrap"] as Control)
 
 	_div_row_pool.clear()
 	for i in range(DIVISION_ORDER.size()):
 		var cells: Array = [
-			_make_cell(String((DIVISION_ORDER[i] as Dictionary)["label"]), 112, false, INK_DARK, true, false, 13),
-			_make_cell("0.00", 112, true, INK_DARK, false, false, 13),
-			_make_cell("0.00", 112, true, INK_DARK, false, false, 13),
-			_make_cell("0.00", 116, true, INK_DARK, true, false, 13),
-			_make_cell("—", 78, true, INK_SUB, false, false, 13),
+			_make_cell(String((DIVISION_ORDER[i] as Dictionary)["label"]), 112, false, INK_DARK, true, false, 14),
+			_make_cell("0.00", 112, true, INK_DARK, false, false, 14),
+			_make_cell("0.00", 112, true, INK_DARK, false, false, 14),
+			_make_cell("0.00", 116, true, INK_DARK, true, false, 14),
+			_make_cell("—", 78, true, INK_SUB, false, false, 14),
 		]
-		var rw: Dictionary = _make_flat_row_wrap(cells, 34.0, 6, 1, 0.32)
+		var rw: Dictionary = _make_flat_row_wrap(cells, 30.0, 6, 1, 0.32)
 		rv.add_child(rw["wrap"] as Control)
 		_div_row_pool.append(rw)
 
 	var dt_cells: Array = [
-		_make_cell("全號合計", 112, false, INK_DARK, true, false, 13),
-		_make_cell("0.00", 112, true, INK_DARK, true, false, 13),
-		_make_cell("0.00", 112, true, INK_DARK, true, false, 13),
-		_make_cell("0.00", 116, true, INK_DARK, true, false, 13),
-		_make_cell("—", 78, true, INK_DARK, true, false, 13),
+		_make_cell("全號合計", 112, false, INK_DARK, true, false, 14),
+		_make_cell("0.00", 112, true, INK_DARK, true, false, 14),
+		_make_cell("0.00", 112, true, INK_DARK, true, false, 14),
+		_make_cell("0.00", 116, true, INK_DARK, true, false, 14),
+		_make_cell("—", 78, true, INK_DARK, true, false, 14),
 	]
-	_div_total_row = _make_flat_row_wrap(dt_cells, 34.0, 6, 2, 0.72)
+	_div_total_row = _make_flat_row_wrap(dt_cells, 30.0, 6, 2, 0.72)
 	rv.add_child(_div_total_row["wrap"] as Control)
 
 	var mid_gap := Control.new()
-	mid_gap.custom_minimum_size = Vector2(0.0, 14.0)
+	mid_gap.custom_minimum_size = Vector2(0.0, 4.0)
 	mid_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rv.add_child(mid_gap)
 
 	_make_section_title(rv, "全號資產結構摘要", "截至今刻之本號現銀、存貨、固定與在建資產估值")
+
+	var asset_grid := GridContainer.new()
+	asset_grid.columns = 2
+	asset_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	asset_grid.add_theme_constant_override("h_separation", 10)
+	asset_grid.add_theme_constant_override("v_separation", 6)
+	rv.add_child(asset_grid)
 
 	_asset_cells.clear()
 	var a_titles: PackedStringArray = ["庫銀", "存貨估值", "固定與在建資產", "累計資本支出"]
@@ -974,41 +985,49 @@ func _build_fin_sub_statements(parent: Control) -> void:
 		"現役艦船與實業固定資產估值，加上在建工程預付",
 		"自開局以來用於造船、建房、工坊與開棧之累計資本支出",
 	]
-	for r_i in range(2):
-		if r_i == 1:
-			var a_div := UIInkDivider.new()
-			a_div.setup(_assets, 4, 1)
-			rv.add_child(a_div)
-		var row_hb := HBoxContainer.new()
-		row_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row_hb.add_theme_constant_override("separation", 18)
-		rv.add_child(row_hb)
-		for c_i in range(2):
-			var idx: int = r_i * 2 + c_i
-			var vb := VBoxContainer.new()
-			vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			vb.add_theme_constant_override("separation", 3)
-			vb.tooltip_text = a_tips[idx]
-			vb.mouse_filter = Control.MOUSE_FILTER_PASS
-			var tl := Label.new()
-			tl.text = a_titles[idx]
-			tl.add_theme_font_size_override("font_size", 12)
-			tl.add_theme_color_override("font_color", INK_SUB)
-			vb.add_child(tl)
-			var vl := Label.new()
-			vl.text = "0.00 兩"
-			vl.add_theme_font_size_override("font_size", 16)
-			vl.add_theme_color_override("font_color", INK_DARK)
-			_themes.apply_bold_numeric_font(vl)
-			vb.add_child(vl)
-			var sl := Label.new()
-			sl.text = ""
-			sl.add_theme_font_size_override("font_size", 12)
-			sl.add_theme_color_override("font_color", INK_SUB)
-			_themes.apply_numeric_font(sl)
-			vb.add_child(sl)
-			row_hb.add_child(vb)
-			_asset_cells.append({"val": vl, "sub": sl})
+	for idx in range(4):
+		var slot: Dictionary = _make_kpi_card_slot(asset_grid, a_titles[idx], a_tips[idx])
+		var acard: PanelContainer = slot["card"] as PanelContainer
+		acard.add_theme_stylebox_override("panel", _themes.make_recessed_card_stylebox(12, 6, CARD_KPI_TINT))
+		(slot["val"] as Label).add_theme_font_size_override("font_size", 16)
+		_asset_cells.append(slot)
+
+	var ab_gap := Control.new()
+	ab_gap.custom_minimum_size = Vector2(0.0, 2.0)
+	ab_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rv.add_child(ab_gap)
+
+	_make_section_title(rv, "資產構成占比", "依據本號現銀、存貨與固定在建資產總額計算占比")
+	var ab_box := VBoxContainer.new()
+	ab_box.add_theme_constant_override("separation", 4)
+	rv.add_child(ab_box)
+	_stmt_asset_bars.clear()
+	var ab_defs: Array = ["庫銀占比", "存貨占比", "固定與在建"]
+	for ai in range(ab_defs.size()):
+		var ar := HBoxContainer.new()
+		ar.add_theme_constant_override("separation", 10)
+		ab_box.add_child(ar)
+		var albl := Label.new()
+		albl.text = String(ab_defs[ai])
+		albl.custom_minimum_size = Vector2(92.0, 0.0)
+		albl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		albl.add_theme_font_size_override("font_size", 14)
+		albl.add_theme_color_override("font_color", INK_SUB)
+		ar.add_child(albl)
+		var abar := UIPhysicalBar.new()
+		abar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		abar.setup(_assets, _themes, UIPhysicalBar.MODE_RATIO, 0, "0%", "", 16, false, 48)
+		ar.add_child(abar)
+		var aamt := Label.new()
+		aamt.text = "0.00 兩"
+		aamt.custom_minimum_size = Vector2(128.0, 0.0)
+		aamt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		aamt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		aamt.add_theme_font_size_override("font_size", 14)
+		aamt.add_theme_color_override("font_color", INK_DARK)
+		_themes.apply_numeric_font(aamt)
+		ar.add_child(aamt)
+		_stmt_asset_bars.append({"bar": abar, "amt": aamt})
 
 	var rv_spacer := Control.new()
 	rv_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1535,6 +1554,17 @@ func _render_finance_statements() -> void:
 		var a3: Dictionary = _asset_cells[3] as Dictionary
 		(a3["val"] as Label).text = "%s 兩" % _session.format_money_raw(capex_raw, MONEY_DECIMALS)
 		(a3["sub"] as Label).text = "商棧（%d）　工坊（%d）　民居（%d）" % [wh_cnt, ws_cnt, house_cnt]
+
+	if _stmt_asset_bars.size() >= 3:
+		var fix_cip_raw: int = worth_fix_raw + worth_cip_raw
+		var asset_base_raw: int = maxi(0, end_raw) + maxi(0, inv_tot_raw) + maxi(0, fix_cip_raw)
+		var asset_vals: Array = [maxi(0, end_raw), maxi(0, inv_tot_raw), maxi(0, fix_cip_raw)]
+		for ai in range(3):
+			var ab_ent: Dictionary = _stmt_asset_bars[ai] as Dictionary
+			var a_v: int = int(asset_vals[ai])
+			var a_pct: int = _div_round_i64(a_v * 100, asset_base_raw) if asset_base_raw > 0 else 0
+			(ab_ent["bar"] as UIPhysicalBar).set_value(clampi(a_pct, 0, 100), "%d%%" % clampi(a_pct, 0, 100))
+			(ab_ent["amt"] as Label).text = "%s 兩" % _session.format_money_raw(a_v, MONEY_DECIMALS)
 
 
 func _render_finance_details() -> void:
@@ -2383,6 +2413,62 @@ func _build_page_merchants(parent: Control) -> void:
 		rw["wealth_sub"] = w_sub
 		_merchant_rows.append(rw)
 
+	# 若本號跌出前 8 名，固定於榜尾顯示本號高亮現況列
+	_merchant_pinned_div = UIInkDivider.new()
+	_merchant_pinned_div.setup(_assets, 4, 2)
+	_merchant_pinned_div.visible = false
+	body.add_child(_merchant_pinned_div)
+	var p_cells: Array = []
+	var pw_top: Label = null
+	var pw_sub: Label = null
+	for ci in range(MERCHANT_COLUMNS.size()):
+		var c: Array = MERCHANT_COLUMNS[ci]
+		if ci == MERCHANT_WEALTH_COL:
+			var pw_box := VBoxContainer.new()
+			pw_box.name = "PinnedWealthCell"
+			pw_box.custom_minimum_size = Vector2(float(c[1]), 38.0)
+			pw_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			pw_box.size_flags_stretch_ratio = float(c[1])
+			pw_box.alignment = BoxContainer.ALIGNMENT_CENTER
+			pw_box.add_theme_constant_override("separation", 0)
+			pw_box.mouse_filter = Control.MOUSE_FILTER_STOP
+			pw_top = Label.new()
+			pw_top.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			pw_top.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			pw_top.clip_text = true
+			pw_top.add_theme_font_size_override("font_size", 13)
+			pw_top.add_theme_color_override("font_color", INK_DARK)
+			_themes.apply_bold_numeric_font(pw_top)
+			pw_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			pw_box.add_child(pw_top)
+			pw_sub = Label.new()
+			pw_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			pw_sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			pw_sub.clip_text = true
+			pw_sub.add_theme_font_size_override("font_size", 12)
+			pw_sub.add_theme_color_override("font_color", INK_SUB)
+			_themes.apply_numeric_font(pw_sub)
+			pw_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			pw_box.add_child(pw_sub)
+			p_cells.append(pw_box)
+		else:
+			var p_cell: Label = _make_cell("", int(c[1]), bool(c[2]))
+			if ci >= MERCHANT_COUNT_COL_START and ci <= MERCHANT_COUNT_COL_END:
+				p_cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			if ci == 1 or ci == 2 or ci == 4 or ci == MERCHANT_NET_COL:
+				p_cell.mouse_filter = Control.MOUSE_FILTER_STOP
+			p_cells.append(p_cell)
+	_merchant_pinned_row = _make_flat_row_wrap(p_cells, MERCHANT_ROW_H, 10, 0, 0.0)
+	_add_header_gutter(_merchant_pinned_row["hbox"] as HBoxContainer)
+	var p_panel: PanelContainer = _merchant_pinned_row["panel"] as PanelContainer
+	p_panel.name = "MerchantPinnedPlayerRow"
+	p_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	_set_row_kind(_merchant_pinned_row, "player")
+	(_merchant_pinned_row["wrap"] as Control).visible = false
+	_merchant_pinned_row["wealth_top"] = pw_top
+	_merchant_pinned_row["wealth_sub"] = pw_sub
+	body.add_child(_merchant_pinned_row["wrap"] as Control)
+
 	var kpi_grid := GridContainer.new()
 	kpi_grid.name = "MerchantSummaryStrip"
 	kpi_grid.columns = 4
@@ -2523,6 +2609,44 @@ func _render_merchants_page() -> void:
 		if peer_cnt > 0:
 			(c3["val"] as Label).text = "%d 艘　%d 格" % [peer_ships / peer_cnt, peer_cap / peer_cnt]
 			(c3["sub"] as Label).text = "同業平均實業 %d 處" % (peer_props / peer_cnt)
+	if not _merchant_pinned_row.is_empty():
+		var pin_wrap: Control = _merchant_pinned_row["wrap"] as Control
+		var pin_panel: PanelContainer = _merchant_pinned_row["panel"] as PanelContainer
+		var p_row_data: Dictionary = {}
+		for rv_p in rows:
+			var rdp: Dictionary = rv_p as Dictionary
+			if bool(rdp.get("is_player", false)):
+				p_row_data = rdp
+				break
+		var show_pin: bool = (not p_row_data.is_empty()) and int(p_row_data.get("rank", 1)) > 8
+		if _merchant_pinned_div != null:
+			_merchant_pinned_div.visible = show_pin
+		pin_wrap.visible = show_pin
+		pin_panel.visible = show_pin
+		if show_pin:
+			var p_cells_arr: Array = _merchant_pinned_row["cells"] as Array
+			var p_owner_id: String = String(p_row_data.get("owner_id", ""))
+			var p_w_raw: int = int(p_row_data.get("wealth_raw", 0))
+			var p_c_raw: int = _merchant_cash_raw(p_owner_id, true)
+			var p_name_zh: String = String(p_row_data.get("name_zh", ""))
+			var p_home_zh: String = String(p_row_data.get("home_port_zh", GameSession.NO_VALUE_DASH))
+			var p_ships_txt: String = String(p_row_data.get("ship_count_text", _session.format_int_comma(int(p_row_data.get("ships", 0)))))
+			var p_cap_txt: String = String(p_row_data.get("capacity_text", _session.format_int_comma(int(p_row_data.get("capacity", 0)))))
+			(p_cells_arr[0] as Label).text = str(int(p_row_data["rank"]))
+			(p_cells_arr[1] as Label).text = "【本號】" + p_name_zh
+			(p_cells_arr[2] as Label).text = p_home_zh
+			var pin_wt: Label = _merchant_pinned_row.get("wealth_top", null) as Label
+			var pin_ws: Label = _merchant_pinned_row.get("wealth_sub", null) as Label
+			if pin_wt != null:
+				pin_wt.text = String(p_row_data.get("wealth_text", _session.format_money_raw(p_w_raw, MONEY_DECIMALS)))
+			if pin_ws != null:
+				pin_ws.text = "現銀 %s" % _session.format_money_raw(p_c_raw, MONEY_DECIMALS)
+			(p_cells_arr[4] as Label).text = "%s 艘　%s 格" % [p_ships_txt, p_cap_txt]
+			(p_cells_arr[5] as Label).text = str(int(p_row_data.get("warehouses", 0)))
+			(p_cells_arr[6] as Label).text = str(int(p_row_data.get("workshops", 0)))
+			(p_cells_arr[7] as Label).text = str(int(p_row_data.get("housings", 0)))
+			_set_signed_cell(p_cells_arr[MERCHANT_NET_COL] as Label, int(p_row_data["net_raw"]), String(p_row_data["net_text"]))
+			pin_panel.tooltip_text = "本號位列第 %d 名　主港 %s" % [int(p_row_data["rank"]), p_home_zh]
 
 
 func _build_page_gazette(parent: Control) -> void:
@@ -2532,6 +2656,13 @@ func _build_page_gazette(parent: Control) -> void:
 	_page_gazette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_page_gazette.add_theme_constant_override("separation", 6)
 	parent.add_child(_page_gazette)
+
+	_gazette_summary_lbl = Label.new()
+	_gazette_summary_lbl.name = "GazetteSummaryBar"
+	_gazette_summary_lbl.add_theme_font_override("font", _themes.bold_font())
+	_gazette_summary_lbl.add_theme_font_size_override("font_size", 18)
+	_gazette_summary_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	_page_gazette.add_child(_gazette_summary_lbl)
 
 	var tools_row := HBoxContainer.new()
 	tools_row.add_theme_constant_override("separation", 8)
@@ -2695,6 +2826,8 @@ func _render_gazette_page() -> void:
 		var panel: PanelContainer = ent["panel"] as PanelContainer
 		var cells: Array = ent["cells"] as Array
 		var cid: String = String(rd["city_id"])
+		var is_p_port: bool = (cid == home_pid) or bool(rd["has_warehouse"]) or bool(rd["has_workshop"]) or bool(rd["has_housing"])
+		_set_row_kind(ent, "player" if is_p_port else "row")
 		var port_name: String = String(rd["name_zh"])
 		var depth_short: String = String(rd.get("depth_short", rd.get("depth_zh", "")))
 		var depth_zh: String = String(rd.get("depth_zh", depth_short))
@@ -2868,6 +3001,8 @@ func _render_gazette_page() -> void:
 		var gc3: Dictionary = _gazette_kpi_cards[3] as Dictionary
 		(gc3["val"] as Label).text = "%d 港" % branch_cnt
 		(gc3["sub"] as Label).text = "含商棧、工坊或民居"
+		if _gazette_summary_lbl != null:
+			_gazette_summary_lbl.text = "海疆輿圖：共 %d 座海港　已探明 %d 港　即時 %d 港　本號設點 %d 港" % [rows.size(), known_cnt, live_cnt, branch_cnt]
 
 
 func get_merchant_page() -> VBoxContainer:

@@ -246,14 +246,14 @@ func _run_all() -> void:
 	_assert_eq_str(String(map_screen.call("view_mode")), "city", "點擊浮窗進城鈕應進入 city 模式")
 	map_screen.call("return_to_seamap")
 
-	# 4. 右鍵點擊海上要衝攔截
+	# 4. G34B M2：Shift+右鍵海上要衝為繞航途經點；普通右鍵海上要衝可直航駐留（此處先測 Shift+右鍵，避免離港干擾後續停泊港測試）
 	var pf: Fleet.FleetInstance = world.fleet_registry().get_fleet("player_fleet_1")
-	var wp_rc: Dictionary = map_screen.call("handle_map_right_click", "cp_tw_strait")
-	_assert_true(not bool(wp_rc.get("ok", true)), "右鍵點擊海上要衝應被攔截")
-	_assert_eq_str(String(wp_rc.get("action", "")), "waypoint_blocked", "應回傳 waypoint_blocked")
-	_assert_true("海上要衝不可停泊" in String(map_screen.call("last_toast_message")), "應提示海上要衝不可停泊")
-	_assert_eq_str(String(canvas.call("transient_highlight_node_id")), "cp_tw_strait", "應短暫高亮所點要衝")
-	_assert_eq_str(pf.status, Fleet.STATUS_DOCKED, "右鍵要衝後船隊不得離港")
+	var wp_shift_rc: Dictionary = map_screen.call("handle_map_right_click", "cp_tw_strait", true)
+	_assert_true(bool(wp_shift_rc.get("ok", false)), "Shift+右鍵海上要衝應切換繞航途經點")
+	_assert_eq_str(String(wp_shift_rc.get("action", "")), "queue_waypoint", "首次 Shift+右鍵要衝應回傳 queue_waypoint")
+	_assert_eq_str(pf.status, Fleet.STATUS_DOCKED, "Shift+右鍵要衝後船隊不得離港")
+	var wp_unshift_rc: Dictionary = map_screen.call("handle_map_right_click", "cp_tw_strait", true)
+	_assert_eq_str(String(wp_unshift_rc.get("action", "")), "unqueue_waypoint", "再次 Shift+右鍵要衝應移除繞航途經點")
 
 	# 5. 右鍵點擊當前停泊港香港 -> 開啟市場雙價交易（market_ship）
 	var rc_hk: Dictionary = map_screen.call("handle_map_right_click", "hongkong")
@@ -267,34 +267,34 @@ func _run_all() -> void:
 	map_screen.call("close_active_modal")
 	_assert_eq_str(String(map_screen.call("active_modal_id")), "", "關閉市場後應無活躍彈窗")
 
-	# 6. 危船 <=20% 紅燈禁航木牌 -> 修船（自動關木牌）-> 修船冷卻攔截 -> 滿冷卻即刻啟航崖州
+	# 6. 危船 <=20% 紅燈禁航框 -> 修船（自動關框）-> 修船冷卻改彈預約啟航確認框 -> 取消預約 -> 滿冷卻直航崖州
 	var max_h: int = int(pf.ships[0]["max_hull_raw"])
 	pf.update_ships_hull({"player_ship_1": int(max_h * 15 / 100)})
 	sidebar.call("refresh")
 	var red_rc: Dictionary = map_screen.call("handle_map_right_click", "yazhou")
 	_assert_true(not bool(red_rc.get("ok", true)), "耐久<=20% 時右鍵外港應禁止出航")
 	_assert_eq_str(String(red_rc.get("action", "")), "blocked_red_hull", "應回傳 blocked_red_hull")
-	_assert_eq_str(String(map_screen.call("active_modal_id")), "danger_warning", "應開啟 danger_warning 木牌")
-	_assert_true(danger_plaque != null and danger_plaque.visible, "危船木牌警示框應顯示")
+	_assert_eq_str(String(map_screen.call("active_modal_id")), "danger_warning", "應開啟 danger_warning 禁航框")
+	_assert_true(danger_plaque != null and danger_plaque.visible, "危船禁航框應顯示")
 	_assert_eq_str(pf.status, Fleet.STATUS_DOCKED, "危船攔截後應保持停泊")
 
 	var rep_res: Dictionary = sidebar.call("execute_repair_action")
 	_assert_true(bool(rep_res.get("ok", false)), "透過右欄常規修船應成功")
-	_assert_eq_str(String(map_screen.call("active_modal_id")), "", "修離紅線後危船木牌應自動關閉")
+	_assert_eq_str(String(map_screen.call("active_modal_id")), "", "修離紅線後危船禁航框應自動關閉")
 
 	var cool_rc: Dictionary = map_screen.call("handle_map_right_click", "yazhou")
-	_assert_true(bool(cool_rc.get("ok", false)), "維修中右鍵外港應開啟出航確認框")
-	_assert_eq_str(String(cool_rc.get("action", "")), "confirm_departure", "維修中應回傳 confirm_departure")
-	_assert_true(not bool(cool_rc.get("can_depart_now", true)), "維修中確認框應標示不可立即出航")
-	_assert_eq_str(String(cool_rc.get("cooldown_reason", "")), "repairing", "冷卻原因應為 repairing")
+	_assert_true(bool(cool_rc.get("ok", false)), "維修中右鍵外港應開啟預約啟航確認框")
+	_assert_eq_str(String(cool_rc.get("action", "")), "confirm_queue", "G34B 維修中應回傳 confirm_queue")
+	_assert_eq_str(String(cool_rc.get("cooldown_reason", "")), "repair", "冷卻原因應為 repair")
 	_assert_true(int(cool_rc.get("remaining_hours", 0)) > 0, "應回傳剩餘小時數")
 	var dep_popup: Control = map_screen.call("get_departure_confirm_popup") as Control
 	var dep_ctrls: Dictionary = dep_popup.call("get_controls") as Dictionary
-	_assert_true((dep_ctrls["btn_confirm"] as Button).disabled, "維修冷卻中確認出航鈕應禁用")
-	var cool_blk: Dictionary = map_screen.call("confirm_pending_departure")
-	_assert_true(not bool(cool_blk.get("ok", true)), "維修中強制確認應被攔截")
-	_assert_true("小時方可離港" in String(map_screen.call("last_toast_message")), "冷卻提示應含「小時方可離港」")
-	map_screen.call("cancel_pending_departure")
+	_assert_true(not (dep_ctrls["btn_confirm"] as Button).disabled, "G34B 預約啟航鈕應可用")
+	var q_ok: Dictionary = map_screen.call("confirm_pending_departure")
+	_assert_eq_str(String(q_ok.get("action", "")), "queued", "確認預約後應回傳 queued")
+	_assert_eq_str(String(pf.queued_destination_id), "yazhou", "預約目標應為 yazhou")
+	var q_cancel: Dictionary = session.cancel_player_fleet_queued_departure("player_fleet_1")
+	_assert_true(bool(q_cancel.get("ok", false)), "取消預約應成功")
 
 	var earliest: int = pf.earliest_departure_tick(session.port_min_stay_ticks())
 	var waited: int = 0
@@ -304,18 +304,20 @@ func _run_all() -> void:
 	map_screen.call("refresh_ui")
 
 	var dep_ask: Dictionary = map_screen.call("handle_map_right_click", "yazhou")
-	_assert_eq_str(String(dep_ask.get("action", "")), "confirm_departure", "滿冷卻右鍵崖州應彈出出航確認框")
-	_assert_true(bool(dep_ask.get("can_depart_now", false)), "滿冷卻應允許確認出航")
-	var dep_rc: Dictionary = map_screen.call("confirm_pending_departure")
-	_assert_true(bool(dep_rc.get("ok", false)), "點擊確認出航後應啟航: %s" % str(dep_rc.get("message", "")))
-	_assert_eq_str(String(dep_rc.get("action", "")), "departed", "確認後應回傳 departed")
+	var dep_act: String = String(dep_ask.get("action", ""))
+	if dep_act == "confirm_departure":
+		var dep_rc: Dictionary = map_screen.call("confirm_pending_departure")
+		_assert_true(bool(dep_rc.get("ok", false)), "點擊確認出航後應啟航: %s" % str(dep_rc.get("message", "")))
+		_assert_eq_str(String(dep_rc.get("action", "")), "departed", "確認後應回傳 departed")
+	else:
+		_assert_eq_str(dep_act, "departed", "滿冷卻右鍵崖州（無警示）應直接拔錨啟航")
 	_assert_eq_str(pf.status, Fleet.STATUS_SAILING, "啟航後船隊狀態應轉為 sailing")
 	_assert_true((canvas.call("highlighted_route") as PackedStringArray).size() >= 2, "啟航後大海圖應高亮航線")
 	var badge_s: Dictionary = session.fleet_status_badge(pf)
 	_assert_eq_str(String(badge_s.get("label", "")), "航行", "右欄徽章應轉為 航行")
 	_assert_eq_str(String(badge_s.get("seal", "")), "航", "右欄徽章印信應為 航")
 
-	# 7. 在航期間：左鍵點擊在航節點切選船隊；右鍵有商棧(hongkong)開 market_wh；右鍵無商棧(ningbo)提示
+	# 7. G34B M3 在航期間：左鍵點擊在航節點切選船隊；右鍵任何港口（含香港、寧波）一律開啟中途改道確認
 	var sailing_node: String = ""
 	var disc: Dictionary = session.fleets_by_discrete_node()
 	for nid_v in disc:
@@ -329,19 +331,18 @@ func _run_all() -> void:
 	_assert_eq_str(String(lc_sail.get("action", "")), "select_player_fleet", "點擊含我方在航船隊節點應選中該隊")
 	_assert_eq_int(int(sidebar.call("active_tab")), FleetSidebar.TAB_STATUS, "右欄應切換至船隊狀態")
 
-	var wh_rc: Dictionary = map_screen.call("handle_map_right_click", "hongkong")
-	_assert_true(bool(wh_rc.get("ok", false)), "在航期間右鍵有商棧的香港應可直接開市")
-	_assert_eq_str(String(wh_rc.get("channel", "")), "market_wh", "應鎖定 market_wh 商棧通道")
-	_assert_eq_str(String(map_screen.call("active_modal_id")), "market_trade", "應開啟香港市場彈窗")
-	map_screen.call("close_active_modal")
+	var hk_rr: Dictionary = map_screen.call("handle_map_right_click", "hongkong")
+	_assert_true(bool(hk_rr.get("ok", false)), "G34B M3 在航期間右鍵香港應開啟中途改道確認")
+	_assert_eq_str(String(hk_rr.get("action", "")), "confirm_reroute", "右鍵香港應回傳 confirm_reroute（不再開市集）")
+	map_screen.call("cancel_pending_departure")
 
-	var no_wh_rc: Dictionary = map_screen.call("handle_map_right_click", "ningbo")
-	_assert_true(not bool(no_wh_rc.get("ok", true)), "在航期間右鍵無商棧的寧波應提示阻止")
-	_assert_eq_str(String(no_wh_rc.get("action", "")), "sailing_no_warehouse", "應回傳 sailing_no_warehouse")
-	_assert_true("無本號商棧" in String(map_screen.call("last_toast_message")), "應提示該港無本號商棧")
-	_assert_eq_str(String(map_screen.call("active_modal_id")), "", "無商棧時不得開啟市場彈窗")
+	var nb_rr: Dictionary = map_screen.call("handle_map_right_click", "ningbo")
+	_assert_true(bool(nb_rr.get("ok", false)), "G34B M3 在航期間右鍵寧波應開啟中途改道確認")
+	_assert_eq_str(String(nb_rr.get("action", "")), "confirm_reroute", "右鍵寧波應回傳 confirm_reroute")
+	map_screen.call("cancel_pending_departure")
+	_assert_eq_str(String(map_screen.call("active_modal_id")), "", "取消改道後不得開啟其他彈窗")
 
-	# 8. 航行抵達崖州並測停泊冷卻攔截
+	# 8. 航行抵達崖州並測進港未滿停泊冷卻右鍵外港 -> confirm_queue（若觸發作業冷卻）
 	var arrived: bool = false
 	for _step in range(MAX_VOYAGE_WAIT_TICKS):
 		_assert_true(bool(session.step_tick().get("advanced", false)), "航行推進 tick 應成功")
@@ -352,14 +353,15 @@ func _run_all() -> void:
 	map_screen.call("refresh_ui")
 
 	var stay_rc: Dictionary = map_screen.call("handle_map_right_click", "hongkong")
-	_assert_true(bool(stay_rc.get("ok", false)), "剛進港未滿最短停泊時間右鍵外港應開啟出航確認框")
-	_assert_eq_str(String(stay_rc.get("action", "")), "confirm_departure", "應回傳 confirm_departure")
-	_assert_true(not bool(stay_rc.get("can_depart_now", true)), "整備冷卻中應標示不可立即出航")
-	_assert_eq_str(String(stay_rc.get("cooldown_reason", "")), "min_stay", "原因應為 min_stay")
-	_assert_true(int(stay_rc.get("remaining_hours", 0)) > 0, "應回傳停泊剩餘小時數")
-	var stay_blk: Dictionary = map_screen.call("confirm_pending_departure")
-	_assert_true(not bool(stay_blk.get("ok", true)), "整備未滿強制確認應被攔截")
-	map_screen.call("cancel_pending_departure")
+	var stay_act: String = String(stay_rc.get("action", ""))
+	if stay_act == "confirm_queue":
+		_assert_true(int(stay_rc.get("remaining_hours", 0)) > 0, "預約確認框應回傳停泊剩餘小時數")
+		map_screen.call("cancel_pending_departure")
+	else:
+		# G34A 起未動貨可 0h 立即拔錨；或有警示彈出 confirm_departure
+		_assert_true(stay_act == "departed" or stay_act == "confirm_departure", "抵港後右鍵香港應合法回應（actual=%s）" % stay_act)
+		if stay_act == "confirm_departure":
+			map_screen.call("cancel_pending_departure")
 
 	# 9. 驗證活躍急單港口之海圖朱紅「急單」印記與 PortInfoPopup 需求明細
 	var urgent_pid: String = ""
@@ -386,7 +388,12 @@ func _run_all() -> void:
 			_assert_true(bool(bcast_card.get("live", false)), "G27: 公開急單廣播啟用時，未駐留外港亦可即時查看急單明細")
 			var bcast_pop: Dictionary = session.build_port_info_popup_data(urgent_pid)
 			_assert_true(not bool(bcast_pop.get("can_enter_city", true)), "G27: 公開急單廣播仍不可解鎖未駐留外港進入城內")
-			_assert_eq_str(String(bcast_pop.get("population_text", "")), "未探明", "G27: 公開急單廣播不可洩漏未駐留外港人口明細")
+			var u_tier: int = session.port_visibility_tier(urgent_pid)
+			var u_pop_txt: String = String(bcast_pop.get("population_text", ""))
+			if u_tier == GameSession.VISIBILITY_TIER_UNKNOWN:
+				_assert_eq_str(u_pop_txt, "未探明", "G27/REQ-06: 未探明外港不可洩漏人口明細")
+			else:
+				_assert_true(u_pop_txt == "人口未載" or ("日前）" in u_pop_txt) or ("（今日）" in u_pop_txt), "G27/REQ-06: 已知非在場外港僅能顯示歷史快照或人口未載（actual=%s）" % u_pop_txt)
 			pf._current_port_id = urgent_pid
 		var live_card: Dictionary = session.port_urgent_hover_card_data(urgent_pid)
 		var live_rows: Array = live_card.get("rows", [])

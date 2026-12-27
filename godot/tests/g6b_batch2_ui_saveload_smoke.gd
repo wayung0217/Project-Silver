@@ -232,7 +232,7 @@ func _run_all() -> void:
 	screen.call("toggle_accounting_modal")
 	await process_frame
 	var acct_modal: Node = screen.call("get_accounting_modal") as Node
-	_assert_true(_node_tree_contains_text(acct_modal, "四海通商號 · 帳房財務總冊"), "帳房總冊標題應顯示四海通商號")
+	_assert_true(_node_tree_contains_text(acct_modal, "四海通商號　帳房財務總冊"), "帳房總冊標題應顯示四海通商號")
 	acct_modal.call("set_active_tab", 1)
 	await process_frame
 	_assert_true(not _node_tree_contains_text(acct_modal, "trader_"), "帳房本號分頁不得外露 trader_ 內部代號")
