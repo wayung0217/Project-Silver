@@ -1548,6 +1548,7 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 			return
 		_active_modal_id = MODAL_NAVAL_COMBAT
 		_naval_combat_modal.open_modal(String(opts.get("battle_id", "")))
+		_sync_steward_combat_tag()
 		return
 	if modal_id == MODAL_CITY_TAVERN:
 		if _tavern_modal == null:
@@ -1774,6 +1775,8 @@ func _on_market_modal_closed() -> void:
 func _on_submodal_closed(modal_id: String) -> void:
 	if _active_modal_id == modal_id:
 		_active_modal_id = ""
+	if modal_id == MODAL_NAVAL_COMBAT:
+		_sync_steward_combat_tag()
 
 
 func _on_placeholder_modal_closed() -> void:
