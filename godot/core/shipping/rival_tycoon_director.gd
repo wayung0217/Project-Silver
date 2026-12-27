@@ -480,10 +480,90 @@ func _estimate_mats_bf(req_mats: Dictionary, base_prices: Dictionary, qty_scale:
 	return total
 
 
+func _is_official_staple(world: Variant, trader_id: String) -> bool:
+	return world.has_method("is_official_staple_trader") and bool(world.is_official_staple_trader(trader_id))
+
+
+func _heal_stuck_fleet_route_and_cargo(world: Variant, fl: Fleet.FleetInstance, tid: String, day_index: int) -> void:
+	var cur_port: String = String(fl.current_port_id) if fl.current_port_id != null else ""
+	if world.get_player_auto_route(fl.fleet_id) != null:
+		world.clear_merchant_auto_route(fl.fleet_id)
+		_liner_assigned_day.erase(fl.fleet_id)
+		_liners_detached += 1
+	world.set_fleet_dwell_until_tick(fl.fleet_id, 0)
+	var active_goods: Array = fl.cargo_hold.list_active_goods()
+	if active_goods.is_empty() or cur_port.is_empty():
+		return
+	active_goods.sort()
+	var wh: Warehouse = world.get_trader_warehouse(cur_port, tid)
+	if wh != null:
+		for g_v in active_goods:
+			var gid: String = String(g_v)
+			var avail_raw: int = fl.cargo_hold.quantity_of(gid)
+			if avail_raw > 0:
+				Fleet.transfer_fleet_to_warehouse(fl, wh, gid, avail_raw)
+		return
+	var sim = world.get_city(cur_port)
+	if sim == null:
+		return
+	var mkt = sim.market()
+	var led: Ledger = world.ledger()
+	var seller_idx: int = led.find_account(Ledger.AccountType.TRADER, tid)
+	if seller_idx < 0:
+		return
+	for g_v2 in active_goods:
+		var gid2: String = String(g_v2)
+		var avail_raw2: int = fl.cargo_hold.quantity_of(gid2)
+		if avail_raw2 <= 0:
+			continue
+		var q: Dictionary = mkt.quote_sell(gid2, avail_raw2, seller_idx)
+		if q.is_empty():
+			continue
+		if int(q.get("trade_amount_raw", 0)) < int(q.get("city_tax_raw", 0)) + int(q.get("gov_tax_raw", 0)):
+			continue
+		var res: Dictionary = Fleet.fleet_sell_to_market(fl, mkt, day_index, gid2, avail_raw2)
+		if not res.is_empty() and world.has_method("_consume_accounting_events"):
+			world._consume_accounting_events(res.get("accounting_events", []))
+
+
+func _choose_zombie_relocation_port(world: Variant, tid: String, cur_port: String, has_cargo: bool, day_index: int) -> String:
+	var sc = world.sea_chart()
+	if sc == null:
+		return ""
+	var cands_all: Array = []
+	var cands_wh: Array = []
+	for cid_s in world.list_city_ids():
+		var cid: String = String(cid_s)
+		if cid == cur_port:
+			continue
+		var r_res: Dictionary = sc.shortest_route(cur_port, cid)
+		if not bool(r_res.get("ok", false)):
+			continue
+		var total_if: PackedInt64Array = (r_res["route"] as Dictionary)["total"]
+		var entry: Array = [BigFrac.from_int_frac(total_if), cid]
+		cands_all.append(entry)
+		if has_cargo and world.get_trader_warehouse(cid, tid) != null:
+			cands_wh.append(entry)
+	var pool: Array = cands_wh if not cands_wh.is_empty() else cands_all
+	if pool.is_empty():
+		return ""
+	pool.sort_custom(func(a: Array, b: Array) -> bool:
+		var c: int = BigFrac.cmp(a[0] as Array, b[0] as Array)
+		if c != 0:
+			return c < 0
+		return String(a[1]) < String(b[1])
+	)
+	var span: int = mini(4, pool.size())
+	var idx: int = int(day_index / _zombie_idle_days_threshold) % span
+	return String((pool[idx] as Array)[1])
+
+
 func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int) -> void:
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
 	var by_trader: Dictionary = {}
 	for tid in active_rival_ids():
+		if _is_official_staple(world, tid):
+			continue
 		by_trader[tid] = []
 	var live_fids: Dictionary = {}
 	for fl_v in world.fleet_registry().list_fleets():
@@ -516,7 +596,12 @@ func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int
 		_fleet_last_state.erase(sf)
 		_liner_assigned_day.erase(sf)
 
+	var min_stay_ticks: int = int(world.config().get("port_min_stay_ticks", 0))
+	var tavern_mgr: Variant = world.tavern_manager() if world.has_method("tavern_manager") else null
+
 	for tid in active_rival_ids():
+		if not by_trader.has(tid):
+			continue
 		var fls: Array = by_trader[tid]
 		var guard: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
 		var has_long_idle: bool = false
@@ -527,6 +612,13 @@ func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int
 				break
 		_investment_paused[tid] = (BigFrac.sign_of(guard["available_bf"] as Array) <= 0) or has_long_idle
 
+		# 階段 1：解除僵死船隊之卡住專線（含 pause_with_alert 停用殘留）、清除停泊鎖、安全卸載或變現滯留餘貨
+		for fl_h_v in fls:
+			var fl_h: Fleet.FleetInstance = fl_h_v
+			if fl_h.status == Fleet.STATUS_DOCKED and fl_h.current_port_id != null and (not fl_h.is_repairing(tick_idx)) and (not fl_h.in_combat) and fl_h.voyage == null and int(_fleet_idle_days.get(fl_h.fleet_id, 0)) >= _zombie_idle_days_threshold:
+				_heal_stuck_fleet_route_and_cargo(world, fl_h, tid, day_index)
+
+		# 階段 2：同港 >= 2 支閒置空艙自由船隊整併
 		var idle_by_port: Dictionary = {}
 		for fl_v3 in fls:
 			var fl3: Fleet.FleetInstance = fl_v3
@@ -539,6 +631,7 @@ func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int
 					idle_by_port[p_id] = []
 				(idle_by_port[p_id] as Array).append(fl3)
 
+		var removed_fids: Dictionary = {}
 		var pkeys: Array = idle_by_port.keys()
 		pkeys.sort()
 		var acct_ref: Array = [trader_type, tid]
@@ -568,6 +661,7 @@ func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int
 						world.fleet_registry().add_ship_to_fleet(target.fleet_id, sh_d)
 					_fleet_idle_days.erase(donor.fleet_id)
 					_fleet_last_state.erase(donor.fleet_id)
+					removed_fids[donor.fleet_id] = true
 					_fleet_idle_days[target.fleet_id] = 0
 					_fleets_consolidated += 1
 					_last_consolidate_day[tid] = day_index
@@ -600,6 +694,33 @@ func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int
 					_fleet_idle_days[target.fleet_id] = 0
 					_fleets_consolidated += 1
 					_last_consolidate_day[tid] = day_index
+
+		# 階段 3：對仍長期滯留（單隊或整併達上限後剩餘）之僵死船隊補齊水手並確定性派往鄰近活躍港交回 TraderAI
+		for fl_r_v in fls:
+			var fl_r: Fleet.FleetInstance = fl_r_v
+			if removed_fids.has(fl_r.fleet_id):
+				continue
+			if int(_fleet_idle_days.get(fl_r.fleet_id, 0)) < _zombie_idle_days_threshold:
+				continue
+			if fl_r.status != Fleet.STATUS_DOCKED or fl_r.current_port_id == null or fl_r.voyage != null or fl_r.in_combat or fl_r.is_repairing(tick_idx) or fl_r.ships.is_empty():
+				continue
+			var cur_p_r: String = String(fl_r.current_port_id)
+			if (not fl_r.has_min_crew_to_depart) and tavern_mgr != null and bool(tavern_mgr.enabled()):
+				tavern_mgr.auto_resupply_docked_fleet(world, fl_r, cur_p_r, day_index)
+			if (not fl_r.has_min_crew_to_depart) or fl_r.is_repairing(tick_idx) or bool(world.fleet_requires_mandatory_repair(fl_r)):
+				continue
+			if tick_idx < fl_r.earliest_departure_tick(min_stay_ticks):
+				continue
+			var c_sum_r: int = 0
+			for g_sr in fl_r.cargo_hold.list_goods():
+				c_sum_r += fl_r.cargo_hold.quantity_of(g_sr)
+			var dest_p: String = _choose_zombie_relocation_port(world, tid, cur_p_r, c_sum_r > 0, day_index)
+			if dest_p.is_empty():
+				continue
+			var dep_r: Dictionary = world.depart_fleet_with_hooks(fl_r.fleet_id, dest_p, tick_idx)
+			if bool(dep_r.get("ok", false)):
+				_fleet_idle_days[fl_r.fleet_id] = 0
+				_fleet_last_state[fl_r.fleet_id] = "|1|%d" % c_sum_r
 
 
 func _can_branch_to_port(world: Variant, trader_id: String, cash_bf: Array, city_id: String) -> bool:

@@ -175,6 +175,7 @@ def _serialize_ce_config(cfg: CityExpansionConfig) -> dict[str, Any]:
         "band4_glut_throttle_recover_stock_days": cfg.band4_glut_throttle_recover_stock_days,
         "band4_glut_throttle_zero_consume_daily_output_mult": cfg.band4_glut_throttle_zero_consume_daily_output_mult,
         "band4_glut_throttle_output_rate_bps": cfg.band4_glut_throttle_output_rate_bps,
+        "band4_glut_exempt_goods": list(cfg.band4_glut_exempt_goods),
     }
 
 

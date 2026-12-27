@@ -14,7 +14,8 @@ const Fleet = preload("res://core/shipping/fleet.gd")
 
 const WAYPOINT_BASE_PX: float = 84.0
 const ACTIVE_RING_PX: float = 114.0
-const PORT_MARKER_PX: float = 78.0
+const DEFAULT_PORT_MARKER_PX: float = 126.0
+const DEFAULT_PORT_ACTIVE_RING_PX: float = 146.0
 const SHIP_BASE_PX: float = 64.0
 const BADGE_H_PX: float = 24.0
 const BADGE_PLAYER_H_PX: float = 29.0
@@ -44,6 +45,79 @@ const NODE_HIT_RADIUS_PX: float = 58.0
 const MULTI_PLAYER_GHOST_LIMIT: int = 2
 const LABEL_FONT_SIZE: int = 16
 const BADGE_FONT_SIZE: int = 13
+
+## G32B：活態海圖環境層與器物城名牌常數（數值主來源皆為 sea_map_layout.json，此處僅為缺鍵後備）
+const WATER_SHADER_PATH: String = "res://ui/shaders/sea_map_water.gdshader"
+const DEFAULT_CARTOUCHE_NORMAL_H_PX: float = 30.0
+const DEFAULT_CARTOUCHE_SELECTED_H_PX: float = 34.0
+const DEFAULT_CARTOUCHE_PAD_X_PX: float = 22.0
+const DEFAULT_CARTOUCHE_MIN_W_PX: float = 84.0
+const CARTOUCHE_SELECTED_EXTRA_PAD_X_PX: float = 12.0
+const CARTOUCHE_NORMAL_TEXT_COLOR: Color = Color(0.141, 0.106, 0.086, 1.0)
+const CARTOUCHE_FALLBACK_NORMAL_MARGINS: Array[int] = [87, 66, 87, 66]
+const CARTOUCHE_FALLBACK_SELECTED_MARGINS: Array[int] = [93, 55, 93, 55]
+const DEFAULT_AMBIENT_WATER_MAX_ALPHA_PERMILLE: int = 180
+const DEFAULT_AMBIENT_WATER_WAVE_SPEED_PERMILLE: int = 260
+const DEFAULT_AMBIENT_WATER_FLOW_SPEED_PERMILLE: int = 190
+const DEFAULT_LANE_GLINT_SPEED_PX_PER_SEC: float = 34.0
+const DEFAULT_LANE_GLINT_SPACING_PX: float = 180.0
+const DEFAULT_LANE_GLINT_RADIUS_PX: float = 4.0
+const DEFAULT_LANE_GLINT_ALPHA_PERMILLE: int = 420
+const DEFAULT_CLOUD_WISP_COUNT: int = 3
+const DEFAULT_CLOUD_SPEED_MIN_PX_PER_SEC: float = 8.0
+const DEFAULT_CLOUD_SPEED_MAX_PX_PER_SEC: float = 16.0
+const DEFAULT_CLOUD_ALPHA_MIN_PERMILLE: int = 220
+const DEFAULT_CLOUD_ALPHA_MAX_PERMILLE: int = 320
+const DEFAULT_CLOUD_SCALE_MIN_PERMILLE: int = 480
+const DEFAULT_CLOUD_SCALE_MAX_PERMILLE: int = 760
+const DEFAULT_SEAGULL_FLOCK_COUNT: int = 3
+const DEFAULT_SEAGULL_FPS: float = 5.0
+const DEFAULT_SEAGULL_SPEED_PX_PER_SEC: float = 26.0
+const DEFAULT_SEAGULL_ALPHA_PERMILLE: int = 780
+const DEFAULT_SEAGULL_DRAW_PX: float = 56.0
+const DEFAULT_SHIP_WAKE_ALPHA_PERMILLE: int = 440
+const DEFAULT_SHIP_WAKE_SCALE_PERMILLE: int = 560
+const DEFAULT_SHIP_BOB_AMP_TENTHS_PX: float = 18.0
+const DEFAULT_SHIP_BOB_SPEED_PERMILLE: int = 1800
+const DEFAULT_SHIP_SWAY_DEG_TENTHS: float = 32.0
+const DEFAULT_HARBOR_BEACON_FPS: float = 4.0
+const DEFAULT_HARBOR_BEACON_SIZE_PX: float = 84.0
+const DEFAULT_HARBOR_BEACON_ALPHA_PERMILLE: int = 520
+const SHEET_2X2_CELL_PX: float = 512.0
+const PROSPEROUS_BEACON_MIN_TIER: int = 3
+const WAKE_DRAW_MULT: float = 1.65
+const WAKE_STERN_OFFSET_RATIO: float = 0.42
+const MOORED_RIPPLE_COLOR: Color = Color(0.92, 0.90, 0.82, 1.0)
+const MOORED_RIPPLE_MAX_ALPHA: float = 0.34
+const BEACON_OFFSET_NORM: Vector2 = Vector2(0.28, -0.26)
+const VIEWPORT_CULL_PAD_PX: float = 120.0
+const CLOUD_DRIFT_DIR: Vector2 = Vector2(0.86, 0.51)
+
+## 實測 Map_VFX_Cloud_Wisp.png（1024×1024）三朵獨立雲帶之精確裁切範圍
+const CLOUD_BAND_REGIONS: Array[Rect2] = [
+	Rect2(145.0, 92.0, 724.0, 249.0),
+	Rect2(56.0, 395.0, 911.0, 248.0),
+	Rect2(135.0, 659.0, 811.0, 295.0),
+]
+
+## 三朵流雲之海域初始錨點（避開香港開局視覺焦點）
+const CLOUD_SEED_ANCHORS: Array[Vector2] = [
+	Vector2(2040.0, 720.0),
+	Vector2(1240.0, 1460.0),
+	Vector2(1760.0, 1840.0),
+]
+
+## 三群海鷗沿岸盤旋錨點與橢圓半徑
+const SEAGULL_ANCHORS: Array[Vector2] = [
+	Vector2(1360.0, 975.0),
+	Vector2(1775.0, 505.0),
+	Vector2(1410.0, 1615.0),
+]
+const SEAGULL_ORBIT_RADII: Array[Vector2] = [
+	Vector2(72.0, 48.0),
+	Vector2(68.0, 46.0),
+	Vector2(80.0, 52.0),
+]
 
 ## 實測 Lv1..Lv5 港口地標 256×256 PNG 內實體建築視覺質心相對畫布中心 (128, 128) 之正規化偏移
 const PORT_CENTROID_OFFSETS_NORM: Array[Vector2] = [
@@ -102,7 +176,31 @@ var _tex_wp_active: Texture2D = null
 var _tex_icon_warehouse: Texture2D = null
 var _tex_icon_urgent: Texture2D = null
 var _tex_icon_governor: Texture2D = null
+var _tex_cartouche_normal: Texture2D = null
+var _tex_cartouche_selected: Texture2D = null
+var _tex_cloud_wisp: Texture2D = null
+var _tex_seagull_sheet: Texture2D = null
+var _tex_ship_wake: Texture2D = null
+var _tex_beacon_sheet: Texture2D = null
+var _cart_normal_margins: Array[int] = [87, 66, 87, 66]
+var _cart_selected_margins: Array[int] = [93, 55, 93, 55]
 var _last_fleets_sig: String = ""
+
+# G32B 活態海圖環境層與快取狀態
+var _base_map_layer: TextureRect = null
+var _ambient_layer: Control = null
+var _water_overlay: TextureRect = null
+var _water_material: ShaderMaterial = null
+var _cloud_nodes: Array = []
+var _cloud_meta: Array = []
+var _seagull_nodes: Array = []
+var _seagull_atlas_texes: Array = []
+var _seagull_meta: Array = []
+var _ambient_time: float = 0.0
+var _ambient_was_live: bool = false
+var _active_beacon_port_ids: PackedStringArray = PackedStringArray()
+var _cached_port_marker_px: float = DEFAULT_PORT_MARKER_PX
+var _cached_tier_scale_map: Dictionary = {}
 
 
 func setup(p_assets: AssetProvider, p_tb: ThemeBuilder, p_session: GameSession) -> void:
@@ -117,12 +215,243 @@ func setup(p_assets: AssetProvider, p_tb: ThemeBuilder, p_session: GameSession) 
 		_tex_icon_warehouse = _assets.get_texture("UI_Icon_City_Warehouse")
 		_tex_icon_urgent = _assets.get_texture("UI_Icon_City_UrgentOrder")
 		_tex_icon_governor = _assets.get_texture("UI_Icon_City_Governor")
+		_tex_cartouche_normal = _assets.get_texture("UI_Map_Cartouche_Normal")
+		_tex_cartouche_selected = _assets.get_texture("UI_Map_Cartouche_Selected")
+		_tex_cloud_wisp = _assets.get_texture("Map_VFX_Cloud_Wisp")
+		_tex_seagull_sheet = _assets.get_texture("Map_VFX_Seagull_Sheet")
+		_tex_ship_wake = _assets.get_texture("Map_VFX_Ship_Wake")
+		_tex_beacon_sheet = _assets.get_texture("Map_VFX_Harbor_Beacon")
+		_cart_normal_margins = _read_frame_margins("UI_Map_Cartouche_Normal", CARTOUCHE_FALLBACK_NORMAL_MARGINS)
+		_cart_selected_margins = _read_frame_margins("UI_Map_Cartouche_Selected", CARTOUCHE_FALLBACK_SELECTED_MARGINS)
 	sync_from_session()
+
+
+func _read_frame_margins(frame_key: String, fallback: Array[int]) -> Array[int]:
+	var out: Array[int] = fallback.duplicate()
+	if _assets == null:
+		return out
+	var spec: Dictionary = _assets.frame_spec(frame_key)
+	var raw_v: Variant = spec.get("texture_margin", null)
+	if raw_v is Array and (raw_v as Array).size() >= 4:
+		var arr: Array = raw_v as Array
+		for i in range(4):
+			out[i] = int(arr[i])
+	return out
+
+
+func _ensure_map_layers() -> void:
+	if _session == null or not _session.is_ready():
+		return
+	var lay: Dictionary = _session.layout()
+	var map_w: float = float(int(lay.get("map_width", 3200)))
+	var map_h: float = float(int(lay.get("map_height", 2400)))
+	_cached_port_marker_px = float(int(lay.get("port_marker_px", int(DEFAULT_PORT_MARKER_PX))))
+	_cached_tier_scale_map = lay.get("port_tier_scale_permille", {}) as Dictionary
+
+	var map_tex: Texture2D = _tex_map_base
+	if map_tex == null and _assets != null:
+		map_tex = _assets.get_texture("Sea_Map_EastAsia_Base")
+
+	if _base_map_layer == null:
+		_base_map_layer = TextureRect.new()
+		_base_map_layer.name = "SeaMapBaseLayer"
+		_base_map_layer.z_index = -2
+		_base_map_layer.z_as_relative = true
+		_base_map_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_base_map_layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_base_map_layer.stretch_mode = TextureRect.STRETCH_SCALE
+		_base_map_layer.add_to_group("ui_decorative")
+		add_child(_base_map_layer)
+	_base_map_layer.position = Vector2.ZERO
+	_base_map_layer.size = Vector2(map_w, map_h)
+	_base_map_layer.texture = map_tex
+
+	if _ambient_layer == null:
+		_ambient_layer = Control.new()
+		_ambient_layer.name = "SeaMapAmbientLayer"
+		_ambient_layer.z_index = -1
+		_ambient_layer.z_as_relative = true
+		_ambient_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_ambient_layer.clip_contents = true
+		_ambient_layer.add_to_group("ui_decorative")
+		add_child(_ambient_layer)
+	_ambient_layer.position = Vector2.ZERO
+	_ambient_layer.size = Vector2(map_w, map_h)
+
+	if _water_overlay == null:
+		_water_overlay = TextureRect.new()
+		_water_overlay.name = "SeaMapWaterOverlay"
+		_water_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_water_overlay.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_water_overlay.stretch_mode = TextureRect.STRETCH_SCALE
+		_water_overlay.add_to_group("ui_decorative")
+		var sh: Shader = ResourceLoader.load(WATER_SHADER_PATH) as Shader
+		if sh != null:
+			_water_material = ShaderMaterial.new()
+			_water_material.shader = sh
+			_water_overlay.material = _water_material
+		_ambient_layer.add_child(_water_overlay)
+	_water_overlay.position = Vector2.ZERO
+	_water_overlay.size = Vector2(map_w, map_h)
+	_water_overlay.texture = map_tex
+	if _water_material != null:
+		var max_a: float = float(int(lay.get("ambient_water_max_alpha_permille", DEFAULT_AMBIENT_WATER_MAX_ALPHA_PERMILLE))) / 1000.0
+		var w_spd: float = float(int(lay.get("ambient_water_wave_speed_permille", DEFAULT_AMBIENT_WATER_WAVE_SPEED_PERMILLE))) / 1000.0
+		var f_spd: float = float(int(lay.get("ambient_water_flow_speed_permille", DEFAULT_AMBIENT_WATER_FLOW_SPEED_PERMILLE))) / 1000.0
+		_water_material.set_shader_parameter("u_max_alpha", max_a)
+		_water_material.set_shader_parameter("u_wave_speed", w_spd)
+		_water_material.set_shader_parameter("u_flow_speed", f_spd)
+		_water_material.set_shader_parameter("u_map_size", Vector2(map_w, map_h))
+
+	# 裁切並建立 3 朵流雲裝飾節點（各自取獨立雲帶子區域）
+	var cloud_cnt: int = maxi(0, int(lay.get("cloud_wisp_count", DEFAULT_CLOUD_WISP_COUNT)))
+	var c_spd_min: float = float(int(lay.get("cloud_speed_min_px_per_sec", int(DEFAULT_CLOUD_SPEED_MIN_PX_PER_SEC))))
+	var c_spd_max: float = float(int(lay.get("cloud_speed_max_px_per_sec", int(DEFAULT_CLOUD_SPEED_MAX_PX_PER_SEC))))
+	var c_a_min: float = float(int(lay.get("cloud_alpha_min_permille", DEFAULT_CLOUD_ALPHA_MIN_PERMILLE))) / 1000.0
+	var c_a_max: float = float(int(lay.get("cloud_alpha_max_permille", DEFAULT_CLOUD_ALPHA_MAX_PERMILLE))) / 1000.0
+	var c_s_min: float = float(int(lay.get("cloud_scale_min_permille", DEFAULT_CLOUD_SCALE_MIN_PERMILLE))) / 1000.0
+	var c_s_max: float = float(int(lay.get("cloud_scale_max_permille", DEFAULT_CLOUD_SCALE_MAX_PERMILLE))) / 1000.0
+	if _cloud_nodes.is_empty() and _tex_cloud_wisp != null and cloud_cnt > 0:
+		for ci in range(cloud_cnt):
+			var frac: float = float(ci) / float(maxi(1, cloud_cnt - 1)) if cloud_cnt > 1 else 0.5
+			var band: Rect2 = CLOUD_BAND_REGIONS[ci % CLOUD_BAND_REGIONS.size()]
+			var atex := AtlasTexture.new()
+			atex.atlas = _tex_cloud_wisp
+			atex.region = band
+			var tr := TextureRect.new()
+			tr.name = "CloudWisp_%d" % ci
+			tr.texture = atex
+			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_SCALE
+			var c_scale: float = lerpf(c_s_min, c_s_max, frac)
+			var c_sz: Vector2 = band.size * c_scale
+			tr.size = c_sz
+			var c_alpha: float = lerpf(c_a_min, c_a_max, fmod(frac + 0.35, 1.0))
+			tr.modulate = Color(1.0, 1.0, 1.0, c_alpha)
+			tr.add_to_group("ui_decorative")
+			_ambient_layer.add_child(tr)
+			var anchor: Vector2 = CLOUD_SEED_ANCHORS[ci % CLOUD_SEED_ANCHORS.size()]
+			var c_spd: float = lerpf(c_spd_min, c_spd_max, frac)
+			_cloud_nodes.append(tr)
+			_cloud_meta.append({"anchor": anchor, "speed": c_spd, "size": c_sz, "alpha": c_alpha})
+
+	# 建立 3 群沿岸盤旋海鷗（2×2 序列圖）
+	var gull_cnt: int = maxi(0, int(lay.get("seagull_flock_count", DEFAULT_SEAGULL_FLOCK_COUNT)))
+	var gull_draw_px: float = float(int(lay.get("seagull_draw_px", int(DEFAULT_SEAGULL_DRAW_PX))))
+	var gull_spd: float = float(int(lay.get("seagull_speed_px_per_sec", int(DEFAULT_SEAGULL_SPEED_PX_PER_SEC))))
+	var gull_alpha: float = float(int(lay.get("seagull_alpha_permille", DEFAULT_SEAGULL_ALPHA_PERMILLE))) / 1000.0
+	if _seagull_nodes.is_empty() and _tex_seagull_sheet != null and gull_cnt > 0:
+		for gi in range(gull_cnt):
+			var g_atex := AtlasTexture.new()
+			g_atex.atlas = _tex_seagull_sheet
+			g_atex.region = Rect2(0.0, 0.0, SHEET_2X2_CELL_PX, SHEET_2X2_CELL_PX)
+			var g_tr := TextureRect.new()
+			g_tr.name = "SeagullFlock_%d" % gi
+			g_tr.texture = g_atex
+			g_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			g_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			g_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			g_tr.size = Vector2(gull_draw_px, gull_draw_px)
+			g_tr.modulate = Color(1.0, 1.0, 1.0, gull_alpha)
+			g_tr.add_to_group("ui_decorative")
+			_ambient_layer.add_child(g_tr)
+			var g_anchor: Vector2 = SEAGULL_ANCHORS[gi % SEAGULL_ANCHORS.size()]
+			var g_rad: Vector2 = SEAGULL_ORBIT_RADII[gi % SEAGULL_ORBIT_RADII.size()]
+			var avg_r: float = maxf(16.0, (g_rad.x + g_rad.y) * 0.5)
+			var omega: float = (gull_spd / avg_r) * (1.0 if (gi % 2 == 0) else -0.88)
+			_seagull_nodes.append(g_tr)
+			_seagull_atlas_texes.append(g_atex)
+			_seagull_meta.append({
+				"anchor": g_anchor,
+				"radius": g_rad,
+				"omega": omega,
+				"phase": float(gi) * 2.094395,
+				"size": Vector2(gull_draw_px, gull_draw_px),
+			})
+
+
+func _get_visible_world_rect() -> Rect2:
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return Rect2()
+	var vp_rect: Rect2 = vp.get_visible_rect()
+	if vp_rect.size.x <= 0.0 or vp_rect.size.y <= 0.0:
+		return Rect2()
+	var inv_xf: Transform2D = get_canvas_transform().affine_inverse()
+	var p0: Vector2 = inv_xf * vp_rect.position
+	var p1: Vector2 = inv_xf * Vector2(vp_rect.end.x, vp_rect.position.y)
+	var p2: Vector2 = inv_xf * Vector2(vp_rect.position.x, vp_rect.end.y)
+	var p3: Vector2 = inv_xf * vp_rect.end
+	var min_x: float = minf(minf(p0.x, p1.x), minf(p2.x, p3.x))
+	var min_y: float = minf(minf(p0.y, p1.y), minf(p2.y, p3.y))
+	var max_x: float = maxf(maxf(p0.x, p1.x), maxf(p2.x, p3.x))
+	var max_y: float = maxf(maxf(p0.y, p1.y), maxf(p2.y, p3.y))
+	return Rect2(Vector2(min_x, min_y), Vector2(max_x - min_x, max_y - min_y)).grow(VIEWPORT_CULL_PAD_PX)
+
+
+func _update_ambient_layer() -> void:
+	if _session == null or not _session.is_ready():
+		return
+	var lay: Dictionary = _session.layout()
+	var map_w: float = float(int(lay.get("map_width", 3200)))
+	var map_h: float = float(int(lay.get("map_height", 2400)))
+	var instant: bool = UIMotion.is_instant()
+	var t_eff: float = 0.0 if instant else _ambient_time
+	if _water_material != null:
+		_water_material.set_shader_parameter("u_time", t_eff)
+
+	var gull_fps: float = float(int(lay.get("seagull_fps", int(DEFAULT_SEAGULL_FPS))))
+	var cull_rect: Rect2 = Rect2() if instant else _get_visible_world_rect()
+	var use_cull: bool = (not instant and cull_rect.size.x > 0.0 and cull_rect.size.y > 0.0)
+
+	# 雲帶緩慢斜飄（環繞捲動）
+	var drift_n: Vector2 = CLOUD_DRIFT_DIR.normalized()
+	for ci in range(_cloud_nodes.size()):
+		var c_tr: TextureRect = _cloud_nodes[ci] as TextureRect
+		var cm: Dictionary = _cloud_meta[ci] as Dictionary
+		var anchor: Vector2 = cm["anchor"] as Vector2
+		var spd: float = float(cm["speed"])
+		var c_sz: Vector2 = cm["size"] as Vector2
+		var wrap_w: float = map_w + c_sz.x
+		var wrap_h: float = map_h + c_sz.y
+		var raw_pos: Vector2 = anchor + drift_n * (spd * t_eff)
+		var wx: float = fposmod(raw_pos.x + c_sz.x * 0.5, wrap_w) - c_sz.x * 0.5
+		var wy: float = fposmod(raw_pos.y + c_sz.y * 0.5, wrap_h) - c_sz.y * 0.5
+		c_tr.position = Vector2(wx, wy)
+		c_tr.visible = (not use_cull) or cull_rect.intersects(Rect2(c_tr.position, c_sz))
+
+	# 海鷗沿岸盤旋與 2×2 揮翅格切換（instant_mode 鎖定第 0 格）
+	for gi in range(_seagull_nodes.size()):
+		var g_tr: TextureRect = _seagull_nodes[gi] as TextureRect
+		var g_atex: AtlasTexture = _seagull_atlas_texes[gi] as AtlasTexture
+		var gm: Dictionary = _seagull_meta[gi] as Dictionary
+		var anchor_g: Vector2 = gm["anchor"] as Vector2
+		var rad_g: Vector2 = gm["radius"] as Vector2
+		var omega_g: float = float(gm["omega"])
+		var phase_g: float = float(gm["phase"])
+		var g_sz: Vector2 = gm["size"] as Vector2
+		var ang: float = phase_g + omega_g * t_eff
+		var center_g: Vector2 = anchor_g + Vector2(cos(ang) * rad_g.x, sin(ang) * rad_g.y)
+		g_tr.position = center_g - g_sz * 0.5
+		var vx: float = -sin(ang) * rad_g.x * omega_g
+		g_tr.flip_h = (vx < 0.0)
+		var frame_idx: int = 0 if instant else (int(floorf(t_eff * gull_fps + float(gi))) % 4)
+		g_atex.region = Rect2(float(frame_idx % 2) * SHEET_2X2_CELL_PX, float(frame_idx / 2) * SHEET_2X2_CELL_PX, SHEET_2X2_CELL_PX, SHEET_2X2_CELL_PX)
+		g_tr.visible = (not use_cull) or cull_rect.intersects(Rect2(g_tr.position, g_sz))
+
+
+func _current_beacon_frame() -> int:
+	if UIMotion.is_instant() or _session == null or not _session.is_ready():
+		return 0
+	var b_fps: float = float(int(_session.layout().get("harbor_beacon_fps", int(DEFAULT_HARBOR_BEACON_FPS))))
+	return int(floorf(_ambient_time * maxf(0.1, b_fps))) % 4
 
 
 func sync_from_session() -> void:
 	if _session == null or not _session.is_ready():
 		return
+	_ensure_map_layers()
 	var wm: Dictionary = _session.bundle().get("world_map", {})
 	var p_arr: Array = []
 	var wp_arr: Array = []
@@ -155,6 +484,7 @@ func sync_from_session() -> void:
 
 	_last_fleets_sig = ""
 	refresh_fleets()
+	_update_ambient_layer()
 
 
 func refresh_fleets() -> void:
@@ -343,6 +673,20 @@ func tick_transient_highlights(delta: float) -> void:
 		else:
 			_sailing_interp_t = minf(1.0, _sailing_interp_t + delta / SAILING_INTERP_SEC)
 		dirty = true
+
+	if UIMotion.is_instant():
+		if _ambient_time != 0.0 or _ambient_was_live:
+			_ambient_time = 0.0
+			_ambient_was_live = false
+			_update_ambient_layer()
+			dirty = true
+	else:
+		_ambient_time += maxf(0.0, delta)
+		_ambient_was_live = true
+		if visible:
+			_update_ambient_layer()
+			dirty = true
+
 	if dirty:
 		queue_redraw()
 
@@ -361,14 +705,107 @@ func has_urgent_badge(port_id: String) -> bool:
 	return _urgent_port_ids.has(port_id)
 
 
+func get_port_marker_px() -> float:
+	if _session != null and _session.is_ready():
+		return float(int(_session.layout().get("port_marker_px", int(DEFAULT_PORT_MARKER_PX))))
+	return _cached_port_marker_px
+
+
+func get_port_effective_px(port_id: String) -> float:
+	var base_px: float = get_port_marker_px()
+	if _session == null or not _session.is_ready():
+		return base_px
+	var tier: int = _session.get_port_tier(port_id)
+	var scale_map: Dictionary = _session.layout().get("port_tier_scale_permille", _cached_tier_scale_map) as Dictionary
+	var permille: int = int(scale_map.get(str(tier), 1000))
+	return base_px * float(permille) / 1000.0
+
+
+func get_cartouche_textures() -> Dictionary:
+	return {
+		"normal": _tex_cartouche_normal,
+		"selected": _tex_cartouche_selected,
+	}
+
+
+func get_ambient_layer() -> Control:
+	return _ambient_layer
+
+
+func get_wing_effective_tax_enabled() -> bool:
+	if _session == null or not _session.is_ready():
+		return true
+	return bool(_session.layout().get("wing_effective_tax_enabled", true))
+
+
+func is_port_beacon_eligible(port_id: String) -> bool:
+	if _session == null or not _session.is_ready() or not _session.is_port_node(port_id):
+		return false
+	# 嚴格戰爭迷霧：未探明外港（無駐船、無本號商棧、且無實質情報 observed_tick > 0）禁止顯示港燈。
+	var known_obs: bool = (
+		_live_port_ids.has(port_id)
+		or _own_warehouse_port_ids.has(port_id)
+		or _session.has_real_broker_intel(port_id)
+	)
+	if not known_obs:
+		return false
+	var tier: int = _session.get_port_tier(port_id)
+	return (tier >= PROSPEROUS_BEACON_MIN_TIER) or _urgent_port_ids.has(port_id)
+
+
+func get_active_beacon_port_ids() -> PackedStringArray:
+	return _active_beacon_port_ids.duplicate()
+
+
+func get_ambient_state() -> Dictionary:
+	var cloud_positions: Array = []
+	for c_v in _cloud_nodes:
+		var c_tr: TextureRect = c_v as TextureRect
+		cloud_positions.append(c_tr.position)
+	var gull_states: Array = []
+	for gi in range(_seagull_nodes.size()):
+		var g_tr: TextureRect = _seagull_nodes[gi] as TextureRect
+		var g_atex: AtlasTexture = _seagull_atlas_texes[gi] as AtlasTexture
+		var f_col: int = int(roundf(g_atex.region.position.x / SHEET_2X2_CELL_PX))
+		var f_row: int = int(roundf(g_atex.region.position.y / SHEET_2X2_CELL_PX))
+		gull_states.append({
+			"position": g_tr.position,
+			"frame": f_row * 2 + f_col,
+			"visible": g_tr.visible,
+		})
+	var sh_t: float = -1.0
+	if _water_material != null:
+		sh_t = float(_water_material.get_shader_parameter("u_time"))
+	return {
+		"time": _ambient_time,
+		"water_shader_time": sh_t,
+		"beacon_frame": _current_beacon_frame(),
+		"clouds": cloud_positions,
+		"seagulls": gull_states,
+		"active_beacon_ports": _active_beacon_port_ids.duplicate(),
+	}
+
+
 func get_port_hover_tags(port_id: String) -> Dictionary:
 	if _session == null:
 		return {}
 	var depth: String = _session.city_harbor_depth(port_id)
+	var is_known: bool = (_session.port_visibility_tier(port_id) != GameSession.VISIBILITY_TIER_UNKNOWN)
+	var use_eff: bool = get_wing_effective_tax_enabled()
+	var tax_label: String = "稅 未探明"
+	var eff_tax_text: String = ""
+	var base_tax_text: String = ""
+	if is_known:
+		base_tax_text = _session.city_trade_tax_text(port_id)
+		eff_tax_text = _session.city_effective_trade_tax_text(port_id)
+		tax_label = "稅 %s" % (eff_tax_text if use_eff else base_tax_text)
 	return {
 		"name_text": port_label_text(port_id),
 		"depth_text": "深水" if depth == "deep" else "淺水",
-		"tax_text": "稅 %s" % _session.city_trade_tax_text(port_id),
+		"tax_text": tax_label,
+		"effective_tax_text": eff_tax_text,
+		"base_tax_text": base_tax_text,
+		"is_known": is_known,
 		"has_urgent": has_urgent_badge(port_id),
 	}
 
@@ -543,6 +980,178 @@ func get_sailing_track_fleets() -> Array:
 	return _sailing_track_fleets.duplicate()
 
 
+## 以等比縮放（s = target_h / tex_h）繪製器物 9-Slice 城名牌，確保左右耳飾與四角銅件絕不被硬擠變形
+func _draw_cartouche_9slice(tex: Texture2D, rect: Rect2, margins: Array[int], tint: Color = Color(1.0, 1.0, 1.0, 1.0)) -> void:
+	if tex == null or rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	var tw: float = float(tex.get_width())
+	var th: float = float(tex.get_height())
+	if tw <= 0.0 or th <= 0.0:
+		return
+	var src_ml: float = clampf(float(margins[0]), 0.0, tw * 0.45)
+	var src_mt: float = clampf(float(margins[1]), 0.0, th * 0.45)
+	var src_mr: float = clampf(float(margins[2]), 0.0, tw * 0.45)
+	var src_mb: float = clampf(float(margins[3]), 0.0, th * 0.45)
+	var src_mw: float = maxf(1.0, tw - src_ml - src_mr)
+	var src_mh: float = maxf(1.0, th - src_mt - src_mb)
+
+	var s: float = rect.size.y / th
+	var dst_l: float = minf(src_ml * s, rect.size.x * 0.45)
+	var dst_r: float = minf(src_mr * s, rect.size.x * 0.45)
+	var dst_mw: float = maxf(0.0, rect.size.x - dst_l - dst_r)
+	var dst_t: float = minf(src_mt * s, rect.size.y * 0.45)
+	var dst_b: float = minf(src_mb * s, rect.size.y * 0.45)
+	var dst_mh: float = maxf(0.0, rect.size.y - dst_t - dst_b)
+
+	var xs: Array[float] = [rect.position.x, rect.position.x + dst_l, rect.position.x + dst_l + dst_mw]
+	var ws: Array[float] = [dst_l, dst_mw, dst_r]
+	var ys: Array[float] = [rect.position.y, rect.position.y + dst_t, rect.position.y + dst_t + dst_mh]
+	var hs: Array[float] = [dst_t, dst_mh, dst_b]
+	var sxs: Array[float] = [0.0, src_ml, tw - src_mr]
+	var sws: Array[float] = [src_ml, src_mw, src_mr]
+	var sys: Array[float] = [0.0, src_mt, th - src_mb]
+	var shs: Array[float] = [src_mt, src_mh, src_mb]
+
+	for row in range(3):
+		if hs[row] <= 0.01 or shs[row] <= 0.01:
+			continue
+		for col in range(3):
+			if ws[col] <= 0.01 or sws[col] <= 0.01:
+				continue
+			draw_texture_rect_region(
+				tex,
+				Rect2(Vector2(xs[col], ys[row]), Vector2(ws[col], hs[row])),
+				Rect2(Vector2(sxs[col], sys[row]), Vector2(sws[col], shs[row])),
+				tint
+			)
+
+
+func _draw_centered_text(font: Font, rect: Rect2, text: String, font_size: int, color: Color) -> void:
+	if font == null or text.is_empty():
+		return
+	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	var asc: float = font.get_ascent(font_size)
+	var desc: float = font.get_descent(font_size)
+	var tx: float = roundf(rect.position.x + (rect.size.x - tw) * 0.5)
+	var ty: float = roundf(rect.position.y + (rect.size.y - (asc + desc)) * 0.5 + asc)
+	draw_string(font, Vector2(tx, ty), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
+
+
+func _draw_lane_glints(poly: PackedVector2Array, speed: float, spacing: float, radius: float, col: Color, phase_seed: float) -> void:
+	if poly.size() < 2 or spacing <= 1.0 or radius <= 0.1 or col.a <= 0.005:
+		return
+	var total_len: float = 0.0
+	var seg_lens: PackedFloat32Array = PackedFloat32Array()
+	seg_lens.resize(poly.size() - 1)
+	for i in range(poly.size() - 1):
+		var d: float = poly[i].distance_to(poly[i + 1])
+		seg_lens[i] = d
+		total_len += d
+	if total_len < spacing * 0.5:
+		return
+	var t_eff: float = 0.0 if UIMotion.is_instant() else _ambient_time
+	var dist: float = fposmod(t_eff * speed + phase_seed * spacing, spacing)
+	var seg_i: int = 0
+	var acc: float = 0.0
+	var glow_col := Color(col.r, col.g, col.b, col.a * 0.35)
+	while dist < total_len:
+		while seg_i < seg_lens.size() - 1 and acc + seg_lens[seg_i] < dist:
+			acc += seg_lens[seg_i]
+			seg_i += 1
+		var sl: float = maxf(0.001, seg_lens[seg_i])
+		var k: float = clampf((dist - acc) / sl, 0.0, 1.0)
+		var pt: Vector2 = poly[seg_i].lerp(poly[seg_i + 1], k)
+		draw_circle(pt, radius * 1.9, glow_col)
+		draw_circle(pt, radius * 0.85, col)
+		dist += spacing
+
+
+func _heading_dir_to_vec(heading_dir: String) -> Vector2:
+	match heading_dir:
+		"E":
+			return Vector2(1.0, 0.0)
+		"SE":
+			return Vector2(0.7071, 0.7071)
+		"S":
+			return Vector2(0.0, 1.0)
+		"SW":
+			return Vector2(-0.7071, 0.7071)
+		"W":
+			return Vector2(-1.0, 0.0)
+		"NW":
+			return Vector2(-0.7071, -0.7071)
+		"N":
+			return Vector2(0.0, -1.0)
+		"NE":
+			return Vector2(0.7071, -0.7071)
+	return Vector2(0.7071, 0.7071)
+
+
+func _resolve_sailing_heading_vec(tr_d: Dictionary, target_p: Vector2, prev_p: Vector2) -> Vector2:
+	var dv: Vector2 = target_p - prev_p
+	if dv.length_squared() > 1.0:
+		return dv.normalized()
+	var u: String = String(tr_d.get("from_node_id", ""))
+	var v: String = String(tr_d.get("to_node_id", ""))
+	if _node_positions.has(u) and _node_positions.has(v):
+		var seg_dv: Vector2 = (_node_positions[v] as Vector2) - (_node_positions[u] as Vector2)
+		if seg_dv.length_squared() > 1.0:
+			return seg_dv.normalized()
+	return _heading_dir_to_vec(String(tr_d.get("heading_dir", "SE")))
+
+
+func _ship_bob_offset(seed_key: String, amp_px: float, bob_speed: float) -> float:
+	if UIMotion.is_instant() or amp_px <= 0.01:
+		return 0.0
+	var phase: float = float(absi(seed_key.hash()) % 628) * 0.01
+	return sin(_ambient_time * bob_speed + phase) * amp_px
+
+
+func _ship_sway_rad(seed_key: String, sway_rad: float, bob_speed: float) -> float:
+	if UIMotion.is_instant() or sway_rad <= 0.0005:
+		return 0.0
+	var phase: float = float(absi(seed_key.hash()) % 628) * 0.01 + 1.15
+	return sin(_ambient_time * bob_speed * 0.78 + phase) * sway_rad
+
+
+func _draw_moored_ripple(center: Vector2, rx: float, ry: float, seed_key: String, bob_speed: float) -> void:
+	var phase: float = float(absi(seed_key.hash()) % 628) * 0.01
+	var wave: float = 0.0 if UIMotion.is_instant() else fposmod(_ambient_time * (bob_speed * 0.22) + phase * 0.16, 1.0)
+	var expand: float = 1.0 + wave * 0.42
+	var alpha: float = MOORED_RIPPLE_MAX_ALPHA * (1.0 - wave * 0.65)
+	var col := Color(MOORED_RIPPLE_COLOR.r, MOORED_RIPPLE_COLOR.g, MOORED_RIPPLE_COLOR.b, alpha)
+	const SEGMENTS: int = 20
+	var pts := PackedVector2Array()
+	pts.resize(SEGMENTS + 1)
+	for i in range(SEGMENTS + 1):
+		var ang: float = TAU * float(i) / float(SEGMENTS)
+		pts[i] = center + Vector2(cos(ang) * rx * expand, sin(ang) * ry * expand)
+	draw_polyline(pts, col, 1.4, true)
+
+
+func _draw_ship_wake(ship_pos: Vector2, ship_sz: Vector2, heading_vec: Vector2, wake_alpha: float, wake_scale: float) -> void:
+	if _tex_ship_wake == null or wake_alpha <= 0.005:
+		return
+	var dir_n: Vector2 = heading_vec.normalized() if heading_vec.length_squared() > 0.0001 else Vector2(0.7071, 0.7071)
+	# Map_VFX_Ship_Wake.png 之 V 形浪尖朝向 -Y，故旋轉 angle() + PI/2 使其緊貼船尾往反航向展開
+	var rot_ang: float = dir_n.angle() + PI * 0.5
+	var w_sz: Vector2 = ship_sz * wake_scale * WAKE_DRAW_MULT
+	var wake_center: Vector2 = ship_pos - dir_n * (ship_sz.y * WAKE_STERN_OFFSET_RATIO + w_sz.y * 0.22)
+	draw_set_transform(wake_center, rot_ang, Vector2.ONE)
+	draw_texture_rect(_tex_ship_wake, Rect2(-w_sz * 0.5, w_sz), false, Color(1.0, 1.0, 1.0, wake_alpha))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_harbor_beacon(port_pos: Vector2, port_eff_px: float, beacon_sz_px: float, beacon_alpha: float, frame_idx: int) -> void:
+	if _tex_beacon_sheet == null or beacon_alpha <= 0.005:
+		return
+	var f_idx: int = clampi(frame_idx, 0, 3)
+	var src := Rect2(float(f_idx % 2) * SHEET_2X2_CELL_PX, float(f_idx / 2) * SHEET_2X2_CELL_PX, SHEET_2X2_CELL_PX, SHEET_2X2_CELL_PX)
+	var b_center: Vector2 = port_pos + BEACON_OFFSET_NORM * port_eff_px
+	var b_sz := Vector2(beacon_sz_px, beacon_sz_px)
+	draw_texture_rect_region(_tex_beacon_sheet, Rect2(b_center - b_sz * 0.5, b_sz), src, Color(1.0, 1.0, 1.0, beacon_alpha))
+
+
 func _draw() -> void:
 	if _assets == null or _session == null or not _session.is_ready():
 		return
@@ -554,9 +1163,10 @@ func _draw() -> void:
 	var map_w: float = float(int(lay.get("map_width", 3200)))
 	var map_h: float = float(int(lay.get("map_height", 2400)))
 
-	# 1. 古海圖宣紙底板
-	var map_tex: Texture2D = _tex_map_base if _tex_map_base != null else _assets.get_texture("Sea_Map_EastAsia_Base")
-	draw_texture_rect(map_tex, Rect2(Vector2.ZERO, Vector2(map_w, map_h)), false)
+	# 1. 古海圖宣紙底板（已掛載 SeaMapBaseLayer z=-2 時略過重複繪製，確保 SeaMapAmbientLayer 夾於底圖與航線之間）
+	if _base_map_layer == null or _base_map_layer.texture == null:
+		var map_tex: Texture2D = _tex_map_base if _tex_map_base != null else _assets.get_texture("Sea_Map_EastAsia_Base")
+		draw_texture_rect(map_tex, Rect2(Vector2.ZERO, Vector2(map_w, map_h)), false)
 
 	# 2. 手繪古海圖針路線（沿 track_points 貼水折線繪製；常態收細調淡退居背景引導層）
 	var lane_alpha: float = float(int(lay.get("lane_alpha_pct", 34))) / 100.0
@@ -567,6 +1177,10 @@ func _draw() -> void:
 	var dot_px: float = float(int(lay.get("track_dot_px", 6)))
 	var dot_active_px: float = float(int(lay.get("track_dot_active_px", 8)))
 	var dot_alpha: float = float(int(lay.get("track_dot_alpha_pct", 42))) / 100.0
+	var glint_speed: float = float(int(lay.get("lane_glint_speed_px_per_sec", int(DEFAULT_LANE_GLINT_SPEED_PX_PER_SEC))))
+	var glint_spacing: float = float(int(lay.get("lane_glint_spacing_px", int(DEFAULT_LANE_GLINT_SPACING_PX))))
+	var glint_radius: float = float(int(lay.get("lane_glint_radius_px", int(DEFAULT_LANE_GLINT_RADIUS_PX))))
+	var glint_alpha: float = float(int(lay.get("lane_glint_alpha_permille", DEFAULT_LANE_GLINT_ALPHA_PERMILLE))) / 1000.0
 	var wp_base_px: float = float(int(lay.get("waypoint_base_px", 50)))
 	var wp_active_ring_px: float = float(int(lay.get("waypoint_active_ring_px", 72)))
 	var wp_normal_alpha: float = float(int(lay.get("waypoint_normal_alpha_pct", 85))) / 100.0
@@ -574,21 +1188,37 @@ func _draw() -> void:
 	var wp_label_font_px: int = int(lay.get("waypoint_label_font_px", 13))
 	var wp_label_h_px: float = float(int(lay.get("waypoint_label_height_px", 22)))
 	var wp_label_pad_x_px: float = float(int(lay.get("waypoint_label_pad_x_px", 14)))
-	var port_marker_px: float = float(int(lay.get("port_marker_px", 78)))
-	var port_active_ring_px: float = float(int(lay.get("port_active_ring_px", 114)))
+	var port_marker_px: float = float(int(lay.get("port_marker_px", int(DEFAULT_PORT_MARKER_PX))))
+	var port_active_ring_px: float = float(int(lay.get("port_active_ring_px", int(DEFAULT_PORT_ACTIVE_RING_PX))))
+	var tier_scale_map: Dictionary = lay.get("port_tier_scale_permille", {}) as Dictionary
 	var port_label_font_px: int = int(lay.get("port_label_font_px", 16))
-	var port_label_off_y: float = float(int(lay.get("port_label_offset_y_px", 40)))
+	var port_label_off_y: float = float(int(lay.get("port_label_offset_y_px", 46)))
+	var cart_norm_h: float = float(int(lay.get("cartouche_normal_height_px", int(DEFAULT_CARTOUCHE_NORMAL_H_PX))))
+	var cart_sel_h: float = float(int(lay.get("cartouche_selected_height_px", int(DEFAULT_CARTOUCHE_SELECTED_H_PX))))
+	var cart_pad_x: float = float(int(lay.get("cartouche_pad_x_px", int(DEFAULT_CARTOUCHE_PAD_X_PX))))
+	var cart_min_w: float = float(int(lay.get("cartouche_min_width_px", int(DEFAULT_CARTOUCHE_MIN_W_PX))))
 	var ai_sailing_scale: float = float(int(lay.get("ai_sailing_scale_percent", 58))) / 100.0
+	var wake_alpha: float = float(int(lay.get("ship_wake_alpha_permille", DEFAULT_SHIP_WAKE_ALPHA_PERMILLE))) / 1000.0
+	var wake_scale: float = float(int(lay.get("ship_wake_scale_permille", DEFAULT_SHIP_WAKE_SCALE_PERMILLE))) / 1000.0
+	var bob_amp_px: float = float(int(lay.get("ship_bob_amp_tenths_px", int(DEFAULT_SHIP_BOB_AMP_TENTHS_PX)))) / 10.0
+	var bob_speed: float = float(int(lay.get("ship_bob_speed_permille", DEFAULT_SHIP_BOB_SPEED_PERMILLE))) / 1000.0
+	var sway_rad: float = deg_to_rad(float(int(lay.get("ship_sway_deg_tenths", int(DEFAULT_SHIP_SWAY_DEG_TENTHS)))) / 10.0)
+	var beacon_sz_px: float = float(int(lay.get("harbor_beacon_size_px", int(DEFAULT_HARBOR_BEACON_SIZE_PX))))
+	var beacon_alpha: float = float(int(lay.get("harbor_beacon_alpha_permille", DEFAULT_HARBOR_BEACON_ALPHA_PERMILLE))) / 1000.0
+	var beacon_frame: int = _current_beacon_frame()
 
 	var lane_ink := Color(0.267, 0.204, 0.149, lane_alpha)
 	var lane_wash := Color(0.431, 0.329, 0.212, lane_wash_alpha)
 	var open_sea_ink := Color(0.240, 0.300, 0.340, lane_alpha)
 	var strait_ink := Color(0.560, 0.210, 0.150, strait_alpha)
 	var sel_ink: Color = _assets.color_of("bronze_gold")
+	var glint_base: Color = _assets.color_of("bronze_bright")
+	var glint_col := Color(lerpf(glint_base.r, 0.96, 0.35), lerpf(glint_base.g, 0.91, 0.35), lerpf(glint_base.b, 0.78, 0.35), glint_alpha)
 	var trans_hi: Color = _assets.color_of("route_preview")
 	var dot_tex: Texture2D = _tex_track_dot if _tex_track_dot != null else _assets.get_texture("Map_Node_TrackPoint_Dot")
 	var dot_sz := Vector2(dot_px, dot_px)
 	var dot_tint := Color(1.0, 1.0, 1.0, dot_alpha)
+	var lane_idx: int = 0
 	for edge_v in _lanes:
 		var edge: Array = edge_v
 		var u: String = String(edge[0])
@@ -619,6 +1249,9 @@ func _draw() -> void:
 		else:
 			draw_polyline(poly, lane_wash, 2.6, true)
 			draw_polyline(poly, base_col, strait_w if cat == "chokepoint_strait" else lane_w, true)
+		# 低對比古金流光沿主航道緩慢流動
+		_draw_lane_glints(poly, glint_speed, glint_spacing, glint_radius, glint_col, fmod(float(lane_idx) * 0.37, 1.0))
+		lane_idx += 1
 		# 繪製內部離散 TrackPoint 小航點（精緻針孔尺度退居背景引導層）
 		if dot_tex != null and poly.size() > 2:
 			for pi in range(1, poly.size() - 1):
@@ -693,23 +1326,17 @@ func _draw() -> void:
 			draw_arc(rn_pos, rn_r, 0.0, TAU, 24, hl_col, 2.0, true)
 			draw_arc(rn_pos, rn_r + 2.0, 0.0, TAU, 24, Color(ring_gold.r, ring_gold.g, ring_gold.b, 0.72), 1.0, true)
 
-	# 3. 逐節點繪製地標、環圈、水彩接觸影、船隊旗艦、古籍籤條港名牌與堆疊籌碼
+	# 3. 逐節點繪製地標、環圈、水彩接觸影、船隊旗艦、器物城名牌與堆疊籌碼
 	var player_scale: float = float(int(lay.get("player_flagship_scale_percent", 115))) / 100.0
 	var ai_scale: float = float(int(lay.get("ai_ship_scale_percent", 80))) / 100.0
-	var ink_c: Color = _assets.color_of("charcoal_ink")
-	var cart_bg: Color = _assets.color_of("cartouche_bg")
-	var cart_outer: Color = _assets.color_of("cartouche_outer")
-	var cart_inner: Color = _assets.color_of("cartouche_inner")
-	var cart_sel_bg: Color = _assets.color_of("cartouche_sel_bg")
-	var cart_sel_bd: Color = _assets.color_of("cartouche_sel_border")
+	var ink_c: Color = CARTOUCHE_NORMAL_TEXT_COLOR
 	var cart_sel_fg: Color = _assets.color_of("cartouche_sel_fg")
 	var seal_bg_c: Color = _assets.color_of("seal_vermilion_bg")
-	var seal_bd_c: Color = _assets.color_of("seal_vermilion_border")
-	var seal_fg_c: Color = _assets.color_of("seal_vermilion_fg")
 	var contact_shadow_c := Color(0.149, 0.118, 0.094, 0.24)
 	var pill_shadow_c := Color(0.078, 0.059, 0.043, 0.35)
 
 	var hovered_overlays: Array = []
+	var beacon_drawn_arr: Array = []
 
 	# G20 項目 3：金色十字羅盤框唯一專屬於「當前選中我方船隊之即時座標」；在航時絕不出現在起終港。
 	var sel_fleet_docked_nid: String = ""
@@ -752,11 +1379,14 @@ func _draw() -> void:
 			var ring_sz := Vector2(ring_px, ring_px)
 			draw_texture_rect(active_ring, Rect2(pos - ring_sz * 0.5, ring_sz), false, Color(1.0, 0.94, 0.76, 0.96))
 
-		# (b) 港口 Lv1–Lv5 放大地標（視覺質心死鎖 pos，墊柔和暖宣微亮襯底＋水彩接觸影，拔除黃圈與同心環）
+		# (b) 港口五階差異化高對比地標（port_marker_px × port_tier_scale_permille，視覺質心死鎖 pos）
+		var port_eff_px: float = port_marker_px
 		if is_port:
 			var tier: int = _session.get_port_tier(nid)
+			var tier_permille: int = int(tier_scale_map.get(str(tier), 1000))
+			port_eff_px = port_marker_px * float(tier_permille) / 1000.0
 			var port_tex: Texture2D = _assets.get_port_texture(tier)
-			var psz := Vector2(port_marker_px, port_marker_px)
+			var psz := Vector2(port_eff_px, port_eff_px)
 			var psz_s: Vector2 = psz * (1.0 + HOVER_ICON_SCALE_GAIN * hov_k)
 			var c_idx: int = clampi(tier - 1, 0, PORT_CENTROID_OFFSETS_NORM.size() - 1)
 			var c_off: Vector2 = PORT_CENTROID_OFFSETS_NORM[c_idx]
@@ -764,8 +1394,12 @@ func _draw() -> void:
 			_draw_warm_paper_halo(pos, psz_s.x * WARM_HALO_RADIUS_RATIO)
 			_draw_ellipse_shadow(pos + Vector2(0.0, psz_s.y * 0.22), psz_s.x * 0.34, psz_s.y * 0.11, contact_shadow_c)
 			draw_texture_rect(port_tex, Rect2(draw_center - psz_s * 0.5, psz_s), false)
+			# 嚴格戰爭迷霧：僅已探明且繁榮/急單港繪製航燈
+			if is_port_beacon_eligible(nid):
+				_draw_harbor_beacon(pos, psz_s.x, beacon_sz_px, beacon_alpha, beacon_frame)
+				beacon_drawn_arr.append(nid)
 
-		# (c) 停港船隊渲染（在航船隊改於下方 3a 依 TrackPoint 精確像素座標繪製，避免重複殘影）
+		# (c) 停港船隊渲染（微幅上下浮沉與淡墨波紋環）
 		var p_docked: Array = []
 		for pf_chk in p_fleets:
 			var pf_inst: Fleet.FleetInstance = pf_chk
@@ -784,15 +1418,18 @@ func _draw() -> void:
 				var g_stype: String = String(gfl.ships[0]["ship_type_id"])
 				var g_tex: Texture2D = _assets.get_ship_texture(g_stype)
 				var g_sz := Vector2(SHIP_BASE_PX * 0.72, SHIP_BASE_PX * 0.72)
-				var g_pos := p_anchor + Vector2(14.0 * float(g_i), -10.0 * float(g_i))
+				var g_bob: float = _ship_bob_offset(gfl.fleet_id, bob_amp_px * 0.75, bob_speed)
+				var g_pos := p_anchor + Vector2(14.0 * float(g_i), -10.0 * float(g_i) + g_bob)
 				draw_texture_rect(g_tex, Rect2(g_pos - g_sz * 0.5, g_sz), false, Color(1.0, 1.0, 1.0, 0.55))
 
 			var flag_fl: Fleet.FleetInstance = p_docked[0]
 			var flag_stype: String = String(flag_fl.ships[0]["ship_type_id"])
 			var flag_tex: Texture2D = _assets.get_ship_texture(flag_stype)
 			var flag_sz := Vector2(SHIP_BASE_PX * player_scale, SHIP_BASE_PX * player_scale)
+			var flag_bob: float = _ship_bob_offset(flag_fl.fleet_id, bob_amp_px, bob_speed)
+			_draw_moored_ripple(p_anchor + Vector2(0.0, flag_sz.y * 0.28), flag_sz.x * 0.40, flag_sz.y * 0.14, flag_fl.fleet_id, bob_speed)
 			_draw_ellipse_shadow(p_anchor + Vector2(0.0, flag_sz.y * 0.30), flag_sz.x * 0.34, flag_sz.y * 0.11, contact_shadow_c)
-			var flag_rect := Rect2(p_anchor - flag_sz * 0.5, flag_sz)
+			var flag_rect := Rect2(p_anchor + Vector2(0.0, flag_bob) - flag_sz * 0.5, flag_sz)
 			draw_texture_rect(flag_tex, flag_rect, false)
 			_player_ship_hit_rects.append({"node_id": nid, "fleet_id": flag_fl.fleet_id, "rect": flag_rect})
 		elif not m_docked.is_empty():
@@ -802,22 +1439,28 @@ func _draw() -> void:
 			var ai_sz := Vector2(SHIP_BASE_PX * ai_scale, SHIP_BASE_PX * ai_scale)
 			var ai_offset := Vector2(30.0, 12.0) if is_port else Vector2.ZERO
 			var ai_center: Vector2 = pos + ai_offset
+			var ai_bob: float = _ship_bob_offset(ai_fl.fleet_id, bob_amp_px * 0.8, bob_speed)
+			_draw_moored_ripple(ai_center + Vector2(0.0, ai_sz.y * 0.28), ai_sz.x * 0.36, ai_sz.y * 0.12, ai_fl.fleet_id, bob_speed)
 			_draw_ellipse_shadow(ai_center + Vector2(0.0, ai_sz.y * 0.30), ai_sz.x * 0.32, ai_sz.y * 0.10, contact_shadow_c)
-			draw_texture_rect(ai_tex, Rect2(ai_center - ai_sz * 0.5, ai_sz), false, Color(0.86, 0.84, 0.80, 0.92))
+			draw_texture_rect(ai_tex, Rect2(ai_center + Vector2(0.0, ai_bob) - ai_sz * 0.5, ai_sz), false, Color(0.86, 0.84, 0.80, 0.92))
 
-		# (d) 明代古籍籤條港名／要衝銘牌（狀態印章圖示掛載於城名木牌右上側）
+		# (d) 器物 9-Slice 城名牌／要衝銘牌（狀態印章圖示掛載於城名木牌右上側）
 		var label_str: String = _session.node_name_zh(nid)
 		var font: Font = _tb.bold_font() if is_port else _tb.body_font()
 		var lbl_fs: int = port_label_font_px if is_port else wp_label_font_px
 		var txt_sz: Vector2 = font.get_string_size(label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, lbl_fs)
-		var pill_h: float = 25.0 if is_port else wp_label_h_px
-		var pill_pad_x: float = 18.0 if is_port else wp_label_pad_x_px
-		var pill_sz := Vector2(roundf(txt_sz.x + pill_pad_x), pill_h)
+		var is_lit: bool = (is_selected or is_hovered or is_route_dest)
+		var pill_h: float = (cart_sel_h if is_lit else cart_norm_h) if is_port else wp_label_h_px
+		var pill_w: float = (
+			maxf(cart_min_w + (CARTOUCHE_SELECTED_EXTRA_PAD_X_PX if is_lit else 0.0), roundf(txt_sz.x + cart_pad_x + (CARTOUCHE_SELECTED_EXTRA_PAD_X_PX if is_lit else 0.0)))
+			if is_port else roundf(txt_sz.x + wp_label_pad_x_px)
+		)
+		var pill_sz := Vector2(pill_w, pill_h)
 		var wp_outer_r: float = (wp_active_ring_px if show_compass_ring else wp_base_px) * 0.5
-		var pill_y: float = roundf(pos.y + port_label_off_y) if is_port else roundf(pos.y + wp_outer_r + wp_ring_clearance_px)
+		var p_label_y: float = roundf(pos.y + port_label_off_y + (port_eff_px - port_marker_px) * 0.25)
+		var pill_y: float = p_label_y if is_port else roundf(pos.y + wp_outer_r + wp_ring_clearance_px)
 		var pill_pos := Vector2(roundf(pos.x - pill_sz.x * 0.5), pill_y)
 		var pill_rect := Rect2(pill_pos, pill_sz)
-		var is_lit: bool = (is_selected or is_hovered or is_route_dest)
 
 		if is_port and (is_hovered or is_leaving):
 			hovered_overlays.append({
@@ -831,14 +1474,13 @@ func _draw() -> void:
 				"lbl_fs": lbl_fs,
 			})
 		else:
-			var border_w: float = 1.5 if is_port else 1.2
 			draw_rect(Rect2(pill_pos + Vector2(2.0, 2.0), pill_sz), pill_shadow_c, true)
-			draw_rect(pill_rect, cart_sel_bg if is_lit else (cart_bg if is_port else Color(cart_bg.r, cart_bg.g, cart_bg.b, 0.90)), true)
-			draw_rect(pill_rect, cart_sel_bd if is_lit else cart_outer, false, border_w)
-			var inner_rect := Rect2(pill_pos + Vector2(2.0, 2.0), pill_sz - Vector2(4.0, 4.0))
-			draw_rect(inner_rect, Color(0.56, 0.43, 0.22, 0.85) if is_lit else cart_inner, false, 1.0)
-			var text_baseline_y: float = pill_pos.y + roundf((pill_h + float(lbl_fs)) * 0.5 - 2.0)
-			draw_string(font, Vector2(pill_pos.x + roundf(pill_pad_x * 0.5), text_baseline_y), label_str, HORIZONTAL_ALIGNMENT_LEFT, -1.0, lbl_fs, cart_sel_fg if is_lit else ink_c)
+			var c_tex: Texture2D = (_tex_cartouche_selected if is_lit else _tex_cartouche_normal)
+			var c_margins: Array[int] = (_cart_selected_margins if is_lit else _cart_normal_margins)
+			var c_tint: Color = Color(1.0, 1.0, 1.0, 1.0 if (is_port or is_lit) else 0.90)
+			if c_tex != null:
+				_draw_cartouche_9slice(c_tex, pill_rect, c_margins, c_tint)
+			_draw_centered_text(font, pill_rect, label_str, lbl_fs, cart_sel_fg if is_lit else ink_c)
 			if is_port:
 				_draw_plaque_status_icons(nid, pill_rect, 1.0, pill_shadow_c)
 
@@ -887,7 +1529,9 @@ func _draw() -> void:
 			var cal_rect := Rect2(pos - Vector2(46.0, 46.0), Vector2(92.0, 92.0))
 			draw_rect(cal_rect, seal_bg_c, false, 2.0)
 
-	# 3a. 繪製在航船隊（層級高於針路／要衝／港口；AI 散商同點合併繪製，我方旗艦醒目跟隨選取環）
+	_active_beacon_port_ids = PackedStringArray(beacon_drawn_arr)
+
+	# 3a. 繪製在航船隊（層級高於針路／要衝／港口；航向尾浪＋微幅橫搖＋浮沉）
 	var ai_sailing_buckets: Dictionary = {}
 	var interp_k: float = 1.0 if UIMotion.is_instant() else clampf(_sailing_interp_t, 0.0, 1.0)
 	for tr_v in _sailing_track_fleets:
@@ -903,13 +1547,16 @@ func _draw() -> void:
 		var t_is_h: bool = bool(tr_d.get("is_hostile", false))
 		if t_is_p:
 			continue
+		var h_vec: Vector2 = _resolve_sailing_heading_vec(tr_d, target_p, prev_p)
 		var key_xy: String = "%d,%d,%s" % [int(roundf(t_pos.x)), int(roundf(t_pos.y)), "h" if t_is_h else "m"]
 		if not ai_sailing_buckets.has(key_xy):
 			ai_sailing_buckets[key_xy] = {
 				"pos": t_pos,
+				"fleet_id": fid_t,
 				"is_hostile": t_is_h,
 				"ship_type_id": String(tr_d.get("ship_type_id", "fuchuan")),
 				"heading_dir": String(tr_d.get("heading_dir", "SE")),
+				"heading_vec": h_vec,
 				"count": 1,
 			}
 		else:
@@ -923,31 +1570,37 @@ func _draw() -> void:
 	for bk_v in ai_sailing_buckets.values():
 		var bk: Dictionary = bk_v as Dictionary
 		var b_pos: Vector2 = bk["pos"] as Vector2
+		var b_fid: String = String(bk.get("fleet_id", ""))
 		var b_h: bool = bool(bk["is_hostile"])
 		var b_stid: String = String(bk["ship_type_id"])
 		var b_dir: String = String(bk.get("heading_dir", "SE"))
+		var b_hvec: Vector2 = bk.get("heading_vec", Vector2(0.7071, 0.7071)) as Vector2
 		var b_info: Dictionary = _assets.get_ship_layer_info(b_stid, b_dir, "combined")
 		var b_tex: Texture2D = b_info.get("texture", null) as Texture2D
 		var b_flip: bool = bool(b_info.get("flip_h", false))
 		var b_cnt: int = int(bk["count"])
 		var b_sz := Vector2(SHIP_BASE_PX * ai_sailing_scale, SHIP_BASE_PX * ai_sailing_scale)
+		var b_bob: float = _ship_bob_offset(b_fid, bob_amp_px * 0.75, bob_speed)
+		var b_sway: float = _ship_sway_rad(b_fid, sway_rad * 0.85, bob_speed)
+		var b_draw_pos := b_pos + Vector2(0.0, b_bob)
+		_draw_ship_wake(b_pos, b_sz, b_hvec, wake_alpha * 0.82, wake_scale)
 		_draw_ellipse_shadow(b_pos + Vector2(0.0, b_sz.y * 0.28), b_sz.x * 0.30, b_sz.y * 0.10, contact_shadow_c)
 		if b_tex != null:
 			var b_tint: Color = Color(0.95, 0.72, 0.66, 0.96) if b_h else Color(0.90, 0.88, 0.84, 0.90)
-			if b_flip:
-				draw_set_transform(b_pos, 0.0, Vector2(-1.0, 1.0))
+			if b_flip or absf(b_sway) > 0.0005:
+				draw_set_transform(b_draw_pos, b_sway, Vector2(-1.0 if b_flip else 1.0, 1.0))
 				draw_texture_rect(b_tex, Rect2(-b_sz * 0.5, b_sz), false, b_tint)
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			else:
-				draw_texture_rect(b_tex, Rect2(b_pos - b_sz * 0.5, b_sz), false, b_tint)
+				draw_texture_rect(b_tex, Rect2(b_draw_pos - b_sz * 0.5, b_sz), false, b_tint)
 		var b_flag: Texture2D = flag_pirate_tex if b_h else flag_merch_tex
 		if b_flag != null:
 			var b_anc: Dictionary = _assets.get_ship_anchors(b_stid, b_dir)
 			var b_ft: Variant = b_anc.get("flag_top", null)
-			var bf_pos: Vector2 = b_pos + Vector2(0.0, -b_sz.y * 0.32)
+			var bf_pos: Vector2 = b_draw_pos + Vector2(0.0, -b_sz.y * 0.32)
 			if b_ft is Array and (b_ft as Array).size() >= 2:
 				var fta: Array = b_ft as Array
-				bf_pos = (b_pos - b_sz * 0.5) + Vector2(float(fta[0]) * b_sz.x / 1024.0, float(fta[1]) * b_sz.y / 1024.0)
+				bf_pos = (b_draw_pos - b_sz * 0.5) + Vector2(float(fta[0]) * b_sz.x / 1024.0, float(fta[1]) * b_sz.y / 1024.0)
 			var bf_sz := Vector2(12.0, 12.0)
 			draw_texture_rect(b_flag, Rect2(bf_pos - Vector2(2.0, 9.0), bf_sz), false)
 		if b_cnt > 1:
@@ -971,19 +1624,24 @@ func _draw() -> void:
 		var p_pos: Vector2 = prev_pp.lerp(target_pp, interp_k)
 		var p_stid: String = String(trp.get("ship_type_id", "fuchuan"))
 		var p_dir: String = String(trp.get("heading_dir", "SE"))
+		var p_hvec: Vector2 = _resolve_sailing_heading_vec(trp, target_pp, prev_pp)
 		var p_info: Dictionary = _assets.get_ship_layer_info(p_stid, p_dir, "combined")
 		var p_tex: Texture2D = p_info.get("texture", null) as Texture2D
 		var p_flip: bool = bool(p_info.get("flip_h", false))
 		var p_sz := Vector2(SHIP_BASE_PX * player_scale, SHIP_BASE_PX * player_scale)
-		var p_rect := Rect2(p_pos - p_sz * 0.5, p_sz)
+		var p_bob: float = _ship_bob_offset(fid_p, bob_amp_px, bob_speed)
+		var p_sway: float = _ship_sway_rad(fid_p, sway_rad, bob_speed)
+		var p_draw_pos := p_pos + Vector2(0.0, p_bob)
+		var p_rect := Rect2(p_draw_pos - p_sz * 0.5, p_sz)
+		_draw_ship_wake(p_pos, p_sz, p_hvec, wake_alpha, wake_scale)
 		_draw_ellipse_shadow(p_pos + Vector2(0.0, p_sz.y * 0.30), p_sz.x * 0.34, p_sz.y * 0.11, contact_shadow_c)
 		if fid_p == _selected_fleet_id:
 			var active_ring_t: Texture2D = _tex_wp_active if _tex_wp_active != null else _assets.get_texture("Map_Node_Waypoint_Active")
 			var r_sz := Vector2(p_sz.x * 1.25, p_sz.y * 1.25)
 			draw_texture_rect(active_ring_t, Rect2(p_pos - r_sz * 0.5, r_sz), false, Color(1.0, 0.94, 0.76, 0.96))
 		if p_tex != null:
-			if p_flip:
-				draw_set_transform(p_pos, 0.0, Vector2(-1.0, 1.0))
+			if p_flip or absf(p_sway) > 0.0005:
+				draw_set_transform(p_draw_pos, p_sway, Vector2(-1.0 if p_flip else 1.0, 1.0))
 				draw_texture_rect(p_tex, Rect2(-p_sz * 0.5, p_sz), false)
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			else:
@@ -991,7 +1649,7 @@ func _draw() -> void:
 		if flag_player_tex != null:
 			var p_anc: Dictionary = _assets.get_ship_anchors(p_stid, p_dir)
 			var p_ft: Variant = p_anc.get("flag_top", null)
-			var pf_pos: Vector2 = p_pos + Vector2(0.0, -p_sz.y * 0.34)
+			var pf_pos: Vector2 = p_draw_pos + Vector2(0.0, -p_sz.y * 0.34)
 			if p_ft is Array and (p_ft as Array).size() >= 2:
 				var pfta: Array = p_ft as Array
 				pf_pos = p_rect.position + Vector2(float(pfta[0]) * p_sz.x / 1024.0, float(pfta[1]) * p_sz.y / 1024.0)
@@ -1021,7 +1679,7 @@ func _draw() -> void:
 				var t2_pos: Vector2 = tr2.get("pos", Vector2.ZERO)
 				draw_texture_rect(combat_tex, Rect2(t2_pos + Vector2(0.0, -COMBAT_MARK_OFFSET_Y_PX) - cm_sz * 0.5, cm_sz), false)
 
-	# 3b. 頂層總繪懸停港口的滑出雙翼籤條與中央名牌，確保不被鄰港船隊遮擋
+	# 3b. 頂層總繪懸停港口的滑出雙翼籤條與中央器物城名牌，確保不被鄰港船隊遮擋
 	for hovered_overlay in hovered_overlays:
 		var h_nid: String = String(hovered_overlay["nid"])
 		var h_label: String = String(hovered_overlay["label_str"])
@@ -1029,6 +1687,7 @@ func _draw() -> void:
 		var h_pos: Vector2 = hovered_overlay["pill_pos"]
 		var h_sz: Vector2 = hovered_overlay["pill_sz"]
 		var h_lit: bool = bool(hovered_overlay["is_lit"])
+		var h_fs: int = int(hovered_overlay["lbl_fs"])
 		var h_rect := Rect2(h_pos, h_sz)
 		var ease_t: float = _ease_out(float(hovered_overlay["lin"]))
 		if ease_t > 0.02:
@@ -1044,6 +1703,7 @@ func _draw() -> void:
 			var w_ml: int = int(wing_sm[0]) if wing_sm.size() >= 2 else 16
 			var w_mr: int = int(wing_sm[1]) if wing_sm.size() >= 2 else 16
 			var wing_h: float = 23.0
+			var wing_y: float = h_pos.y + roundf((h_sz.y - wing_h) * 0.5)
 			var wing_tint := Color(1.0, 1.0, 1.0, ease_t)
 			var wing_shadow := Color(pill_shadow_c.r, pill_shadow_c.g, pill_shadow_c.b, pill_shadow_c.a * ease_t)
 			var ivory_c: Color = Color(_assets.color_of("hud_text_ivory").r, _assets.color_of("hud_text_ivory").g, _assets.color_of("hud_text_ivory").b, ease_t)
@@ -1053,26 +1713,26 @@ func _draw() -> void:
 			var d_w: float = roundf(d_sz.x + 18.0)
 			var d_target_x: float = h_pos.x - d_w - 2.0
 			var d_start_x: float = h_pos.x - 4.0
-			var d_rect := Rect2(Vector2(roundf(lerpf(d_start_x, d_target_x, ease_t)), h_pos.y + 1.0), Vector2(d_w, wing_h))
+			var d_rect := Rect2(Vector2(roundf(lerpf(d_start_x, d_target_x, ease_t)), wing_y), Vector2(d_w, wing_h))
 			draw_rect(Rect2(d_rect.position + Vector2(2.0, 2.0), d_rect.size), wing_shadow, true)
 			_draw_h3slice_texture(wing_tex, d_rect, w_ml, w_mr, wing_tint)
-			draw_string(_tb.bold_font(), d_rect.position + Vector2(roundf((d_w - d_sz.x) * 0.5), 16.0), d_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, ivory_c)
+			_draw_centered_text(_tb.bold_font(), d_rect, d_txt, 12, ivory_c)
 
 			var t_sz: Vector2 = _tb.numeric_font().get_string_size(t_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12)
 			var t_w: float = roundf(t_sz.x + 18.0)
 			var t_target_x: float = h_pos.x + h_sz.x + 2.0
 			var t_start_x: float = h_pos.x + h_sz.x - t_w + 4.0
-			var t_rect := Rect2(Vector2(roundf(lerpf(t_start_x, t_target_x, ease_t)), h_pos.y + 1.0), Vector2(t_w, wing_h))
+			var t_rect := Rect2(Vector2(roundf(lerpf(t_start_x, t_target_x, ease_t)), wing_y), Vector2(t_w, wing_h))
 			draw_rect(Rect2(t_rect.position + Vector2(2.0, 2.0), t_rect.size), wing_shadow, true)
 			_draw_h3slice_texture(wing_tex, t_rect, w_ml, w_mr, wing_tint)
-			draw_string(_tb.numeric_font(), t_rect.position + Vector2(roundf((t_w - t_sz.x) * 0.5), 16.0), t_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, gold_hi_c)
+			_draw_centered_text(_tb.numeric_font(), t_rect, t_txt, 12, gold_hi_c)
 
 		draw_rect(Rect2(h_pos + Vector2(2.0, 3.0), h_sz), pill_shadow_c, true)
-		draw_rect(h_rect, cart_sel_bg if h_lit else cart_bg, true)
-		draw_rect(h_rect, cart_sel_bd if h_lit else cart_outer, false, 1.5)
-		var h_inner := Rect2(h_pos + Vector2(2.0, 2.0), h_sz - Vector2(4.0, 4.0))
-		draw_rect(h_inner, Color(0.56, 0.43, 0.22, 0.85) if h_lit else cart_inner, false, 1.0)
-		draw_string(h_font, h_pos + Vector2(9.0, 18.0), h_label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE, cart_sel_fg if h_lit else ink_c)
+		var hc_tex: Texture2D = (_tex_cartouche_selected if h_lit else _tex_cartouche_normal)
+		var hc_margins: Array[int] = (_cart_selected_margins if h_lit else _cart_normal_margins)
+		if hc_tex != null:
+			_draw_cartouche_9slice(hc_tex, h_rect, hc_margins, Color.WHITE)
+		_draw_centered_text(h_font, h_rect, h_label, h_fs, cart_sel_fg if h_lit else ink_c)
 		_draw_plaque_status_icons(h_nid, h_rect, 1.0, pill_shadow_c)
 
 

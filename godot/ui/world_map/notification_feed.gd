@@ -16,11 +16,13 @@ const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
+const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 
 const BANNER_KEY: String = "UI_Banner_Toast_Notice"
 const COMBAT_ICON_KEY: String = "UI_Icon_Fleet_Combat"
-const DEFAULT_AVATAR_KEY: String = "UI_Icon_Captain"
-const MEDALLION_FRAME_KEY: String = "UI_Btn_Secondary_Wood_Normal"
+const DEFAULT_AVATAR_KEY: String = "UI_Icon_Steward_Avatar"
+const MEDALLION_FRAME_KEY: String = "UI_Frame_Steward_Medallion"
+const BADGE_BACKING_TINT: Color = Color(0.98, 0.95, 0.87, 1.0)
 
 ## 同時顯示之未讀氣泡上限（防洗版，最多 1 則）。
 const VISIBLE_MAX: int = 1
@@ -28,7 +30,8 @@ const VISIBLE_MAX: int = 1
 const BANNER_W_PX: int = 410
 const BANNER_H_PX: int = 96
 const BANNER_GAP_PX: int = 12
-const DEFAULT_BUBBLE_SIZE_PX: int = 62
+const DEFAULT_BUBBLE_SIZE_PX: int = 68
+const DEFAULT_AVATAR_SCALE_PCT: int = 85
 const DEFAULT_DRAWER_W_PX: int = 540
 const DEFAULT_DRAWER_H_PX: int = 460
 const DEFAULT_DRAWER_GAP_PX: int = 12
@@ -37,9 +40,14 @@ const MSEC_PER_SEC: float = 1000.0
 const SCROLL_GUTTER_PX: int = 16
 const COMBAT_BTN_MIN_H_PX: int = 40
 const COMBAT_BTN_MIN_W_PX: int = 320
-const BADGE_MIN_W_PX: int = 24
-const BADGE_H_PX: int = 22
+const BADGE_SEAL_SIZE_PX: int = 36
 const MAX_BADGE_COUNT: int = 99
+const URGENT_RING_OUTSET_PX: float = 5.0
+const URGENT_RING_TINT: Color = Color(1.0, 0.22, 0.14, 0.95)
+const URGENT_PULSE_SPEED_RAD: float = 4.2
+const URGENT_PULSE_MIN_ALPHA: float = 0.45
+const URGENT_PULSE_MAX_ALPHA: float = 1.0
+const URGENT_INSTANT_ALPHA: float = 0.95
 const TAB_BAR_H_PX: int = 34
 const TAB_PAD_H_PX: int = 6
 const TAB_SEP_PX: int = 4
@@ -53,10 +61,9 @@ const INTERACTIVE_FS_PX: int = 14
 const READ_CARD_TINT: Color = Color(0.86, 0.83, 0.78, 1.0)
 const READ_INK: Color = Color("#4A3C30")
 const UNREAD_TAG_INK: Color = Color("#7A2319")
-const BADGE_BG_TINT: Color = Color(1.12, 0.34, 0.28, 1.0)
-const BUBBLE_NORMAL_TINT: Color = Color(1.06, 0.99, 0.90, 1.0)
-const BUBBLE_HOVER_TINT: Color = Color(1.18, 1.12, 1.02, 1.0)
-const BUBBLE_PRESS_TINT: Color = Color(0.88, 0.82, 0.76, 1.0)
+const BUBBLE_NORMAL_TINT: Color = Color(1.0, 1.0, 1.0, 1.0)
+const BUBBLE_HOVER_TINT: Color = Color(1.12, 1.08, 1.0, 1.0)
+const BUBBLE_PRESS_TINT: Color = Color(0.88, 0.84, 0.78, 1.0)
 
 const CATEGORY_ORDER: Array[String] = ["all", "combat", "monthly", "route", "industry", "civic"]
 const CATEGORY_LABELS: Dictionary = {
@@ -91,9 +98,13 @@ var _drawer_h: int = DEFAULT_DRAWER_H_PX
 var _gap: int = DEFAULT_DRAWER_GAP_PX
 
 var _bubble_btn: Button = null
+var _avatar_rect: TextureRect = null
+var _medallion_frame: TextureRect = null
 var _unread_badge: PanelContainer = null
-var _unread_badge_lbl: Label = null
-var _urgent_ring: PanelContainer = null
+var _unread_seal: UISealBadge = null
+var _urgent_ring: TextureRect = null
+var _urgent_pulse_active: bool = false
+var _urgent_pulse_phase: float = 0.0
 var _combat_btn: Button = null
 var _combat_callback: Callable = Callable()
 var _combat_active: bool = false
@@ -196,73 +207,108 @@ func _build_steward_bubble() -> void:
 	_bubble_btn.name = "BtnStewardBubble"
 	_bubble_btn.custom_minimum_size = Vector2(float(_bubble_sz), float(_bubble_sz))
 	_bubble_btn.size = _bubble_btn.custom_minimum_size
+	_bubble_btn.pivot_offset = _bubble_btn.size * 0.5
 	_bubble_btn.focus_mode = Control.FOCUS_NONE
 	_bubble_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_bubble_btn.tooltip_text = "掌櫃通報總匣（點擊展開）"
 
-	var cfg: Dictionary = _assets.manifest_config() if _assets != null else {}
-	var frame_key: String = String(cfg.get("steward_frame_icon_key", MEDALLION_FRAME_KEY))
-	var avatar_scale_pct: int = clampi(int(cfg.get("steward_avatar_scale_pct", 85)), 50, 100)
-	var sb_norm: StyleBoxTexture = _assets.build_configured_stylebox(frame_key, [4, 4, 4, 4], BUBBLE_NORMAL_TINT, "full")
-	var sb_hov: StyleBoxTexture = _assets.build_configured_stylebox(frame_key, [4, 4, 4, 4], BUBBLE_HOVER_TINT, "full")
-	var sb_prs: StyleBoxTexture = _assets.build_configured_stylebox(frame_key, [4, 4, 4, 4], BUBBLE_PRESS_TINT, "full")
-	_bubble_btn.add_theme_stylebox_override("normal", sb_norm)
-	_bubble_btn.add_theme_stylebox_override("hover", sb_hov)
-	_bubble_btn.add_theme_stylebox_override("pressed", sb_prs)
-	_bubble_btn.add_theme_stylebox_override("focus", sb_hov)
+	var empty_sb := StyleBoxEmpty.new()
+	_bubble_btn.add_theme_stylebox_override("normal", empty_sb)
+	_bubble_btn.add_theme_stylebox_override("hover", empty_sb)
+	_bubble_btn.add_theme_stylebox_override("pressed", empty_sb)
+	_bubble_btn.add_theme_stylebox_override("focus", empty_sb)
 	UIMotion.attach_button_feedback(_bubble_btn)
+	_bubble_btn.mouse_entered.connect(func() -> void:
+		if _medallion_frame != null:
+			_medallion_frame.modulate = BUBBLE_HOVER_TINT
+		if _avatar_rect != null:
+			_avatar_rect.modulate = BUBBLE_HOVER_TINT)
+	_bubble_btn.mouse_exited.connect(func() -> void:
+		if _medallion_frame != null:
+			_medallion_frame.modulate = BUBBLE_NORMAL_TINT
+		if _avatar_rect != null:
+			_avatar_rect.modulate = BUBBLE_NORMAL_TINT)
+	_bubble_btn.button_down.connect(func() -> void:
+		if _medallion_frame != null:
+			_medallion_frame.modulate = BUBBLE_PRESS_TINT
+		if _avatar_rect != null:
+			_avatar_rect.modulate = BUBBLE_PRESS_TINT)
+	_bubble_btn.button_up.connect(func() -> void:
+		if _medallion_frame != null:
+			_medallion_frame.modulate = BUBBLE_NORMAL_TINT
+		if _avatar_rect != null:
+			_avatar_rect.modulate = BUBBLE_NORMAL_TINT)
 	_bubble_btn.pressed.connect(_on_bubble_pressed)
 	add_child(_bubble_btn)
 
-	var icon_px: int = maxi(32, int((_bubble_sz * avatar_scale_pct) / 100))
-	var inset_px: float = maxf(2.0, float(_bubble_sz - icon_px) * 0.5)
-	var avatar := TextureRect.new()
-	avatar.name = "StewardAvatarIcon"
-	avatar.texture = _assets.get_scaled_icon_texture(_avatar_icon_key, icon_px)
-	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	avatar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	avatar.offset_left = inset_px
-	avatar.offset_top = inset_px
-	avatar.offset_right = -inset_px
-	avatar.offset_bottom = -inset_px
-	avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	avatar.add_to_group("ui_decorative")
-	_bubble_btn.add_child(avatar)
+	var cfg: Dictionary = _assets.manifest_config() if _assets != null else {}
+	var frame_key: String = String(cfg.get("steward_frame_icon_key", MEDALLION_FRAME_KEY))
+	var avatar_scale_pct: int = clampi(int(cfg.get("steward_avatar_scale_pct", DEFAULT_AVATAR_SCALE_PCT)), 50, 100)
+	var ring_px: int = _bubble_sz + int(URGENT_RING_OUTSET_PX * 2.0)
 
-	_urgent_ring = PanelContainer.new()
+	# 外圍硃砂急警光環（僅在有未讀沉船／全滅 urgent_red_ring 事件時顯示）
+	_urgent_ring = TextureRect.new()
 	_urgent_ring.name = "StewardUrgentRing"
+	_urgent_ring.texture = _assets.get_scaled_icon_texture(frame_key, ring_px)
+	_urgent_ring.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_urgent_ring.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_urgent_ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_urgent_ring.offset_left = -URGENT_RING_OUTSET_PX
+	_urgent_ring.offset_top = -URGENT_RING_OUTSET_PX
+	_urgent_ring.offset_right = URGENT_RING_OUTSET_PX
+	_urgent_ring.offset_bottom = URGENT_RING_OUTSET_PX
+	_urgent_ring.self_modulate = URGENT_RING_TINT
+	_urgent_ring.modulate = Color(1.0, 1.0, 1.0, URGENT_INSTANT_ALPHA)
 	_urgent_ring.visible = false
 	_urgent_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_urgent_ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_urgent_ring.add_theme_stylebox_override(
-		"panel",
-		_assets.build_configured_stylebox(frame_key, [4, 4, 4, 4], Color(0.95, 0.25, 0.18, 0.92), "full")
-	)
 	_urgent_ring.add_to_group("ui_decorative")
 	_bubble_btn.add_child(_urgent_ring)
 
+	# 底層：大掌櫃圓像（依設定 85% 比例置中嵌於銅徽內徑）
+	var icon_px: int = maxi(32, int((_bubble_sz * avatar_scale_pct) / 100))
+	var inset_px: float = maxf(2.0, float(_bubble_sz - icon_px) * 0.5)
+	_avatar_rect = TextureRect.new()
+	_avatar_rect.name = "StewardAvatarIcon"
+	_avatar_rect.texture = _assets.get_scaled_icon_texture(_avatar_icon_key, icon_px)
+	_avatar_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_avatar_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_avatar_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_avatar_rect.offset_left = inset_px
+	_avatar_rect.offset_top = inset_px
+	_avatar_rect.offset_right = -inset_px
+	_avatar_rect.offset_bottom = -inset_px
+	_avatar_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_avatar_rect.add_to_group("ui_decorative")
+	_bubble_btn.add_child(_avatar_rect)
+
+	# 頂層：大掌櫃古銅圓框
+	_medallion_frame = TextureRect.new()
+	_medallion_frame.name = "StewardMedallionFrame"
+	_medallion_frame.texture = _assets.get_scaled_icon_texture(frame_key, _bubble_sz)
+	_medallion_frame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_medallion_frame.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_medallion_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_medallion_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_medallion_frame.add_to_group("ui_decorative")
+	_bubble_btn.add_child(_medallion_frame)
+
+	# 右上角未讀數量朱印徽章（素宣紙微襯底＋UISealBadge）
 	_unread_badge = PanelContainer.new()
 	_unread_badge.name = "StewardUnreadBadge"
 	_unread_badge.visible = false
 	_unread_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_unread_badge.custom_minimum_size = Vector2(float(BADGE_MIN_W_PX), float(BADGE_H_PX))
+	_unread_badge.custom_minimum_size = Vector2(float(BADGE_SEAL_SIZE_PX), float(BADGE_SEAL_SIZE_PX))
+	_unread_badge.size = _unread_badge.custom_minimum_size
 	_unread_badge.add_theme_stylebox_override(
 		"panel",
-		_assets.build_configured_stylebox(MEDALLION_FRAME_KEY, [6, 6, 1, 1], BADGE_BG_TINT, "compact")
+		_tb.make_recessed_card_stylebox(0, 0, BADGE_BACKING_TINT)
 	)
 	add_child(_unread_badge)
 
-	_unread_badge_lbl = Label.new()
-	_unread_badge_lbl.name = "StewardUnreadCount"
-	_unread_badge_lbl.text = "0"
-	_unread_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_unread_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_unread_badge_lbl.add_theme_font_override("font", _tb.bold_font())
-	_unread_badge_lbl.add_theme_font_size_override("font_size", 14)
-	_unread_badge_lbl.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory", Color("#FFF8EB")))
-	_unread_badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_unread_badge.add_child(_unread_badge_lbl)
+	_unread_seal = UISealBadge.new()
+	_unread_seal.setup(_assets, _tb, "0", BADGE_SEAL_SIZE_PX)
+	_unread_seal.name = "StewardUnreadSeal"
+	_unread_badge.add_child(_unread_seal)
 
 
 func _build_combat_status_button() -> void:
@@ -384,9 +430,10 @@ func _sync_layout_positions() -> void:
 		return
 	var base_y: float = size.y - float(_bubble_sz)
 	_bubble_btn.position = Vector2(0.0, base_y)
+	_bubble_btn.pivot_offset = _bubble_btn.size * 0.5
 	if _unread_badge != null:
-		var bw: float = maxf(float(BADGE_MIN_W_PX), _unread_badge.size.x)
-		_unread_badge.position = Vector2(float(_bubble_sz) - bw + 6.0, base_y - 6.0)
+		var bw: float = maxf(float(BADGE_SEAL_SIZE_PX), _unread_badge.size.x)
+		_unread_badge.position = Vector2(float(_bubble_sz) - bw + 10.0, base_y - 10.0)
 	if _drawer_panel != null:
 		var dpos := Vector2(0.0, base_y - float(_gap) - float(_drawer_h))
 		_drawer_panel.position = dpos
@@ -409,6 +456,13 @@ func _toast_slot_pos() -> Vector2:
 
 
 func _process(delta: float) -> void:
+	if _urgent_ring != null and _urgent_pulse_active:
+		if UIMotion.is_instant():
+			_urgent_ring.modulate.a = URGENT_INSTANT_ALPHA
+		else:
+			_urgent_pulse_phase += delta * URGENT_PULSE_SPEED_RAD
+			var wave: float = (sin(_urgent_pulse_phase) + 1.0) * 0.5
+			_urgent_ring.modulate.a = lerpf(URGENT_PULSE_MIN_ALPHA, URGENT_PULSE_MAX_ALPHA, wave)
 	if _drawer_open or UIMotion.is_instant() or _active_toast_nid < 0:
 		return
 	if not _banners.has(_active_toast_nid) or _toast_hovered:
@@ -653,6 +707,13 @@ func refresh(force: bool = false) -> void:
 			break
 	if _urgent_ring != null:
 		_urgent_ring.visible = any_urgent_red
+		_urgent_pulse_active = any_urgent_red
+		if any_urgent_red:
+			if UIMotion.is_instant():
+				_urgent_ring.modulate.a = URGENT_INSTANT_ALPHA
+		else:
+			_urgent_pulse_phase = 0.0
+			_urgent_ring.modulate.a = URGENT_INSTANT_ALPHA
 
 	# 選擇最新 1 則未讀、未消音（urgent_red_ring 豁免消音）、且未自動收斂之通報作為氣泡
 	var chosen: Dictionary = {}
@@ -708,12 +769,12 @@ func refresh(force: bool = false) -> void:
 
 
 func _update_unread_badge(unread_total: int) -> void:
-	if _unread_badge == null or _unread_badge_lbl == null:
+	if _unread_badge == null or _unread_seal == null:
 		return
 	if unread_total != _last_unread_count:
 		_last_unread_count = unread_total
 		_unread_badge.visible = unread_total > 0
-		_unread_badge_lbl.text = ("%d+" % MAX_BADGE_COUNT) if unread_total > MAX_BADGE_COUNT else str(unread_total)
+		_unread_seal.set_seal_text(("%d+" % MAX_BADGE_COUNT) if unread_total > MAX_BADGE_COUNT else str(unread_total))
 		_unread_badge.reset_size()
 		if _bubble_btn != null:
 			_bubble_btn.tooltip_text = ("掌櫃通報總匣（未讀 %d 則）" % unread_total) if unread_total > 0 else "掌櫃通報總匣（點擊展開）"

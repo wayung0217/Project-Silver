@@ -354,6 +354,16 @@ static func make_config(raw: Dictionary) -> Dictionary:
 	if int(min_cons_ports) < MIN_INTERVAL_OR_DAYS or int(min_prod_ports) < MIN_INTERVAL_OR_DAYS:
 		return _fail_dict(ERR_VALUE)
 
+	var exempt_goods_out: Array = []
+	var raw_exempt_v: Variant = raw.get("band4_glut_exempt_goods", [])
+	if raw_exempt_v != null:
+		if not (raw_exempt_v is Array):
+			return _fail_dict(ERR_TYPE)
+		for eg_v in (raw_exempt_v as Array):
+			if typeof(eg_v) != TYPE_STRING or String(eg_v).is_empty():
+				return _fail_dict(ERR_VALUE)
+			exempt_goods_out.append(String(eg_v))
+
 	return {
 		"ok": true,
 		"config": {
@@ -431,10 +441,11 @@ static func make_config(raw: Dictionary) -> Dictionary:
 				else BigFrac.one()
 			),
 			"band4_glut_throttle_enabled": bool(raw.get("band4_glut_throttle_enabled", false)),
-			"band4_glut_throttle_trigger_stock_days": int(raw.get("band4_glut_throttle_trigger_stock_days", 45)),
-			"band4_glut_throttle_recover_stock_days": int(raw.get("band4_glut_throttle_recover_stock_days", 25)),
-			"band4_glut_throttle_zero_consume_daily_output_mult": int(raw.get("band4_glut_throttle_zero_consume_daily_output_mult", 45)),
-			"band4_glut_throttle_output_rate_bps": int(raw.get("band4_glut_throttle_output_rate_bps", 2500)),
+			"band4_glut_throttle_trigger_stock_days": int(raw.get("band4_glut_throttle_trigger_stock_days", 60)),
+			"band4_glut_throttle_recover_stock_days": int(raw.get("band4_glut_throttle_recover_stock_days", 35)),
+			"band4_glut_throttle_zero_consume_daily_output_mult": int(raw.get("band4_glut_throttle_zero_consume_daily_output_mult", 60)),
+			"band4_glut_throttle_output_rate_bps": int(raw.get("band4_glut_throttle_output_rate_bps", 5000)),
+			"band4_glut_exempt_goods": exempt_goods_out,
 		},
 	}
 
@@ -2085,9 +2096,10 @@ static func _unwrap_intel_map(raw_res: Variant) -> Dictionary:
 	return d
 
 
-## 針對處於 Band 4 地板價且庫存超過觸發門檻（45 天；零消耗特產採 45 × 日滿產能）之貨物，
-## 僅將 CITY_LORD / CITY 自營且未封存之工坊自動調降至 25%（2500 bps）。
-## 庫存回落至嚴格低於恢復門檻（25 天或 25 × 日滿產能）時恢復至 100%。
+## 針對處於 Band 4 地板價且庫存超過觸發門檻（預設 60 天；零消耗特產採 60 × 日滿產能）之貨物，
+## 僅將 CITY_LORD / CITY 自營且未封存之工坊自動調降至目標開工率（預設 50%／5000 bps）。
+## 庫存回落至嚴格低於恢復門檻（預設 35 天或 35 × 日滿產能）時恢復至 100%。
+## 豁免名單（band4_glut_exempt_goods）內貨物絕不降載，若先前曾降載亦自動恢復。
 ## PLAYER 與 TRADER 工坊 100% 豁免；已封存工坊不覆寫。
 func apply_band4_glut_auto_throttle(city: SingleCitySimulation, day_index: int) -> Array:
 	if not bool(_config.get("band4_glut_throttle_enabled", false)):
@@ -2096,11 +2108,14 @@ func apply_band4_glut_auto_throttle(city: SingleCitySimulation, day_index: int) 
 	if not _band4_glut_throttled.has(cid):
 		_band4_glut_throttled[cid] = {}
 	var throttled_map: Dictionary = _band4_glut_throttled[cid] as Dictionary
-	var rate_bps: int = int(_config.get("band4_glut_throttle_output_rate_bps", 2500))
+	var exempt_map: Dictionary = {}
+	for eg_v in (_config.get("band4_glut_exempt_goods", []) as Array):
+		exempt_map[String(eg_v)] = true
+	var rate_bps: int = int(_config.get("band4_glut_throttle_output_rate_bps", 5000))
 	var target_ratio_bf: Array = BigFrac.make_ints(rate_bps, BPS_DENOMINATOR)
-	var trig_days_bf: Array = BigFrac.from_int(int(_config.get("band4_glut_throttle_trigger_stock_days", 45)))
-	var recov_days_bf: Array = BigFrac.from_int(int(_config.get("band4_glut_throttle_recover_stock_days", 25)))
-	var zero_mult_bf: Array = BigFrac.from_int(int(_config.get("band4_glut_throttle_zero_consume_daily_output_mult", 45)))
+	var trig_days_bf: Array = BigFrac.from_int(int(_config.get("band4_glut_throttle_trigger_stock_days", 60)))
+	var recov_days_bf: Array = BigFrac.from_int(int(_config.get("band4_glut_throttle_recover_stock_days", 35)))
+	var zero_mult_bf: Array = BigFrac.from_int(int(_config.get("band4_glut_throttle_zero_consume_daily_output_mult", 60)))
 	var changed_goods: Array = []
 
 	var city_ws_by_good: Dictionary = {}
@@ -2126,6 +2141,18 @@ func apply_band4_glut_auto_throttle(city: SingleCitySimulation, day_index: int) 
 				active_ws.append(ws)
 		if active_ws.is_empty():
 			throttled_map.erase(gid)
+			continue
+		if exempt_map.has(gid):
+			if throttled_map.has(gid):
+				var did_restore_ex: bool = false
+				for ws_v in active_ws:
+					var ws: SingleCitySimulation.WorkshopState = ws_v
+					if BigFrac.eq(ws.effective_capacity_ratio(), target_ratio_bf):
+						city.set_workshop_capacity_ratio(ws.workshop_id, BigFrac.one(), day_index)
+						did_restore_ex = true
+				throttled_map.erase(gid)
+				if did_restore_ex:
+					changed_goods.append(gid)
 			continue
 		var stock_bf: Array = BigFrac.make_ints(city.city_warehouse().quantity_of(gid), qty_scale)
 		var daily_cons_bf: Array = _to_bf(mkt.daily_consumption.get(gid, IntFrac.zero()))

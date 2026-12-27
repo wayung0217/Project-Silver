@@ -101,13 +101,13 @@ func _test_four_class_names_and_gazette_headers() -> void:
 	_assert_eq_str(String(LivelihoodUIHelper.CLASS_NAMES_ZH.get(Settlement.ResidentClass.MIDDLE, "")), "中產", "Helper middle 應為中產")
 	_assert_eq_str(String(LivelihoodUIHelper.CLASS_NAMES_ZH.get(Settlement.ResidentClass.ELITE, "")), "精英", "Helper elite 應為精英")
 	_assert_eq_str(String(LivelihoodUIHelper.CLASS_NAMES_ZH.get(Settlement.ResidentClass.RICH, "")), "富人", "Helper rich 應為富人")
-	var found_pingmin: bool = false
+	var found_total_pop: bool = false
 	for col_v in AccountingModal.GAZETTE_COLUMNS:
 		var lbl: String = String((col_v as Array)[0])
 		_assert_true(not ("貧民" in lbl), "海疆港誌表頭不可殘留 '貧民': %s" % lbl)
-		if "平民" in lbl:
-			found_pingmin = true
-	_assert_true(found_pingmin, "海疆港誌表頭應包含 '平民'")
+		if lbl == "總人口":
+			found_total_pop = true
+	_assert_true(found_total_pop, "海疆港誌表頭應包含 '總人口'（四階層人數收至總人口懸停說明）")
 
 
 func _test_new_game_setup_modal_rival_controls() -> void:
@@ -118,35 +118,89 @@ func _test_new_game_setup_modal_rival_controls() -> void:
 	modal.setup(assets, tb)
 	modal.open_modal(true)
 
+	# 雙分頁標籤（嚴禁國字編號前綴）
+	var tab_bar = modal.get_tab_bar()
+	_assert_true(tab_bar != null, "應具雙分頁 UITabBar")
+	if tab_bar != null:
+		var tab_btns: Array = tab_bar.get_buttons()
+		_assert_eq_int(tab_btns.size(), 2, "開局彈窗應精準為雙分頁")
+		if tab_btns.size() == 2:
+			_assert_eq_str((tab_btns[0] as Button).text, "擇港立業", "分頁一應為擇港立業")
+			_assert_eq_str((tab_btns[1] as Button).text, "籌備商號", "分頁二應為籌備商號")
+
+	# 預設分頁為擇港立業，且互動海圖已掛載並可點選母港
+	_assert_eq_int(modal.get_active_tab(), 0, "預設分頁應為 0（擇港立業）")
+	var map_canvas = modal.get_port_map_canvas()
+	_assert_true(map_canvas != null, "擇港立業分頁應內嵌互動海圖")
+	if map_canvas != null:
+		_assert_eq_str(String(map_canvas.call("get_selected_home_port")), "hongkong", "預設圖釘母港應為 hongkong")
+		map_canvas.call("click_port", "ningbo")
+		_assert_eq_str(String(modal.get_current_config().get("home_port_id", "")), "ningbo", "點擊海圖港口應立即切換母港")
+		map_canvas.call("click_port", "hongkong")
+
+	# 海域快篩按鈕
+	modal.select_region_filter("circle_ming")
+	_assert_eq_str(modal.get_region_filter(), "circle_ming", "海域快篩應可切換至大明市舶")
+	modal.select_region_filter("all")
+
+	# 切換至第二分頁並檢查鏡像公平宣告與三維宿敵預設折疊
+	modal.select_tab(1)
+	_assert_eq_int(modal.get_active_tab(), 1, "應可切換至分頁 1（籌備商號）")
+	_assert_true(modal.find_child("RivalPresetRow", true, false) == null, "舊版同行家底三鈕列應已移除")
+	_assert_eq_str(modal.get_mirror_note_text(), "同行起家本銀與商船將與本號完全相同", "應顯示公平鏡像宣告")
+
 	var cfg0: Dictionary = modal.get_current_config()
+	_assert_true(bool(cfg0.get("mirror_player_start", false)), "開新局預設 mirror_player_start 應為 true")
 	_assert_eq_int(int(cfg0.get("rival_count", -1)), 8, "開新局預設同行字號應為 8")
-	_assert_eq_str(String(cfg0.get("rival_starting_preset_id", "")), "humble", "開新局預設同行家底應為 humble")
-	_assert_eq_str(String(cfg0.get("rival_aggression", "")), "standard", "開新局預設商戰風氣應為 standard")
+	_assert_eq_str(String(cfg0.get("rival_difficulty_preset", "")), "standard", "開新局預設宿敵強度應為 standard")
+	_assert_true(not modal.is_custom_dimensions_expanded(), "三維微調面板預設應折疊收合")
 
 	var rc_btns: Dictionary = modal.get_rival_count_buttons()
-	var rp_btns: Dictionary = modal.get_rival_preset_buttons()
-	var ra_btns: Dictionary = modal.get_rival_aggression_buttons()
+	var rd_btns: Dictionary = modal.get_rival_difficulty_buttons()
+	var tf_btns: Dictionary = modal.get_rival_trade_fleet_buttons()
+	var ind_btns: Dictionary = modal.get_rival_industry_buttons()
+	var pol_btns: Dictionary = modal.get_rival_politics_buttons()
 	for expected_c in [4, 6, 8, 12]:
 		_assert_true(rc_btns.has(expected_c), "應具同行字號按鈕 %d" % expected_c)
-	for expected_p in ["humble", "steady", "wealthy"]:
-		_assert_true(rp_btns.has(expected_p), "應具同行家底按鈕 %s" % expected_p)
-	for expected_a in ["gentle", "standard", "cutthroat"]:
-		_assert_true(ra_btns.has(expected_a), "應具商戰風氣按鈕 %s" % expected_a)
+	for expected_d in ["relaxed", "standard", "cutthroat", "custom"]:
+		_assert_true(rd_btns.has(expected_d), "應具宿敵強度按鈕 %s" % expected_d)
+	for expected_tf in ["relaxed", "standard", "cutthroat"]:
+		_assert_true(tf_btns.has(expected_tf), "應具跑商節奏按鈕 %s" % expected_tf)
+	for expected_ind in ["maritime_only", "steady", "tycoon"]:
+		_assert_true(ind_btns.has(expected_ind), "應具實業野心按鈕 %s" % expected_ind)
+	for expected_pol in ["benevolent", "pragmatic", "ruthless"]:
+		_assert_true(pol_btns.has(expected_pol), "應具官商手腕按鈕 %s" % expected_pol)
 
-	_collect_text_and_check(modal, ["AI", "Lv.", "NPC", "貧民"], "NewGameSetupModal")
+	# 選擇自訂格局自動展開三維微調
+	modal.select_rival_difficulty("custom")
+	_assert_true(modal.is_custom_dimensions_expanded(), "選擇自訂格局應自動展開三維微調")
+
+	var sum_txt: String = modal.get_summary_text()
+	_assert_true("母港：" in sum_txt and "本銀：" in sum_txt and "同行：" in sum_txt, "常駐摘要條應含母港/本銀/同行: %s" % sum_txt)
+	_assert_true("50,000.00" in sum_txt, "常駐摘要條本銀須保留兩位小數: %s" % sum_txt)
+
+	_collect_text_and_check(
+		modal,
+		["AI", "Lv.", "NPC", "貧民", "同行家底", "×", "|", "｜", "一、", "二、", "✕", "▼", "←", "→"],
+		"NewGameSetupModal"
+	)
 
 	modal.select_rival_count(12)
-	modal.select_rival_starting_preset("wealthy")
-	modal.select_rival_aggression("cutthroat")
+	modal.select_rival_trade_fleet("cutthroat")
+	modal.select_rival_industry("maritime_only")
+	modal.select_rival_politics("ruthless")
 	var sub: Dictionary = modal.submit_launch()
 	_assert_true(bool(sub.get("ok", false)), "submit_launch 應成功")
 	var ov: Dictionary = sub.get("overrides", {}) as Dictionary
+	_assert_true(bool(ov.get("mirror_player_start", false)), "launch overrides mirror_player_start 應為 true")
 	_assert_eq_int(int(ov.get("rival_count", -1)), 12, "launch overrides rival_count 應為 12")
-	_assert_eq_str(String(ov.get("rival_starting_preset_id", "")), "wealthy", "launch overrides preset 應為 wealthy")
-	_assert_eq_str(String(ov.get("rival_aggression", "")), "cutthroat", "launch overrides aggression 應為 cutthroat")
+	_assert_eq_str(String(ov.get("rival_difficulty_preset", "")), "custom", "launch overrides difficulty 應為 custom")
+	_assert_eq_str(String(ov.get("rival_trade_fleet_profile", "")), "cutthroat", "launch overrides trade_fleet 應為 cutthroat")
+	_assert_eq_str(String(ov.get("rival_industry_profile", "")), "maritime_only", "launch overrides industry 應為 maritime_only")
+	_assert_eq_str(String(ov.get("rival_politics_profile", "")), "ruthless", "launch overrides politics 應為 ruthless")
 
 	root.remove_child(modal)
-	modal.free()
+	modal.queue_free()
 
 
 func _test_rival_counts_and_presets_and_official_staples() -> void:

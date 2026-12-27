@@ -16,6 +16,7 @@ const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIIncomeStatement = preload("res://ui/components/ui_income_statement.gd")
 const MacroStatsTableView = preload("res://ui/world_map/macro_stats_table_view.gd")
+const Ledger = preload("res://core/economy/ledger.gd")
 
 signal modal_closed()
 signal port_focus_requested(city_id: String)
@@ -165,6 +166,22 @@ func _build_ui() -> void:
 	if close_btn != null:
 		close_btn.name = "BtnCloseModal"
 		close_btn.tooltip_text = "關閉（Esc）"
+
+	var hdr_row: HBoxContainer = _plaque.get_header_row()
+	if hdr_row != null:
+		var ledger_tex: Texture2D = _assets.get_scaled_icon_texture("UI_Icon_HUD_Ledger", 24)
+		if ledger_tex != null:
+			var ledger_ico := TextureRect.new()
+			ledger_ico.name = "PlaqueLedgerIcon"
+			ledger_ico.texture = ledger_tex
+			ledger_ico.custom_minimum_size = Vector2(24.0, 24.0)
+			ledger_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ledger_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			ledger_ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			ledger_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			ledger_ico.add_to_group("ui_decorative")
+			hdr_row.add_child(ledger_ico)
+			hdr_row.move_child(ledger_ico, 0)
 
 	# 本號雙分頁青銅凸牌／胡桃木凹槽
 	_main_tab_bar = UITabBar.new()
@@ -1112,31 +1129,51 @@ const GAZETTE_SORT_IDS: Array = [
 ]
 const GAZETTE_SORT_LABELS: Array = ["總人口", "富人數", "實質港稅", "港名"]
 const MERCHANT_COLUMNS: Array = [
-	["名次", 48, true, ""], ["商號名", 142, false, ""], ["母港", 68, false, ""], ["所屬商圈", 104, false, ""],
-	["總身家", 106, true, ""], ["營業收入", 102, true, ""], ["營業淨利", 102, true, ""],
-	["船數", 52, true, ""], ["總艙容", 66, true, ""],
-	["商棧", 58, true, "UI_Icon_City_Warehouse"], ["工坊", 58, true, "UI_Icon_Stat_Build"], ["民居", 58, true, "UI_Icon_Building_Tavern"],
-	["商譽頭銜", 112, false, ""],
+	["名次", 52, true, ""],
+	["商號名稱", 196, false, ""],
+	["主港", 120, false, ""],
+	["現銀／總資產", 196, true, ""],
+	["船隊規模", 124, true, ""],
+	["貨棧數", 84, true, "UI_Icon_City_Warehouse"],
+	["工坊數", 84, true, "UI_Icon_Building_Workshop"],
+	["民居數", 84, true, "UI_Icon_Building_Housing"],
+	["近月盈虧", 156, true, ""],
 ]
-const MERCHANT_WEALTH_BASIS_NOTE: String = "總身家口徑：流動資產（庫銀＋存貨）加在建與預付資本，加船隊與實業固定資產"
+const MERCHANT_WEALTH_COL: int = 3
+const MERCHANT_COUNT_COL_START: int = 5
+const MERCHANT_COUNT_COL_END: int = 7
+const MERCHANT_NET_COL: int = 8
+const MERCHANT_ROW_H: float = 48.0
+const MERCHANT_WEALTH_BASIS_NOTE: String = "總資產口徑：流動資金（現銀＋存貨）加在建預付，加船隊與實業固定資產"
 const GAZETTE_COLUMNS: Array = [
-	["港名", 76, false], ["所屬商圈", 104, false], ["總人口", 74, true],
-	["平民", 56, true], ["中產", 56, true], ["精英", 56, true], ["富人", 62, true],
-	["特產", 204, false], ["水深", 54, false], ["船塢", 54, false],
-	["實質港稅", 76, true], ["本號進駐", 96, false], ["情報時效", 74, false],
+	["港口名", 104, false],
+	["所屬政權／商圈", 196, false],
+	["水深／船塢", 136, false],
+	["總人口", 116, true],
+	["繁榮／規模", 140, false],
+	["急單狀態", 144, false],
+	["本號設棧", 112, false],
+	["距母港／操作", 164, true],
 ]
+const GAZETTE_NAME_COL: int = 0
+const GAZETTE_POLITY_COL: int = 1
+const GAZETTE_HYDRO_COL: int = 2
+const GAZETTE_POP_COL: int = 3
+const GAZETTE_SCALE_COL: int = 4
+const GAZETTE_URGENT_COL: int = 5
+const GAZETTE_BRANCH_COL: int = 6
+const GAZETTE_DIST_ACTION_COL: int = 7
+const GAZETTE_POP_CLASS_NAMES: PackedStringArray = ["平民", "中產", "精英", "富人"]
 const RANK_SCROLL_GUTTER_PX: int = 16
 const RANK_SCROLL_MIN_H_PX: float = 160.0
-const SORT_BAR_ITEM_MIN_W_PX: int = 114
+const SORT_BAR_ITEM_MIN_W_PX: int = 122
+const SORT_ARROW_ICON_PX: int = 12
 const PERIOD_BAR_ITEM_MIN_W_PX: int = 176
 const TABLE_CARD_PAD_TOP_PX: int = 4
 const TABLE_CARD_PAD_SIDE_PX: int = 8
 const TABLE_CARD_PAD_BOTTOM_PX: int = 8
 const MERCHANT_ROW_COUNT_HINT: int = 32
 const INTERACTIVE_FONT_MIN_PX: int = 14
-const GAZETTE_NAME_COL: int = 0
-const GAZETTE_SPEC_COL: int = 7
-const GAZETTE_SPEC_ICON_PX: float = 22.0
 
 
 func _make_prefix_label(parent: Control, txt: String) -> Label:
@@ -1151,21 +1188,63 @@ func _make_prefix_label(parent: Control, txt: String) -> Label:
 
 
 func _make_short_v_divider(parent: Control) -> void:
-	var dv := ColorRect.new()
-	dv.custom_minimum_size = Vector2(1.0, 22.0)
-	dv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	dv.color = Color(0.45, 0.36, 0.27, 0.45)
+	var slot := Control.new()
+	slot.name = "ShortInkVDivider"
+	slot.custom_minimum_size = Vector2(10.0, 24.0)
+	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.add_to_group("ui_decorative")
+	parent.add_child(slot)
+	var dv := UIInkDivider.new()
+	dv.setup(_assets, 8, 0)
+	dv.custom_minimum_size = Vector2(24.0, 8.0)
+	dv.size = Vector2(24.0, 8.0)
+	dv.position = Vector2(9.0, 0.0)
+	dv.rotation_degrees = 90.0
 	dv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dv.add_to_group("ui_decorative")
-	parent.add_child(dv)
+	slot.add_child(dv)
 
 
-func _refresh_sort_bar_arrows(bar: UITabBar, labels: Array, ids: Array, active_id: String) -> void:
+func _ensure_sort_arrow_icon(btn: Button) -> TextureRect:
+	var existing: TextureRect = btn.get_node_or_null("SortArrowIcon") as TextureRect
+	if existing != null:
+		return existing
+	var tex: Texture2D = _assets.get_scaled_icon_texture("UI_Glyph_Dropdown_Arrow", SORT_ARROW_ICON_PX)
+	if tex == null:
+		return null
+	var ic := TextureRect.new()
+	ic.name = "SortArrowIcon"
+	ic.texture = tex
+	ic.custom_minimum_size = Vector2(float(SORT_ARROW_ICON_PX), float(SORT_ARROW_ICON_PX))
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.anchor_left = 1.0
+	ic.anchor_right = 1.0
+	ic.anchor_top = 0.5
+	ic.anchor_bottom = 0.5
+	ic.offset_left = -float(SORT_ARROW_ICON_PX + 8)
+	ic.offset_right = -8.0
+	ic.offset_top = -float(SORT_ARROW_ICON_PX) * 0.5
+	ic.offset_bottom = float(SORT_ARROW_ICON_PX) * 0.5
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.add_to_group("ui_decorative")
+	btn.add_child(ic)
+	return ic
+
+
+func _refresh_sort_bar_arrows(bar: UITabBar, labels: Array, ids: Array, active_id: String, ascending: bool = false) -> void:
 	if bar == null:
 		return
+	var buttons: Array[Button] = bar.get_buttons()
 	for i in range(labels.size()):
 		var is_act: bool = (String(ids[i]) == active_id)
-		bar.set_tab_label(i, ("%s ▼" % String(labels[i])) if is_act else String(labels[i]))
+		bar.set_tab_label(i, String(labels[i]))
+		if i < buttons.size():
+			var ic: TextureRect = _ensure_sort_arrow_icon(buttons[i])
+			if ic != null:
+				ic.visible = is_act
+				ic.flip_v = ascending
 
 
 func _make_sort_bar(parent: Control, name_s: String, labels: Array, ids: Array, on_pick: Callable) -> UITabBar:
@@ -1181,7 +1260,7 @@ func _make_sort_bar(parent: Control, name_s: String, labels: Array, ids: Array, 
 	return bar
 
 
-func _make_rank_scroll(parent: Control, scroll_name: String) -> VBoxContainer:
+func _make_rank_scroll(parent: Control, scroll_name: String, row_h: float = PLAYER_ROW_H) -> VBoxContainer:
 	var holder := VBoxContainer.new()
 	holder.name = scroll_name + "Holder"
 	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1201,8 +1280,8 @@ func _make_rank_scroll(parent: Control, scroll_name: String) -> VBoxContainer:
 	snap_pad.size_flags_vertical = Control.SIZE_SHRINK_END
 	snap_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(snap_pad)
-	holder.resized.connect(_snap_rank_scroll_height.bind(holder, snap_pad))
-	_snap_rank_scroll_height.call_deferred(holder, snap_pad)
+	holder.resized.connect(_snap_rank_scroll_height.bind(holder, snap_pad, row_h))
+	_snap_rank_scroll_height.call_deferred(holder, snap_pad, row_h)
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", int(PLAYER_ROW_SEP))
@@ -1210,14 +1289,14 @@ func _make_rank_scroll(parent: Control, scroll_name: String) -> VBoxContainer:
 	return box
 
 
-func _snap_rank_scroll_height(holder: VBoxContainer, snap_pad: Control) -> void:
+func _snap_rank_scroll_height(holder: VBoxContainer, snap_pad: Control, row_h: float = PLAYER_ROW_H) -> void:
 	if holder == null or snap_pad == null or not is_instance_valid(holder) or not is_instance_valid(snap_pad):
 		return
 	var avail: float = floorf(holder.size.y)
 	if avail <= RANK_SCROLL_MIN_H_PX:
 		snap_pad.custom_minimum_size.y = 0.0
 		return
-	var pitch: float = PLAYER_ROW_H + PLAYER_ROW_SEP
+	var pitch: float = row_h + PLAYER_ROW_SEP
 	var full_rows: int = maxi(1, int(floorf((avail + PLAYER_ROW_SEP) / pitch)))
 	var target_h: float = float(full_rows) * pitch - PLAYER_ROW_SEP
 	snap_pad.custom_minimum_size.y = maxf(0.0, avail - target_h)
@@ -1225,6 +1304,11 @@ func _snap_rank_scroll_height(holder: VBoxContainer, snap_pad: Control) -> void:
 
 func _header_cells(cols: Array) -> Array:
 	var out: Array = []
+	var count_tips: Dictionary = {
+		"貨棧數": "貨棧據點數",
+		"工坊數": "實業工坊數",
+		"民居數": "民居院落數",
+	}
 	for c in cols:
 		var lbl_txt: String = String(c[0])
 		var w_px: int = int(c[1])
@@ -1237,8 +1321,8 @@ func _header_cells(cols: Array) -> Array:
 				wrap.custom_minimum_size = Vector2(float(w_px), 24.0)
 				wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				wrap.size_flags_stretch_ratio = float(w_px)
-				wrap.tooltip_text = {"商棧": "本號商棧", "工坊": "實業工坊", "民居": "民居院落"}.get(lbl_txt, lbl_txt)
-				wrap.mouse_filter = Control.MOUSE_FILTER_PASS
+				wrap.tooltip_text = String(count_tips.get(lbl_txt, lbl_txt))
+				wrap.mouse_filter = Control.MOUSE_FILTER_STOP
 				var ihb := HBoxContainer.new()
 				ihb.alignment = BoxContainer.ALIGNMENT_CENTER
 				ihb.add_theme_constant_override("separation", 3)
@@ -1264,13 +1348,21 @@ func _header_cells(cols: Array) -> Array:
 				out.append(wrap)
 				continue
 		var cell: Label = _make_cell(lbl_txt, w_px, is_right, INK_BRONZE, true, true)
-		if lbl_txt in ["商棧", "工坊", "民居"]:
+		if count_tips.has(lbl_txt):
 			cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			cell.tooltip_text = {"商棧": "本號商棧", "工坊": "實業工坊", "民居": "民居院落"}.get(lbl_txt, lbl_txt)
-			cell.mouse_filter = Control.MOUSE_FILTER_PASS
-		elif lbl_txt == "總身家":
+			cell.tooltip_text = String(count_tips[lbl_txt])
+			cell.mouse_filter = Control.MOUSE_FILTER_STOP
+		elif lbl_txt == "現銀／總資產":
 			cell.tooltip_text = MERCHANT_WEALTH_BASIS_NOTE
-			cell.mouse_filter = Control.MOUSE_FILTER_PASS
+			cell.mouse_filter = Control.MOUSE_FILTER_STOP
+		elif lbl_txt == "總人口":
+			cell.tooltip_text = "懸停已探明港之人口數，可檢視平民、中產、精英、富人細目"
+			cell.mouse_filter = Control.MOUSE_FILTER_STOP
+		elif lbl_txt == "近月盈虧":
+			cell.tooltip_text = "依上方統計區間顯示營業淨利；懸停數值列可檢視營業收入"
+			cell.mouse_filter = Control.MOUSE_FILTER_STOP
+		elif lbl_txt == "本號設棧":
+			cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		out.append(cell)
 	return out
 
@@ -1328,21 +1420,55 @@ func _build_page_merchants(parent: Control) -> void:
 	hdr_panel_MerchantHeaderRow.name = "MerchantHeaderRow"
 	(hdr_panel_MerchantHeaderRow.get_child(0) as HBoxContainer).add_theme_constant_override("separation", 10)
 	_add_header_gutter(hdr_panel_MerchantHeaderRow)
-	var rows_box: VBoxContainer = _make_rank_scroll(body, "MerchantRowsScroll")
+	var rows_box: VBoxContainer = _make_rank_scroll(body, "MerchantRowsScroll", MERCHANT_ROW_H)
 	body.add_child(_make_pad(TABLE_CARD_PAD_BOTTOM_PX))
 	for r in range(MERCHANT_ROW_COUNT_HINT):
 		var cells: Array = []
+		var w_top: Label = null
+		var w_sub: Label = null
 		for ci in range(MERCHANT_COLUMNS.size()):
 			var c: Array = MERCHANT_COLUMNS[ci]
-			var cell: Label = _make_cell("", int(c[1]), bool(c[2]))
-			if ci >= 9 and ci <= 11:
-				cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			cells.append(cell)
-		var panel: PanelContainer = _add_table_row(rows_box, cells, "row", PLAYER_ROW_H)
+			if ci == MERCHANT_WEALTH_COL:
+				var w_box := VBoxContainer.new()
+				w_box.name = "WealthCell"
+				w_box.custom_minimum_size = Vector2(float(c[1]), 38.0)
+				w_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				w_box.size_flags_stretch_ratio = float(c[1])
+				w_box.alignment = BoxContainer.ALIGNMENT_CENTER
+				w_box.add_theme_constant_override("separation", 0)
+				w_box.mouse_filter = Control.MOUSE_FILTER_STOP
+				w_top = Label.new()
+				w_top.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				w_top.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				w_top.clip_text = true
+				w_top.add_theme_font_size_override("font_size", 13)
+				w_top.add_theme_color_override("font_color", INK_DARK)
+				_themes.apply_bold_numeric_font(w_top)
+				w_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				w_box.add_child(w_top)
+				w_sub = Label.new()
+				w_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				w_sub.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				w_sub.clip_text = true
+				w_sub.add_theme_font_size_override("font_size", 12)
+				w_sub.add_theme_color_override("font_color", INK_SUB)
+				_themes.apply_numeric_font(w_sub)
+				w_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				w_box.add_child(w_sub)
+				cells.append(w_box)
+			else:
+				var cell: Label = _make_cell("", int(c[1]), bool(c[2]))
+				if ci >= MERCHANT_COUNT_COL_START and ci <= MERCHANT_COUNT_COL_END:
+					cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				if ci == 1 or ci == 2 or ci == 4 or ci == MERCHANT_NET_COL:
+					cell.mouse_filter = Control.MOUSE_FILTER_STOP
+				cells.append(cell)
+		var panel: PanelContainer = _add_table_row(rows_box, cells, "row", MERCHANT_ROW_H)
 		panel.name = "MerchantRow_%d" % r
+		panel.mouse_filter = Control.MOUSE_FILTER_PASS
 		(panel.get_child(0) as HBoxContainer).add_theme_constant_override("separation", 10)
 		panel.visible = false
-		_merchant_rows.append({"panel": panel, "cells": cells, "kind": "row"})
+		_merchant_rows.append({"panel": panel, "cells": cells, "wealth_top": w_top, "wealth_sub": w_sub, "kind": "row"})
 
 	var kpi_grid := GridContainer.new()
 	kpi_grid.name = "MerchantSummaryStrip"
@@ -1428,13 +1554,27 @@ func _set_signed_cell(lbl: Label, raw_val: int, txt: String) -> void:
 	lbl.add_theme_color_override("font_color", _profit_color(raw_val))
 
 
-func _build_net_worth_tooltip(liq_raw: int, cip_raw: int, fix_raw: int, total_raw: int) -> String:
-	return "總身家組成明細\n流動資產：%s 兩\n在建與預付：%s 兩\n船隊與實業固定資產：%s 兩\n總身家合計：%s 兩" % [
-		_session.format_money_raw(liq_raw, MONEY_DECIMALS),
-		_session.format_money_raw(cip_raw, MONEY_DECIMALS),
-		_session.format_money_raw(fix_raw, MONEY_DECIMALS),
-		_session.format_money_raw(total_raw, MONEY_DECIMALS),
-	]
+func _merchant_cash_raw(owner_id: String, is_player: bool) -> int:
+	if _session == null or owner_id.is_empty():
+		return 0
+	var ldg: Ledger = _session.ledger()
+	if ldg == null:
+		return 0
+	var acct_type: int = Ledger.AccountType.PLAYER if is_player else Ledger.AccountType.TRADER
+	var idx: int = ldg.find_account(acct_type, owner_id)
+	return ldg.balance_of(idx) if idx >= 0 else 0
+
+
+func _build_net_worth_tooltip(liq_raw: int, cip_raw: int, fix_raw: int, total_raw: int, cash_raw: int = -1) -> String:
+	var lines: PackedStringArray = PackedStringArray()
+	lines.append("總資產構成（流動資金＋在建預付＋固定資產）")
+	if cash_raw >= 0:
+		lines.append("現銀餘額：%s 兩" % _session.format_money_raw(cash_raw, MONEY_DECIMALS))
+	lines.append("流動資金（現銀加存貨）：%s 兩" % _session.format_money_raw(liq_raw, MONEY_DECIMALS))
+	lines.append("在建預付：%s 兩" % _session.format_money_raw(cip_raw, MONEY_DECIMALS))
+	lines.append("固定資產（船隊與實業）：%s 兩" % _session.format_money_raw(fix_raw, MONEY_DECIMALS))
+	lines.append("總資產合計：%s 兩" % _session.format_money_raw(total_raw, MONEY_DECIMALS))
+	return "\n".join(lines)
 
 
 func _render_merchants_page() -> void:
@@ -1455,9 +1595,11 @@ func _render_merchants_page() -> void:
 		var rd: Dictionary = rows[i]
 		panel.visible = true
 		var is_p: bool = bool(rd["is_player"])
+		var owner_id: String = String(rd.get("owner_id", ""))
 		_set_row_kind(ent, "player" if is_p else ("alt" if i % 2 == 1 else "row"))
 		var cells: Array = ent["cells"]
 		var wealth_raw: int = int(rd.get("wealth_raw", 0))
+		var cash_raw: int = _merchant_cash_raw(owner_id, is_p)
 		var has_bd: bool = (
 			rd.has("wealth_liquid_raw")
 			or rd.has("wealth_cip_raw")
@@ -1466,23 +1608,44 @@ func _render_merchants_page() -> void:
 		var liq_raw: int = int(rd.get("wealth_liquid_raw", wealth_raw if not has_bd else 0))
 		var cip_raw: int = int(rd.get("wealth_cip_raw", 0))
 		var fix_raw: int = int(rd.get("wealth_fixed_raw", 0))
-		var wealth_cell: Label = cells[4] as Label
+		var name_zh: String = String(rd.get("name_zh", ""))
+		var home_zh: String = String(rd.get("home_port_zh", GameSession.NO_VALUE_DASH))
+		var circle_zh: String = String(rd.get("circle_zh", GameSession.NO_VALUE_DASH))
+		var title_txt: String = String(rd.get("title_text", GameSession.NO_VALUE_DASH))
+		var ships_i: int = int(rd.get("ships", 0))
+		var cap_i: int = int(rd.get("capacity", 0))
+		var ships_txt: String = String(rd.get("ship_count_text", _session.format_int_comma(ships_i)))
+		var cap_txt: String = String(rd.get("capacity_text", _session.format_int_comma(cap_i)))
+
 		(cells[0] as Label).text = str(int(rd["rank"]))
-		(cells[1] as Label).text = ("【本號】" + String(rd["name_zh"])) if is_p else String(rd["name_zh"])
-		(cells[2] as Label).text = String(rd.get("home_port_zh", GameSession.NO_VALUE_DASH))
-		(cells[3] as Label).text = String(rd.get("circle_zh", GameSession.NO_VALUE_DASH))
-		wealth_cell.text = String(rd.get("wealth_text", _session.format_money_raw(wealth_raw, MONEY_DECIMALS)))
-		wealth_cell.mouse_filter = Control.MOUSE_FILTER_PASS
-		wealth_cell.tooltip_text = _build_net_worth_tooltip(liq_raw, cip_raw, fix_raw, wealth_raw)
-		(cells[5] as Label).text = String(rd["revenue_text"])
-		_set_signed_cell(cells[6] as Label, int(rd["net_raw"]), String(rd["net_text"]))
-		(cells[7] as Label).text = String(rd.get("ship_count_text", str(int(rd.get("ships", 0)))))
-		(cells[8] as Label).text = String(rd.get("capacity_text", str(int(rd.get("capacity", 0)))))
-		(cells[9] as Label).text = str(int(rd.get("warehouses", 0)))
-		(cells[10] as Label).text = str(int(rd.get("workshops", 0)))
-		(cells[11] as Label).text = str(int(rd.get("housings", 0)))
-		(cells[12] as Label).text = String(rd["title_text"])
-		(panel as Control).tooltip_text = "%s　母港 %s" % [String(rd["name_zh"]), String(rd.get("home_port_zh", GameSession.NO_VALUE_DASH))]
+		var nm_lbl: Label = cells[1] as Label
+		nm_lbl.text = ("【本號】" + name_zh) if is_p else name_zh
+		nm_lbl.tooltip_text = "%s\n商譽頭銜：%s" % [name_zh, title_txt]
+		var home_lbl: Label = cells[2] as Label
+		home_lbl.text = home_zh
+		home_lbl.tooltip_text = "主港：%s\n所屬商圈：%s" % [home_zh, circle_zh]
+
+		var wealth_cell: Control = cells[MERCHANT_WEALTH_COL] as Control
+		var w_top: Label = ent.get("wealth_top", null) as Label
+		var w_sub: Label = ent.get("wealth_sub", null) as Label
+		if w_top != null:
+			w_top.text = String(rd.get("wealth_text", _session.format_money_raw(wealth_raw, MONEY_DECIMALS)))
+		if w_sub != null:
+			w_sub.text = "現銀 %s" % _session.format_money_raw(cash_raw, MONEY_DECIMALS)
+		wealth_cell.mouse_filter = Control.MOUSE_FILTER_STOP
+		wealth_cell.tooltip_text = _build_net_worth_tooltip(liq_raw, cip_raw, fix_raw, wealth_raw, cash_raw)
+
+		var fleet_lbl: Label = cells[4] as Label
+		fleet_lbl.text = "%s 艘・%s 格" % [ships_txt, cap_txt]
+		fleet_lbl.tooltip_text = "艦船（%s）\n總艙容：%s 格" % [ships_txt, cap_txt]
+		(cells[5] as Label).text = str(int(rd.get("warehouses", 0)))
+		(cells[6] as Label).text = str(int(rd.get("workshops", 0)))
+		(cells[7] as Label).text = str(int(rd.get("housings", 0)))
+
+		var net_lbl: Label = cells[MERCHANT_NET_COL] as Label
+		_set_signed_cell(net_lbl, int(rd["net_raw"]), String(rd["net_text"]))
+		net_lbl.tooltip_text = "營業收入：%s 兩\n營業淨利：%s 兩" % [String(rd.get("revenue_text", "0.00")), String(rd.get("net_text", "0.00"))]
+		(panel as Control).tooltip_text = "%s　主港 %s" % [name_zh, home_zh]
 	_rendered_counts["merchant_rows"] = rows.size()
 	if _merchant_kpi_cards.size() >= 4:
 		var leader_rd: Dictionary = {}
@@ -1625,6 +1788,8 @@ func _build_page_gazette(parent: Control) -> void:
 	body.add_child(_make_pad(TABLE_CARD_PAD_BOTTOM_PX))
 	for r in range(GAZETTE_ROW_COUNT_HINT):
 		var cells: Array = []
+		var dist_lbl: Label = null
+		var locate_btn: Button = null
 		for ci in range(GAZETTE_COLUMNS.size()):
 			var c: Array = GAZETTE_COLUMNS[ci]
 			if ci == GAZETTE_NAME_COL:
@@ -1642,22 +1807,49 @@ func _build_page_gazette(parent: Control) -> void:
 				btn.set_meta("city_id", "")
 				btn.pressed.connect(_on_gazette_port_pressed.bind(btn))
 				cells.append(btn)
-			elif ci == GAZETTE_SPEC_COL:
-				var spec_box := HBoxContainer.new()
-				spec_box.custom_minimum_size = Vector2(float(c[1]), GAZETTE_SPEC_ICON_PX)
-				spec_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				spec_box.size_flags_stretch_ratio = float(c[1])
-				spec_box.alignment = BoxContainer.ALIGNMENT_BEGIN
-				spec_box.add_theme_constant_override("separation", 4)
-				spec_box.mouse_filter = Control.MOUSE_FILTER_PASS
-				cells.append(spec_box)
+			elif ci == GAZETTE_DIST_ACTION_COL:
+				var da_box := HBoxContainer.new()
+				da_box.custom_minimum_size = Vector2(float(c[1]), 24.0)
+				da_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				da_box.size_flags_stretch_ratio = float(c[1])
+				da_box.alignment = BoxContainer.ALIGNMENT_END
+				da_box.add_theme_constant_override("separation", 8)
+				da_box.mouse_filter = Control.MOUSE_FILTER_PASS
+				dist_lbl = Label.new()
+				dist_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				dist_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				dist_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				dist_lbl.clip_text = true
+				dist_lbl.add_theme_font_size_override("font_size", 13)
+				dist_lbl.add_theme_color_override("font_color", INK_DARK)
+				_themes.apply_numeric_font(dist_lbl)
+				dist_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+				da_box.add_child(dist_lbl)
+				locate_btn = Button.new()
+				locate_btn.flat = true
+				locate_btn.text = "定位"
+				locate_btn.custom_minimum_size = Vector2(44.0, 24.0)
+				locate_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				locate_btn.add_theme_font_override("font", _themes.bold_font())
+				locate_btn.add_theme_font_size_override("font_size", INTERACTIVE_FONT_MIN_PX)
+				locate_btn.add_theme_color_override("font_color", INK_BRONZE)
+				locate_btn.add_theme_color_override("font_hover_color", INK_LOSS)
+				locate_btn.set_meta("city_id", "")
+				locate_btn.pressed.connect(_on_gazette_port_pressed.bind(locate_btn))
+				da_box.add_child(locate_btn)
+				cells.append(da_box)
 			else:
-				cells.append(_make_cell("", int(c[1]), bool(c[2])))
+				var cell: Label = _make_cell("", int(c[1]), bool(c[2]))
+				if ci == GAZETTE_BRANCH_COL:
+					cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				cell.mouse_filter = Control.MOUSE_FILTER_STOP
+				cells.append(cell)
 		var panel: PanelContainer = _add_table_row(rows_box, cells, "row", PLAYER_ROW_H)
 		panel.name = "GazetteRow_%d" % r
+		panel.mouse_filter = Control.MOUSE_FILTER_PASS
 		(panel.get_child(0) as HBoxContainer).add_theme_constant_override("separation", 10)
 		panel.visible = false
-		_gazette_rows.append({"panel": panel, "cells": cells, "kind": "row"})
+		_gazette_rows.append({"panel": panel, "cells": cells, "dist_lbl": dist_lbl, "locate_btn": locate_btn, "kind": "row"})
 
 
 const GAZETTE_ROW_COUNT_HINT: int = 18
@@ -1671,12 +1863,32 @@ func _on_gazette_port_pressed(btn: Button) -> void:
 	port_focus_requested.emit(cid)
 
 
+func _gazette_scale_label(city_id: String) -> String:
+	var tier_int: int = _session.get_port_tier(city_id)
+	var labels_dict: Dictionary = _session.tier_rules().get("tier_labels", {}) as Dictionary
+	return String(labels_dict.get(str(tier_int), "商港"))
+
+
+func _gazette_dist_text(home_pid: String, city_id: String) -> String:
+	if city_id == home_pid:
+		return "母港"
+	var w = _session.world()
+	if w != null:
+		var mn = w.maritime_network()
+		if mn != null:
+			var dist_v: Variant = mn.shortest_distance_cells_int(home_pid, city_id)
+			if dist_v is int:
+				return "%s 格" % _session.format_int_comma(int(dist_v))
+	return GameSession.NO_VALUE_DASH
+
+
 func _render_gazette_page() -> void:
 	if _session == null or _page_gazette == null:
 		return
 	_refresh_sort_bar_arrows(_gazette_sort_bar, GAZETTE_SORT_LABELS, GAZETTE_SORT_IDS, _gazette_sort_key)
 	var data: Dictionary = _session.build_port_gazetteer_data(_gazette_sort_key)
 	var rows: Array = data.get("rows", [])
+	var home_pid: String = _session.player_home_port_id()
 	for i in range(_gazette_rows.size()):
 		var ent: Dictionary = _gazette_rows[i]
 		var panel: PanelContainer = ent["panel"]
@@ -1687,23 +1899,96 @@ func _render_gazette_page() -> void:
 		panel.visible = true
 		_set_row_kind(ent, "alt" if i % 2 == 1 else "row")
 		var cells: Array = ent["cells"]
-		var nm: Button = cells[0] as Button
-		nm.set_meta("city_id", String(rd["city_id"]))
-		nm.text = String(rd["name_zh"])
-		nm.tooltip_text = "前往大海圖定位 %s" % String(rd["name_zh"])
-		(cells[1] as Label).text = String(rd["circle_zh"])
+		var cid: String = String(rd["city_id"])
+		var port_name: String = String(rd["name_zh"])
+		var depth_short: String = String(rd.get("depth_short", rd.get("depth_zh", "")))
+		var depth_zh: String = String(rd.get("depth_zh", depth_short))
+		var sy_short: String = String(rd.get("shipyard_short", GameSession.UNKNOWN_PORT_LABEL))
+		var circle_zh: String = String(rd["circle_zh"])
+		var polity_zh: String = _session.city_local_polity_label(cid)
+		var spec_txt: String = String(rd.get("specialty_text", GameSession.NO_VALUE_DASH))
 		var known: bool = int(rd["tier"]) != GameSession.VISIBILITY_TIER_UNKNOWN
-		(cells[2] as Label).text = String(rd["pop_text"])
-		var pcs: Array = rd["pop_classes"]
-		for k in range(4):
-			(cells[3 + k] as Label).text = str(int(pcs[k])) if int(pcs[k]) >= 0 else GameSession.NO_VALUE_DASH
-		var spec_box: HBoxContainer = cells[GAZETTE_SPEC_COL] as HBoxContainer
-		var spec_tip: String = "本港特產：%s" % String(rd["specialty_text"])
-		spec_box.tooltip_text = spec_tip
-		_populate_spec_icons(spec_box, rd.get("specialty_goods", []) as Array, spec_tip)
-		(cells[8] as Label).text = String(rd.get("depth_short", rd.get("depth_zh", "")))
-		(cells[9] as Label).text = String(rd.get("shipyard_short", GameSession.UNKNOWN_PORT_LABEL))
-		(cells[10] as Label).text = String(rd["tax_text"])
+
+		# 0: 港口名（靜態地理與特產摘要）
+		var nm: Button = cells[GAZETTE_NAME_COL] as Button
+		nm.set_meta("city_id", cid)
+		nm.text = port_name
+		nm.tooltip_text = "前往大海圖定位 %s\n特產：%s" % [port_name, spec_txt]
+
+		# 1: 所屬政權／商圈（靜態）
+		var polity_lbl: Label = cells[GAZETTE_POLITY_COL] as Label
+		polity_lbl.text = polity_zh if polity_zh == circle_zh else ("%s／%s" % [polity_zh, circle_zh])
+		polity_lbl.tooltip_text = "所屬政權：%s\n所屬商圈：%s" % [polity_zh, circle_zh]
+
+		# 2: 水深／船塢（水深靜態，船塢隨迷霧）
+		var hydro_lbl: Label = cells[GAZETTE_HYDRO_COL] as Label
+		hydro_lbl.text = "%s／%s" % [depth_short, sy_short]
+		hydro_lbl.tooltip_text = "港灣水深：%s\n船塢規模：%s" % [depth_zh, sy_short]
+
+		# 3: 總人口（嚴守三級迷霧：未探明港不得在文字或 tooltip 洩漏人口、階層或稅率）
+		var pop_lbl: Label = cells[GAZETTE_POP_COL] as Label
+		pop_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
+		if not known:
+			pop_lbl.text = GameSession.UNKNOWN_PORT_LABEL
+			pop_lbl.add_theme_color_override("font_color", INK_SUB)
+			pop_lbl.tooltip_text = "尚未派船造訪，暫無人口情報"
+		else:
+			pop_lbl.text = String(rd["pop_text"])
+			pop_lbl.add_theme_color_override("font_color", INK_DARK)
+			var pcs: Array = rd["pop_classes"]
+			var has_all_cls: bool = (pcs.size() >= 4)
+			if has_all_cls:
+				for k in range(4):
+					if int(pcs[k]) < 0:
+						has_all_cls = false
+						break
+			if has_all_cls:
+				var tip_lines: PackedStringArray = PackedStringArray()
+				tip_lines.append("人口階層明細（%s）" % String(rd["age_text"]))
+				for k in range(4):
+					tip_lines.append("%s：%s" % [GAZETTE_POP_CLASS_NAMES[k], _session.format_int_comma(int(pcs[k]))])
+				pop_lbl.tooltip_text = "\n".join(tip_lines)
+			else:
+				pop_lbl.tooltip_text = "人口細目暫未錄得"
+
+		# 4: 繁榮／規模（嚴守三級迷霧：未探明港不顯示規模與實質港稅）
+		var scale_lbl: Label = cells[GAZETTE_SCALE_COL] as Label
+		if not known:
+			scale_lbl.text = GameSession.UNKNOWN_PORT_LABEL
+			scale_lbl.add_theme_color_override("font_color", INK_SUB)
+			scale_lbl.tooltip_text = "尚未探明此港規模與情報時效"
+		else:
+			var scale_zh: String = _gazette_scale_label(cid)
+			var age_txt: String = String(rd["age_text"])
+			var tax_txt: String = String(rd["tax_text"])
+			scale_lbl.text = "%s · %s" % [scale_zh, age_txt]
+			scale_lbl.add_theme_color_override("font_color", INK_DARK)
+			scale_lbl.tooltip_text = "港埠規模：%s\n情報時效：%s\n實質港稅：%s" % [scale_zh, age_txt, tax_txt]
+
+		# 5: 急單狀態（與大海圖急單懸停卡口徑一致）
+		var urg_lbl: Label = cells[GAZETTE_URGENT_COL] as Label
+		var uhc: Dictionary = _session.port_urgent_hover_card_data(cid)
+		if not bool(uhc.get("live", false)):
+			urg_lbl.text = GameSession.UNKNOWN_PORT_LABEL
+			urg_lbl.add_theme_color_override("font_color", INK_SUB)
+			urg_lbl.tooltip_text = "尚未掌握急單情報"
+		else:
+			var urg_list: Array = _session.port_active_buy_orders_summary(cid)
+			if urg_list.is_empty():
+				urg_lbl.text = "無急單"
+				urg_lbl.add_theme_color_override("font_color", INK_SUB)
+				urg_lbl.tooltip_text = "當前無公開急單"
+			else:
+				urg_lbl.text = "急單（%d）" % urg_list.size()
+				urg_lbl.add_theme_color_override("font_color", INK_LOSS)
+				var u_lines: PackedStringArray = PackedStringArray()
+				u_lines.append("公開急單明細")
+				for uv in urg_list:
+					u_lines.append(String((uv as Dictionary).get("display_text", "")))
+				urg_lbl.tooltip_text = "\n".join(u_lines)
+
+		# 6: 本號設棧（玩家自身產業，始終可見）
+		var br_lbl: Label = cells[GAZETTE_BRANCH_COL] as Label
 		var marks: PackedStringArray = PackedStringArray()
 		if bool(rd["has_warehouse"]):
 			marks.append("商棧")
@@ -1711,32 +1996,28 @@ func _render_gazette_page() -> void:
 			marks.append("工坊")
 		if bool(rd["has_housing"]):
 			marks.append("民居")
-		(cells[11] as Label).text = "、".join(marks) if not marks.is_empty() else GameSession.NO_VALUE_DASH
-		(cells[12] as Label).text = String(rd["age_text"])
-		(cells[12] as Label).add_theme_color_override("font_color", INK_DARK if known else INK_SUB)
+		if marks.is_empty():
+			br_lbl.text = GameSession.NO_VALUE_DASH
+			br_lbl.add_theme_color_override("font_color", INK_SUB)
+			br_lbl.tooltip_text = "本號尚未於此港設棧"
+		else:
+			var m_str: String = "、".join(marks)
+			br_lbl.text = m_str
+			br_lbl.add_theme_color_override("font_color", INK_PROFIT if bool(rd["has_warehouse"]) else INK_DARK)
+			br_lbl.tooltip_text = "本號已設：%s" % m_str
+
+		# 7: 距母港／操作（靜態海圖距離＋定位鈕）
+		var dist_lbl: Label = ent.get("dist_lbl", null) as Label
+		if dist_lbl != null:
+			dist_lbl.text = _gazette_dist_text(home_pid, cid)
+			dist_lbl.add_theme_color_override("font_color", INK_BRONZE if cid == home_pid else INK_DARK)
+		var loc_btn: Button = ent.get("locate_btn", null) as Button
+		if loc_btn != null:
+			loc_btn.set_meta("city_id", cid)
+			loc_btn.tooltip_text = "前往大海圖定位 %s" % port_name
+
+		(panel as Control).tooltip_text = "%s · %s" % [port_name, depth_zh]
 	_rendered_counts["gazette_rows"] = rows.size()
-
-
-func _populate_spec_icons(box: HBoxContainer, spec_goods: Array, full_tip: String) -> void:
-	while box.get_child_count() < spec_goods.size():
-		var ic := TextureRect.new()
-		ic.custom_minimum_size = Vector2(GAZETTE_SPEC_ICON_PX, GAZETTE_SPEC_ICON_PX)
-		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		ic.mouse_filter = Control.MOUSE_FILTER_PASS
-		ic.add_to_group("ui_decorative")
-		box.add_child(ic)
-	for idx in range(box.get_child_count()):
-		var ic_n: TextureRect = box.get_child(idx) as TextureRect
-		if idx >= spec_goods.size():
-			ic_n.visible = false
-			continue
-		var sg: Dictionary = spec_goods[idx] as Dictionary
-		var gid: String = String(sg.get("good_id", ""))
-		ic_n.visible = true
-		ic_n.texture = _assets.get_good_texture(gid)
-		ic_n.tooltip_text = full_tip
 
 
 func get_frame_panel() -> PanelContainer:

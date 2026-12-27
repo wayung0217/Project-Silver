@@ -21,7 +21,11 @@ from silver_sim.auto_route import (
 )
 from silver_sim.construction import ConstructionStatus
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
-from silver_sim.fleet import FleetStatus
+from silver_sim.fleet import (
+    FleetStatus,
+    fleet_sell_to_market,
+    transfer_fleet_to_warehouse,
+)
 from silver_sim.ledger import AccountId, AccountType
 from silver_sim.rival_fleet_evolver import (
     IndustryProfile,
@@ -455,12 +459,100 @@ class RivalTycoonDirector:
                     out.append((cid, ws))
         return out
 
+    def _is_official_staple(self, world: MultiCityWorld, trader_id: str) -> bool:
+        excl = getattr(world, "official_staple_trader_ids", ())
+        if excl and trader_id in excl:
+            return True
+        fn = getattr(world, "is_official_staple_trader", None)
+        return bool(callable(fn) and fn(trader_id))
+
+    def _heal_stuck_fleet_route_and_cargo(
+        self, world: MultiCityWorld, fl: Any, trader_id: str, day_index: int
+    ) -> None:
+        cur_port = fl.current_port_id or ""
+        if world.get_player_auto_route(fl.fleet_id) is not None:
+            world.clear_merchant_auto_route(fl.fleet_id)
+            self._liner_assigned_day.pop(fl.fleet_id, None)
+            self._liners_detached += 1
+        world.set_fleet_dwell_until_tick(fl.fleet_id, 0)
+        active_goods = sorted(fl.cargo_hold.list_active_goods())
+        if not active_goods or not cur_port:
+            return
+        wh = world.get_trader_warehouse(cur_port, trader_id)
+        if wh is not None:
+            for gid in active_goods:
+                avail_q = fl.cargo_hold.quantity_of(gid)
+                if avail_q.raw > 0:
+                    try:
+                        transfer_fleet_to_warehouse(
+                            fleet=fl,
+                            warehouse=wh,
+                            good_id=gid,
+                            quantity=avail_q,
+                        )
+                    except Exception:
+                        continue
+            return
+        sim = world.get_city(cur_port)
+        acct = AccountId(AccountType.TRADER, trader_id)
+        for gid in active_goods:
+            avail_q = fl.cargo_hold.quantity_of(gid)
+            if avail_q.raw <= 0:
+                continue
+            try:
+                q = sim.market.quote_sell(gid, avail_q, counterparty=acct)
+                if q.trade_amount.raw < q.city_tax_amount.raw + q.gov_tax_amount.raw:
+                    continue
+                fleet_sell_to_market(
+                    fleet=fl,
+                    market=sim.market,
+                    round_index=day_index,
+                    good_id=gid,
+                    quantity=avail_q,
+                )
+            except Exception:
+                continue
+
+    def _choose_zombie_relocation_port(
+        self,
+        world: MultiCityWorld,
+        trader_id: str,
+        cur_port: str,
+        has_cargo: bool,
+        day_index: int,
+        threshold: int,
+    ) -> str:
+        cands_all: list[tuple[Fraction, str]] = []
+        cands_wh: list[tuple[Fraction, str]] = []
+        for cid in world.list_city_ids():
+            if cid == cur_port:
+                continue
+            try:
+                route = world.sea_chart.shortest_route(cur_port, cid)
+            except Exception:
+                continue
+            entry = (route.total_distance_cells, cid)
+            cands_all.append(entry)
+            if has_cargo and world.get_trader_warehouse(cid, trader_id) is not None:
+                cands_wh.append(entry)
+        pool = cands_wh if cands_wh else cands_all
+        if not pool:
+            return ""
+        pool.sort(key=lambda item: (item[0], item[1]))
+        span = min(4, len(pool))
+        idx = (day_index // max(1, threshold)) % span
+        return pool[idx][1]
+
     def _update_idle_and_heal_zombies(
         self, world: MultiCityWorld, day_index: int, tick_idx: int
     ) -> None:
         threshold = max(1, self._config.zombie_idle_days_threshold)
         all_fleets = list(world.fleet_registry.list_fleets())
-        by_trader: dict[str, list[Any]] = {tid: [] for tid in self.active_rival_ids}
+        by_trader: dict[str, list[Any]] = {
+            tid: []
+            for tid in self.active_rival_ids
+            if not self._is_official_staple(world, tid)
+        }
         live_fids: set[str] = set()
 
         for fl in all_fleets:
@@ -488,13 +580,30 @@ class RivalTycoonDirector:
                 self._fleet_last_state.pop(fid, None)
                 self._liner_assigned_day.pop(fid, None)
 
+        min_stay_ticks = int(world.config.port_min_stay_ticks)
+        tavern_mgr = getattr(world, "tavern_manager", None)
+
         for tid in self.active_rival_ids:
+            if tid not in by_trader:
+                continue
             fls = sorted(by_trader[tid], key=lambda f: f.fleet_id)
             _, _, avail = compute_rival_capital_guard(world, tid, self._config)
             has_long_idle = any(self._fleet_idle_days.get(fl.fleet_id, 0) >= threshold for fl in fls)
             self._investment_paused[tid] = (avail <= 0) or has_long_idle
 
-            # 防僵屍自癒：同港有 >= 2 支閒置空艙自由船隊，安全併入較大船隊並移除冗餘空殼
+            # 階段 1：解除僵死船隊之卡住專線（含 pause_with_alert 停用殘留）、清除停泊鎖、安全卸載或變現滯留餘貨
+            for fl in fls:
+                if (
+                    fl.status is FleetStatus.DOCKED
+                    and fl.current_port_id
+                    and not fl.is_repairing(tick_idx)
+                    and not fl.in_combat
+                    and fl.voyage is None
+                    and self._fleet_idle_days.get(fl.fleet_id, 0) >= threshold
+                ):
+                    self._heal_stuck_fleet_route_and_cargo(world, fl, tid, day_index)
+
+            # 階段 2：防僵屍自癒：同港有 >= 2 支閒置空艙自由船隊，安全併入較大船隊並移除冗餘空殼
             idle_by_port: dict[str, list[Any]] = {}
             for fl in fls:
                 if (
@@ -509,6 +618,7 @@ class RivalTycoonDirector:
                 ):
                     idle_by_port.setdefault(fl.current_port_id, []).append(fl)
 
+            removed_fids: set[str] = set()
             max_ships = max(1, self._resolved_profile.trade_fleet.max_ships_per_fleet)
             acct = AccountId(AccountType.TRADER, tid)
             for pid in sorted(idle_by_port.keys()):
@@ -532,6 +642,7 @@ class RivalTycoonDirector:
                                 world.fleet_registry.reserve_ship_id(sh.ship_id)
                             self._fleet_idle_days.pop(donor.fleet_id, None)
                             self._fleet_last_state.pop(donor.fleet_id, None)
+                            removed_fids.add(donor.fleet_id)
                             self._fleet_idle_days[target.fleet_id] = 0
                             self._fleets_consolidated += 1
                             self._last_consolidate_day[tid] = day_index
@@ -563,6 +674,52 @@ class RivalTycoonDirector:
                             self._last_consolidate_day[tid] = day_index
                         except Exception:
                             continue
+
+            # 階段 3：對仍長期滯留（單隊或整併達上限後剩餘）之僵死船隊補齊水手並確定性派往鄰近活躍港交回 TraderAI
+            for fl in fls:
+                if fl.fleet_id in removed_fids:
+                    continue
+                if self._fleet_idle_days.get(fl.fleet_id, 0) < threshold:
+                    continue
+                if (
+                    fl.status is not FleetStatus.DOCKED
+                    or not fl.current_port_id
+                    or fl.voyage is not None
+                    or fl.in_combat
+                    or fl.is_repairing(tick_idx)
+                    or not fl.ships
+                ):
+                    continue
+                cur_p = fl.current_port_id
+                if not fl.has_min_crew_to_depart and tavern_mgr is not None and tavern_mgr.enabled:
+                    try:
+                        tavern_mgr.auto_resupply_docked_fleet(world, fl, cur_p, day_index)
+                    except Exception:
+                        pass
+                if (
+                    not fl.has_min_crew_to_depart
+                    or fl.is_repairing(tick_idx)
+                    or world.fleet_requires_mandatory_repair(fl)
+                ):
+                    continue
+                if tick_idx < fl.earliest_departure_tick(min_stay_ticks):
+                    continue
+                c_sum_r = sum(fl.cargo_hold.quantity_of(g).raw for g in fl.cargo_hold.list_goods())
+                dest_p = self._choose_zombie_relocation_port(
+                    world, tid, cur_p, c_sum_r > 0, day_index, threshold
+                )
+                if not dest_p:
+                    continue
+                try:
+                    world.depart_fleet_with_hooks(
+                        fleet_id=fl.fleet_id,
+                        destination_port_id=dest_p,
+                        current_tick=tick_idx,
+                    )
+                    self._fleet_idle_days[fl.fleet_id] = 0
+                    self._fleet_last_state[fl.fleet_id] = ("", True, c_sum_r)
+                except Exception:
+                    continue
 
     def _can_branch_to_port(
         self,

@@ -303,6 +303,7 @@ func _build_scene_nodes() -> void:
 	_warehouse_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 	_warehouse_modal.navigate_modal_requested.connect(_on_warehouse_navigate_requested)
 	_warehouse_modal.fleet_selection_sync_requested.connect(_on_shipyard_fleet_sync)
+	_warehouse_modal.dispatch_fleet_to_port_requested.connect(_on_warehouse_dispatch_fleet_requested)
 
 	_shipyard_modal = ShipyardModal.new()
 	_shipyard_modal.name = "ShipyardModal"
@@ -319,6 +320,7 @@ func _build_scene_nodes() -> void:
 	_auto_route_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_DISPATCH_AUTOROUTE))
 	_auto_route_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 	_auto_route_modal.fleet_selection_sync_requested.connect(_on_shipyard_fleet_sync)
+	_auto_route_modal.unload_non_route_cargo_requested.connect(_on_auto_route_unload_non_route_cargo)
 
 	_yamen_modal = YamenTreasuryModal.new()
 	_yamen_modal.name = "YamenTreasuryModal"
@@ -474,7 +476,11 @@ func _sync_steward_combat_tag() -> void:
 		_combat_tag.visible = false
 	if _notice_feed == null or _session == null or not _session.is_ready():
 		return
-	var modal_open: bool = (_naval_combat_modal != null and _naval_combat_modal.visible)
+	var modal_open: bool = (_naval_combat_modal != null and _naval_combat_modal.visible) or (not _active_modal_id.is_empty())
+	if _active_modal_id == MODAL_BATTLE_REPORT:
+		_notice_feed.visible = false
+	elif _view_mode == VIEW_SEAMAP or _view_mode == VIEW_CITY:
+		_notice_feed.visible = true
 	var ids: Array = _session.player_active_battle_ids()
 	if ids.is_empty() or modal_open:
 		_notice_feed.set_active_combat_tag(false, "")
@@ -561,6 +567,7 @@ func _build_city_view_slot(hud_root: Control, top_h: float, sb_w: float) -> void
 	_city_interior.building_route_requested.connect(_on_city_building_route_requested)
 	_city_interior.docked_fleet_clicked.connect(_on_city_docked_fleet_clicked)
 	_city_interior.world_state_mutated.connect(_on_drawer_world_mutated)
+	_city_interior.open_broker_acquisition_requested.connect(_on_city_open_broker_acquisition)
 
 
 func _build_danger_warning_plaque(stage: Control) -> void:
@@ -639,9 +646,13 @@ func _build_danger_warning_plaque(stage: Control) -> void:
 
 	var btn_x := Button.new()
 	btn_x.name = "BtnCloseDangerPlaque"
-	btn_x.text = "✕"
+	btn_x.text = ""
+	btn_x.icon = _assets.get_texture("UI_Icon_Close_Bronze")
+	btn_x.expand_icon = true
+	btn_x.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	btn_x.tooltip_text = "關閉警示"
 	btn_x.custom_minimum_size = Vector2(30.0, 28.0)
-	_tb.style_compact_secondary_button(btn_x, [6, 2])
+	_tb.style_compact_secondary_button(btn_x, [4, 2])
 	btn_x.pressed.connect(close_active_modal)
 	hdr.add_child(btn_x)
 
@@ -1315,9 +1326,64 @@ func _on_port_info_popup_closed() -> void:
 
 
 func _on_popup_depart_requested(port_id: String) -> void:
-	if port_id.is_empty():
+	if port_id.is_empty() or _session == null or not _session.is_ready():
+		return
+	var world: World = _session.world()
+	var sel_fid: String = _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else _session.player_initial_fleet_id()
+	var fl: Fleet.FleetInstance = world.fleet_registry().get_fleet(sel_fid) if not sel_fid.is_empty() else null
+	if fl == null:
+		var all_pf: Array = _session.all_player_fleets()
+		if not all_pf.is_empty():
+			fl = all_pf[0] as Fleet.FleetInstance
+	if fl != null and fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null and String(fl.current_port_id) != port_id:
+		var insp: Dictionary = world.inspect_player_auto_route(fl.fleet_id)
+		var ar_enabled: bool = bool(insp.get("ok", false)) and bool(insp.get("has_route", false)) and bool((insp.get("auto_route", {}) as Dictionary).get("enabled", false))
+		var res_rc: Dictionary = handle_map_right_click(port_id)
+		if bool(res_rc.get("ok", false)) and String(res_rc.get("action", "")) == "confirm_departure" and bool(res_rc.get("can_depart_now", false)):
+			if not ar_enabled:
+				confirm_pending_departure()
+				return
+			show_toast("此船隊正執行自動巡航，請確認是否改航前往%s" % _session.node_name_zh(port_id))
 		return
 	handle_map_right_click(port_id)
+
+
+func _on_city_open_broker_acquisition(port_id: String, _target_kind: String, _target_id: String) -> void:
+	var cid: String = port_id if not port_id.is_empty() else _current_city_id
+	open_exclusive_modal(MODAL_CITY_GUILD, {
+		"city_id": cid,
+		"observer_port_id": cid,
+		"tab_idx": BrokerGuildModal.TAB_PROPERTY_ACQ,
+	})
+	if _broker_guild_modal != null and not cid.is_empty():
+		_broker_guild_modal.set_acq_port_id(cid)
+
+
+func _on_warehouse_dispatch_fleet_requested(port_id: String) -> void:
+	if port_id.is_empty():
+		return
+	close_active_modal()
+	if _view_mode != VIEW_SEAMAP:
+		return_to_seamap()
+	_on_popup_depart_requested(port_id)
+
+
+func _on_auto_route_unload_non_route_cargo(fleet_id: String, port_id: String) -> void:
+	if _session == null or not _session.is_ready():
+		return
+	var res: Dictionary = _session.execute_unload_non_route_cargo_to_warehouse(fleet_id, port_id)
+	var msg: String = String(res.get("message", res.get("error", "")))
+	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Cargo_Transfer")
+		if not msg.is_empty():
+			show_toast(msg)
+		refresh_ui()
+		if _auto_route_modal != null and _auto_route_modal.visible:
+			_auto_route_modal.refresh()
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		if not msg.is_empty():
+			show_toast(msg)
 
 
 func _on_popup_market_requested(port_id: String) -> void:
@@ -1565,6 +1631,7 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 			return
 		_active_modal_id = MODAL_BATTLE_REPORT
 		_battle_report_modal.open_modal(String(opts.get("battle_id", "")))
+		_sync_steward_combat_tag()
 		return
 	if _placeholder_modal == null:
 		return
@@ -1775,7 +1842,7 @@ func _on_market_modal_closed() -> void:
 func _on_submodal_closed(modal_id: String) -> void:
 	if _active_modal_id == modal_id:
 		_active_modal_id = ""
-	if modal_id == MODAL_NAVAL_COMBAT:
+	if modal_id == MODAL_NAVAL_COMBAT or modal_id == MODAL_BATTLE_REPORT:
 		_sync_steward_combat_tag()
 
 
@@ -2720,7 +2787,10 @@ func _build_first_voyage_guide(hud_root: Control, _top_h: float) -> void:
 
 	_guide_close_btn = Button.new()
 	_guide_close_btn.name = "BtnCloseFirstVoyageGuide"
-	_guide_close_btn.text = "✕"
+	_guide_close_btn.text = ""
+	_guide_close_btn.icon = _assets.get_texture("UI_Icon_Close_Bronze")
+	_guide_close_btn.expand_icon = true
+	_guide_close_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_guide_close_btn.tooltip_text = "關閉初航引導"
 	_guide_close_btn.custom_minimum_size = Vector2(28.0, 26.0)
 	_guide_close_btn.focus_mode = Control.FOCUS_NONE

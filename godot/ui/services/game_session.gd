@@ -9966,6 +9966,82 @@ func execute_clear_player_auto_route(fleet_id: String) -> Dictionary:
 	}
 
 
+func execute_unload_non_route_cargo_to_warehouse(fleet_id: String, port_id: String = "") -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化"}
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "找不到指定船隊"}
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return {"ok": false, "error": "船隊未停泊於港口，無法卸貨入棧"}
+	var cid: String = String(fl.current_port_id) if port_id.is_empty() else port_id
+	if String(fl.current_port_id) != cid:
+		return {"ok": false, "error": "船隊未停泊於指定港口"}
+	if _world.get_player_warehouse(cid, _player_id) == null:
+		return {"ok": false, "error": "本港尚未設立本號商棧"}
+	if fl.is_repairing(_world.current_tick()):
+		return {"ok": false, "error": "船隊正在船塢維修中，暫不可裝卸貨物"}
+
+	var scheduled_goods: Dictionary = {}
+	var insp: Dictionary = _world.inspect_player_auto_route(fl.fleet_id)
+	if bool(insp.get("ok", false)) and bool(insp.get("has_route", false)):
+		var ar_d: Dictionary = insp.get("auto_route", {}) as Dictionary
+		var stops: Array = ar_d.get("stops", []) as Array
+		for st_v in stops:
+			if not (st_v is Dictionary):
+				continue
+			var acts: Array = (st_v as Dictionary).get("actions", []) as Array
+			for act_v in acts:
+				if not (act_v is Dictionary):
+					continue
+				var gid_s: String = String((act_v as Dictionary).get("good_id", ""))
+				if not gid_s.is_empty():
+					scheduled_goods[gid_s] = true
+
+	var held_goods: Array = []
+	for gid_k in fl.cargo_hold.list_active_goods():
+		var gs: String = String(gid_k)
+		if int(fl.cargo_hold.quantity_of(gs)) > 0 and not scheduled_goods.has(gs):
+			held_goods.append(gs)
+	held_goods.sort()
+
+	if held_goods.is_empty():
+		return {
+			"ok": true,
+			"unloaded_goods": [],
+			"total_raw": 0,
+			"message": "船艙內無非排程壓艙雜貨可卸",
+		}
+
+	var unloaded: Array = []
+	var total_raw: int = 0
+	var qs: int = qty_scale()
+	for gs_v in held_goods:
+		var gs: String = String(gs_v)
+		var q_raw: int = int(fl.cargo_hold.quantity_of(gs))
+		if q_raw <= 0:
+			continue
+		var res_un: Dictionary = _world.player_unload_to_warehouse(fl.fleet_id, gs, q_raw)
+		if bool(res_un.get("ok", false)):
+			total_raw += q_raw
+			unloaded.append({"good_id": gs, "name_zh": good_name_zh(gs), "qty_raw": q_raw})
+
+	if unloaded.is_empty():
+		return {"ok": false, "error": "卸貨入棧失敗"}
+	var parts: Array = []
+	for u in unloaded:
+		var ud: Dictionary = u as Dictionary
+		var ur: int = int(ud["qty_raw"])
+		parts.append("%s（%s）" % [String(ud["name_zh"]), format_qty_raw(ur, 0 if (ur % qs) == 0 else 1)])
+	return {
+		"ok": true,
+		"unloaded_goods": unloaded,
+		"total_raw": total_raw,
+		"message": "已將 %s 免稅卸入%s商棧" % ["、".join(parts), node_name_zh(cid)],
+	}
+
+
+
 func fleet_auto_route_loop_paths(fleet_id: String) -> Dictionary:
 	if _world == null or not is_ready() or fleet_id.is_empty():
 		return {"ok": false, "has_route": false, "enabled": false, "legs": [], "stop_port_ids": PackedStringArray()}

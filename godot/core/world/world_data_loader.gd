@@ -732,10 +732,10 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 		["workshop_reopen_cooldown_days", null], ["workshop_t1_emergency_reopen_cooldown_days", null],
 		["ping_pong_window_days", null], ["min_external_consumer_ports", DEF_MIN_EXTERNAL_PORTS],
 		["min_external_producer_ports", DEF_MIN_EXTERNAL_PORTS],
-		["band4_glut_throttle_trigger_stock_days", 45],
-		["band4_glut_throttle_recover_stock_days", 25],
-		["band4_glut_throttle_zero_consume_daily_output_mult", 45],
-		["band4_glut_throttle_output_rate_bps", 2500],
+		["band4_glut_throttle_trigger_stock_days", 60],
+		["band4_glut_throttle_recover_stock_days", 35],
+		["band4_glut_throttle_zero_consume_daily_output_mult", 60],
+		["band4_glut_throttle_output_rate_bps", 5000],
 	]:
 		var k: String = String(ik[0])
 		var v: Variant = raw_ce.get(k, ik[1]) if ik[1] != null else raw_ce.get(k, null)
@@ -775,6 +775,18 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 		if not hcr_r["ok"]:
 			return hcr_r
 		ce_out["housing_construction_cash_cost_ratio_of_materials"] = hcr_r["value"]
+
+	var exempt_goods: Array = []
+	var exempt_raw: Variant = raw_ce.get("band4_glut_exempt_goods", null)
+	if exempt_raw != null:
+		if not (exempt_raw is Array):
+			return _err("city_expansion.band4_glut_exempt_goods: 須為字串陣列")
+		for e_idx in range((exempt_raw as Array).size()):
+			var eg_v: Variant = (exempt_raw as Array)[e_idx]
+			if typeof(eg_v) != TYPE_STRING or String(eg_v).is_empty():
+				return _err("city_expansion.band4_glut_exempt_goods[%d]: 須為非空字串" % e_idx)
+			exempt_goods.append(String(eg_v))
+	ce_out["band4_glut_exempt_goods"] = exempt_goods
 
 	return _ok(ce_out)
 

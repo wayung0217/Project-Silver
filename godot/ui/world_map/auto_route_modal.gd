@@ -9,8 +9,10 @@ extends Control
 signal modal_closed()
 signal world_state_mutated(status_msg: String)
 signal fleet_selection_sync_requested(fleet_id: String)
+signal unload_non_route_cargo_requested(fleet_id: String, port_id: String)
 
 const AutoRoute = preload("res://core/shipping/auto_route.gd")
+const Fleet = preload("res://core/shipping/fleet.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
@@ -156,6 +158,9 @@ var _btn_add_buy: Button = null
 var _ballast_warn_bar: PanelContainer = null
 var _lbl_ballast_warn: Label = null
 var _btn_fill_unsold_sell: Button = null
+var _btn_unload_ballast: Button = null
+var _chain_scroll: ScrollContainer = null
+var _schedule_scroll: ScrollContainer = null
 
 # 分頁三：後勤整備與巡航日誌
 var _chk_auto_repair: CheckBox = null
@@ -173,6 +178,11 @@ var _log_rows_pool: Array = []
 var _income_stmt: UIIncomeStatement = null
 var _btn_reset_pnl: Button = null
 var _status_lbl: Label = null
+var _error_banner: PanelContainer = null
+var _error_banner_lbl: Label = null
+var _unsaved_overlay: Control = null
+var _unsaved_backdrop: ColorRect = null
+var _unsaved_frame: PanelContainer = null
 var _last_schedule_key: String = ""
 var _quote_ref_bindings: Array = []
 var _est_bindings: Array = []
@@ -376,6 +386,29 @@ func _build_ui() -> void:
 			elif kc == KEY_QUOTELEFT:
 				edit_ar_ren.accept_event())
 
+	_error_banner = PanelContainer.new()
+	_error_banner.name = "AutoRouteErrorBanner"
+	_error_banner.visible = false
+	_error_banner.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 8, Color(1.04, 0.86, 0.82, 1.0)))
+	_root_vbox.add_child(_error_banner)
+
+	var err_hb := HBoxContainer.new()
+	err_hb.add_theme_constant_override("separation", 8)
+	_error_banner.add_child(err_hb)
+	err_hb.add_child(_make_icon_rect("UI_Icon_Fleet_Damaged", 18.0))
+	_error_banner_lbl = _make_label("", 13, INK_LOSS, true)
+	_error_banner_lbl.name = "AutoRouteErrorBannerLabel"
+	_error_banner_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_error_banner_lbl.custom_minimum_size = Vector2(0.0, 22.0)
+	_error_banner_lbl.clip_text = true
+	_error_banner_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_error_banner_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	err_hb.add_child(_error_banner_lbl)
+	var btn_err_ok := _make_btn("BtnDismissErrorBanner", "知道了", 76.0, 26.0, false, func() -> void:
+		if _error_banner != null:
+			_error_banner.visible = false)
+	err_hb.add_child(btn_err_ok)
+
 	var body_split := HBoxContainer.new()
 	body_split.name = "AutoRouteSplitBody"
 	body_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -389,6 +422,75 @@ func _build_ui() -> void:
 	_status_lbl.name = "AutoRouteStatusLabel"
 	_status_lbl.visible = false
 	_root_vbox.add_child(_status_lbl)
+
+	_build_unsaved_dialog()
+
+
+func _build_unsaved_dialog() -> void:
+	_unsaved_overlay = Control.new()
+	_unsaved_overlay.name = "AutoRouteUnsavedOverlay"
+	_unsaved_overlay.visible = false
+	_unsaved_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_unsaved_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_unsaved_overlay)
+
+	_unsaved_backdrop = ColorRect.new()
+	_unsaved_backdrop.name = "AutoRouteUnsavedBackdrop"
+	_unsaved_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_unsaved_backdrop.color = UIMotion.BACKDROP_COLOR
+	_unsaved_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_unsaved_backdrop.add_to_group("ui_decorative")
+	_unsaved_overlay.add_child(_unsaved_backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_unsaved_overlay.add_child(center)
+
+	_unsaved_frame = PanelContainer.new()
+	_unsaved_frame.name = "AutoRouteUnsavedFrame"
+	_unsaved_frame.custom_minimum_size = Vector2(460.0, 220.0)
+	_unsaved_frame.mouse_filter = Control.MOUSE_FILTER_STOP
+	_unsaved_frame.add_theme_stylebox_override(
+		"panel",
+		_assets.build_configured_stylebox("UI_Panel_Drawer_Main", [FRAME_MARGIN_PX, FRAME_MARGIN_PX, FRAME_MARGIN_PX, FRAME_MARGIN_PX])
+	)
+	center.add_child(_unsaved_frame)
+
+	var uvb := VBoxContainer.new()
+	uvb.add_theme_constant_override("separation", 12)
+	_unsaved_frame.add_child(uvb)
+
+	var u_plaque := UIPlaqueHeader.new()
+	u_plaque.setup(_assets, _tb, "尚有未儲存變更", "", true, true)
+	u_plaque.close_requested.connect(func() -> void: _unsaved_overlay.visible = false)
+	uvb.add_child(u_plaque)
+
+	var u_msg := _make_label("此航線草稿尚有修改未儲存，確定要直接關閉視窗嗎？", 14, INK_DARK)
+	u_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	uvb.add_child(u_msg)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 8)
+	uvb.add_child(btn_row)
+
+	var btn_discard := _make_btn("BtnUnsavedDiscard", "捨棄變更", 104.0, 34.0, false, func() -> void:
+		_unsaved_overlay.visible = false
+		_dirty = false
+		close_modal(true))
+	btn_row.add_child(btn_discard)
+
+	var btn_cancel := _make_btn("BtnUnsavedCancel", "繼續編輯", 104.0, 34.0, false, func() -> void:
+		_unsaved_overlay.visible = false)
+	btn_row.add_child(btn_cancel)
+
+	var btn_save_close := _make_btn("BtnUnsavedSave", "儲存並關閉", 128.0, 34.0, true, func() -> void:
+		_unsaved_overlay.visible = false
+		var r: Dictionary = save_draft(null)
+		if bool(r.get("ok", false)):
+			close_modal(true))
+	btn_save_close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_row.add_child(btn_save_close)
 
 
 func _build_left_column(parent: HBoxContainer) -> void:
@@ -469,6 +571,8 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_sync_smart_hold_button_style()
 
 	_stops_chain_vbox = _make_gutter_scroll(cvb, "StopsChainVBox", true)
+	if _stops_chain_vbox != null and _stops_chain_vbox.get_parent() != null:
+		_chain_scroll = _stops_chain_vbox.get_parent().get_parent() as ScrollContainer
 
 	var map_add_hint := _make_label("點擊海圖港口即可加入航點", 12, INK_SUB)
 	map_add_hint.name = "LblStopAddMapHint"
@@ -794,6 +898,17 @@ func _build_tab_schedule(host: Control) -> void:
 	_btn_fill_unsold_sell.tooltip_text = "將全航線尚無對應賣出／卸棧之來貨，以及船艙現有尚未排程賣出之餘貨，自動補入本站賣出排程"
 	bw_hb.add_child(_btn_fill_unsold_sell)
 
+	_btn_unload_ballast = _make_btn(
+		"BtnUnloadBallastToWarehouse",
+		"一鍵將非排程壓艙雜貨卸入商棧",
+		260.0, 30.0, false,
+		_on_unload_ballast_to_warehouse_pressed
+	)
+	_btn_unload_ballast.visible = false
+	_btn_unload_ballast.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_btn_unload_ballast.tooltip_text = "本隊停泊於設有本號商棧之港口，可將非本航線排程之壓艙雜貨一次免稅卸入商棧"
+	ch_vb.add_child(_btn_unload_ballast)
+
 	# 因果分區主框（素底朱絲框＋Scroll Gutter）
 	var sched_frame := UIPaperGridFrame.new()
 	sched_frame.setup(_assets, _tb, [], false)
@@ -801,6 +916,8 @@ func _build_tab_schedule(host: Control) -> void:
 	_page_schedule.add_child(sched_frame)
 
 	var sc_vb := _make_gutter_scroll(sched_frame.body_container(), "ScheduleActionsVBox", true)
+	if sc_vb != null and sc_vb.get_parent() != null:
+		_schedule_scroll = sc_vb.get_parent().get_parent() as ScrollContainer
 	sc_vb.add_theme_constant_override("separation", 10)
 
 	# 上半區：市集買賣（向公開市集買入／向公開市集賣出）
@@ -1063,7 +1180,26 @@ func _make_logistics_cell(parent: Node, title_txt: String, tip_txt: String) -> V
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	card.add_child(vb)
-	vb.add_child(_make_label(title_txt, 14, INK_BRONZE, true))
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 6)
+	vb.add_child(hdr)
+	hdr.add_child(_make_label(title_txt, 14, INK_BRONZE, true))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hdr.add_child(sp)
+	if not tip_txt.is_empty():
+		var info_chip := PanelContainer.new()
+		info_chip.tooltip_text = tip_txt
+		info_chip.mouse_filter = Control.MOUSE_FILTER_PASS
+		info_chip.mouse_default_cursor_shape = Control.CURSOR_HELP
+		info_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		info_chip.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(6, 1, CARD_ZONE_TINT))
+		var info_lbl := _make_label("說明", 12, INK_SUB)
+		info_lbl.tooltip_text = tip_txt
+		info_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		info_chip.add_child(info_lbl)
+		hdr.add_child(info_chip)
 	return vb
 
 
@@ -1073,12 +1209,21 @@ func open_modal(p_fleet_id: String = "") -> void:
 	if not p_fleet_id.is_empty():
 		_fleet_id = p_fleet_id
 	_dirty = false
+	if _error_banner != null:
+		_error_banner.visible = false
+	if _unsaved_overlay != null:
+		_unsaved_overlay.visible = false
 	_reload_from_session(true)
 	visible = true
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 
 
-func close_modal() -> void:
+func close_modal(force: bool = false) -> void:
+	if not force and _dirty and _unsaved_overlay != null:
+		_unsaved_overlay.visible = true
+		return
+	if _unsaved_overlay != null:
+		_unsaved_overlay.visible = false
 	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
 		visible = false
 		modal_closed.emit(), UIMotion.is_instant())
@@ -1087,6 +1232,10 @@ func close_modal() -> void:
 func set_fleet(p_fleet_id: String) -> void:
 	_fleet_id = p_fleet_id
 	_dirty = false
+	if _error_banner != null:
+		_error_banner.visible = false
+	if _unsaved_overlay != null:
+		_unsaved_overlay.visible = false
 	_selected_stop_idx = 0
 	_reload_from_session(true)
 
@@ -1861,7 +2010,34 @@ func _analyze_unsold_ballast_goods() -> Dictionary:
 	}
 
 
+func _fleet_moored_warehouse_port_id() -> String:
+	if _session == null or not _session.is_ready() or _fleet_id.is_empty():
+		return ""
+	var w = _session.world()
+	if w == null:
+		return ""
+	var fl = w.fleet_registry().get_fleet(_fleet_id)
+	if fl == null or fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return ""
+	var docked_pid: String = String(fl.current_port_id)
+	if docked_pid.is_empty():
+		return ""
+	return docked_pid if _session.player_has_warehouse_at(docked_pid) else ""
+
+
+func _on_unload_ballast_to_warehouse_pressed() -> void:
+	var docked_pid: String = _fleet_moored_warehouse_port_id()
+	if docked_pid.is_empty() or _fleet_id.is_empty():
+		return
+	unload_non_route_cargo_requested.emit(_fleet_id, docked_pid)
+
+
 func _update_ballast_warning() -> void:
+	if _btn_unload_ballast != null:
+		var wh_pid: String = _fleet_moored_warehouse_port_id()
+		_btn_unload_ballast.visible = not wh_pid.is_empty()
+		if not wh_pid.is_empty() and _session != null:
+			_btn_unload_ballast.tooltip_text = "本隊停泊於「%s」（設有本號商棧），可將非排程壓艙雜貨免稅卸入商棧" % _session.node_name_zh(wh_pid)
 	if _ballast_warn_bar == null or _lbl_ballast_warn == null or _btn_fill_unsold_sell == null:
 		return
 	if _draft_stops.is_empty():
@@ -2583,10 +2759,18 @@ func _on_apply_template_pressed() -> void:
 			_draft_smart_hold_reserve = bool(sp.get("smart_hold_reserve", true))
 			_selected_stop_idx = 0
 			_dirty = true
+			_last_schedule_key = ""
 			_sync_smart_hold_button_style()
-			# 套用範本覆蓋航線時歸零統計
-			save_draft(false, false)
-			_set_status("已套用航線範本「%s」並重置統計" % String(t.get("name", "")), false)
+			_sync_logistics_controls()
+			_render_stop_chain()
+			_render_schedule_tab()
+			_render_loop_metrics()
+			_render_map_tab()
+			_sync_toggle_guard_and_pause_status(_last_data)
+			# 套用範本覆蓋航線時歸零統計；若存檔失敗保留錯誤橫幅
+			var sr: Dictionary = save_draft(false, false)
+			if bool(sr.get("ok", false)):
+				_set_status("已套用航線範本「%s」並重置統計" % String(t.get("name", "")), false)
 			return
 
 
@@ -2624,12 +2808,21 @@ func apply_shuttle_template(port_a: String = "", port_b: String = "", good_ab: S
 	_draft_auto_pause_empty = _default_auto_pause_empty()
 	_selected_stop_idx = 0
 	_dirty = true
+	_last_schedule_key = ""
 	_sync_logistics_controls()
 	_render_stop_chain()
 	_render_schedule_tab()
 	_render_loop_metrics()
 	_render_map_tab()
 	_sync_toggle_guard_and_pause_status(_last_data)
+
+
+func _restore_scroll_y(sc: ScrollContainer, y_val: int) -> void:
+	if sc == null or not is_instance_valid(sc):
+		return
+	var vb: VScrollBar = sc.get_v_scroll_bar()
+	var max_y: int = maxi(0, int(vb.max_value - vb.page)) if vb != null else y_val
+	sc.scroll_vertical = clampi(y_val, 0, max_y)
 
 
 func add_stop(port_id: String = "") -> void:
@@ -2666,6 +2859,8 @@ func move_stop(idx: int, delta: int) -> void:
 func delete_stop(idx: int) -> void:
 	if idx < 0 or idx >= _draft_stops.size():
 		return
+	var saved_chain_y: int = _chain_scroll.scroll_vertical if _chain_scroll != null else 0
+	var saved_sched_y: int = _schedule_scroll.scroll_vertical if _schedule_scroll != null else 0
 	_draft_stops.remove_at(idx)
 	_selected_stop_idx = clampi(_selected_stop_idx, 0, maxi(0, _draft_stops.size() - 1))
 	_dirty = true
@@ -2674,6 +2869,10 @@ func delete_stop(idx: int) -> void:
 	_render_loop_metrics()
 	_render_map_tab()
 	_sync_toggle_guard_and_pause_status(_last_data)
+	_restore_scroll_y(_chain_scroll, saved_chain_y)
+	_restore_scroll_y(_schedule_scroll, saved_sched_y)
+	call_deferred("_restore_scroll_y", _chain_scroll, saved_chain_y)
+	call_deferred("_restore_scroll_y", _schedule_scroll, saved_sched_y)
 
 
 func add_action(stop_idx: int) -> void:
@@ -2689,11 +2888,14 @@ func remove_action(stop_idx: int, action_idx: int) -> void:
 	var acts: Array = _draft_stops[stop_idx]["actions"] as Array
 	if action_idx < 0 or action_idx >= acts.size():
 		return
+	var saved_sched_y: int = _schedule_scroll.scroll_vertical if _schedule_scroll != null else 0
 	acts.remove_at(action_idx)
 	_dirty = true
 	_render_stop_chain()
 	_render_schedule_tab()
 	_sync_toggle_guard_and_pause_status(_last_data)
+	_restore_scroll_y(_schedule_scroll, saved_sched_y)
+	call_deferred("_restore_scroll_y", _schedule_scroll, saved_sched_y)
 
 
 func save_draft(force_enable: Variant = null, preserve_pnl: bool = true) -> Dictionary:
@@ -2716,11 +2918,11 @@ func save_draft(force_enable: Variant = null, preserve_pnl: bool = true) -> Dict
 	if not target_en:
 		var draft_msg: String = "已儲存航線草稿（目前為暫停狀態，點擊「啟用自動巡航」即可出航）"
 		if not warns.is_empty():
-			_set_status("%s（提醒：%s）" % [draft_msg, "；".join(warns)], true)
+			_set_status("%s（提醒：%s）" % [draft_msg, "；".join(warns)], false)
 		else:
 			_set_status(draft_msg, false)
 	elif not warns.is_empty():
-		_set_status("%s（提醒：%s）" % [base_msg, "；".join(warns)], true)
+		_set_status("%s（提醒：%s）" % [base_msg, "；".join(warns)], false)
 	else:
 		_set_status(base_msg, false)
 	world_state_mutated.emit(base_msg)
@@ -2761,11 +2963,17 @@ func clear_route() -> Dictionary:
 
 
 func _set_status(msg: String, is_err: bool) -> void:
-	if _status_lbl == null:
-		return
-	_status_lbl.text = msg
-	_status_lbl.visible = not msg.is_empty()
-	_status_lbl.add_theme_color_override("font_color", INK_LOSS if is_err else INK_PROFIT)
+	if _status_lbl != null:
+		_status_lbl.text = msg
+		_status_lbl.visible = not msg.is_empty()
+		_status_lbl.add_theme_color_override("font_color", INK_LOSS if is_err else INK_PROFIT)
+	if _error_banner != null and _error_banner_lbl != null:
+		if is_err and not msg.is_empty():
+			_error_banner_lbl.text = msg
+			_error_banner_lbl.tooltip_text = msg
+			_error_banner.visible = true
+		elif not is_err:
+			_error_banner.visible = false
 
 
 # ---------------------------------------------------------------- 公開查詢 API（相容既有測試）
@@ -2826,6 +3034,8 @@ func get_controls() -> Dictionary:
 		"logs_vbox": _logs_vbox,
 		"stops_chain_vbox": _stops_chain_vbox,
 		"status_lbl": _status_lbl,
+		"error_banner": _error_banner,
+		"unsaved_overlay": _unsaved_overlay,
 		"map_canvas": _map_canvas,
 		"btn_quick_sell_non_spec": _btn_quick_sell_non_spec,
 		"btn_quick_buy_spec": _btn_quick_buy_spec,
@@ -2836,4 +3046,5 @@ func get_controls() -> Dictionary:
 		"ballast_warn_bar": _ballast_warn_bar,
 		"lbl_ballast_warn": _lbl_ballast_warn,
 		"btn_fill_unsold_sell": _btn_fill_unsold_sell,
+		"btn_unload_ballast": _btn_unload_ballast,
 	}

@@ -10,6 +10,7 @@ signal modal_closed()
 signal world_state_mutated(status_msg: String)
 signal navigate_modal_requested(modal_id: String, city_id: String)
 signal fleet_selection_sync_requested(fleet_id: String)
+signal dispatch_fleet_to_port_requested(port_id: String)
 
 const BigFrac = preload("res://core/num/big_frac.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
@@ -42,16 +43,24 @@ const GOOD_ROW_H: int = 44
 const GOOD_ROW_SEP: int = 3
 const GOOD_VISIBLE_ROWS: int = 13
 const KEEPER_ICON_PX: int = 28
-const KEEPER_ROW_H: int = 86
+const KEEPER_ROW_H: int = 86 # 保留既有常數供相容參考（單位：px）
+const KEEPER_ROW_COLLAPSED_H: int = 58 # 未勾選買賣時收合列高（單位：px，待定視覺微調）
+const KEEPER_ROW_EXPANDED_H: int = 120 # 勾選買或賣／保本暫存時展開列高（含囤倉上限列，單位：px）
 const KEEPER_ROW_SEP: int = 6
 const KEEPER_COL_GOOD_W: float = 144.0
 const KEEPER_COL_FLOW_W: float = 184.0
 const KEEPER_COL_PRICE_W: float = 172.0
 const KEEPER_FLOOR_STEP_TAELS: int = 1000
+const KEEPER_CAP_STEP_UNITS: int = 50 # 保本囤倉上限快捷步進（單位：件，待定佔位）
+const KEEPER_CAP_DEFAULT_UNITS: int = 200 # 保本囤倉上限快捷預設值（單位：件，呼應 economy_rules.json default_max_stock_cap）
+const KEEPER_SEAL_SIZE_PX: int = 40 # 四字 2x2 保本暫存朱印邊長（單位：px，符合 UISealBadge 36~48）
+const REMOTE_SEAL_SIZE_PX: int = 38 # 遠港未泊船朱印邊長（單位：px）
 const KEEPER_SCROLL_GUTTER_PX: int = 16
 const OV_ROW_H: int = 42
 const OV_ROW_SEP: int = 3
 const OV_VISIBLE_ROWS: int = 12
+const OV_ACT_COL_RATIO: float = 0.88 # 總覽操作欄寬比（單位：比例，容納切換檢視／派船前往鈕）
+const OV_ACT_BTN_W: int = 96 # 總覽操作銅牌最小寬度（單位：px）
 
 const INK_DARK := Color("#2B2623")
 const INK_SUB := Color("#5C4938")
@@ -95,6 +104,8 @@ var _btn_establish: Button = null
 var _est_confirm_row: HBoxContainer = null
 var _btn_confirm_est: Button = null
 var _btn_cancel_est: Button = null
+var _est_remote_guide_box: VBoxContainer = null
+var _btn_est_dispatch_fleet: Button = null
 
 var _established_split: HBoxContainer = null
 var _local_summary_lbl: Label = null
@@ -120,7 +131,9 @@ var _fleet_hold_vbox: VBoxContainer = null
 var _page_keeper: VBoxContainer = null
 var _keeper_unestablished_box: CenterContainer = null
 var _keeper_est_title_lbl: Label = null
+var _keeper_est_desc_lbl: Label = null
 var _btn_keeper_go_establish: Button = null
+var _btn_keeper_dispatch_fleet: Button = null
 var _keeper_content_frame: UIPaperGridFrame = null
 var _keeper_summary_lbl: Label = null
 var _btn_keeper_apply_defaults: Button = null
@@ -139,6 +152,7 @@ var _overview_summary_lbl: Label = null
 var _overview_scroll: ScrollContainer = null
 var _overview_rows_vbox: VBoxContainer = null
 var _overview_inspect_buttons: Dictionary = {}
+var _overview_dispatch_buttons: Dictionary = {}
 var _overview_keys: Array = []
 var _overview_rows: Dictionary = {}
 var _status_lbl: Label = null
@@ -410,6 +424,59 @@ func _build_page_local(parent: Control) -> void:
 	UIMotion.attach_button_feedback(_btn_cancel_est)
 	_btn_cancel_est.pressed.connect(_on_cancel_establish_clicked)
 	_est_confirm_row.add_child(_btn_cancel_est)
+
+	_est_remote_guide_box = VBoxContainer.new()
+	_est_remote_guide_box.name = "WarehouseRemoteDispatchGuide"
+	_est_remote_guide_box.visible = false
+	_est_remote_guide_box.add_theme_constant_override("separation", 12)
+	cvb.add_child(_est_remote_guide_box)
+
+	var rg_card := PanelContainer.new()
+	rg_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(16, 12, CARD_BAMBOO_TINT))
+	_est_remote_guide_box.add_child(rg_card)
+
+	var rg_hb := HBoxContainer.new()
+	rg_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	rg_hb.add_theme_constant_override("separation", 12)
+	rg_card.add_child(rg_hb)
+
+	var rg_seal := UISealBadge.new()
+	rg_seal.name = "RemoteNoFleetSeal"
+	rg_seal.setup(_assets, _tb, "未泊", REMOTE_SEAL_SIZE_PX)
+	rg_hb.add_child(rg_seal)
+
+	var rg_txt_vb := VBoxContainer.new()
+	rg_txt_vb.add_theme_constant_override("separation", 3)
+	rg_hb.add_child(rg_txt_vb)
+
+	var rg_title := Label.new()
+	rg_title.name = "WarehouseRemoteGuideLabel"
+	rg_title.text = "需派船停泊該港方可開立分棧"
+	rg_title.add_theme_font_override("font", _tb.bold_font())
+	rg_title.add_theme_font_size_override("font_size", 15)
+	rg_title.add_theme_color_override("font_color", INK_LOSS)
+	rg_txt_vb.add_child(rg_title)
+
+	var rg_sub := Label.new()
+	rg_sub.text = "本港目前無本號停泊船隊，無法遠距設立分號；可立即調派船隊前往靠港。"
+	rg_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rg_sub.add_theme_font_size_override("font_size", 12)
+	rg_sub.add_theme_color_override("font_color", INK_SUB)
+	rg_txt_vb.add_child(rg_sub)
+
+	var rg_btn_center := CenterContainer.new()
+	_est_remote_guide_box.add_child(rg_btn_center)
+
+	_btn_est_dispatch_fleet = Button.new()
+	_btn_est_dispatch_fleet.name = "BtnDispatchFleetToPort"
+	_btn_est_dispatch_fleet.text = "派船前往"
+	_btn_est_dispatch_fleet.custom_minimum_size = Vector2(200.0, 42.0)
+	_btn_est_dispatch_fleet.add_theme_font_size_override("font_size", 15)
+	_btn_est_dispatch_fleet.tooltip_text = "調派我方船隊前往本港停泊，靠港後即可開立分棧"
+	_tb.style_primary_button(_btn_est_dispatch_fleet, [16, 6], "regular")
+	UIMotion.attach_button_feedback(_btn_est_dispatch_fleet)
+	_btn_est_dispatch_fleet.pressed.connect(_on_dispatch_fleet_pressed.bind(""))
+	rg_btn_center.add_child(_btn_est_dispatch_fleet)
 
 	# 態 B：已設棧雙欄（左朱絲帳冊 ＋ 右免稅裝卸台）
 	_established_split = HBoxContainer.new()
@@ -740,16 +807,22 @@ func _build_page_keeper(parent: Control) -> void:
 	_keeper_est_title_lbl.add_theme_color_override("font_color", INK_DARK)
 	evb.add_child(_keeper_est_title_lbl)
 
-	var est_desc := Label.new()
-	est_desc.text = "須先於「本港棧房與倉船調撥」分頁開設本號商棧分號，方可委派掌櫃自動補料與出貨。"
-	est_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	est_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	est_desc.add_theme_font_size_override("font_size", 14)
-	est_desc.add_theme_color_override("font_color", INK_SUB)
-	evb.add_child(est_desc)
+	_keeper_est_desc_lbl = Label.new()
+	_keeper_est_desc_lbl.name = "KeeperUnestablishedDescLabel"
+	_keeper_est_desc_lbl.text = "須先於「本港棧房與倉船調撥」分頁開設本號商棧分號，方可委派掌櫃自動補料與出貨。"
+	_keeper_est_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_keeper_est_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_keeper_est_desc_lbl.add_theme_font_size_override("font_size", 14)
+	_keeper_est_desc_lbl.add_theme_color_override("font_color", INK_SUB)
+	evb.add_child(_keeper_est_desc_lbl)
 
 	var go_center := CenterContainer.new()
 	evb.add_child(go_center)
+
+	var go_hb := HBoxContainer.new()
+	go_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	go_hb.add_theme_constant_override("separation", 12)
+	go_center.add_child(go_hb)
 
 	_btn_keeper_go_establish = Button.new()
 	_btn_keeper_go_establish.name = "BtnKeeperGoEstablish"
@@ -759,7 +832,19 @@ func _build_page_keeper(parent: Control) -> void:
 	_tb.style_primary_button(_btn_keeper_go_establish, [16, 6], "regular")
 	UIMotion.attach_button_feedback(_btn_keeper_go_establish)
 	_btn_keeper_go_establish.pressed.connect(func() -> void: set_active_tab(TAB_LOCAL))
-	go_center.add_child(_btn_keeper_go_establish)
+	go_hb.add_child(_btn_keeper_go_establish)
+
+	_btn_keeper_dispatch_fleet = Button.new()
+	_btn_keeper_dispatch_fleet.name = "BtnKeeperDispatchFleet"
+	_btn_keeper_dispatch_fleet.text = "派船前往"
+	_btn_keeper_dispatch_fleet.visible = false
+	_btn_keeper_dispatch_fleet.custom_minimum_size = Vector2(200.0, 40.0)
+	_btn_keeper_dispatch_fleet.add_theme_font_size_override("font_size", 14)
+	_btn_keeper_dispatch_fleet.tooltip_text = "調派我方船隊前往本港停泊，靠港後即可開立分棧"
+	_tb.style_primary_button(_btn_keeper_dispatch_fleet, [16, 6], "regular")
+	UIMotion.attach_button_feedback(_btn_keeper_dispatch_fleet)
+	_btn_keeper_dispatch_fleet.pressed.connect(_on_dispatch_fleet_pressed.bind(""))
+	go_hb.add_child(_btn_keeper_dispatch_fleet)
 
 	# 態 B：已設棧掌櫃託管總表
 	_keeper_content_frame = UIPaperGridFrame.new()
@@ -838,7 +923,8 @@ func _build_page_keeper(parent: Control) -> void:
 	_keeper_scroll = ScrollContainer.new()
 	_keeper_scroll.name = "WarehouseKeeperScroll"
 	_keeper_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_keeper_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_keeper_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_keeper_scroll.custom_minimum_size = Vector2(0.0, float(7 * (KEEPER_ROW_COLLAPSED_H + KEEPER_ROW_SEP) - KEEPER_ROW_SEP))
 	_keeper_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	kvb.add_child(_keeper_scroll)
 
@@ -967,7 +1053,7 @@ func _build_page_overview(parent: Control) -> void:
 	ohb.add_child(_make_hdr_lbl("商棧會計估值", 1.10, HORIZONTAL_ALIGNMENT_RIGHT))
 	ohb.add_child(_make_hdr_lbl("本號住宅（成／建）", 0.92, HORIZONTAL_ALIGNMENT_RIGHT))
 	ohb.add_child(_make_hdr_lbl("本號工坊（成／建）", 0.92, HORIZONTAL_ALIGNMENT_RIGHT))
-	ohb.add_child(_make_hdr_lbl("操作", 0.76, HORIZONTAL_ALIGNMENT_CENTER))
+	ohb.add_child(_make_hdr_lbl("操作", OV_ACT_COL_RATIO, HORIZONTAL_ALIGNMENT_CENTER))
 
 	var ov_div_b := UIInkDivider.new()
 	ov_div_b.setup(_assets, 8, 0)
@@ -987,26 +1073,12 @@ func _build_page_overview(parent: Control) -> void:
 	_tb.wrap_scroll_content(_overview_scroll, _overview_rows_vbox, 14)
 
 
-func _make_row_style(row_idx: int, is_selected: bool) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
+func _make_row_style(row_idx: int, is_selected: bool) -> StyleBox:
 	if is_selected:
-		sb.bg_color = Color(0.612, 0.478, 0.267, 0.16)
-		sb.border_color = Color(0.612, 0.478, 0.267, 0.72)
-		sb.border_width_top = 1
-		sb.border_width_bottom = 1
-	elif (row_idx % 2) == 1:
-		sb.bg_color = Color(0.55, 0.42, 0.24, 0.12)
-		sb.border_color = Color(0.71, 0.65, 0.54, 0.38)
-		sb.border_width_bottom = 1
-	else:
-		sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-		sb.border_color = Color(0.71, 0.65, 0.54, 0.38)
-		sb.border_width_bottom = 1
-	sb.content_margin_left = 8.0
-	sb.content_margin_right = 8.0
-	sb.content_margin_top = 4.0
-	sb.content_margin_bottom = 4.0
-	return sb
+		return _tb.make_ledger_row_style(row_idx, true, 8, 4)
+	if (row_idx % 2) == 1:
+		return _tb.make_recessed_card_stylebox(8, 4, Color(0.90, 0.85, 0.76, 0.48))
+	return _tb.make_recessed_card_stylebox(8, 4, Color(0.93, 0.89, 0.81, 0.30))
 
 
 func open_modal(city_id: String, fleet_id: String = "", tab_idx: int = -1) -> void:
@@ -1088,6 +1160,14 @@ func _on_cancel_establish_clicked() -> void:
 
 func _on_confirm_establish_clicked() -> void:
 	execute_establish_warehouse()
+
+
+func _on_dispatch_fleet_pressed(port_id: String = "") -> void:
+	var target_pid: String = port_id if not port_id.is_empty() else _city_id
+	if target_pid.is_empty():
+		return
+	AudioSvc.play_sfx_static("SFX_UI_ClickWood")
+	dispatch_fleet_to_port_requested.emit(target_pid)
 
 
 func execute_establish_warehouse() -> Dictionary:
@@ -1207,15 +1287,23 @@ func _render_local_page() -> void:
 		_est_card_title_lbl.text = "設立%s本號商棧分號" % String(d.get("name_zh", _city_id))
 		_est_fee_lbl.text = String(d.get("establish_fee_text", "5,000.00 兩"))
 		_est_bal_lbl.text = String(d.get("player_silver_text", "0.00 兩"))
+		var has_docked: bool = bool(d.get("has_docked_fleet", false))
 		var can_est: bool = bool(d.get("can_establish", false))
 		var est_reason: String = String(d.get("establish_reason", "無法開立商棧"))
-		_btn_establish.disabled = not can_est
-		_btn_establish.tooltip_text = "" if can_est else est_reason
-		_btn_establish.visible = not _confirming_establish
-		_est_confirm_row.visible = can_est and _confirming_establish
-		_btn_confirm_est.disabled = not can_est
-		if not can_est:
-			_set_status(est_reason, false)
+		if not has_docked:
+			_est_remote_guide_box.visible = true
+			_btn_establish.visible = false
+			_est_confirm_row.visible = false
+			_set_status("", true)
+		else:
+			_est_remote_guide_box.visible = false
+			_btn_establish.disabled = not can_est
+			_btn_establish.tooltip_text = "" if can_est else est_reason
+			_btn_establish.visible = not _confirming_establish
+			_est_confirm_row.visible = can_est and _confirming_establish
+			_btn_confirm_est.disabled = not can_est
+			if not can_est:
+				_set_status(est_reason, false)
 		return
 
 	_local_summary_lbl.text = "總件 %s · 成本 %s · 估值 %s" % [
@@ -1614,45 +1702,12 @@ func _parse_non_neg_int_text(raw: String) -> int:
 	return maxi(0, cleaned.to_int())
 
 
-func _make_keeper_row_style(row_idx: int, is_hold: bool) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
+func _make_keeper_row_style(row_idx: int, is_hold: bool) -> StyleBox:
 	if is_hold:
-		sb.bg_color = Color(0.557, 0.149, 0.118, 0.08)
-		sb.border_color = Color(0.557, 0.149, 0.118, 0.62)
-		sb.border_width_left = 3
-		sb.border_width_bottom = 1
-	elif (row_idx % 2) == 1:
-		sb.bg_color = Color(0.55, 0.42, 0.24, 0.10)
-		sb.border_color = Color(0.71, 0.65, 0.54, 0.42)
-		sb.border_width_bottom = 1
-	else:
-		sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-		sb.border_color = Color(0.71, 0.65, 0.54, 0.42)
-		sb.border_width_bottom = 1
-	sb.content_margin_left = 8.0
-	sb.content_margin_right = 8.0
-	sb.content_margin_top = 6.0
-	sb.content_margin_bottom = 6.0
-	return sb
-
-
-func _make_keeper_hold_badge_style() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.557, 0.149, 0.118, 0.14)
-	sb.border_color = Color(0.557, 0.149, 0.118, 0.68)
-	sb.border_width_left = 1
-	sb.border_width_top = 1
-	sb.border_width_right = 1
-	sb.border_width_bottom = 1
-	sb.corner_radius_top_left = 2
-	sb.corner_radius_top_right = 2
-	sb.corner_radius_bottom_left = 2
-	sb.corner_radius_bottom_right = 2
-	sb.content_margin_left = 6.0
-	sb.content_margin_right = 6.0
-	sb.content_margin_top = 1.0
-	sb.content_margin_bottom = 1.0
-	return sb
+		return _tb.make_parchment_inner_style(8, 6, true)
+	if (row_idx % 2) == 1:
+		return _tb.make_recessed_card_stylebox(8, 6, Color(0.90, 0.85, 0.76, 0.48))
+	return _tb.make_recessed_card_stylebox(8, 6, Color(0.93, 0.89, 0.81, 0.30))
 
 
 func _apply_keeper_opt_style(opt: OptionButton) -> void:
@@ -1899,19 +1954,72 @@ func _commit_keeper_price_field(gid: String, le_key: String, mode_val: String, l
 	_push_keeper_rule(gid, {patch_key: cleaned})
 
 
+func _set_keeper_max_stock_cap(gid: String, cap_units: int) -> void:
+	if _session == null or not _session.is_ready() or _city_id.is_empty() or gid.is_empty():
+		return
+	var valid_cap: int = maxi(0, cap_units)
+	if _keeper_rows.has(gid):
+		(_keeper_rows[gid] as Dictionary)["last_cap_txt"] = str(valid_cap)
+	_push_keeper_rule(gid, {"max_stock_cap": valid_cap})
+
+
+func _step_keeper_max_stock_cap(gid: String, delta_units: int) -> void:
+	if not _keeper_rows.has(gid):
+		return
+	var row_d: Dictionary = _keeper_rows[gid]
+	if bool(row_d.get("syncing", false)):
+		return
+	var cur_cap: int = int(row_d.get("max_stock_cap", 0))
+	var next_cap: int = maxi(0, cur_cap + delta_units)
+	_set_keeper_max_stock_cap(gid, next_cap)
+
+
+func _commit_keeper_max_stock_cap(gid: String, raw_txt: String) -> void:
+	if not _keeper_rows.has(gid):
+		return
+	var row_d: Dictionary = _keeper_rows[gid]
+	if bool(row_d.get("syncing", false)):
+		return
+	var cleaned: String = _clean_numeric_text(raw_txt)
+	if cleaned == String(row_d.get("last_cap_txt", "")):
+		return
+	if cleaned.is_empty():
+		cleaned = "0"
+	var parsed: int = _parse_non_neg_int_text(cleaned)
+	if parsed < 0:
+		_set_status("保本囤倉上限須為非負整數（0 代表不限）", false)
+		return
+	_set_keeper_max_stock_cap(gid, parsed)
+
+
+func _on_keeper_cap_preset_pressed(gid: String) -> void:
+	if not _keeper_rows.has(gid):
+		return
+	var row_d: Dictionary = _keeper_rows[gid]
+	if bool(row_d.get("syncing", false)):
+		return
+	var cur_cap: int = int(row_d.get("max_stock_cap", 0))
+	var next_cap: int = 0 if cur_cap > 0 else KEEPER_CAP_DEFAULT_UNITS
+	_set_keeper_max_stock_cap(gid, next_cap)
+
+
 func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 	var rp := PanelContainer.new()
 	rp.name = "WhKeeperRow_%s" % gid
-	rp.custom_minimum_size = Vector2(0.0, float(KEEPER_ROW_H))
+	rp.custom_minimum_size = Vector2(0.0, float(KEEPER_ROW_COLLAPSED_H))
 	rp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rp.add_theme_stylebox_override("panel", _make_keeper_row_style(row_idx, false))
 	_keeper_rows_vbox.add_child(rp)
 
+	var outer_vb := VBoxContainer.new()
+	outer_vb.add_theme_constant_override("separation", 6)
+	rp.add_child(outer_vb)
+
 	var main_hb := HBoxContainer.new()
 	main_hb.add_theme_constant_override("separation", 12)
-	rp.add_child(main_hb)
+	outer_vb.add_child(main_hb)
 
-	# 欄一：貨品（圖示 ＋ 貨名 ＋ 低於保本暫存／已自訂徽記）
+	# 欄一：貨品（圖示 ＋ 貨名 ＋ 保本暫存朱印／已自訂文字）
 	var c1 := VBoxContainer.new()
 	c1.custom_minimum_size = Vector2(KEEPER_COL_GOOD_W, 0.0)
 	c1.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -1946,21 +2054,16 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 	c1_top.add_child(name_lbl)
 
 	var c1_bot := HBoxContainer.new()
+	c1_bot.visible = false
 	c1_bot.add_theme_constant_override("separation", 6)
 	c1.add_child(c1_bot)
 
-	var hold_badge := PanelContainer.new()
+	var hold_badge := UISealBadge.new()
+	hold_badge.setup(_assets, _tb, "保本暫存", KEEPER_SEAL_SIZE_PX)
 	hold_badge.name = "KeeperHoldBadge_%s" % gid
+	hold_badge.tooltip_text = "市價低於保本下限，暫存待售"
 	hold_badge.visible = false
-	hold_badge.add_theme_stylebox_override("panel", _make_keeper_hold_badge_style())
 	c1_bot.add_child(hold_badge)
-
-	var hold_lbl := Label.new()
-	hold_lbl.text = "低於保本暫存"
-	hold_lbl.add_theme_font_override("font", _tb.bold_font())
-	hold_lbl.add_theme_font_size_override("font_size", 12)
-	hold_lbl.add_theme_color_override("font_color", INK_LOSS)
-	hold_badge.add_child(hold_lbl)
 
 	var touched_lbl := Label.new()
 	touched_lbl.text = "已自訂"
@@ -1974,7 +2077,7 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 	c2.custom_minimum_size = Vector2(KEEPER_COL_FLOW_W, 0.0)
 	c2.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	c2.alignment = BoxContainer.ALIGNMENT_CENTER
-	c2.add_theme_constant_override("separation", 6)
+	c2.add_theme_constant_override("separation", 4)
 	main_hb.add_child(c2)
 
 	var c2_top := HBoxContainer.new()
@@ -2007,7 +2110,7 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 	c3.custom_minimum_size = Vector2(KEEPER_COL_PRICE_W, 0.0)
 	c3.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	c3.alignment = BoxContainer.ALIGNMENT_CENTER
-	c3.add_theme_constant_override("separation", 6)
+	c3.add_theme_constant_override("separation", 4)
 	main_hb.add_child(c3)
 
 	var mkt_lbl := Label.new()
@@ -2022,7 +2125,7 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 	_tb.apply_numeric_font(be_lbl)
 	c3.add_child(be_lbl)
 
-	# 欄四：自動買入（補料）雙行緊湊排版
+	# 欄四：自動買入（補料）— 未啟用時收合為靜候文字
 	var c4 := VBoxContainer.new()
 	c4.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	c4.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2041,8 +2144,18 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 	buy_chk.toggled.connect(_on_keeper_buy_toggled.bind(gid))
 	b_row1.add_child(buy_chk)
 
+	var buy_idle_lbl := Label.new()
+	buy_idle_lbl.name = "LblKeeperBuyIdle_%s" % gid
+	buy_idle_lbl.text = "未啟用自動買賣"
+	buy_idle_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buy_idle_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	buy_idle_lbl.add_theme_font_size_override("font_size", 13)
+	buy_idle_lbl.add_theme_color_override("font_color", INK_SUB)
+	b_row1.add_child(buy_idle_lbl)
+
 	var buy_qty_opt := OptionButton.new()
 	buy_qty_opt.name = "OptKeeperBuyQty_%s" % gid
+	buy_qty_opt.visible = false
 	buy_qty_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buy_qty_opt.custom_minimum_size = Vector2(148.0, 32.0)
 	buy_qty_opt.clip_text = true
@@ -2053,6 +2166,7 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 
 	var buy_qty_le := LineEdit.new()
 	buy_qty_le.name = "InputKeeperBuyQty_%s" % gid
+	buy_qty_le.visible = false
 	buy_qty_le.custom_minimum_size = Vector2(84.0, 32.0)
 	buy_qty_le.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	buy_qty_le.placeholder_text = "目標件"
@@ -2063,6 +2177,7 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 	b_row1.add_child(buy_qty_le)
 
 	var b_row2 := HBoxContainer.new()
+	b_row2.visible = false
 	b_row2.add_theme_constant_override("separation", 6)
 	c4.add_child(b_row2)
 
@@ -2096,7 +2211,7 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 	buy_pr_le.focus_exited.connect(func() -> void: _commit_keeper_price_field(gid, "buy_pr_le", "buy_price_mode", "last_buy_pr_txt", "buy_custom_max_price_text"))
 	b_row2.add_child(buy_pr_le)
 
-	# 欄五：自動賣出（出貨）雙行緊湊排版
+	# 欄五：自動賣出（出貨）— 未啟用時收合為靜候文字
 	var c5 := VBoxContainer.new()
 	c5.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	c5.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2115,8 +2230,18 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 	sell_chk.toggled.connect(_on_keeper_sell_toggled.bind(gid))
 	s_row1.add_child(sell_chk)
 
+	var sell_idle_lbl := Label.new()
+	sell_idle_lbl.name = "LblKeeperSellIdle_%s" % gid
+	sell_idle_lbl.text = "靜候指派"
+	sell_idle_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sell_idle_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	sell_idle_lbl.add_theme_font_size_override("font_size", 13)
+	sell_idle_lbl.add_theme_color_override("font_color", INK_SUB)
+	s_row1.add_child(sell_idle_lbl)
+
 	var sell_keep_opt := OptionButton.new()
 	sell_keep_opt.name = "OptKeeperSellKeep_%s" % gid
+	sell_keep_opt.visible = false
 	sell_keep_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sell_keep_opt.custom_minimum_size = Vector2(148.0, 32.0)
 	sell_keep_opt.clip_text = true
@@ -2127,6 +2252,7 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 
 	var sell_keep_le := LineEdit.new()
 	sell_keep_le.name = "InputKeeperSellKeep_%s" % gid
+	sell_keep_le.visible = false
 	sell_keep_le.custom_minimum_size = Vector2(84.0, 32.0)
 	sell_keep_le.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sell_keep_le.placeholder_text = "留件"
@@ -2137,6 +2263,7 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 	s_row1.add_child(sell_keep_le)
 
 	var s_row2 := HBoxContainer.new()
+	s_row2.visible = false
 	s_row2.add_theme_constant_override("separation", 6)
 	c5.add_child(s_row2)
 
@@ -2170,9 +2297,82 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 	sell_pr_le.focus_exited.connect(func() -> void: _commit_keeper_price_field(gid, "sell_pr_le", "sell_price_mode", "last_sell_pr_txt", "sell_custom_min_price_text"))
 	s_row2.add_child(sell_pr_le)
 
+	# 保本囤倉上限列（僅於該列展開買入／賣出／保本暫存時呈現，純整數件數，0 代表不限）
+	var cap_row := HBoxContainer.new()
+	cap_row.name = "KeeperCapRow_%s" % gid
+	cap_row.visible = false
+	cap_row.tooltip_text = "設為正整數時掌櫃達該件數即停止買入；設為 0 代表不限"
+	cap_row.add_theme_constant_override("separation", 8)
+	outer_vb.add_child(cap_row)
+
+	var cap_spacer := Control.new()
+	cap_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cap_row.add_child(cap_spacer)
+
+	var cap_lbl := Label.new()
+	cap_lbl.text = "保本囤倉上限"
+	cap_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cap_lbl.add_theme_font_size_override("font_size", 12)
+	cap_lbl.add_theme_color_override("font_color", INK_SUB)
+	cap_row.add_child(cap_lbl)
+
+	var cap_minus_btn := Button.new()
+	cap_minus_btn.name = "BtnKeeperCapMinus_%s" % gid
+	cap_minus_btn.text = "-%d" % KEEPER_CAP_STEP_UNITS
+	cap_minus_btn.custom_minimum_size = Vector2(56.0, 28.0)
+	cap_minus_btn.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(cap_minus_btn, [8, 2])
+	UIMotion.attach_button_feedback(cap_minus_btn)
+	cap_minus_btn.pressed.connect(func() -> void: _step_keeper_max_stock_cap(gid, -KEEPER_CAP_STEP_UNITS))
+	cap_row.add_child(cap_minus_btn)
+
+	var cap_le := LineEdit.new()
+	cap_le.name = "InputKeeperCap_%s" % gid
+	cap_le.custom_minimum_size = Vector2(82.0, 28.0)
+	cap_le.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cap_le.placeholder_text = "0=不限"
+	cap_le.add_theme_font_size_override("font_size", 13)
+	_tb.apply_numeric_font(cap_le)
+	cap_le.text_submitted.connect(func(t: String) -> void: _commit_keeper_max_stock_cap(gid, t))
+	cap_le.focus_exited.connect(func() -> void: _commit_keeper_max_stock_cap(gid, cap_le.text))
+	cap_row.add_child(cap_le)
+
+	var cap_plus_btn := Button.new()
+	cap_plus_btn.name = "BtnKeeperCapPlus_%s" % gid
+	cap_plus_btn.text = "+%d" % KEEPER_CAP_STEP_UNITS
+	cap_plus_btn.custom_minimum_size = Vector2(56.0, 28.0)
+	cap_plus_btn.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(cap_plus_btn, [8, 2])
+	UIMotion.attach_button_feedback(cap_plus_btn)
+	cap_plus_btn.pressed.connect(func() -> void: _step_keeper_max_stock_cap(gid, KEEPER_CAP_STEP_UNITS))
+	cap_row.add_child(cap_plus_btn)
+
+	var cap_disp_lbl := Label.new()
+	cap_disp_lbl.name = "KeeperCapDisp_%s" % gid
+	cap_disp_lbl.text = "%s 件" % _format_int_commas(KEEPER_CAP_DEFAULT_UNITS)
+	cap_disp_lbl.custom_minimum_size = Vector2(72.0, 0.0)
+	cap_disp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cap_disp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cap_disp_lbl.add_theme_font_size_override("font_size", 12)
+	cap_disp_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	_tb.apply_bold_numeric_font(cap_disp_lbl)
+	cap_row.add_child(cap_disp_lbl)
+
+	var cap_preset_btn := Button.new()
+	cap_preset_btn.name = "BtnKeeperCapPreset_%s" % gid
+	cap_preset_btn.text = "設為不限"
+	cap_preset_btn.custom_minimum_size = Vector2(92.0, 28.0)
+	cap_preset_btn.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(cap_preset_btn, [8, 2])
+	UIMotion.attach_button_feedback(cap_preset_btn)
+	cap_preset_btn.pressed.connect(func() -> void: _on_keeper_cap_preset_pressed(gid))
+	cap_row.add_child(cap_preset_btn)
+
 	return {
 		"row_idx": row_idx,
 		"rp": rp,
+		"c1_bot": c1_bot,
 		"name_lbl": name_lbl,
 		"hold_badge": hold_badge,
 		"touched_lbl": touched_lbl,
@@ -2182,16 +2382,27 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 		"mkt_lbl": mkt_lbl,
 		"be_lbl": be_lbl,
 		"buy_chk": buy_chk,
+		"buy_idle_lbl": buy_idle_lbl,
 		"buy_qty_opt": buy_qty_opt,
 		"buy_qty_le": buy_qty_le,
+		"b_row2": b_row2,
 		"buy_pr_opt": buy_pr_opt,
 		"buy_pr_le": buy_pr_le,
 		"sell_chk": sell_chk,
+		"sell_idle_lbl": sell_idle_lbl,
 		"sell_keep_opt": sell_keep_opt,
 		"sell_keep_le": sell_keep_le,
+		"s_row2": s_row2,
 		"sell_pr_opt": sell_pr_opt,
 		"sell_pr_le": sell_pr_le,
+		"cap_row": cap_row,
+		"cap_minus_btn": cap_minus_btn,
+		"cap_le": cap_le,
+		"cap_plus_btn": cap_plus_btn,
+		"cap_disp_lbl": cap_disp_lbl,
+		"cap_preset_btn": cap_preset_btn,
 		"last_hold": false,
+		"last_expanded": false,
 		"syncing": false,
 		"buy_qty_mode": "auto",
 		"buy_price_mode": "auto",
@@ -2201,10 +2412,12 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 		"auto_buy_p": "0.00",
 		"auto_keep_u": 0,
 		"auto_sell_p": "0.00",
+		"max_stock_cap": KEEPER_CAP_DEFAULT_UNITS,
 		"last_buy_qty_txt": "",
 		"last_buy_pr_txt": "",
 		"last_sell_keep_txt": "",
 		"last_sell_pr_txt": "",
+		"last_cap_txt": "",
 	}
 
 
@@ -2223,7 +2436,18 @@ func _render_keeper_page() -> void:
 	_keeper_unestablished_box.visible = not has_wh
 	_keeper_content_frame.visible = has_wh
 	if not has_wh:
+		var has_docked: bool = bool(_last_data.get("has_docked_fleet", false))
 		_keeper_est_title_lbl.text = "%s尚未開設分號" % city_zh
+		if has_docked:
+			_keeper_est_desc_lbl.text = "須先於「本港棧房與倉船調撥」分頁開設本號商棧分號，方可委派掌櫃自動補料與出貨。"
+			_keeper_est_desc_lbl.add_theme_color_override("font_color", INK_SUB)
+			_btn_keeper_go_establish.visible = true
+			_btn_keeper_dispatch_fleet.visible = false
+		else:
+			_keeper_est_desc_lbl.text = "需派船停泊該港方可開立分棧，開設後方可委派掌櫃自動補料與出貨。"
+			_keeper_est_desc_lbl.add_theme_color_override("font_color", INK_LOSS)
+			_btn_keeper_go_establish.visible = false
+			_btn_keeper_dispatch_fleet.visible = true
 		return
 
 	if kd.is_empty():
@@ -2287,13 +2511,25 @@ func _render_keeper_page() -> void:
 
 		var is_hold: bool = bool(r.get("below_breakeven_hold", false))
 		var is_touched: bool = bool(r.get("user_touched", false))
+		var buy_on: bool = bool(r.get("buy_enabled", false))
+		var sell_on: bool = bool(r.get("sell_enabled", false))
+		var is_expanded: bool = buy_on or sell_on or is_hold
+
 		if bool(row_d["last_hold"]) != is_hold:
 			row_d["last_hold"] = is_hold
 			(row_d["rp"] as PanelContainer).add_theme_stylebox_override("panel", _make_keeper_row_style(int(row_d["row_idx"]), is_hold))
 
+		if bool(row_d["last_expanded"]) != is_expanded:
+			row_d["last_expanded"] = is_expanded
+			(row_d["rp"] as PanelContainer).custom_minimum_size = Vector2(
+				0.0, float(KEEPER_ROW_EXPANDED_H if is_expanded else KEEPER_ROW_COLLAPSED_H)
+			)
+
 		(row_d["name_lbl"] as Label).text = String(r.get("good_name_zh", gid))
-		(row_d["hold_badge"] as PanelContainer).visible = is_hold
+		var hold_seal: UISealBadge = row_d["hold_badge"] as UISealBadge
+		hold_seal.visible = is_hold
 		(row_d["touched_lbl"] as Label).visible = (is_touched and not is_hold)
+		(row_d["c1_bot"] as HBoxContainer).visible = (is_hold or is_touched)
 
 		var stock_u: int = int(r.get("stock_units", 0))
 		(row_d["stock_lbl"] as Label).text = "現存 %s 件" % _format_int_commas(stock_u)
@@ -2316,7 +2552,6 @@ func _render_keeper_page() -> void:
 		(row_d["mkt_lbl"] as Label).text = "市價 %s" % mkt_txt
 		(row_d["be_lbl"] as Label).text = "買≤%s ／ 賣≥%s" % [auto_buy_p, auto_sell_p]
 
-		var buy_on: bool = bool(r.get("buy_enabled", false))
 		var buy_qty_mode: String = String(r.get("buy_qty_mode", "auto"))
 		var auto_buy_u: int = int(r.get("auto_target_buy_units", 0))
 		var buy_custom_u: int = int(r.get("buy_custom_target_units", auto_buy_u))
@@ -2332,7 +2567,17 @@ func _render_keeper_page() -> void:
 		if b_chk.button_pressed != buy_on:
 			b_chk.button_pressed = buy_on
 
+		var b_idle_l: Label = row_d["buy_idle_lbl"] as Label
 		var b_q_opt: OptionButton = row_d["buy_qty_opt"] as OptionButton
+		var b_q_le: LineEdit = row_d["buy_qty_le"] as LineEdit
+		var b_row2: HBoxContainer = row_d["b_row2"] as HBoxContainer
+		b_idle_l.visible = not buy_on
+		if not buy_on:
+			b_idle_l.text = "未啟用自動買賣" if not is_expanded else "未啟用買入"
+		b_q_opt.visible = buy_on
+		b_q_le.visible = buy_on
+		b_row2.visible = buy_on
+
 		ThemeBuilder.sync_option_button_items(b_q_opt, [
 			{"meta": "auto", "label": "自動（%s件）" % _format_int_commas(auto_buy_u), "disabled": false},
 			{"meta": "custom", "label": "自訂", "disabled": false},
@@ -2341,7 +2586,6 @@ func _render_keeper_page() -> void:
 		_apply_keeper_opt_style(b_q_opt)
 		b_q_opt.tooltip_text = "自動依工坊日耗與緩衝日數計算目標存量（%s 件）" % _format_int_commas(auto_buy_u)
 
-		var b_q_le: LineEdit = row_d["buy_qty_le"] as LineEdit
 		var b_q_disp: String = _format_int_commas(buy_custom_u if buy_qty_mode == "custom" else auto_buy_u)
 		if not b_q_le.has_focus():
 			b_q_le.text = b_q_disp
@@ -2364,7 +2608,6 @@ func _render_keeper_page() -> void:
 			row_d["last_buy_pr_txt"] = _clean_numeric_text(b_p_disp)
 		_apply_keeper_line_edit_state(b_p_le, buy_on, buy_pr_mode == "custom")
 
-		var sell_on: bool = bool(r.get("sell_enabled", false))
 		var sell_keep_mode: String = String(r.get("sell_keep_mode", "auto"))
 		var auto_keep_u: int = int(r.get("auto_keep_sell_units", 0))
 		var sell_custom_u: int = int(r.get("sell_custom_keep_units", auto_keep_u))
@@ -2380,7 +2623,17 @@ func _render_keeper_page() -> void:
 		if s_chk.button_pressed != sell_on:
 			s_chk.button_pressed = sell_on
 
+		var s_idle_l: Label = row_d["sell_idle_lbl"] as Label
 		var s_k_opt: OptionButton = row_d["sell_keep_opt"] as OptionButton
+		var s_k_le: LineEdit = row_d["sell_keep_le"] as LineEdit
+		var s_row2: HBoxContainer = row_d["s_row2"] as HBoxContainer
+		s_idle_l.visible = not sell_on
+		if not sell_on:
+			s_idle_l.text = "靜候指派" if not is_expanded else "未啟用賣出"
+		s_k_opt.visible = sell_on
+		s_k_le.visible = sell_on
+		s_row2.visible = sell_on
+
 		ThemeBuilder.sync_option_button_items(s_k_opt, [
 			{"meta": "auto", "label": "自動（留%s件）" % _format_int_commas(auto_keep_u), "disabled": false},
 			{"meta": "custom", "label": "自訂", "disabled": false},
@@ -2389,7 +2642,6 @@ func _render_keeper_page() -> void:
 		_apply_keeper_opt_style(s_k_opt)
 		s_k_opt.tooltip_text = "自動依本港工坊需求保留安全庫存（留 %s 件）" % _format_int_commas(auto_keep_u)
 
-		var s_k_le: LineEdit = row_d["sell_keep_le"] as LineEdit
 		var s_k_disp: String = _format_int_commas(sell_custom_u if sell_keep_mode == "custom" else auto_keep_u)
 		if not s_k_le.has_focus():
 			s_k_le.text = s_k_disp
@@ -2412,6 +2664,34 @@ func _render_keeper_page() -> void:
 			row_d["last_sell_pr_txt"] = _clean_numeric_text(s_p_disp)
 		_apply_keeper_line_edit_state(s_p_le, sell_on, sell_pr_mode == "custom")
 
+		var cap_units: int = KEEPER_CAP_DEFAULT_UNITS
+		if r.has("max_stock_cap"):
+			cap_units = maxi(0, int(r["max_stock_cap"]))
+		elif _session != null and _session.has_method("get_warehouse_keeper_max_stock_cap"):
+			cap_units = maxi(0, _session.get_warehouse_keeper_max_stock_cap(_city_id, gid))
+		row_d["max_stock_cap"] = cap_units
+
+		var cap_row: HBoxContainer = row_d["cap_row"] as HBoxContainer
+		cap_row.visible = is_expanded
+		var cap_le: LineEdit = row_d["cap_le"] as LineEdit
+		if not cap_le.has_focus():
+			var cap_txt: String = str(cap_units)
+			cap_le.text = cap_txt
+			row_d["last_cap_txt"] = cap_txt
+		var cap_disp_lbl: Label = row_d["cap_disp_lbl"] as Label
+		var cap_minus_btn: Button = row_d["cap_minus_btn"] as Button
+		var cap_preset_btn: Button = row_d["cap_preset_btn"] as Button
+		if cap_units <= 0:
+			cap_disp_lbl.text = "不限"
+			cap_disp_lbl.add_theme_color_override("font_color", INK_SUB)
+			cap_minus_btn.disabled = true
+			cap_preset_btn.text = "設%d件" % KEEPER_CAP_DEFAULT_UNITS
+		else:
+			cap_disp_lbl.text = "%s 件" % _format_int_commas(cap_units)
+			cap_disp_lbl.add_theme_color_override("font_color", INK_BRONZE)
+			cap_minus_btn.disabled = false
+			cap_preset_btn.text = "設為不限"
+
 		row_d["syncing"] = false
 
 
@@ -2430,6 +2710,7 @@ func _render_overview_page() -> void:
 	if new_p_keys != _overview_keys or _overview_rows.is_empty():
 		_clear_children(_overview_rows_vbox)
 		_overview_inspect_buttons.clear()
+		_overview_dispatch_buttons.clear()
 		_overview_rows.clear()
 		_overview_keys = new_p_keys.duplicate()
 		for i in range(ports.size()):
@@ -2482,16 +2763,29 @@ func _render_overview_page() -> void:
 
 			var act_wrap := CenterContainer.new()
 			act_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			act_wrap.size_flags_stretch_ratio = 0.76
+			act_wrap.size_flags_stretch_ratio = OV_ACT_COL_RATIO
 			hb.add_child(act_wrap)
+
+			var act_hb := HBoxContainer.new()
+			act_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+			act_wrap.add_child(act_hb)
 
 			var btn := UICompactCoinButton.new()
 			btn.name = "BtnInspectPort_%s" % cid_p
-			btn.setup(_assets, _tb, "切換檢視", false, "切換至該港商棧明細", 92)
+			btn.setup(_assets, _tb, "切換檢視", false, "切換至該港商棧明細", OV_ACT_BTN_W)
 			var cap_cid: String = cid_p
 			btn.pressed.connect(func() -> void: _switch_inspect_port(cap_cid))
-			act_wrap.add_child(btn)
+			act_hb.add_child(btn)
 			_overview_inspect_buttons[cid_p] = btn
+
+			var disp_btn := UICompactCoinButton.new()
+			disp_btn.name = "BtnOverviewDispatchPort_%s" % cid_p
+			disp_btn.visible = false
+			disp_btn.setup(_assets, _tb, "派船前往", false, "需派船停泊該港方可開立分棧", OV_ACT_BTN_W)
+			disp_btn.pressed.connect(func() -> void: _on_dispatch_fleet_pressed(cap_cid))
+			act_hb.add_child(disp_btn)
+			_overview_dispatch_buttons[cid_p] = disp_btn
+
 			_overview_rows[cid_p] = {
 				"row_idx": i,
 				"rp": rp,
@@ -2503,6 +2797,7 @@ func _render_overview_page() -> void:
 				"hs_l": hs_l,
 				"ws_l": ws_l,
 				"btn": btn,
+				"dispatch_btn": disp_btn,
 				"last_cur": is_cur,
 				"last_has_wh": has_wh,
 			}
@@ -2557,11 +2852,14 @@ func _render_overview_page() -> void:
 		(row_d["hs_l"] as Label).text = String(p2["housing_text"])
 		(row_d["ws_l"] as Label).text = String(p2["workshop_text"])
 		var btn2: UICompactCoinButton = row_d["btn"] as UICompactCoinButton
+		var disp_btn2: UICompactCoinButton = row_d["dispatch_btn"] as UICompactCoinButton
 		var can_open_port: bool = has_wh2 or bool(p2.get("has_docked_fleet", false))
+		btn2.visible = can_open_port
+		disp_btn2.visible = not can_open_port
 		if can_open_port:
 			btn2.set_coin_disabled(false, "切換至該港商棧明細" if has_wh2 else "前往本港開立商棧分號")
 		else:
-			btn2.set_coin_disabled(true, "須派本號船隊停泊當地，方可開立分棧")
+			disp_btn2.set_coin_disabled(false, "需派船停泊該港方可開立分棧")
 
 
 func _clear_children(container: Node) -> void:
@@ -2608,6 +2906,8 @@ func get_controls() -> Dictionary:
 		"btn_establish": _btn_establish,
 		"btn_confirm_establish": _btn_confirm_est,
 		"btn_cancel_establish": _btn_cancel_est,
+		"remote_guide_box": _est_remote_guide_box,
+		"btn_est_dispatch_fleet": _btn_est_dispatch_fleet,
 		"btn_filter_toggle": _btn_filter_toggle,
 		"opt_docked_fleet": _opt_docked_fleet,
 		"fleet_cargo_bar": _fleet_cargo_bar,
@@ -2615,6 +2915,7 @@ func get_controls() -> Dictionary:
 		"unload_buttons": _unload_buttons,
 		"keeper_unestablished_box": _keeper_unestablished_box,
 		"keeper_go_establish_btn": _btn_keeper_go_establish,
+		"btn_keeper_dispatch_fleet": _btn_keeper_dispatch_fleet,
 		"keeper_summary_label": _keeper_summary_lbl,
 		"btn_keeper_apply_defaults": _btn_keeper_apply_defaults,
 		"btn_keeper_filter_toggle": _btn_keeper_filter_toggle,
@@ -2625,5 +2926,6 @@ func get_controls() -> Dictionary:
 		"btn_keeper_floor_plus": _btn_keeper_floor_plus,
 		"btn_keeper_floor_apply": _btn_keeper_floor_apply,
 		"overview_inspect_buttons": _overview_inspect_buttons,
+		"overview_dispatch_buttons": _overview_dispatch_buttons,
 		"status_label": _status_lbl,
 	}

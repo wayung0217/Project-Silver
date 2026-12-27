@@ -44,6 +44,11 @@ var _tax_lbl: Label = null
 var _pop_lbl: Label = null
 var _shipyard_lbl: Label = null
 var _spec_row: HFlowContainer = null
+var _urgent_box: PanelContainer = null
+var _urgent_hdr_lbl: Label = null
+var _urgent_items_lbl: Label = null
+var _urgent_note_lbl: Label = null
+var _btn_urgent_market: Button = null
 var _fleets_box: VBoxContainer = null
 var _card_sb: StyleBoxTexture = null
 var _player_badge_sb: StyleBoxTexture = null
@@ -135,7 +140,7 @@ func _build_ui() -> void:
 	if _btn_close != null:
 		_btn_close.name = "BtnClosePopup"
 
-	# 2. 2×3 結構化規格微卡（唯一資料呈現，零重複）
+	# 2. 2×3 對稱結構化規格微卡（政權與商圈合併一格，共六格）
 	var grid := GridContainer.new()
 	grid.name = "SummaryGrid"
 	grid.columns = 2
@@ -143,8 +148,8 @@ func _build_ui() -> void:
 	grid.add_theme_constant_override("v_separation", 6)
 	root_vb.add_child(grid)
 
-	_gov_lbl = _make_stat_cell(grid, "地方政權", "GovLabel")
-	_circle_lbl = _make_stat_cell(grid, "所屬商圈", "CircleLabel")
+	_gov_lbl = _make_stat_cell(grid, "政權與商圈", "GovLabel")
+	_circle_lbl = null
 	_depth_lbl = _make_stat_cell(grid, "港口深淺", "DepthLabel")
 	_tax_lbl = _make_stat_cell(grid, "實質港稅", "TaxLabel")
 	_pop_lbl = _make_stat_cell(grid, "城市人口", "PopLabel")
@@ -158,7 +163,67 @@ func _build_ui() -> void:
 	_spec_row.add_theme_constant_override("v_separation", 4)
 	root_vb.add_child(_spec_row)
 
-	# 3. G12：急單明細已移至大海圖急單符號懸停小卡，本卡不再重複顯示
+	# 3. 公開急單摘要卡（嚴守戰爭迷霧：僅在允許查閱急單之港口顯示；港市捷徑鈕僅對可即時進港港口顯示）
+	_urgent_box = PanelContainer.new()
+	_urgent_box.name = "UrgentOrderSection"
+	_urgent_box.visible = false
+	_urgent_box.add_theme_stylebox_override("panel", _card_sb)
+	root_vb.add_child(_urgent_box)
+
+	var urg_vb := VBoxContainer.new()
+	urg_vb.add_theme_constant_override("separation", 4)
+	_urgent_box.add_child(urg_vb)
+
+	var urg_hdr_hb := HBoxContainer.new()
+	urg_hdr_hb.add_theme_constant_override("separation", 6)
+	urg_vb.add_child(urg_hdr_hb)
+
+	var urg_ic := TextureRect.new()
+	urg_ic.texture = _assets.get_scaled_icon_texture("UI_Icon_City_UrgentOrder", 18)
+	urg_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	urg_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	urg_ic.custom_minimum_size = Vector2(18.0, 18.0)
+	urg_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	urg_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	urg_ic.add_to_group("ui_decorative")
+	urg_hdr_hb.add_child(urg_ic)
+
+	_urgent_hdr_lbl = Label.new()
+	_urgent_hdr_lbl.name = "UrgentOrderHeaderLabel"
+	_urgent_hdr_lbl.text = "公開急單（0）"
+	_urgent_hdr_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_urgent_hdr_lbl.add_theme_font_override("font", _tb.bold_font())
+	_urgent_hdr_lbl.add_theme_font_size_override("font_size", 13)
+	_urgent_hdr_lbl.add_theme_color_override("font_color", _assets.color_of("vermilion_red"))
+	urg_hdr_hb.add_child(_urgent_hdr_lbl)
+
+	_btn_urgent_market = Button.new()
+	_btn_urgent_market.name = "BtnUrgentMarket"
+	_btn_urgent_market.text = "前往港市"
+	_btn_urgent_market.custom_minimum_size = Vector2(82.0, 28.0)
+	_btn_urgent_market.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_urgent_market.focus_mode = Control.FOCUS_NONE
+	_btn_urgent_market.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(_btn_urgent_market, [8, 2])
+	UIMotion.attach_button_feedback(_btn_urgent_market)
+	_btn_urgent_market.pressed.connect(_on_market_pressed)
+	urg_hdr_hb.add_child(_btn_urgent_market)
+
+	_urgent_items_lbl = Label.new()
+	_urgent_items_lbl.name = "UrgentOrderItemsLabel"
+	_urgent_items_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_urgent_items_lbl.add_theme_font_size_override("font_size", 12)
+	_urgent_items_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_tb.apply_numeric_font(_urgent_items_lbl)
+	urg_vb.add_child(_urgent_items_lbl)
+
+	_urgent_note_lbl = Label.new()
+	_urgent_note_lbl.name = "UrgentOrderNoteLabel"
+	_urgent_note_lbl.text = "運抵該港市集賣出即自動優先交單"
+	_urgent_note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_urgent_note_lbl.add_theme_font_size_override("font_size", 12)
+	_urgent_note_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	urg_vb.add_child(_urgent_note_lbl)
 
 	# 4. 駐港船隊標籤區（升級版主副牌）
 	_add_clean_section_header(root_vb, "駐港船隊", _assets.color_of("bronze_dark"))
@@ -168,7 +233,7 @@ func _build_ui() -> void:
 	_fleets_box.add_theme_constant_override("separation", 6)
 	root_vb.add_child(_fleets_box)
 
-	# 5. 底部行動列（依選中船隊是否泊靠本港顯示「派船前往（右鍵）」或「港市交易」，並排「進入城內」）
+	# 5. 底部行動列（依選中船隊是否泊靠本港顯示「派船前往」或「港市交易」，並排「進入城內」）
 	var bot_div := UIInkDivider.new()
 	bot_div.setup(_assets, 8, 2)
 	root_vb.add_child(bot_div)
@@ -180,7 +245,7 @@ func _build_ui() -> void:
 
 	_btn_depart = Button.new()
 	_btn_depart.name = "BtnDepartToPort"
-	_btn_depart.text = "派船前往（右鍵）"
+	_btn_depart.text = "派船前往"
 	_btn_depart.visible = false
 	_btn_depart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_depart.custom_minimum_size = Vector2(0.0, ENTER_BTN_HEIGHT)
@@ -562,9 +627,13 @@ func refresh() -> void:
 	else:
 		_tb.style_primary_button(_btn_enter_city, [6, 4], "compact")
 	UIMotion.sync_button_state(_btn_enter_city)
-	_gov_lbl.text = gov_txt
-	if _circle_lbl != null:
-		_circle_lbl.text = circle_txt
+	var gov_merged: String = gov_txt if (circle_txt.is_empty() or circle_txt == "—") else ("%s\n%s" % [gov_txt, circle_txt])
+	_gov_lbl.text = gov_merged
+	var gov_tip: String = "管轄政權：%s\n所屬商圈：%s" % [gov_txt, circle_txt]
+	_gov_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_gov_lbl.tooltip_text = gov_tip
+	if _gov_lbl.get_parent() != null and _gov_lbl.get_parent().get_parent() is Control:
+		(_gov_lbl.get_parent().get_parent() as Control).tooltip_text = gov_tip
 	_depth_lbl.text = depth_txt
 	_tax_lbl.text = tax_txt
 	_tax_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -578,6 +647,29 @@ func refresh() -> void:
 		_standing_lbl.tooltip_text = st_tip
 		if _standing_lbl.get_parent() != null and _standing_lbl.get_parent().get_parent() is Control:
 			(_standing_lbl.get_parent().get_parent() as Control).tooltip_text = st_tip
+
+	# 公開急單摘要卡（嚴守戰爭迷霧：無急單或不可查閱則隱藏；港市捷徑僅對可即時進港港口顯示）
+	if _urgent_box != null:
+		var show_urgent: bool = (can_enter and not urgents.is_empty())
+		_urgent_box.visible = show_urgent
+		if show_urgent:
+			_urgent_hdr_lbl.text = "公開急單（%d）" % urgents.size()
+			var u_lines: PackedStringArray = PackedStringArray()
+			var u_cap: int = mini(urgents.size(), 2)
+			for ui in range(u_cap):
+				var ud2: Dictionary = urgents[ui] as Dictionary
+				u_lines.append("%s %s 件 · %s 兩/件" % [
+					String(ud2.get("name_zh", "")),
+					String(ud2.get("qty_text", "0")),
+					String(ud2.get("unit_price_text", "0.00")),
+				])
+			if urgents.size() > u_cap:
+				u_lines.append("另有 %d 項急單" % (urgents.size() - u_cap))
+			_urgent_items_lbl.text = "\n".join(u_lines)
+			_urgent_note_lbl.text = "運抵該港市集賣出即自動優先交單"
+			if _btn_urgent_market != null:
+				_btn_urgent_market.visible = (fleet_at_this_port or has_wh)
+				_btn_urgent_market.tooltip_text = "開啟%s港市雙價交易以優先交單" % city_zh
 	if _spec_row != null:
 		for si in range(specs.size()):
 			var sg: Dictionary = specs[si] as Dictionary
@@ -651,6 +743,8 @@ func get_controls() -> Dictionary:
 		"fleets_box": _fleets_box,
 		"btn_depart": _btn_depart,
 		"btn_market": _btn_market,
+		"btn_urgent_market": _btn_urgent_market,
+		"urgent_box": _urgent_box,
 		"btn_enter_city": _btn_enter_city,
 		"btn_close": _btn_close,
 	}

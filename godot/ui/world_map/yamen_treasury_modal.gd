@@ -332,18 +332,15 @@ func _make_acct_card(parent: HBoxContainer, title_txt: String, sub_txt: String, 
 	return {"card": card, "value": v_lbl, "sub": s_lbl}
 
 
+const HDR_BAND_TINT: Color = Color(0.90, 0.85, 0.74, 1.0)
+const ROW_HI_TINT: Color = Color(0.96, 0.89, 0.72, 1.0)
+const ROW_ODD_TINT: Color = Color(0.95, 0.92, 0.85, 1.0)
+const ROW_EVEN_TINT: Color = Color(0.99, 0.97, 0.92, 1.0)
+
+
 func _make_dual_ink_header(cols: Array, widths: Array, out_labels: Array = []) -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.55, 0.42, 0.24, 0.14)
-	sb.border_color = Color(0.43, 0.32, 0.16, 0.55)
-	sb.border_width_top = 1
-	sb.border_width_bottom = 2
-	sb.content_margin_left = 8.0
-	sb.content_margin_right = 8.0
-	sb.content_margin_top = 5.0
-	sb.content_margin_bottom = 5.0
-	p.add_theme_stylebox_override("panel", sb)
+	p.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5, HDR_BAND_TINT))
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 6)
 	p.add_child(hb)
@@ -364,26 +361,9 @@ func _make_dual_ink_header(cols: Array, widths: Array, out_labels: Array = []) -
 	return p
 
 
-func _make_row_style(row_idx: int, highlight: bool = false, pad_h: int = 8, pad_v: int = 5) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	if highlight:
-		sb.bg_color = Color(0.612, 0.478, 0.267, 0.16)
-		sb.border_color = Color(0.612, 0.478, 0.267, 0.65)
-		sb.border_width_top = 1
-		sb.border_width_bottom = 1
-	elif (row_idx % 2) == 1:
-		sb.bg_color = Color(0.55, 0.42, 0.24, 0.12)
-		sb.border_color = Color(0.71, 0.65, 0.54, 0.34)
-		sb.border_width_bottom = 1
-	else:
-		sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-		sb.border_color = Color(0.71, 0.65, 0.54, 0.34)
-		sb.border_width_bottom = 1
-	sb.content_margin_left = float(pad_h)
-	sb.content_margin_right = float(pad_h)
-	sb.content_margin_top = float(pad_v)
-	sb.content_margin_bottom = float(pad_v)
-	return sb
+func _make_row_style(row_idx: int, highlight: bool = false, pad_h: int = 8, pad_v: int = 5) -> StyleBoxTexture:
+	var tint: Color = ROW_HI_TINT if highlight else (ROW_ODD_TINT if (row_idx % 2) == 1 else ROW_EVEN_TINT)
+	return _tb.make_recessed_card_stylebox(pad_h, pad_v, tint)
 
 
 func _make_pooled_row(parent: Node, row_idx: int, widths: Array, right_aligns: Array) -> Dictionary:
@@ -1410,7 +1390,7 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 			if next_pts >= 0 else "已達最高階位"
 		)
 		_prestige_summary_lbl.text = "本號總聲望：%s（%s 點 · %s）\n現任商首港口：%s" % [
-			String(pr.get("display_label", "初涉海貿 · 一階")),
+			String(pr.get("display_label", "商引一階")),
 			_session.format_int_comma(int(pr.get("total_points", 0))),
 			next_s,
 			"、".join(m_cities) if not m_cities.is_empty() else "尚無",

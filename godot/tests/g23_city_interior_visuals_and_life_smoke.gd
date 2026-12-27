@@ -134,6 +134,8 @@ func _test_vfx_json_strict_int_and_assets() -> void:
 	_assert_true(em.size() >= 8, "煙囪掛點表應涵蓋窯火與爐灶建築（>= 8 項）")
 	for k in ["City_Ming_Wks_T3_Porcelain_2x2", "City_Ming_Wks_T2_Tool_2x2", "City_Ming_Wks_T2_Weapons_2x2", "City_Ming_Wks_T3_Cannons_2x2", "City_Ming_Wks_T2_Wine_2x2", "City_Ming_Wks_T2_Sugar_2x2", "City_Ming_Wks_T1_Salt_2x2", "City_Ming_Core_Tavern_2x2"]:
 		_assert_true(em.has(k), "煙囪掛點表缺漏：%s" % k)
+	var bov: Dictionary = cfg.get("building_overlays", {}) as Dictionary
+	_assert_eq_int(bov.size(), 30, "building_overlays 應涵蓋 30 種建築鍵名")
 
 
 func _test_live_city_npc_ships_fog_and_life_layers() -> void:
@@ -193,22 +195,102 @@ func _test_live_city_npc_ships_fog_and_life_layers() -> void:
 	var civ: CityInteriorView = screen.get_city_interior()
 	civ.refresh()
 
-	# 驗證動態水體 Shader、微風 Shader、市民物件池（15..40）與煙囪淡煙
+	# 驗證動態水體 Shader、微風 Shader、市民物件池（25..60）與煙囪淡煙
 	var stats: Dictionary = civ.get_life_stats()
 	_assert_true(bool(stats.get("water_shader_ready", false)), "水墨水面 Shader 必須就緒零編譯錯誤")
 	_assert_true(bool(stats.get("breeze_shader_ready", false)), "微風擺動 Shader 必須就緒零編譯錯誤")
 	_assert_eq_int(int(stats.get("citizen_frame_rows", 0)), 3, "市民精靈圖應完整切出 3 類角色列（平民／商賈／挑夫）")
+	_assert_eq_int(int(stats.get("citizen_pool_size", 0)), 60, "市民物件池上限應擴充至 60")
 	var cit_act: int = int(stats.get("citizen_active_count", 0))
-	_assert_true(cit_act >= 15 and cit_act <= 40, "市民啟用數量應依人口動態落於 15..40（實測=%d）" % cit_act)
+	_assert_true(cit_act >= 25 and cit_act <= 60, "市民啟用數量應依人口動態落於 25..60（實測=%d）" % cit_act)
 	_assert_true(int(stats.get("smoke_active_count", 0)) >= 1, "具窯爐／灶火特徵建築應掛載煙囪淡煙粒子")
 
-	# 驗證 _process 驅動市民平滑移動不報錯、不增加節點數
+	# G32B 驗證建築動態疊層（無重複建立、單例貼圖快取、z_index=1、ui_decorative、instant_mode 影格凍結）
+	var ov_ctrl = civ.get_overlay_controller()
+	_assert_true(ov_ctrl != null, "BuildingOverlayController 應已初始化")
+	_assert_eq_int(int(stats.get("overlay_def_count", 0)), 30, "疊層定義表應載入 30 項")
+	var ov_act: int = int(stats.get("overlay_active_count", 0))
+	var ov_pool: int = int(stats.get("overlay_pool_size", 0))
+	_assert_true(ov_act >= 1, "城內應至少掛載 1 座建築動態疊層（實測=%d）" % ov_act)
+	_assert_true(int(stats.get("overlay_texture_cache_count", 0)) >= 1, "疊層貼圖應建立單例快取")
+	var ov_sprites: Array = ov_ctrl.get_overlay_sprites()
+	var ov_frames_before: Array[int] = []
+	for sp_v in ov_sprites:
+		var sp_ov: Sprite2D = sp_v as Sprite2D
+		_assert_eq_int(sp_ov.z_index, 0, "建築疊層應設 local z_index = 0（防蓋住前方建築）")
+		_assert_true(sp_ov.is_in_group("ui_decorative"), "建築疊層必須加入 ui_decorative 群組")
+		_assert_eq_int(sp_ov.hframes, 2, "建築疊層 hframes 應為 2")
+		_assert_eq_int(sp_ov.vframes, 2, "建築疊層 vframes 應為 2")
+		ov_frames_before.append(sp_ov.frame)
+
+	# 重複呼叫 refresh() 不得新增重複疊層節點
+	civ.refresh()
+	var stats_r: Dictionary = civ.get_life_stats()
+	_assert_eq_int(int(stats_r.get("overlay_pool_size", -1)), ov_pool, "重複 refresh() 不得擴增或重複建立建築疊層")
+
+	# G32B 驗證 Plan B 活畫元素（士商行人、對語商賈、小販、車隊、舢舨、飛鳥、雲影、四季粒子）
+	_assert_true(int(stats_r.get("rich_walker_active_count", 0)) >= 2, "撐傘雅士行人應啟用 >= 2")
+	_assert_true(int(stats_r.get("chat_pair_active_count", 0)) >= 2, "對語商賈應啟用 >= 2")
+	_assert_true(int(stats_r.get("peddler_active_count", 0)) >= 2, "市集小販應啟用 >= 2")
+	var veh_act: int = int(stats_r.get("vehicle_active_count", 0))
+	_assert_true(veh_act >= 3 and veh_act <= 8, "道路車隊啟用數量應落於 3..8（實測=%d）" % veh_act)
+	var samp_act: int = int(stats_r.get("sampan_active_count", 0))
+	_assert_true(samp_act >= 2 and samp_act <= 5, "港灣舢舨啟用數量應落於 2..5（實測=%d）" % samp_act)
+	var bird_act: int = int(stats_r.get("bird_flock_active_count", 0))
+	_assert_true(bird_act >= 2 and bird_act <= 3, "高空飛鳥群啟用數量應落於 2..3（實測=%d）" % bird_act)
+	_assert_true(bool(stats_r.get("cloud_shadow_ready", false)), "緩移雲影應就緒")
+	_assert_true(bool(stats_r.get("petals_ready", false)), "四季落花飛葉粒子應就緒")
+
+	# 驗證季節月份貼圖影格切換
 	var life = civ.get_life_layer()
-	var before_bldg_pool: int = int(stats.get("bldg_pool_size", 0))
+	life.set_month(3)
+	_assert_eq_int(int(life.get_stats().get("petals_season_frame", -1)), 0, "三月應使用春季柳葉影格 0")
+	life.set_month(10)
+	_assert_eq_int(int(life.get_stats().get("petals_season_frame", -1)), 2, "十月應使用秋季落葉影格 2")
+	life.set_month(1)
+	_assert_eq_int(int(life.get_stats().get("petals_season_frame", -1)), 3, "正月應使用海浪水花影格 3")
+
+	# 驗證 _process 驅動市民／疊層在 instant_mode 下零報錯、不增加節點且凍結影格
+	var before_bldg_pool: int = int(stats_r.get("bldg_pool_size", 0))
 	for _step in range(10):
 		life.update_citizens(0.05)
+		ov_ctrl.update(0.05)
 	var after_stats: Dictionary = civ.get_life_stats()
 	_assert_eq_int(int(after_stats.get("bldg_pool_size", 0)), before_bldg_pool, "_process 市民步進不得擴增建築池節點")
+	var ov_sprites_after: Array = ov_ctrl.get_overlay_sprites()
+	for idx_o in range(mini(ov_frames_before.size(), ov_sprites_after.size())):
+		_assert_eq_int((ov_sprites_after[idx_o] as Sprite2D).frame, ov_frames_before[idx_o], "instant_mode 下疊層影格必須凍結不跳動")
+
+	# G32B 驗證競爭對手產業點擊估價浮窗之「前往牙行洽購產權」按鈕與訊號
+	var acq_kind: String = "workshop"
+	var acq_list: Array = session.list_acquirable_properties(home_port, "workshop")
+	if acq_list.is_empty():
+		acq_kind = "housing"
+		acq_list = session.list_acquirable_properties(home_port, "housing")
+	if not acq_list.is_empty():
+		var target_id: String = String((acq_list[0] as Dictionary).get("target_id", ""))
+		var opened_acq: Dictionary = civ.open_acquisition_card(acq_kind, target_id)
+		_assert_true(bool(opened_acq.get("ok", false)), "開啟非本號產業估價浮窗應成功")
+		var acq_ctrls: Dictionary = civ.get_acquisition_controls()
+		var owner_lbl: Label = acq_ctrls.get("owner", null) as Label
+		var broker_btn: Button = acq_ctrls.get("btn_broker", null) as Button
+		_assert_true(owner_lbl != null and not owner_lbl.text.is_empty(), "估價浮窗必須清楚顯示業主資訊")
+		_assert_true(broker_btn != null and broker_btn.visible and not broker_btn.disabled, "估價浮窗必須顯示可點擊之前往牙行洽購產權按鈕")
+		if broker_btn != null:
+			_assert_eq_str(broker_btn.text, "前往牙行洽購產權", "牙行洽購引導按鈕文案必須完全符合規格")
+			var emitted: Dictionary = {"fired": false, "port_id": "", "kind": "", "target_id": ""}
+			civ.open_broker_acquisition_requested.connect(func(pid: String, tk: String, tid: String) -> void:
+				emitted["fired"] = true
+				emitted["port_id"] = pid
+				emitted["kind"] = tk
+				emitted["target_id"] = tid
+			)
+			broker_btn.pressed.emit()
+			_assert_true(bool(emitted["fired"]), "點擊前往牙行洽購產權按鈕應發出 open_broker_acquisition_requested 訊號")
+			_assert_eq_str(String(emitted["port_id"]), home_port, "訊號 port_id 應相符")
+			_assert_eq_str(String(emitted["kind"]), acq_kind, "訊號 target_kind 應相符")
+			_assert_eq_str(String(emitted["target_id"]), target_id, "訊號 target_id 應相符")
+			_assert_true(not civ.get_acquisition_card_panel().visible, "點擊後應自動收起估價浮窗")
 
 	# 驗證進度城牆竹棚架在快照階段正確產生 CTY_061 / CTY_062 與放樣線
 	var w_canvas = civ.get_world_canvas()

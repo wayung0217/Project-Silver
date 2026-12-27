@@ -11,6 +11,7 @@ const World = preload("res://core/world/world.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const UiRegistry = preload("res://ui/services/ui_registry.gd")
+const UIMotion = preload("res://ui/services/ui_motion.gd")
 const FleetSidebar = preload("res://ui/world_map/fleet_sidebar.gd")
 
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
@@ -131,13 +132,78 @@ func _run_all() -> void:
 	_assert_eq_str(String(canvas.call("hovered_node_id")), "hongkong", "Hover 應記錄 hongkong")
 	var ht_hk: Dictionary = canvas.call("get_port_hover_tags", "hongkong")
 	_assert_eq_str(String(ht_hk.get("depth_text", "")), "深水", "香港 Hover 應顯示 深水")
-	_assert_eq_str(String(ht_hk.get("tax_text", "")), "稅 2%", "香港 Hover 應顯示 稅 2%")
+	_assert_eq_str(String(ht_hk.get("tax_text", "")), "稅 1.6%", "香港 Hover 應顯示實質有效港稅 稅 1.6%")
+	_assert_true(bool(ht_hk.get("is_known", false)), "香港開局應為已知港口")
 
 	canvas.call("set_hovered_node", "ningbo")
 	var ht_nb: Dictionary = canvas.call("get_port_hover_tags", "ningbo")
 	_assert_eq_str(String(ht_nb.get("depth_text", "")), "淺水", "寧波 Hover 應顯示 淺水")
-	_assert_eq_str(String(ht_nb.get("tax_text", "")), "稅 2%", "寧波 Hover 應顯示 稅 2%")
+	_assert_eq_str(String(ht_nb.get("tax_text", "")), "稅 未探明", "未探明外港寧波 Hover 不得洩漏動態港稅")
+	_assert_true(not bool(ht_nb.get("is_known", true)), "寧波開局應為未探明迷霧港口")
 	canvas.call("set_hovered_node", "")
+
+	# 1b. G32B 五階港口縮放、器物 9-Slice 城名牌、活態海面環境層、instant_mode 定格與港燈戰爭迷霧
+	_assert_true(absf(float(canvas.call("get_port_marker_px")) - 126.0) < 0.01, "G32B: port_marker_px 應為 126")
+	var tier_map: Dictionary = session.layout().get("port_tier_scale_permille", {}) as Dictionary
+	for t_i in range(1, 6):
+		_assert_true(tier_map.has(str(t_i)), "G32B: port_tier_scale_permille 應含第 %d 階" % t_i)
+	var hk_eff_px: float = float(canvas.call("get_port_effective_px", "hongkong"))
+	var hk_tier: int = session.get_port_tier("hongkong")
+	var hk_expected_px: float = 126.0 * float(int(tier_map.get(str(hk_tier), 1000))) / 1000.0
+	_assert_true(absf(hk_eff_px - hk_expected_px) < 0.01, "G32B: 香港港口有效尺寸應符合階級縮放（actual=%.2f expected=%.2f）" % [hk_eff_px, hk_expected_px])
+
+	var cart_texes: Dictionary = canvas.call("get_cartouche_textures") as Dictionary
+	_assert_true(cart_texes.get("normal", null) != null, "G32B: UI_Map_Cartouche_Normal 必須成功載入")
+	_assert_true(cart_texes.get("selected", null) != null, "G32B: UI_Map_Cartouche_Selected 必須成功載入")
+
+	var ambient_node: Control = canvas.call("get_ambient_layer") as Control
+	_assert_true(ambient_node != null, "G32B: SeaMapAmbientLayer 節點必須存在")
+	if ambient_node != null:
+		_assert_eq_str(ambient_node.name, "SeaMapAmbientLayer", "環境層節點名稱應為 SeaMapAmbientLayer")
+		_assert_true(ambient_node.is_in_group("ui_decorative"), "SeaMapAmbientLayer 必須加入 ui_decorative 群組")
+		_assert_eq_int(ambient_node.mouse_filter, Control.MOUSE_FILTER_IGNORE, "SeaMapAmbientLayer 必須為 MOUSE_FILTER_IGNORE")
+		_assert_eq_int(ambient_node.z_index, -1, "SeaMapAmbientLayer 必須位於底圖(-2)與航線(0)之間")
+		var base_layer: Node = canvas.find_child("SeaMapBaseLayer", true, false)
+		_assert_true(base_layer != null and (base_layer as CanvasItem).z_index == -2, "SeaMapBaseLayer 應位於 z_index=-2")
+		var water_ov: TextureRect = ambient_node.find_child("SeaMapWaterOverlay", false, false) as TextureRect
+		_assert_true(water_ov != null and water_ov.material is ShaderMaterial, "SeaMapAmbientLayer 應包含掛載 ShaderMaterial 之 SeaMapWaterOverlay")
+
+	# instant_mode 決定性凍結檢查
+	var prev_instant: bool = UIMotion.instant_mode
+	UIMotion.instant_mode = true
+	canvas.call("tick_transient_highlights", 0.0)
+	var amb_before: Dictionary = canvas.call("get_ambient_state") as Dictionary
+	canvas.call("tick_transient_highlights", 2.5)
+	var amb_after: Dictionary = canvas.call("get_ambient_state") as Dictionary
+	_assert_true(absf(float(amb_after.get("time", -1.0))) < 0.0001, "G32B: instant_mode 下 ambient_time 必須鎖定為 0.0")
+	_assert_true(absf(float(amb_after.get("water_shader_time", -1.0))) < 0.0001, "G32B: instant_mode 下水紋 shader u_time 必須鎖定為 0.0")
+	_assert_eq_int(int(amb_after.get("beacon_frame", -1)), 0, "G32B: instant_mode 下港燈影格必須鎖定為 0")
+	var clouds_b: Array = amb_before.get("clouds", []) as Array
+	var clouds_a: Array = amb_after.get("clouds", []) as Array
+	_assert_eq_int(clouds_a.size(), 3, "G32B: 應建立 3 朵流雲裝飾")
+	if clouds_b.size() == clouds_a.size() and clouds_a.size() > 0:
+		_assert_true((clouds_b[0] as Vector2).distance_to(clouds_a[0] as Vector2) < 0.001, "G32B: instant_mode 下流雲座標必須定格不動")
+	var gulls_b: Array = amb_before.get("seagulls", []) as Array
+	var gulls_a: Array = amb_after.get("seagulls", []) as Array
+	_assert_eq_int(gulls_a.size(), 3, "G32B: 應建立 3 群海鷗裝飾")
+	for gi in range(gulls_a.size()):
+		var ga: Dictionary = gulls_a[gi] as Dictionary
+		_assert_eq_int(int(ga.get("frame", -1)), 0, "G32B: instant_mode 下海鷗影格必須鎖定為 0")
+		if gi < gulls_b.size():
+			var gb: Dictionary = gulls_b[gi] as Dictionary
+			_assert_true((gb["position"] as Vector2).distance_to(ga["position"] as Vector2) < 0.001, "G32B: instant_mode 下海鷗座標必須定格不動")
+	UIMotion.instant_mode = prev_instant
+
+	# 港燈嚴格戰爭迷霧檢查：所有未探明外港絕對禁止顯示 Map_VFX_Harbor_Beacon
+	var active_beacons: PackedStringArray = canvas.call("get_active_beacon_port_ids") as PackedStringArray
+	var unknown_checked: int = 0
+	for pid_chk_s in port_ids:
+		var pid_chk: String = String(pid_chk_s)
+		if session.port_visibility_tier(pid_chk) == GameSession.VISIBILITY_TIER_UNKNOWN:
+			unknown_checked += 1
+			_assert_true(not bool(canvas.call("is_port_beacon_eligible", pid_chk)), "G32B 迷霧紅線: 未探明外港 %s 不得符合港燈資格" % pid_chk)
+			_assert_true(not active_beacons.has(pid_chk), "G32B 迷霧紅線: 未探明外港 %s 不得渲染港燈" % pid_chk)
+	_assert_true(unknown_checked > 0, "G32B: 開局應至少有未探明外港可供驗證港燈迷霧")
 
 	# 2. 左鍵單擊港口展開左上角 PortInfoPopup + 點擊駐港船隊聯動右欄
 	var lc_hk: Dictionary = map_screen.call("handle_map_left_click", "hongkong", false)

@@ -2220,3 +2220,48 @@
   - `godot/ui/services/game_session.gd`：`_notice_restore_state` 補回 `pinned` 與 `urgent_red_ring` 兩欄位還原（舊存檔預設 `false`）；本地實跑 `g6b_batch1_saveload_parity.gd` **`PASS`**（盤中／日結／封存續跑 10 天 `0 raw`）。
   - `godot/assets/art/City/City_Anim_Ov_Waterwheel.png`：僅將 `0.68%`（7,133 px）半透明亮邊（原 `#E9EDEB`，luma `235.68`）柔化調暗為青灰水墨泡沫（luma `176.83`）；重跑 `ui_asset_and_code_audit.py` 達成 **`387 / 387 PNG`、`white_fringe_warnings: []`**（未放寬審計閾值）。
   - `godot/ui/world_map/accounting_modal.gd`：於「天下商號榜」底部新增四張精簡同業對標摘要卡（榜首商號、與榜首身家差、本號對比同業淨利、群雄平均規模，純整數運算）；複驗 `g12_trade_map_and_ledger_ux_smoke.gd` **`161/161 PASS`**，`accounting_merchants` 雙解析度三態視覺閘門 **`6/6 PASS (6/6)`**（留白率 `54.5%–61.3%`、對比度 `5.13–5.36:1`、`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`），已以 `view_file` 目檢原圖與 `_xray.png`。
+
+---
+
+## 2026-12-27（G32B）：大海圖與城景全面活畫（方案 B）、開局雙分頁重構、六大「去 AI 感」視覺減法與千日宏觀經濟收官校準
+
+### 討論與完成進度
+- **分支基線**：自 `G32A-Core-Balance-RivalTiers-And-Art387`（`9bc23d2`）切出 `G32B-LivingWorld-TwoTabSetup-And-DeAI-UI`；`godot/assets/art/` 維持 **`387 / 387` 張 PNG 零孤兒、缺失 `.import` `0`、半透明亮邊警告 `0`**。保護區 `docs/reports/**` 與 `.github/**` 維持 **`0` 修改**。
+- **Phase 0（四份零浮點 JSON 單一真相）**：
+  - `data/economy_rules.json`：新增 `band4_glut_exempt_goods`（豁免 `rice, salt, tea, sugar, meat, timber, bricks, ore, raw_silk, hemp, tung_oil` 共 11 項民生必需與一階原料），並將非豁免品之 `CITY_LORD` 深跌降載門檻放寬為 `60 / 35 / 60 / 5000 bps`（同步更新 `parameter_metadata`）。
+  - `godot/ui/config/sea_map_layout.json`：港口標記升至 `126px` × 五級縮放千分比（`900~1160`），並新增九宮格城名牌高（`30/34px`）、動態有效港稅翼章、海面水波著色器、航道泥金流光、祥雲、海鷗、船尾浪與迷霧港燈純整數參數。
+  - `godot/ui/config/city_interior_vfx.json`：新增 30 鍵 `building_overlays`（映射全部 15 張 `City_Anim_Ov_*`），樹木微風擺幅加倍（`48/32‰`）、炊煙強化（`14` 粒子、`520‰`）、港灣水波提亮（`36%/48%`）並加入停泊起伏、車隊（`4×3`）、富商互動市民（`4×3`、`25~60` 人）、港灣舢舨（`2~5` 艘）、飛鳥（`2~3` 群）、雲影（`140‰`）與四季落花飛葉（`2×2`）。經目視審查收服疊層尺寸至 `220~340‰`、`alpha_permille: 720~840` 並設 `z_index = 0`。
+- **Phase 1（七分身 B0～B6 並行實作）**：
+  - **B0（千日經濟校準與僵屍船清零｜Python × GDScript 1:1）**：雙端載入驗證並套用 `band4_glut_exempt_goods`（對先前已降載之豁免品自動復原）；實作 `RivalTycoonDirector._update_idle_and_heal_zombies` 三階段確定性自癒（嚴格排除 `official_staple`：① 解卡停用專線／清停泊鎖／餘貨入私倉或不倒貼變現；② 保留既有同港整併；③ 單隊或溢位隊伍確定性輪選前 4 近可達港脫困）。
+  - **B1（方案 B 大海圖全面活畫）**：新增 `sea_map_water.gdshader` 與 `SeaMapAmbientLayer`（`ui_decorative`、`MOUSE_FILTER_IGNORE`）；等比例九宮格 `UI_Map_Cartouche_Normal/Selected` 城名牌；翼章顯示動態實質有效港稅（迷霧港維持 `稅 未探明`）；繁榮港燈嚴守迷霧排除未探明港；`UIMotion.instant_mode` 完全定格。
+  - **B2（方案 B 城景內觀全面活畫＋洽購引導）**：`BuildingOverlayController` 單例快取共享貼圖並依座標雜湊錯開相位（`z_index = 0` 防蓋前景屋頂）；擴充市民池上限 `60` 並整合車隊、富商／小販、舢舨（避大船泊位）、飛鳥、雲影與依月份切換之四季粒子；非本號產業估價浮窗新增「前往牙行洽購產權」按鈕與 `open_broker_acquisition_requested` 訊號。
+  - **B3（開局雙分頁重構）**：`1240×840` 器物雙分頁 **`擇港立業`** / **`籌備商號`**（零國字編號前綴）；`auto_route_map_canvas.gd` 擴充唯讀母港選擇模式與 `UI_Icon_HomePort_Pin` 針尖立針；右欄母港卷宗顯示基礎港稅與首日商引八折實質港稅及淺港駁船提醒；分頁二 50/50 對稱佈局，改公平鏡像宣告「同行起家本銀與商船將與本號完全相同」、獨立同行字號（四／六／八／十二家）、四檔宿敵強度與預設收合之三維微調盒；底部常駐總覽條無 `|`/`｜`/`←`/`→`。
+  - **B4（帳房兩榜去 AI 感瘦身）**：海疆港誌 `13→8` 欄（四階層人口併入已探明港 `總人口` Tooltip，未探明迷霧港零洩密）；天下商號榜 `13→9` 欄（修正工坊 `UI_Icon_Building_Workshop`／民居 `UI_Icon_Building_Housing` 圖示並修復總身家 Tooltip 穿透，保留 4 張同業對標摘要卡）；標題掛載帳冊圖示、純文字箭頭改為 `UI_Glyph_Dropdown_Arrow` 貼圖、移除非遮罩 `ColorRect`。
+  - **B5（貨棧掌櫃去 AI 感）**：未勾選自動買賣列原地收合（M7-3 池化零重建）、移除所有裸 `StyleBoxFlat` 改用 `UISealBadge` 朱印、補齊 `max_stock_cap` 保本囤倉上限控制（預設 `200 件`／`0=不限`）、遠港無設棧無駐船引導加 `dispatch_fleet_to_port_requested` 訊號。
+  - **B6（大掌櫃圓章、頂欄、戰報、懸停卡、自動航線與衙門清理）**：`BtnStewardBubble` 升級 `68×68` 雙層青銅鏡框圓章與急警硃砂外環；頂欄加入日晷與帳冊圖示並清 `ColorRect`；海戰戰報右置 `96×96` 勝負朱印並自動隱藏零值列；懸停卡合併 `政權與商圈` 恢復 `2×3` 並補急單提示與捷徑；自動航線補 `AutoRouteUnsavedOverlay` 防誤丟確認、單行錯誤橫幅、套用範本三欄同步、刪列保留捲軸及「一鍵將非排程壓艙雜貨卸入商棧」按鈕；衙門去裸 `StyleBoxFlat` 並統一四階「商引」。
+- **Phase 2（統一接線與精修）**：
+  - `world_map_screen.gd` 接通一鍵直航（無啟用自動航線之停泊船隊直航免二次確認）、城景牙行洽購跳轉、貨棧遠港派船跳轉與自動航線非排程雜貨卸棧；`BtnCloseDangerPlaque` 與 `BtnCloseFirstVoyageGuide` 改用 `UI_Icon_Close_Bronze`；開戰報或任意獨占彈窗時同步隱藏左下角交戰籤／戰報時隱藏壓暗大掌櫃圓章。
+  - `game_session.gd` 補 `effective_tax_text`（迷霧防護）與 `execute_unload_non_route_cargo_to_warehouse`（使用 `CargoHold.list_active_goods()`）。
+  - `tools/visual/ui_snapshot_runner.gd` 新增 `"new_game_setup_firm"`（`stress` 態展開三維自訂盒），並讓 `battle_report` 改走 `open_battle_report_modal` 正式生命週期。
+  - 新增 `godot/tests/g32b_living_world_setup_and_deai_ui_smoke.gd`（`40 / 40` 全過）。
+
+### 已執行並通過的測試
+- **JSON 零浮點與凍結區**：`check_strict_json.gd` **`PASS (20/20 files)`**；4 份異動 JSON Python 嚴格零浮點檢查 **`PASS`**；`git diff docs/reports/ .github/` **`0` 行**。
+- **跨語言黃金對照**：`gen_godot_golden.py` 與 `--check`（**31 份黃金檔一致**）；Godot `golden_runner.gd` **`[PASS] 全部 409,832 項檢查通過`（`0 diff`）**。
+- **Python 全量測試**：`PYTHONPATH=src pytest -q` 首輪 `403 passed, 1 failed`（僅舊 G32A 斷言 `45`）；更新 `tests/test_g32a_tick_rollback_mirror_and_saveload.py` 對齊 `60/35/60/5000 bps` 後單獨複驗 **`11 passed`**，合計 **`404 / 404`**。
+- **1,080 天雙情境生態壓測（`run_g29_multiyear_audit.py --days 1080 --cases 8:42,12:42 --workers 2`，`379.5s`）**：
+  - `8:42`（`318.08s`）：五大守恆 **`money=0 goods=0 cash=0 fleet=0 lord_div=0`**、**`zombies_60d=0 []`**（G32A 為 `7`）、官督 `13` 隊 `bankrupt=0`、人口 **`10,598 → 16,260 (153.43%)`**（G32A 為 `90.33%`）、工坊 **`474 → 605`**、地租 `3.00x=0`、商首 `18/18` 港選任 `75` 次、工程 `31` 件（完 `26`／建 `5`）。
+  - `12:42`（`377.91s`）：五大守恆 **`money=0 goods=0 cash=0 fleet=0 lord_div=0`**、**`zombies_60d=0 []`**（G32A 為 `2`）、官督 `13` 隊 `bankrupt=0`、人口 **`10,598 → 17,748 (167.47%)`**（G32A 為 `90.00%`）、工坊 **`474 → 675`**、地租 `3.00x=0`、商首 `18/18` 港選任 `78` 次、工程 `37` 件（完 `32`／建 `5`）。
+- **Godot 360 天評分卡**：`m5_scorecard_runner.gd -- --days=360 --seed=42` **`[PASS]` 全部 17 項適用硬紅線為 `0`**（`192,602 ms`，平均 `534.98 ms/day`，結束 `164.98 MB`，峰值 `232.64 MB`）。
+- **美術資產與壞味道審計**：`ui_asset_and_code_audit.py` → **`387 / 387 PNG`、缺失 `.import` `0`、半透明亮邊警告 `0`**。
+- **22 場景 × 雙解析度 × 三態 = 132 張 X 光視覺閘門**：
+  - 首輪 `98/132 PASS`（`xray_defects=42`），經目視審查完成 6 處精修並覆驗受影響場景：
+    - `city_interior`、`world_map_hud`、`new_game_setup`、`new_game_setup_firm`、`warehouse_keeper`、`warehouse_overview`、`naval_combat`、`battle_report`（含 `empty`）全數 **`PASS (6/6)`**、**`xray_defects=0`、`flat=0(dark_hdr=0)`、`blacklist=0`、`kv_gt3=0`**；其餘 14 場景於首輪亦全數 **`PASS (6/6)`**，合計 **`22 / 22` 場景（`132 / 132` 張）達標**。
+  - 已以 `view_file` 親眼目檢 `world_map_hud`、`city_interior`（修前／修後）、`new_game_setup`（原圖＋`_xray.png`）、`new_game_setup_firm`、`accounting_gazette`、`accounting_merchants`、`warehouse_keeper`（原圖＋`_xray.png`）、`warehouse_overview`、`battle_report`（`empty`／`normal`）。
+- **Godot UI 煙霧回歸（`20 / 20` 全綠）**：`m6_batch1`、`m6_batch2`、`m6_batch3`、`g6b_batch2`、`g7a_batch2`、`g7b_batch2`、`g7b_batch3`、`g7c_batch2`、`g7c_batch3`、`g9b_batch3`、`g11`（`54/54`）、`g12`（`161/161`）、`g23`（`404/404`）、`g26`（`2511/2511`）、`g30b`、`g31a`、`g31b`（`60/60`）、`g32a`（`111/111`）、`g32b`（`40/40`）、`m6_ui_smoke_runner`（`redlines=0`）。
+- `PYTHONPATH=src python3 scripts/gen_repo_map.py`：已同步 `docs/REPO_MAP.md`（`447` 行）。
+
+### 踩坑與誠實紀律
+- **目視審查重大攔截**：B2 首版將 15 張 `City_Anim_Ov_*` 以 `scale_permille: 1000` 與 `z_index: 1` 疊上城景，實際截圖呈現巨型浮空火焰／旗幟／垂布；經 `view_file` 親眼抓包後量測各格 bbox，調降為 `220~340‰`、`alpha_permille: 720~840`、`z_index = 0`（並更新 `g23` 對應斷言），覆拍確認融入城景且不遮前方屋頂。
+- **主控接線抓包**：① 新寫之 `execute_unload_non_route_cargo_to_warehouse` 首版誤呼不存在的 `CargoHold.quantities_snapshot()`，經 `g32b` 即時抓包改為 `list_active_goods()`；② `AutoRouteErrorBannerLabel` 設 `AUTOWRAP_WORD_SMART` 在寬度 `1px` 時撐高至 `574px` 造成 `AutoRouteModal` 高度 `1162px`，經 `m6_ui_smoke_runner` 攔截後改為單行裁切＋`tooltip_text` 恢復 `960px`；③ `ui_snapshot_runner.gd` 繞過 `open_battle_report_modal` 導致壓暗圓章穿透形成 `1.56:1` 低對比誤判，改走正式生命週期後全數回到 `>= 5.93:1`。
+- **雲端全量回歸**：本次單次 `git push` 後由 GitHub Actions CI 自動把關完整雲端視覺與回歸。

@@ -70,10 +70,13 @@ def test_g32a_config_fields_parsed_and_valid() -> None:
     assert ce.excess_market_direct_buy_enabled is True
     assert ce.excess_market_direct_buy_max_base_ratio == Fraction(1, 1)
     assert ce.band4_glut_throttle_enabled is True
-    assert ce.band4_glut_throttle_trigger_stock_days == 45
-    assert ce.band4_glut_throttle_recover_stock_days == 25
-    assert ce.band4_glut_throttle_zero_consume_daily_output_mult == 45
-    assert ce.band4_glut_throttle_output_rate_bps == 2500
+    assert ce.band4_glut_throttle_trigger_stock_days == 60
+    assert ce.band4_glut_throttle_recover_stock_days == 35
+    assert ce.band4_glut_throttle_zero_consume_daily_output_mult == 60
+    assert ce.band4_glut_throttle_output_rate_bps == 5000
+    assert "rice" in ce.band4_glut_exempt_goods
+    assert "timber" in ce.band4_glut_exempt_goods
+    assert "tung_oil" in ce.band4_glut_exempt_goods
 
     assert bundle.rules.trader_shipbuilding_ordnance_urgent_priority_mult == Fraction(2, 1)
     assert bundle.rules.trader_band4_glut_export_priority_mult == Fraction(135, 100)

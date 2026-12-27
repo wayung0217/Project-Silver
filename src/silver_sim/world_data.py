@@ -295,10 +295,11 @@ class CityExpansionRulesData:
     excess_market_direct_buy_enabled: bool = False
     excess_market_direct_buy_max_base_ratio: Fraction = Fraction(1, 1)
     band4_glut_throttle_enabled: bool = False
-    band4_glut_throttle_trigger_stock_days: int = 45
-    band4_glut_throttle_recover_stock_days: int = 25
-    band4_glut_throttle_zero_consume_daily_output_mult: int = 45
-    band4_glut_throttle_output_rate_bps: int = 2500
+    band4_glut_throttle_trigger_stock_days: int = 60
+    band4_glut_throttle_recover_stock_days: int = 35
+    band4_glut_throttle_zero_consume_daily_output_mult: int = 60
+    band4_glut_throttle_output_rate_bps: int = 5000
+    band4_glut_exempt_goods: tuple[str, ...] = ()
 
     def to_city_expansion_config(
         self,
@@ -332,6 +333,7 @@ class CityExpansionRulesData:
                 "band4_glut_throttle_output_rate_bps",
                 self.band4_glut_throttle_output_rate_bps,
             ),
+            ("band4_glut_exempt_goods", self.band4_glut_exempt_goods),
         ):
             if k in ce_fields:
                 opt_kwargs[k] = v
@@ -1674,20 +1676,25 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             field_name="city_expansion.band4_glut_throttle_enabled",
         ),
         band4_glut_throttle_trigger_stock_days=parse_strict_int(
-            raw_ce.get("band4_glut_throttle_trigger_stock_days", 45),
+            raw_ce.get("band4_glut_throttle_trigger_stock_days", 60),
             field_name="city_expansion.band4_glut_throttle_trigger_stock_days",
         ),
         band4_glut_throttle_recover_stock_days=parse_strict_int(
-            raw_ce.get("band4_glut_throttle_recover_stock_days", 25),
+            raw_ce.get("band4_glut_throttle_recover_stock_days", 35),
             field_name="city_expansion.band4_glut_throttle_recover_stock_days",
         ),
         band4_glut_throttle_zero_consume_daily_output_mult=parse_strict_int(
-            raw_ce.get("band4_glut_throttle_zero_consume_daily_output_mult", 45),
+            raw_ce.get("band4_glut_throttle_zero_consume_daily_output_mult", 60),
             field_name="city_expansion.band4_glut_throttle_zero_consume_daily_output_mult",
         ),
         band4_glut_throttle_output_rate_bps=parse_strict_int(
-            raw_ce.get("band4_glut_throttle_output_rate_bps", 2500),
+            raw_ce.get("band4_glut_throttle_output_rate_bps", 5000),
             field_name="city_expansion.band4_glut_throttle_output_rate_bps",
+        ),
+        band4_glut_exempt_goods=tuple(
+            _require_list(raw_ce, "band4_glut_exempt_goods", context="city_expansion")
+            if raw_ce.get("band4_glut_exempt_goods") is not None
+            else ()
         ),
     )
 
@@ -4066,6 +4073,9 @@ def _validate_rules(
         )
     if not (0 <= ce.band4_glut_throttle_output_rate_bps <= 10000):
         add_issue("rules.city_expansion.band4_glut_throttle_output_rate_bps 須介於 [0, 10000]")
+    for eg in ce.band4_glut_exempt_goods:
+        if not isinstance(eg, str) or not eg:
+            add_issue("rules.city_expansion.band4_glut_exempt_goods 項目須為非空字串")
     if rules.trader_shipbuilding_ordnance_urgent_priority_mult < 1:
         add_issue("rules.trader_ai.shipbuilding_ordnance_urgent_priority_mult 須 >= 1")
     if rules.trader_band4_glut_export_priority_mult < 1:
@@ -4218,6 +4228,9 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
     active_goods = {g.good_id: g for g in bundle.goods if g.active_in_simulation}
     if not active_goods:
         add("至少須有 1 種啟用中（active_in_simulation=true）的貨物")
+    for eg in rules.city_expansion.band4_glut_exempt_goods:
+        if isinstance(eg, str) and eg and eg not in goods_map:
+            add(f"rules.city_expansion.band4_glut_exempt_goods 含未知貨物：{eg!r}")
 
     for mat_gid, mat_amt in rules.city_expansion.housing_build_materials.items():
         if mat_gid not in goods_map:

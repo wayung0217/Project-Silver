@@ -128,10 +128,11 @@ class CityExpansionConfig:
     excess_market_direct_buy_enabled: bool = False
     excess_market_direct_buy_max_base_ratio: Fraction = Fraction(1, 1)
     band4_glut_throttle_enabled: bool = False
-    band4_glut_throttle_trigger_stock_days: int = 45
-    band4_glut_throttle_recover_stock_days: int = 25
-    band4_glut_throttle_zero_consume_daily_output_mult: int = 45
-    band4_glut_throttle_output_rate_bps: int = 2500
+    band4_glut_throttle_trigger_stock_days: int = 60
+    band4_glut_throttle_recover_stock_days: int = 35
+    band4_glut_throttle_zero_consume_daily_output_mult: int = 60
+    band4_glut_throttle_output_rate_bps: int = 5000
+    band4_glut_exempt_goods: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -308,6 +309,11 @@ class CityExpansionConfig:
             raise ValueError(
                 f"band4_glut_throttle_output_rate_bps must be in (0, {BPS_DENOMINATOR}]"
             )
+        for exempt_gid in self.band4_glut_exempt_goods:
+            if not isinstance(exempt_gid, str) or not exempt_gid:
+                raise ValueError(
+                    f"band4_glut_exempt_goods entries must be non-empty str, got {exempt_gid!r}"
+                )
 
     def to_merchant_advisor_config(self) -> MerchantAdvisorConfig:
         return MerchantAdvisorConfig(
@@ -1796,15 +1802,17 @@ class CityExpansionEngine:
     def apply_band4_glut_auto_throttle(
         self, city: SingleCitySimulation, *, day_index: int
     ) -> list[str]:
-        """針對處於 Band 4 地板價且庫存高於觸發門檻（45 天；零消耗特產採 45 × 日滿產能）之貨物，
-        僅將 CITY_LORD / CITY 自營且未封存的工坊自動調降至 25%（2500 bps）。
-        庫存回落至嚴格低於恢復門檻（25 天或 25 × 日滿產能）時恢復至 100%。
+        """針對處於 Band 4 地板價且庫存高於觸發門檻（預設 60 天；零消耗特產採 60 × 日滿產能）之貨物，
+        僅將 CITY_LORD / CITY 自營且未封存的工坊自動調降至目標開工率（預設 50%／5000 bps）。
+        庫存回落至嚴格低於恢復門檻（預設 35 天或 35 × 日滿產能）時恢復至 100%。
+        豁免名單（band4_glut_exempt_goods）內貨物絕不降載，若先前曾降載亦自動恢復。
         PLAYER 與 TRADER 工坊 100% 豁免；已封存工坊亦不覆寫。
         """
         if not self._config.band4_glut_throttle_enabled:
             return []
         cid = city.city_id
         throttled_set = self._band4_glut_throttled.setdefault(cid, set())
+        exempt_goods = frozenset(self._config.band4_glut_exempt_goods)
         target_ratio = Fraction(
             self._config.band4_glut_throttle_output_rate_bps, BPS_DENOMINATOR
         )
@@ -1824,6 +1832,21 @@ class CityExpansionEngine:
             active_ws = [ws for ws in group_ws if not ws.is_mothballed]
             if not active_ws:
                 throttled_set.discard(gid)
+                continue
+            if gid in exempt_goods:
+                if gid in throttled_set:
+                    did_restore = False
+                    for ws in active_ws:
+                        if ws.effective_capacity_ratio == target_ratio:
+                            city.set_workshop_capacity_ratio(
+                                workshop_id=ws.workshop_id,
+                                capacity_ratio=Fraction(1, 1),
+                                day=day_index,
+                            )
+                            did_restore = True
+                    throttled_set.discard(gid)
+                    if did_restore:
+                        changed_goods.append(gid)
                 continue
             stock_frac = city.city_warehouse.quantity_of(gid).to_fraction()
             daily_cons = city.market.daily_consumption.consumption_of(gid)

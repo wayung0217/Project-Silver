@@ -19,12 +19,17 @@ const HUD_FONT_SIZE: int = 15
 const BTN_FONT_SIZE: int = 14
 const BTN_HEIGHT: float = 28.0
 const SPEED_BTN_HEIGHT: float = 28.0
+const CALENDAR_ICON_SIZE: float = 22.0
 const SILVER_ICON_SIZE: float = 24.0
+const LEDGER_ICON_SIZE: int = 20
 const SPEED_BTN_MIN_W: float = 56.0
-const ACCT_BTN_MIN_W: float = 72.0
+const ACCT_BTN_MIN_W: float = 96.0
 const BROKER_BTN_MIN_W: float = 72.0
 const EXIT_SEA_BTN_MIN_W: float = 84.0
 const SYS_BTN_MIN_W: float = 68.0
+const DIVIDER_SPACER_W: float = 8.0
+const CALENDAR_ICON_KEY: String = "UI_Icon_HUD_Calendar"
+const LEDGER_ICON_KEY: String = "UI_Icon_HUD_Ledger"
 const TAB_ACTIVE_KEY: String = "UI_Tab_Active_Bronze"
 const TAB_INACTIVE_KEY: String = "UI_Tab_Inactive_WoodWell"
 
@@ -32,6 +37,7 @@ var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
 var _view_mode: String = "seamap"
 
+var _calendar_icon: TextureRect = null
 var _date_lbl: Label = null
 var _silver_icon: TextureRect = null
 var _silver_lbl: Label = null
@@ -61,11 +67,22 @@ func _build_ui() -> void:
 	var hbox := HBoxContainer.new()
 	hbox.name = "TopHudHBox"
 	hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	hbox.add_theme_constant_override("separation", 12)
+	hbox.add_theme_constant_override("separation", 10)
 	add_child(hbox)
 
 	var ivory_c: Color = _assets.color_of("hud_text_ivory")
 	var gold_c: Color = _assets.color_of("hud_silver_gold")
+
+	_calendar_icon = TextureRect.new()
+	_calendar_icon.name = "CalendarIcon"
+	_calendar_icon.texture = _assets.get_scaled_icon_texture(CALENDAR_ICON_KEY, int(CALENDAR_ICON_SIZE))
+	_calendar_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_calendar_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_calendar_icon.custom_minimum_size = Vector2(CALENDAR_ICON_SIZE, CALENDAR_ICON_SIZE)
+	_calendar_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_calendar_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_calendar_icon.add_to_group("ui_decorative")
+	hbox.add_child(_calendar_icon)
 
 	_date_lbl = Label.new()
 	_date_lbl.name = "DateLabel"
@@ -87,6 +104,7 @@ func _build_ui() -> void:
 	_silver_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_silver_icon.custom_minimum_size = Vector2(SILVER_ICON_SIZE, SILVER_ICON_SIZE)
 	_silver_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_silver_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_silver_icon.add_to_group("ui_decorative")
 	hbox.add_child(_silver_icon)
 
@@ -122,6 +140,8 @@ func _build_ui() -> void:
 	_btn_accounting = Button.new()
 	_btn_accounting.name = "BtnAccounting"
 	_btn_accounting.text = "帳房"
+	_btn_accounting.icon = _assets.get_scaled_icon_texture(LEDGER_ICON_KEY, LEDGER_ICON_SIZE)
+	_btn_accounting.add_theme_constant_override("h_separation", 6)
 	_btn_accounting.tooltip_text = "開啟帳房總冊（F）"
 	_btn_accounting.custom_minimum_size = Vector2(ACCT_BTN_MIN_W, BTN_HEIGHT)
 	_btn_accounting.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -195,12 +215,11 @@ func _build_ui() -> void:
 	_refresh_speed_highlight(1)
 
 
-func _make_divider() -> ColorRect:
-	var d := ColorRect.new()
+func _make_divider() -> Control:
+	var d := Control.new()
 	d.name = "TopBarDivider"
-	d.custom_minimum_size = Vector2(1.0, 22.0)
+	d.custom_minimum_size = Vector2(DIVIDER_SPACER_W, 22.0)
 	d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	d.color = _assets.color_of("bronze_gold")
 	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	d.add_to_group("ui_decorative")
 	return d

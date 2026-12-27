@@ -33,6 +33,7 @@ const DEFAULT_SCENES_LIST: String = "all"
 const ALL_SCENES: Array[String] = [
 	"main_menu",
 	"new_game_setup",
+	"new_game_setup_firm",
 	"world_map_hud",
 	"steward_drawer",
 	"city_interior",
@@ -633,21 +634,32 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 		await _wait_frames(SETTLE_FRAMES)
 		return await _capture_view(scene_key, res, state_tag, mm)
 
-	if scene_key == "new_game_setup":
+	if scene_key == "new_game_setup" or scene_key == "new_game_setup_firm":
 		var mm2: Control = _ensure_main_menu()
 		mm2.call("open_setup_modal")
 		var sm: Control = mm2.call("get_setup_modal") as Control
 		if sm != null:
+			if scene_key == "new_game_setup_firm":
+				sm.call("select_tab", 1)
+			else:
+				sm.call("select_tab", 0)
 			if state_tag == "normal":
 				sm.call("select_port", "ningbo")
 				sm.call("select_ship", "fuchuan")
 				sm.call("set_firm_name", "四海通商號")
+				if scene_key == "new_game_setup_firm":
+					sm.call("set_custom_dimensions_expanded", false)
 			elif state_tag == "stress":
 				sm.call("select_port", "ningbo")
 				sm.call("select_ship", "fuchuan")
 				sm.call("set_firm_name", "廣東十三行萬利通遠洋大海運總商號")
 				sm.call("set_starting_silver", "200000")
 				sm.call("set_seed_value", 2147483647)
+				if scene_key == "new_game_setup_firm":
+					sm.call("select_rival_difficulty", "custom")
+					sm.call("set_custom_dimensions_expanded", true)
+			elif scene_key == "new_game_setup_firm":
+				sm.call("set_custom_dimensions_expanded", false)
 		await _wait_frames(SETTLE_FRAMES)
 		return await _capture_view(scene_key, res, state_tag, mm2)
 
@@ -851,7 +863,7 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 			ws.call("open_exclusive_modal", "city_tavern", {"port_id": home_port})
 		"battle_report":
 			var rid: String = sess.latest_player_battle_report_id()
-			(ws.call("get_battle_report_modal") as Control).call("open_modal", rid)
+			ws.call("open_battle_report_modal", rid)
 		_:
 			push_warning("[SNAPSHOT] Unknown scene key: " + scene_key)
 			return false

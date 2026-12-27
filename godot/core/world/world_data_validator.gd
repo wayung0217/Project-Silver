@@ -774,6 +774,14 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 		var out_bps: int = int(ce["band4_glut_throttle_output_rate_bps"])
 		if out_bps < 0 or out_bps > 10000:
 			_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_throttle_output_rate_bps 須介於 [0, 10000]")
+	if ce.has("band4_glut_exempt_goods"):
+		var eg_v: Variant = ce["band4_glut_exempt_goods"]
+		if not (eg_v is Array):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_exempt_goods 須為字串陣列")
+		else:
+			for eg_item in (eg_v as Array):
+				if typeof(eg_item) != TYPE_STRING or String(eg_item).is_empty():
+					_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_exempt_goods 項目須為非空字串")
 	if rules.has("trader_shipbuilding_ordnance_urgent_priority_mult") and BigFrac.cmp(rules["trader_shipbuilding_ordnance_urgent_priority_mult"], one_bf) < 0:
 		_push_issue(issues, CODE_RULE_INVALID, "rules.trader_ai.shipbuilding_ordnance_urgent_priority_mult 須 >= 1")
 	if rules.has("trader_band4_glut_export_priority_mult") and BigFrac.cmp(rules["trader_band4_glut_export_priority_mult"], one_bf) < 0:
@@ -950,6 +958,12 @@ static func validate_world_data_detailed(bundle: Dictionary) -> Array:
 		_push_issue(issues, CODE_GOOD_INVALID, "至少須有 1 種啟用中（active_in_simulation=true）的貨物")
 
 	var ce: Dictionary = rules["city_expansion"]
+	if ce.has("band4_glut_exempt_goods") and ce["band4_glut_exempt_goods"] is Array:
+		for eg_v in (ce["band4_glut_exempt_goods"] as Array):
+			if typeof(eg_v) == TYPE_STRING:
+				var eg_s: String = String(eg_v)
+				if not eg_s.is_empty() and not goods_map.has(eg_s):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_exempt_goods 含未知貨物：%s" % _fmt_repr(eg_s))
 	var h_mats: Dictionary = ce["housing_build_materials"]
 	for mat_gid_v in h_mats:
 		var mat_gid: String = String(mat_gid_v)

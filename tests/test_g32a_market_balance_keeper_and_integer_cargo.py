@@ -195,12 +195,53 @@ def test_excess_market_direct_buy_respects_equilibrium_and_conserves_money_goods
     city.ledger.assert_conservation()
 
 
+def _pick_city_good_for_city_workshop(world, *, exempt_goods: frozenset[str] = frozenset(), want_exempt: bool = False):
+    for cid in world.list_city_ids():
+        city = world.get_city(cid)
+        q_scale = world.config.qty_scale
+        for ws in city.workshops:
+            if ws.is_city_owned and not ws.is_mothballed and ws.max_workers >= 4:
+                gid = ws.output_good_id
+                is_ex = gid in exempt_goods
+                if want_exempt and is_ex:
+                    return cid, city, ws
+                if not want_exempt and not is_ex:
+                    daily_cons = city.market.daily_consumption.consumption_of(gid)
+                    if daily_cons > 0:
+                        unit_ref = daily_cons
+                    else:
+                        unit_ref = sum(
+                            (w.full_output_qty.to_fraction() for w in city.workshops if w.is_city_owned and w.output_good_id == gid),
+                            Fraction(0),
+                        )
+                    test_qty = Quantity.from_fraction_ceil(unit_ref * 65, q_scale)
+                    prof = city.market.price_model.profile_of(gid)
+                    if prof is not None:
+                        ref_rate = city.market._pricing_reference_rate.consumption_of(gid)  # noqa: SLF001
+                        band = city.market.price_model.band_at(
+                            gid,
+                            test_qty,
+                            ref_rate,
+                            is_specialty=city.market.is_specialty(gid),
+                        )
+                        if band is PriceBand.BAND_4_GLUT:
+                            return cid, city, ws
+    raise AssertionError(f"No matching active city-owned workshop found (want_exempt={want_exempt})")
+
+
 def test_band4_glut_auto_throttle_city_lord_only_hysteresis_and_zero_consume() -> None:
     built = _make_world()
     world = built.world
     ce = built.city_expansion_engine
     assert ce is not None
-    cid, city, city_ws = _pick_city_good_for_city_workshop(world)
+    exempt = frozenset(ce.config.band4_glut_exempt_goods)
+    assert "rice" in exempt and "timber" in exempt
+    assert ce.config.band4_glut_throttle_trigger_stock_days == 60
+    assert ce.config.band4_glut_throttle_recover_stock_days == 35
+    assert ce.config.band4_glut_throttle_zero_consume_daily_output_mult == 60
+    assert ce.config.band4_glut_throttle_output_rate_bps == 5000
+
+    cid, city, city_ws = _pick_city_good_for_city_workshop(world, exempt_goods=exempt, want_exempt=False)
     gid = city_ws.output_good_id
     q_scale = world.config.qty_scale
     base_px = city.market.price_model.profile_of(gid).base_price
@@ -253,7 +294,7 @@ def test_band4_glut_auto_throttle_city_lord_only_hysteresis_and_zero_consume() -
     city._workshops = city._workshops + (player_ws, trader_ws, moth_ws)  # noqa: SLF001
     city._invalidate_workshop_caches()  # noqa: SLF001
 
-    # Compute trigger stock (45d of daily consumption, or 45 * daily_output_cap for zero-consumption)
+    # Compute trigger stock (60d of daily consumption, or 60 * daily_output_cap for zero-consumption)
     daily_cons = city.market.daily_consumption.consumption_of(gid)
     if daily_cons > 0:
         unit_ref = daily_cons
@@ -262,7 +303,17 @@ def test_band4_glut_auto_throttle_city_lord_only_hysteresis_and_zero_consume() -
             (w.full_output_qty.to_fraction() for w in city.workshops if w.is_city_owned and w.output_good_id == gid),
             Fraction(0),
         )
-    trigger_raw = Quantity.from_fraction_ceil(unit_ref * 50, q_scale).raw
+    # Stock at 50 days (< 60d trigger) must NOT throttle
+    below_trig_raw = Quantity.from_fraction_ceil(unit_ref * 50, q_scale).raw
+    cur_raw = city.city_warehouse.quantity_of(gid).raw
+    if cur_raw < below_trig_raw:
+        city.city_warehouse.deposit(gid, Quantity(raw=below_trig_raw - cur_raw, scale=q_scale), base_px)
+    elif cur_raw > below_trig_raw:
+        city.city_warehouse.withdraw_with_accounting(gid, Quantity(raw=cur_raw - below_trig_raw, scale=q_scale))
+    assert ce.apply_band4_glut_auto_throttle(city, day_index=9) == []
+
+    # Stock at 65 days (> 60d trigger) triggers Band 4 throttle to 5000 bps (50%)
+    trigger_raw = Quantity.from_fraction_ceil(unit_ref * 65, q_scale).raw
     cur_raw = city.city_warehouse.quantity_of(gid).raw
     if cur_raw < trigger_raw:
         city.city_warehouse.deposit(gid, Quantity(raw=trigger_raw - cur_raw, scale=q_scale), base_px)
@@ -273,24 +324,24 @@ def test_band4_glut_auto_throttle_city_lord_only_hysteresis_and_zero_consume() -
     assert gid in changed
 
     ws_map = {w.workshop_id: w for w in city.workshops}
-    assert ws_map[city_ws.workshop_id].effective_capacity_ratio == Fraction(2500, 10000)
+    assert ws_map[city_ws.workshop_id].effective_capacity_ratio == Fraction(5000, 10000)
     # PLAYER and TRADER workshops are 100% exempt
     assert ws_map[player_ws.workshop_id].effective_capacity_ratio == Fraction(1, 1)
     assert ws_map[trader_ws.workshop_id].effective_capacity_ratio == Fraction(1, 1)
     # Mothballed CITY_LORD workshop stays mothballed
     assert ws_map[moth_ws.workshop_id].is_mothballed is True
 
-    # Hysteresis: stock at 30 days (> 25d recovery) stays throttled
-    mid_raw = Quantity.from_fraction_ceil(unit_ref * 30, q_scale).raw
+    # Hysteresis: stock at 45 days (> 35d recovery) stays throttled
+    mid_raw = Quantity.from_fraction_ceil(unit_ref * 45, q_scale).raw
     cur_raw = city.city_warehouse.quantity_of(gid).raw
     if cur_raw > mid_raw:
         city.city_warehouse.withdraw_with_accounting(gid, Quantity(raw=cur_raw - mid_raw, scale=q_scale))
     assert ce.apply_band4_glut_auto_throttle(city, day_index=11) == []
     ws_map = {w.workshop_id: w for w in city.workshops}
-    assert ws_map[city_ws.workshop_id].effective_capacity_ratio == Fraction(2500, 10000)
+    assert ws_map[city_ws.workshop_id].effective_capacity_ratio == Fraction(5000, 10000)
 
-    # Below 25 days -> restores CITY_LORD workshop to 100%, mothballed stays mothballed
-    low_raw = Quantity.from_fraction_ceil(unit_ref * 20, q_scale).raw
+    # Below 35 days -> restores CITY_LORD workshop to 100%, mothballed stays mothballed
+    low_raw = Quantity.from_fraction_ceil(unit_ref * 30, q_scale).raw
     cur_raw = city.city_warehouse.quantity_of(gid).raw
     if cur_raw > low_raw:
         city.city_warehouse.withdraw_with_accounting(gid, Quantity(raw=cur_raw - low_raw, scale=q_scale))
@@ -299,6 +350,47 @@ def test_band4_glut_auto_throttle_city_lord_only_hysteresis_and_zero_consume() -
     ws_map = {w.workshop_id: w for w in city.workshops}
     assert ws_map[city_ws.workshop_id].effective_capacity_ratio == Fraction(1, 1)
     assert ws_map[moth_ws.workshop_id].is_mothballed is True
+
+
+def test_band4_glut_exempt_goods_never_throttled_and_auto_restored() -> None:
+    built = _make_world()
+    world = built.world
+    ce = built.city_expansion_engine
+    assert ce is not None
+    exempt = frozenset(ce.config.band4_glut_exempt_goods)
+    cid, city, ex_ws = _pick_city_good_for_city_workshop(world, exempt_goods=exempt, want_exempt=True)
+    gid = ex_ws.output_good_id
+    q_scale = world.config.qty_scale
+    base_px = city.market.price_model.profile_of(gid).base_price
+
+    daily_cons = city.market.daily_consumption.consumption_of(gid)
+    unit_ref = (
+        daily_cons
+        if daily_cons > 0
+        else sum(
+            (w.full_output_qty.to_fraction() for w in city.workshops if w.is_city_owned and w.output_good_id == gid),
+            Fraction(0),
+        )
+    )
+    huge_raw = Quantity.from_fraction_ceil(unit_ref * 120, q_scale).raw
+    cur_raw = city.city_warehouse.quantity_of(gid).raw
+    if cur_raw < huge_raw:
+        city.city_warehouse.deposit(gid, Quantity(raw=huge_raw - cur_raw, scale=q_scale), base_px)
+
+    assert city.market.current_band(gid) is PriceBand.BAND_4_GLUT
+    assert ce.apply_band4_glut_auto_throttle(city, day_index=10) == []
+    ws_map = {w.workshop_id: w for w in city.workshops}
+    assert ws_map[ex_ws.workshop_id].effective_capacity_ratio == Fraction(1, 1)
+
+    # If an exempt good was somehow pre-throttled, calling apply_band4_glut_auto_throttle restores it
+    target_ratio = Fraction(ce.config.band4_glut_throttle_output_rate_bps, 10000)
+    city.set_workshop_capacity_ratio(workshop_id=ex_ws.workshop_id, capacity_ratio=target_ratio, day=11)
+    ce._band4_glut_throttled.setdefault(cid, set()).add(gid)  # noqa: SLF001
+    restored = ce.apply_band4_glut_auto_throttle(city, day_index=12)
+    assert gid in restored
+    ws_map = {w.workshop_id: w for w in city.workshops}
+    assert ws_map[ex_ws.workshop_id].effective_capacity_ratio == Fraction(1, 1)
+    assert gid not in ce._band4_glut_throttled.get(cid, set())  # noqa: SLF001
 
 
 def test_ai_trader_ordnance_urgent_and_band4_glut_score_boosts_no_negative_profit() -> None:

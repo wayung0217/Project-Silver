@@ -288,10 +288,23 @@
     "excess_market_direct_buy_enabled": true,
     "excess_market_direct_buy_max_base_ratio": "1.00",
     "band4_glut_throttle_enabled": true,
-    "band4_glut_throttle_trigger_stock_days": 45,
-    "band4_glut_throttle_recover_stock_days": 25,
-    "band4_glut_throttle_zero_consume_daily_output_mult": 45,
-    "band4_glut_throttle_output_rate_bps": 2500
+    "band4_glut_throttle_trigger_stock_days": 60,
+    "band4_glut_throttle_recover_stock_days": 35,
+    "band4_glut_throttle_zero_consume_daily_output_mult": 60,
+    "band4_glut_throttle_output_rate_bps": 5000,
+    "band4_glut_exempt_goods": [
+      "rice",
+      "salt",
+      "tea",
+      "sugar",
+      "meat",
+      "timber",
+      "bricks",
+      "ore",
+      "raw_silk",
+      "hemp",
+      "tung_oil"
+    ]
   },
   "land_rent": {
     "enabled": true,
@@ -2704,10 +2717,16 @@
       "source": "G32A 施工指令"
     },
     "city_expansion.band4_glut_throttle_output_rate_bps": {
-      "purpose": "城主工坊深跌降載時之開工率（bps，2500=25%）",
+      "purpose": "城主工坊深跌降載時之開工率（bps，5000=50%）",
       "unit": "bps",
       "status": "規格已定",
-      "source": "G32A 施工指令"
+      "source": "G32B 施工指令"
+    },
+    "city_expansion.band4_glut_exempt_goods": {
+      "purpose": "豁免 Band 4 深跌自動降載之民生必需品與一階基礎營建／工業原料白名單",
+      "unit": "good_id 陣列",
+      "status": "規格已定",
+      "source": "G32B 施工指令"
     },
     "trader_ai.shipbuilding_ordnance_urgent_priority_mult": {
       "purpose": "AI 跑商對跨港造船軍械急單（cannons/weapons）之路線評分倍率",

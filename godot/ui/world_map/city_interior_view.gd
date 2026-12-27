@@ -9,8 +9,10 @@ extends Control
 signal building_route_requested(modal_id: String, context: Dictionary)
 signal docked_fleet_clicked(fleet_id: String)
 signal world_state_mutated(status_msg: String)
+signal open_broker_acquisition_requested(port_id: String, target_kind: String, target_id: String)
 
 const Fleet = preload("res://core/shipping/fleet.gd")
+const StrictJson = preload("res://core/io/strict_json.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
@@ -28,6 +30,9 @@ const MAX_ZOOM: float = 1.55
 const DEFAULT_ZOOM: float = 0.56
 const ZOOM_STEP: float = 0.10
 const BLDG_ICON_PX: int = 18
+const DEFAULT_SEASON_MONTH: int = 3
+const FALLBACK_DAYS_PER_YEAR: int = 360
+const FALLBACK_DAYS_PER_MONTH: int = 30
 
 ## 相容既有煙霧測試之 10 座核心功能建築路由定義（不可移除鍵名）
 const BUILDING_SPECS: Array = [
@@ -914,6 +919,183 @@ class CityGhostOverlay extends Control:
 			_src_canvas.draw_ghost_on(self)
 
 
+class BuildingOverlayController extends RefCounted:
+	## G32B 建築動態疊層控制器：讀自 city_interior_vfx.json 之 building_overlays，
+	## 以共用 Texture2D 單例快取為每座工坊與地標掛載 2×2 動態疊層 Sprite2D。
+	var _assets: AssetProvider = null
+	var _overlay_defs: Dictionary = {}
+	var _tex_cache: Dictionary = {} # texture_key -> Texture2D
+	var _ov_by_parent_id: Dictionary = {} # parent_sp.get_instance_id() -> Dictionary
+	var _active_count: int = 0
+	var _time_accum: float = 0.0
+
+	func setup(p_assets: AssetProvider) -> void:
+		_assets = p_assets
+		_load_defs()
+
+	func _load_defs() -> void:
+		_overlay_defs.clear()
+		var f: FileAccess = FileAccess.open(CityLifeLayer.VFX_CONFIG_PATH, FileAccess.READ)
+		if f == null:
+			return
+		var txt: String = f.get_as_text()
+		f.close()
+		var parsed: Dictionary = StrictJson.parse(txt, false)
+		if bool(parsed.get("ok", false)) and parsed.get("value", null) is Dictionary:
+			var cfg: Dictionary = parsed["value"] as Dictionary
+			var raw_ov: Dictionary = cfg.get("building_overlays", {}) as Dictionary
+			_overlay_defs = raw_ov.duplicate(true)
+
+	func _get_cached_texture(tex_key: String) -> Texture2D:
+		if tex_key.is_empty():
+			return null
+		if _tex_cache.has(tex_key):
+			return _tex_cache[tex_key] as Texture2D
+		if _assets == null:
+			return null
+		var t: Texture2D = _assets.get_texture(tex_key)
+		if t != null:
+			_tex_cache[tex_key] = t
+		return t
+
+	func sync_overlays(life: CityLifeLayer) -> void:
+		if life == null:
+			return
+		# 先將既有池內疊層隱藏並清理失效父節點引用
+		for pid_v in _ov_by_parent_id.keys().duplicate():
+			var rec_old: Dictionary = _ov_by_parent_id[pid_v] as Dictionary
+			var old_sp: Sprite2D = rec_old.get("sprite", null) as Sprite2D
+			if old_sp == null or not is_instance_valid(old_sp):
+				_ov_by_parent_id.erase(pid_v)
+			else:
+				old_sp.visible = false
+
+		var is_instant: bool = UIMotion.is_instant()
+		var count: int = life.get_bldg_pool_count()
+		var active: int = 0
+		for i in range(count):
+			var parent_sp: Sprite2D = life.get_bldg_sprite_at(i)
+			if parent_sp == null or not is_instance_valid(parent_sp) or not parent_sp.visible:
+				continue
+			var item: Dictionary = life.get_bldg_item_at(i)
+			var bkey: String = String(item.get("key", ""))
+			if bkey.is_empty() or not _overlay_defs.has(bkey):
+				continue
+			var def: Dictionary = _overlay_defs[bkey] as Dictionary
+			var tex_key: String = String(def.get("texture_key", ""))
+			var ov_tex: Texture2D = _get_cached_texture(tex_key)
+			if ov_tex == null or parent_sp.texture == null:
+				continue
+
+			var hf: int = maxi(1, int(def.get("hframes", 2)))
+			var vf: int = maxi(1, int(def.get("vframes", 2)))
+			var fps: float = float(maxi(1, int(def.get("fps", 4))))
+			var off_x_px: float = float(int(def.get("offset_x_px", 0)))
+			var off_y_px: float = float(int(def.get("offset_y_px", 0)))
+			var cfg_sc: float = float(int(def.get("scale_permille", 1000))) / 1000.0
+			var alpha_v: float = float(int(def.get("alpha_permille", 960))) / 1000.0
+
+			var pid: int = parent_sp.get_instance_id()
+			var rec: Dictionary
+			var ov_sp: Sprite2D
+			if _ov_by_parent_id.has(pid):
+				rec = _ov_by_parent_id[pid] as Dictionary
+				ov_sp = rec["sprite"] as Sprite2D
+			else:
+				ov_sp = Sprite2D.new()
+				ov_sp.name = "BuildingOverlaySprite"
+				ov_sp.centered = false
+				ov_sp.z_as_relative = true
+				ov_sp.z_index = 0
+				ov_sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+				ov_sp.add_to_group("ui_decorative")
+				parent_sp.add_child(ov_sp)
+				rec = {"sprite": ov_sp, "phase": 0.0, "start_frame": 0, "fps": fps, "frame_count": hf * vf, "key": bkey, "tex_key": tex_key}
+				_ov_by_parent_id[pid] = rec
+
+			# 以建築座標雜湊錯開初始影格（0..3，確保無負值）
+			var tx: int = int(item.get("gx0", item.get("gx", 0)))
+			var ty: int = int(item.get("gy0", item.get("gy", 0)))
+			var start_frame: int = ((tx * 73856093) ^ (ty * 19349663)) & 3
+			var frame_total: int = maxi(1, hf * vf)
+			start_frame = start_frame % frame_total
+
+			var base_w: float = float(parent_sp.texture.get_width())
+			var base_h: float = float(parent_sp.texture.get_height())
+			var cell_w: float = float(ov_tex.get_width()) / float(hf)
+			var cell_h: float = float(ov_tex.get_height()) / float(vf)
+			var ratio_x: float = base_w / maxf(1.0, cell_w)
+			var ratio_y: float = base_h / maxf(1.0, cell_h)
+			var cx_base: float = parent_sp.offset.x + base_w * 0.5
+			var cy_base: float = parent_sp.offset.y + base_h * 0.5
+
+			ov_sp.texture = ov_tex
+			ov_sp.hframes = hf
+			ov_sp.vframes = vf
+			ov_sp.scale = Vector2(ratio_x * cfg_sc, ratio_y * cfg_sc)
+			ov_sp.position = Vector2(cx_base + off_x_px, cy_base + off_y_px)
+			ov_sp.offset = Vector2(-cell_w * 0.5, -cell_h * 0.5)
+			ov_sp.modulate = Color(1.0, 1.0, 1.0, alpha_v)
+			ov_sp.z_as_relative = true
+			ov_sp.z_index = 0
+
+			rec["fps"] = fps
+			rec["frame_count"] = frame_total
+			rec["start_frame"] = start_frame
+			rec["key"] = bkey
+			rec["tex_key"] = tex_key
+			if is_instant:
+				ov_sp.frame = start_frame
+				rec["phase"] = float(start_frame)
+			elif float(rec.get("phase", 0.0)) <= 0.0 and String(rec.get("key", "")) == bkey:
+				rec["phase"] = float(start_frame)
+				ov_sp.frame = start_frame
+			else:
+				ov_sp.frame = int(float(rec["phase"])) % frame_total
+			ov_sp.visible = true
+			_ov_by_parent_id[pid] = rec
+			active += 1
+		_active_count = active
+
+	func update(delta: float) -> void:
+		if UIMotion.is_instant():
+			for pid_v in _ov_by_parent_id.keys():
+				var rec_i: Dictionary = _ov_by_parent_id[pid_v] as Dictionary
+				var sp_i: Sprite2D = rec_i.get("sprite", null) as Sprite2D
+				if sp_i != null and is_instance_valid(sp_i) and sp_i.visible:
+					sp_i.frame = int(rec_i.get("start_frame", 0))
+			return
+		var dt: float = minf(delta, 0.08)
+		_time_accum += dt
+		for pid_v in _ov_by_parent_id.keys():
+			var rec: Dictionary = _ov_by_parent_id[pid_v] as Dictionary
+			var sp: Sprite2D = rec.get("sprite", null) as Sprite2D
+			if sp == null or not is_instance_valid(sp) or not sp.visible:
+				continue
+			var f_cnt: int = maxi(1, int(rec.get("frame_count", 4)))
+			var ph: float = float(rec.get("phase", 0.0)) + float(rec.get("fps", 4.0)) * dt
+			rec["phase"] = ph
+			sp.frame = int(ph) % f_cnt
+			_ov_by_parent_id[pid_v] = rec
+
+	func get_overlay_sprites() -> Array:
+		var out: Array = []
+		for pid_v in _ov_by_parent_id.keys():
+			var rec: Dictionary = _ov_by_parent_id[pid_v] as Dictionary
+			var sp: Sprite2D = rec.get("sprite", null) as Sprite2D
+			if sp != null and is_instance_valid(sp) and sp.visible:
+				out.append(sp)
+		return out
+
+	func get_stats() -> Dictionary:
+		return {
+			"overlay_def_count": _overlay_defs.size(),
+			"overlay_active_count": _active_count,
+			"overlay_pool_size": _ov_by_parent_id.size(),
+			"overlay_texture_cache_count": _tex_cache.size(),
+		}
+
+
 var _session: GameSession = null
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -928,8 +1110,13 @@ var _ysort_host: Control = null
 var _smoke_host: Control = null
 var _ghost_overlay: CityGhostOverlay = null
 var _life: CityLifeLayer = null
+var _overlay_ctrl: BuildingOverlayController = null
 var _moored_ship_sprites: Dictionary = {}
 var _moored_ship_meta: Dictionary = {}
+var _moored_ship_bob_time: float = 0.0
+var _moored_bob_amp_px: float = 2.4
+var _moored_bob_speed: float = 1.6
+var _moored_sway_rad: float = 0.0314
 var _npc_fleet_card: PanelContainer = null
 var _npc_fleet_title_lbl: Label = null
 var _npc_fleet_flagship_lbl: Label = null
@@ -1027,6 +1214,7 @@ var _acq_premium_lbl: Label = null
 var _acq_total_lbl: Label = null
 var _acq_btn_buy: Button = null
 var _acq_btn_city_info: Button = null
+var _acq_btn_broker: Button = null
 var _acq_feedback_lbl: Label = null
 var _acq_last_quote: Dictionary = {}
 
@@ -1109,6 +1297,12 @@ func _build_ui() -> void:
 
 	_life = CityLifeLayer.new()
 	_life.setup(_assets, _water_host, _ysort_host, _smoke_host)
+	var vfx_wcfg: Dictionary = (_life.get_vfx_config().get("water", {}) as Dictionary)
+	_moored_bob_amp_px = float(int(vfx_wcfg.get("moored_ship_bob_amp_tenths_px", 24))) / 10.0
+	_moored_bob_speed = float(int(vfx_wcfg.get("moored_ship_bob_speed_permille", 1600))) / 1000.0
+	_moored_sway_rad = deg_to_rad(float(int(vfx_wcfg.get("moored_ship_sway_deg_tenths", 18))) / 10.0)
+	_overlay_ctrl = BuildingOverlayController.new()
+	_overlay_ctrl.setup(_assets)
 
 	_landmark_layer = Control.new()
 	_landmark_layer.name = "IsometricLandmarksLayer"
@@ -1469,9 +1663,50 @@ func _layout_floating_panels(vw: float, vh: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if not visible or _life == null:
+	if not visible:
 		return
-	_life.update_citizens(delta)
+	if _life != null:
+		_life.update_citizens(delta)
+	if _overlay_ctrl != null:
+		_overlay_ctrl.update(delta)
+	_update_moored_ship_bobbing(delta)
+
+
+func _update_moored_ship_bobbing(delta: float) -> void:
+	if _moored_ship_sprites.is_empty():
+		return
+	var is_instant: bool = UIMotion.is_instant()
+	if not is_instant:
+		_moored_ship_bob_time += minf(delta, 0.08)
+	for fid_v in _moored_ship_sprites.keys():
+		var fid: String = String(fid_v)
+		var sp: LayeredShipSprite = _moored_ship_sprites[fid] as LayeredShipSprite
+		if sp == null or not is_instance_valid(sp):
+			continue
+		var meta: Dictionary = _moored_ship_meta.get(fid, {}) as Dictionary
+		if not meta.has("base_pos"):
+			continue
+		var base_pos: Vector2 = meta["base_pos"] as Vector2
+		if is_instant:
+			sp.position = base_pos
+			sp.rotation = 0.0
+		else:
+			var ph: float = float(meta.get("phase", 0.0))
+			var bob_y: float = sin(_moored_ship_bob_time * _moored_bob_speed + ph) * _moored_bob_amp_px
+			var sway: float = sin(_moored_ship_bob_time * (_moored_bob_speed * 0.72) + ph * 1.3) * _moored_sway_rad
+			sp.position = Vector2(base_pos.x, base_pos.y + bob_y)
+			sp.rotation = sway
+
+
+func _resolve_snapshot_month() -> int:
+	var snap_m: int = int(_last_snapshot.get("month", 0))
+	if snap_m >= 1 and snap_m <= 12:
+		return snap_m
+	if _session != null and _session.world() != null:
+		var tpd: int = maxi(1, _session.ticks_per_day())
+		var day_z: int = maxi(0, _session.world().current_tick()) / tpd
+		return ((day_z % FALLBACK_DAYS_PER_YEAR) / FALLBACK_DAYS_PER_MONTH) + 1
+	return DEFAULT_SEASON_MONTH
 
 
 func refresh() -> void:
@@ -1487,9 +1722,12 @@ func refresh() -> void:
 	if _ghost_overlay != null:
 		_ghost_overlay.queue_redraw()
 	if _life != null and _world_canvas != null and not tpl_r.is_empty():
+		_life.set_month(_resolve_snapshot_month())
 		_life.sync_draw_items(_world_canvas.get_draw_items_cache(), int(tpl_r.get("sprite_scale_permille", 625)), String(_hovered_building.get("building_id", "")))
 		var pop_val: int = int(ci.get("total_population", 1200))
 		_life.sync_citizens(tpl_r, _world_canvas.get_road_map(), pop_val, int(tpl_r.get("sprite_scale_permille", 625)))
+		if _overlay_ctrl != null:
+			_overlay_ctrl.sync_overlays(_life)
 
 	_banner_icon.texture = _assets.get_port_texture(int(ci.get("port_tier", 1)))
 	_banner_title.text = "%s城內" % String(ci.get("name_zh", _city_id))
@@ -1633,7 +1871,10 @@ func _refresh_moored_harbor_ships(docked_player: Array, docked_npc: Array = []) 
 			sprite.set_flag_material(_life.flag_breeze_material())
 		var sx: float = float(berth["x"]) - ship_px * 0.5
 		var sy: float = float(berth["y"]) - ship_px * 0.58
-		sprite.position = Vector2(sx, sy)
+		var base_pos := Vector2(sx, sy)
+		sprite.pivot_offset = Vector2(ship_px * 0.5, ship_px * 0.58)
+		sprite.position = base_pos
+		sprite.rotation = 0.0
 		var b_center := Vector2(float(berth["x"]), float(berth["y"]) + ship_px * 0.08)
 		ship_centers.append(b_center)
 		var summary: Dictionary = _session.public_npc_fleet_summary(fl) if (is_npc and _session != null) else {}
@@ -1646,6 +1887,8 @@ func _refresh_moored_harbor_ships(docked_player: Array, docked_npc: Array = []) 
 			"world_rect": Rect2(sx + ship_px * 0.16, sy + ship_px * 0.18, ship_px * 0.68, ship_px * 0.64),
 			"summary": summary,
 			"center": b_center,
+			"base_pos": base_pos,
+			"phase": float(i) * 1.4,
 		}
 	if _life != null:
 		_life.sync_water(tpl, ship_centers)
@@ -1654,6 +1897,8 @@ func _refresh_moored_harbor_ships(docked_player: Array, docked_npc: Array = []) 
 		if not keep_ids.has(old_id):
 			var old_sp: Node = _moored_ship_sprites[old_id] as Node
 			if old_sp != null and is_instance_valid(old_sp):
+				if old_sp.get_parent() != null:
+					old_sp.get_parent().remove_child(old_sp)
 				old_sp.queue_free()
 			_moored_ship_sprites.erase(old_id)
 	if not _active_npc_fleet_id.is_empty() and not _moored_ship_meta.has(_active_npc_fleet_id):
@@ -3428,6 +3673,24 @@ func _build_g27b_acquisition_card() -> void:
 	UIMotion.attach_button_feedback(_acq_btn_city_info)
 	btn_hb.add_child(_acq_btn_city_info)
 
+	_acq_btn_broker = Button.new()
+	_acq_btn_broker.name = "BtnAcqOpenBrokerGuild"
+	_acq_btn_broker.text = "前往牙行洽購產權"
+	_acq_btn_broker.tooltip_text = "前往本港牙行商會洽購此處產權並查閱估值明細"
+	_acq_btn_broker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_btn_broker.custom_minimum_size = Vector2(0.0, 34.0)
+	_acq_btn_broker.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_acq_btn_broker, [10, 4], "full")
+	_acq_btn_broker.pressed.connect(func() -> void:
+		var pid: String = _city_id
+		var tk: String = _active_acq_kind
+		var tid: String = _active_acq_target_id
+		close_acquisition_card()
+		open_broker_acquisition_requested.emit(pid, tk, tid)
+	)
+	UIMotion.attach_button_feedback(_acq_btn_broker)
+	vb.add_child(_acq_btn_broker)
+
 	_acq_feedback_lbl = Label.new()
 	_acq_feedback_lbl.name = "AcqCardFeedback"
 	_acq_feedback_lbl.text = ""
@@ -3481,6 +3744,10 @@ func _refresh_acquisition_card() -> void:
 	_acq_btn_buy.text = "收購產權" if can_buy else rej_zh
 	_acq_btn_buy.tooltip_text = "斥資 %s 立即過戶為本號產業" % String(info.get("final_price_text", "0.00 兩")) if can_buy else rej_zh
 	UIMotion.sync_button_state(_acq_btn_buy)
+	if _acq_btn_broker != null:
+		_acq_btn_broker.visible = not _active_acq_target_id.is_empty()
+		_acq_btn_broker.disabled = _active_acq_target_id.is_empty()
+		UIMotion.sync_button_state(_acq_btn_broker)
 	if not can_buy and _acq_feedback_lbl.text.is_empty():
 		_acq_feedback_lbl.add_theme_color_override("font_color", Color("#8E261E"))
 		_acq_feedback_lbl.text = rej_zh
@@ -3547,6 +3814,7 @@ func get_acquisition_controls() -> Dictionary:
 		"total_price": _acq_total_lbl,
 		"btn_buy": _acq_btn_buy,
 		"btn_city_info": _acq_btn_city_info,
+		"btn_broker": _acq_btn_broker,
 		"feedback": _acq_feedback_lbl,
 		"last_quote": _acq_last_quote,
 	}
@@ -3702,13 +3970,20 @@ func close_npc_fleet_card() -> void:
 
 
 func get_life_stats() -> Dictionary:
-	if _life == null:
-		return {}
-	return _life.get_stats()
+	var out: Dictionary = _life.get_stats() if _life != null else {}
+	if _overlay_ctrl != null:
+		var ov_st: Dictionary = _overlay_ctrl.get_stats()
+		for k in ov_st.keys():
+			out[k] = ov_st[k]
+	return out
 
 
 func get_life_layer() -> CityLifeLayer:
 	return _life
+
+
+func get_overlay_controller() -> BuildingOverlayController:
+	return _overlay_ctrl
 
 
 func get_world_canvas() -> CityWorldCanvas:
