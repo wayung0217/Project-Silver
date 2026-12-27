@@ -175,6 +175,7 @@ func apply_arrival_wear(fleet: Dictionary, voyage: Dictionary, current_tick: int
 	var cur_min: PackedInt64Array = telemetry["min_observed_hull_ratio"]
 	var acc_sailed: int = int(voyage.get("accumulated_sailed_cells_raw", 0))
 	var acc_weighted: int = int(voyage.get("accumulated_weighted_wear_raw", 0))
+	var seg0_skip: PackedInt64Array = HullRepair.to_frac(voyage.get("reroute_seg0_skip_cells", IntFrac.zero()))
 	for ship in fleet["ships"]:
 		var max_raw: int = ship["max_hull_raw"]
 		var old_raw: int = ship["current_hull_raw"]
@@ -184,7 +185,7 @@ func apply_arrival_wear(fleet: Dictionary, voyage: Dictionary, current_tick: int
 		var new_raw: int = old_raw
 		if acc_sailed > 0:
 			var wear_bf: Array = HullRepair.compute_accumulated_voyage_hull_wear_ratio_big(
-				voyage["route"], actual_ticks, ticks_per_day, ship["ship_type"], acc_sailed, acc_weighted
+				voyage["route"], actual_ticks, ticks_per_day, ship["ship_type"], acc_sailed, acc_weighted, seg0_skip
 			)
 			if not BigFrac.is_valid(wear_bf):
 				return _fail_from_state()

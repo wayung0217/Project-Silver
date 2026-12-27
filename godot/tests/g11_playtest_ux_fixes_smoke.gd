@@ -192,27 +192,26 @@ func _run() -> void:
 	bg_modal.close_modal()
 	await process_frame
 
-	# 6. 右鍵外港出航確認小框（含冷卻攔截 & 確認後離港）
+	# 6. 右鍵外港：裝卸期開預約確認框，整備完畢一鍵直航，航行中右鍵觸發中途改道確認
 	var ask_cd: Dictionary = screen.handle_map_right_click("yazhou")
-	_assert_eq_str(String(ask_cd.get("action", "")), "confirm_departure", "右鍵外港應先彈出確認小框")
-	_assert_true(screen.is_departure_confirm_open(), "DepartureConfirmPopup 應處於開啟狀態")
-	var d_pop_c: Dictionary = screen.get_departure_confirm_popup().get_controls()
-	if not bool(ask_cd.get("can_depart_now", true)):
-		_assert_true((d_pop_c["btn_confirm"] as Button).disabled, "整備冷卻中確認鈕應禁用")
-	screen.cancel_pending_departure()
-	_assert_eq_str(pf.status, Fleet.STATUS_DOCKED, "取消後船隊仍應維持停泊")
-
-	var earliest: int = pf.earliest_departure_tick(session.port_min_stay_ticks())
-	while world.current_tick() < earliest:
-		session.step_tick()
-	var ask_ok: Dictionary = screen.handle_map_right_click("yazhou")
-	_assert_eq_str(String(ask_ok.get("action", "")), "confirm_departure", "整備完畢右鍵外港應彈出確認小框")
-	_assert_true(bool(ask_ok.get("can_depart_now", false)), "整備完畢應可確認出航")
-	_assert_true(not (d_pop_c["btn_confirm"] as Button).disabled, "整備完畢確認鈕應啟用")
-	var dep_res: Dictionary = screen.confirm_pending_departure()
-	_assert_eq_str(String(dep_res.get("action", "")), "departed", "點擊確認後應實際離港")
-	_assert_true(not ("｜" in String(dep_res.get("message", ""))), "離港吐司不得含全形管線")
-	_assert_true(not ("+8h" in String(dep_res.get("message", ""))), "離港吐司不得含英文 +8h")
+	var act_cd: String = String(ask_cd.get("action", ""))
+	_assert_true(act_cd in ["confirm_departure", "confirm_queue", "departed"], "右鍵外港應開確認／預約框或一鍵直航 (got=%s)" % act_cd)
+	if act_cd != "departed":
+		_assert_true(screen.is_departure_confirm_open(), "DepartureConfirmPopup 應處於開啟狀態")
+		screen.cancel_pending_departure()
+		_assert_eq_str(pf.status, Fleet.STATUS_DOCKED, "取消後船隊仍應維持停泊")
+		var earliest: int = pf.earliest_departure_tick(session.port_min_stay_ticks())
+		while world.current_tick() < earliest:
+			session.step_tick()
+		var ask_ok: Dictionary = screen.handle_map_right_click("yazhou")
+		if String(ask_ok.get("action", "")) == "confirm_departure":
+			ask_ok = screen.confirm_pending_departure()
+		_assert_eq_str(String(ask_ok.get("action", "")), "departed", "整備完畢應實際離港")
+		_assert_true(not ("｜" in String(ask_ok.get("message", ""))), "離港吐司不得含全形管線")
+		_assert_true(not ("+8h" in String(ask_ok.get("message", ""))), "離港吐司不得含英文 +8h")
+	else:
+		_assert_true(not ("｜" in String(ask_cd.get("message", ""))), "離港吐司不得含全形管線")
+		_assert_true(not ("+8h" in String(ask_cd.get("message", ""))), "離港吐司不得含英文 +8h")
 
 	# 7. 帳房口徑一致性（期初以來淨增減 == 資產總值 - 期初本金）
 	var acct_modal: AccountingModal = screen.find_child("AccountingModal", true, false) as AccountingModal
@@ -221,8 +220,11 @@ func _run() -> void:
 	await process_frame
 	var overview_txt: String = _collect_labels_text(acct_modal)
 	_assert_true(not ("-0.00" in overview_txt), "帳房畫面不得出現 -0.00")
-	_assert_true(not ("在途船貨帳面值" in overview_txt), "帳房畫面應已改稱船艙貨帳面值")
-	_assert_true("船艙貨帳面值" in overview_txt, "帳房畫面應顯示船艙貨帳面值")
+	_assert_true(not ("在途船貨帳面值" in overview_txt), "帳房畫面不得殘留舊稱 在途船貨帳面值")
+	acct_modal.set_finance_subtab(1)
+	await process_frame
+	var stmt_txt: String = _collect_labels_text(acct_modal)
+	_assert_true(("存貨估值" in stmt_txt) and ("船艙" in stmt_txt), "帳房財務報表應顯示存貨估值與船艙明細")
 	screen.close_active_modal()
 	await process_frame
 

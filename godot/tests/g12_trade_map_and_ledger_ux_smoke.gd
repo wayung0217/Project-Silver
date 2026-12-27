@@ -179,7 +179,7 @@ func _run() -> void:
 
 	# ---- 7. 出航確認：就地小框，無全屏暗幕，夾制於視口與右側船隊欄 ----
 	var ask: Dictionary = screen.handle_map_right_click("yazhou")
-	_assert_eq_str(String(ask.get("action", "")), "confirm_departure", "右鍵外港應彈出就地確認小框")
+	_assert_true(String(ask.get("action", "")) in ["confirm_departure", "confirm_queue"], "右鍵外港應彈出就地確認小框 (got=%s)" % String(ask.get("action", "")))
 	var dp: Control = screen.get_departure_confirm_popup()
 	_assert_true(dp.mouse_filter == Control.MOUSE_FILTER_IGNORE, "出航確認不得鋪擋滑鼠的全屏遮罩")
 	_assert_true(dp.find_child("DepartureConfirmBackdrop", true, false) == null, "出航確認不應再有暗幕節點")
@@ -203,7 +203,7 @@ func _run() -> void:
 
 	# ---- 9. 帳房：天下商號榜 ----
 	var acc: AccountingModal = screen.find_child("AccountingModal", true, false) as AccountingModal
-	_assert_eq_int(AccountingModal.TAB_LABELS.size(), 5, "帳房應有 5 個分頁")
+	_assert_eq_int(AccountingModal.TAB_LABELS.size(), 4, "帳房應有 4 個主分頁")
 	for _d in range(2):
 		session.step_day()
 	var rk: Dictionary = session.build_merchant_ranking_data(GameSession.MERCHANT_PERIOD_YEAR, GameSession.MERCHANT_SORT_WEALTH)

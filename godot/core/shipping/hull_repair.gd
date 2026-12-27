@@ -416,7 +416,8 @@ static func compute_accumulated_voyage_hull_wear_ratio_big(
 	ticks_per_day: int,
 	ship_type: Dictionary,
 	accumulated_sailed_cells_raw: int,
-	accumulated_weighted_wear_raw: int
+	accumulated_weighted_wear_raw: int,
+	reroute_seg0_skip_cells: PackedInt64Array = PackedInt64Array()
 ) -> Array:
 	if actual_voyage_ticks <= 0 or ticks_per_day <= 0:
 		Int128Math._fail(ERR_VALUE)
@@ -426,11 +427,16 @@ static func compute_accumulated_voyage_hull_wear_ratio_big(
 		return []
 	if base[0] == 0:
 		return BigFrac.zero()
+	var skip0: PackedInt64Array = to_frac(reroute_seg0_skip_cells) if not reroute_seg0_skip_cells.is_empty() else IntFrac.zero()
 	var total_sailed_raw: int = accumulated_sailed_cells_raw
 	var total_weighted_raw: int = accumulated_weighted_wear_raw
-	for seg_v in (route["segments"] as Array):
-		var seg: Dictionary = seg_v
-		var pw: Array = SeaChart.compute_segment_wear_raw(to_frac(seg["dist"]), to_frac(seg["wear"]))
+	var segs_arr: Array = route["segments"] as Array
+	for idx in range(segs_arr.size()):
+		var seg: Dictionary = segs_arr[idx]
+		var eff_dist: PackedInt64Array = to_frac(seg["dist"])
+		if idx == 0 and skip0[0] > 0:
+			eff_dist = fmax(IntFrac.zero(), IntFrac.sub(eff_dist, skip0))
+		var pw: Array = SeaChart.compute_segment_wear_raw(eff_dist, to_frac(seg["wear"]))
 		total_sailed_raw += int(pw[0])
 		total_weighted_raw += int(pw[1])
 	if total_sailed_raw <= 0:

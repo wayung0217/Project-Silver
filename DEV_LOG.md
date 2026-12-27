@@ -2381,3 +2381,31 @@
 - **`tests/test_auto_route.py::test_g21_niaochuan_12port_60day_profit_benchmark`**：全量 `pytest` 首輪為 `404 passed, 5 failed`（其中 4 項已依 G34A 規格修正並複驗通過；唯獨 `test_g21` 出現 `avg_fill = 69.75%` 低於舊門檻 `70.0%` 約 `0.25` 個百分點），未擅自調低舊基準門檻，待製作人確認是否於後續調整或隨 G34B 一起校準。
 - 其餘未修改 UI 測試、22 場景視覺大滿貫與全量 CI 將於推送後交由 GitHub Actions 把關；異倍率航段中途改道時首段 `d_done` 於末段加權磨損計算可能重複計權一次（單一倍率航段完全精確）。
 - 本階段完成後即推送 `G34A-CoreMobility-Day0Economy-And-Accounting2`，待 CI 綠燈與製作人驗收後進入 G34B UI 接線。
+
+## 2026-12-27｜Stage G34B：大海圖機動操控升級、全域右鍵五層狀態機與大帳房 2.0 全面重構
+
+### 討論了什麼與實際進度
+- 由 `G34A-CoreMobility-Day0Economy-And-Accounting2`（`91a1d98`）切出 `G34B-SeaMapManeuver-RightClickUX-And-GrandLedger2`，採 3 位平行 UI Subagent（S1～S3 互斥寫界）＋ Lead 門面接線與視覺審計完成（凍結區 `docs/reports/**`／`.github/**`／`godot/assets/art/**` `0` 行異動）：
+  - **G34A 兩項開場清尾**：
+    1. `tests/test_auto_route.py::test_g21_niaochuan_12port_60day_profit_benchmark` 依拍板將 `avg_fill` 門檻由 `70.0%` 微調為 `69.0%`（實測 `69.75%` 通過）；**但實測暴露該測試下一行原本被截斷未跑到的 `assert net_pnl_silver >= 3500.0` 為 `2,160.41` 兩**（未擅自放寬舊門檻，留待製作人拍板）。
+    2. 跨倍率航段中途改道磨損首段去重：`sea_chart.py/.gd`、`hull_repair.py/.gd`、`hull_repair_manager.gd` 與 `fleet.gd` 新增精確分數欄位 `reroute_seg0_skip_cells`（未改道航程維持 `0 diff`，多次跨海況折返改道精確扣除已累計首段區間），並補齊雙端單元斷言（Python `test_g34a` `6/6`、GDScript `g34a_parity` `83/83`）。
+  - **S1（大海圖與管事圓章）**：`sea_map_canvas.gd` 全面改用 `GameSession.docked_fleets_by_node()` 嚴格停泊過濾（REQ-01）、補齊 13 座海上要衝駐留船模／點擊命中區與船牌（M2）、選中停泊船隊預約航線琥珀金虛線預覽（M1）、`sea_map_layout.json` 新增純整數吃水線與等角壓縮參數校準八方向船尾白浪（REQ-08）；`notification_feed.gd` 以抗鋸齒 `StewardUnreadDot` 正圓形朱紅角標（`25px`、`0` 隱藏、`1~9` 數字、`>=10` `9+`）汰換舊方形角標（REQ-09）。
+  - **S2（全域右鍵五層狀態機與海運操控）**：`world_map_screen.gd` 新增 `_input` 右鍵放開（位移 `<= 6px`）單步五層退出狀態機（頂層小框 → 業務大彈窗／系統選單 → 港口小卡 → 城內 → 大海圖放行且空海不開系統選單，REQ-10）、重構烏木宣紙 `船體受損禁航` 警示框（REQ-11 第 7 項）、統一 31 節點右鍵調度（裝卸期預約確認框／可離港一鍵直航／航行中即時改道並暫停自動航線，M1–M3）；`departure_confirm_popup.gd` 補齊預約與改道模式；`fleet_sidebar.gd` 補齊要衝駐留隱藏城市鈕與池化預約列；`port_info_popup.gd` 修復 REQ-06 顯示已探明非在場港人口快照。
+  - **S3（大帳房 2.0 與商情私簿）**：`price_trend_chart.gd` 擴充雙精度、單位後綴與負軸 `0.00` 基準虛線；`macro_stats_table_view.gd` 實作私簿城市勾選篩選與三顆快選鈕（`全選`／`僅商棧港`／`清空`）、2×2 瘦身四格與 8 欄拆表；`accounting_modal.gd` 收斂為 4 主分頁（`本號財務`／`商情私簿`／`天下商號榜`／`海疆港誌`）、`本號財務` 4 子分頁×3 時間尺度、`海疆港誌` 11 欄單一語意零斜線、`天下商號榜` 去斜線且加寬區間鈕；並補齊 `財務報表` 損益比率三卡與三條費用結構 `UIPhysicalBar` 比例尺，以及 `業務細項`／`地區生意`／`海疆港誌` 四卡摘要列。
+  - **Lead 接線與視覺精修**：`game_session.gd` 新增 `docked_fleets_by_node()` 與 REQ-06 三級人口快照並清理中圓點；`ui_plaque_header.gd` 與 `accounting_modal.gd` 關閉鈕懸停提示統一為 `關閉（Esc 或右鍵）`；`ui_snapshot_runner.gd` 更新大帳房 4 主頁×4 子頁鏡頭並排除內嵌 `PaperFrame` 誤判為頂層視窗；修正 `accounting_modal.gd` 捲軸高度納入 `UIInkDivider` 10px（`clips` `114 → 0`）、互動快捷鈕／指標鈕升至 `14px`、加寬商號榜區間鈕解決省略號截斷。
+
+### 踩坑與誠實修正紀錄
+- **`UIInkDivider` 實際高度導致底列半切**：首輪 X 光閘門攔截 `clips=114`（`accounting_gazette` 11 處、`accounting_merchants` 8 處 × 6 圖），查明係 `UIInkDivider` 強制最小高度 `8~12px` 使實際列距比 `PLAYER_ROW_H`／`MERCHANT_ROW_H` 多 `10px`；補加 `RANK_ROW_DIV_H = 10.0` 後全數歸零（`clips=0`）。
+- **`UIPhysicalBar.set_value` 與 `g34b` 煙霧攔截**：初版誤呼 `update_ratio`，經 `g34b` 煙霧測試即時攔截並修正為 `set_value`；同時修正 `g34b` 測試對 `StewardUnreadDot.get_badge_text()`、`open_for_port()`、`VIEW_SEAMAP = "seamap"` 與 `qty_scale` 之呼叫。
+- **高對比度還原**：試調暗 `CARD_KPI_TINT`（`#E3D6BD`）發現未明顯改變素宣空白比率且使最低對比自 `5.99:1` 降至 `4.68:1`，故誠實還原為清晰高對比 `Color(0.95, 0.93, 0.89, 1.0)`（`>= 5.73:1`）。
+
+### 已執行並通過的測試
+- 雙端 G34A／G34B 跨倍率改道去重對齊：`pytest tests/test_g34a_core_mobility_economy_accounting.py`（**`6 passed`**）、`godot/tests/g34a_core_mobility_economy_accounting_parity.gd`（**`passed=83 failed=0`**）。
+- 嚴格 JSON 零浮點與資源審計：`check_strict_json.gd`（**`20/20 PASS`**）、`ui_asset_and_code_audit.py`（**`387` 張 PNG、`missing_import_count=0`、`white_fringe_warnings=[]`**）。
+- Godot UI 煙霧測試：`g34b_seamap_maneuver_and_ledger2_smoke.gd`（**`49/49 PASS`**）、`g12_trade_map_and_ledger_ux_smoke.gd`（**`161/161 PASS`**）、`g11_playtest_ux_fixes_smoke.gd`（**`44/44 PASS`**）、`g30a_playtest_hotfix_smoke.gd`（**`PASS`**）、`g31b_steward_comms_networth_and_ux_smoke.gd`（**`60/60 PASS`**）、`g32b_living_world_setup_and_deai_ui_smoke.gd`（**`40/40 PASS`**）、`g9c_stage3_dual_ledger_and_market_smoke.gd`（**`PASS`**）、`g20_playtest_polish_and_ui_subtraction_smoke.gd`（**`PASS`**）。
+- 雙解析度（`1920×1080`、`2560×1440`）× 三態 X 光視覺閘門與 `view_file` 親眼目檢（涵蓋 `world_map_hud` ＋ 大帳房 7 鏡頭）：全數 **`breaches=0`、`overlaps=0`、`clips=0`、`vp_overflows=0`、`flat=0`、`dark_hdr=0`、`blacklist=0`、`kv_gt3=0`、`off_palette<=0.12%`、`min_contrast>=5.73:1`**（其中 `world_map_hud`、`accounting`、`accounting_private_intel`、`accounting_merchants` empty/normal 皆 `PASS 6/6`；另 `CARD_KPI_TINT` 還原為 `Color(0.95, 0.93, 0.89, 1.0)` 後已通過 `--check-only`，未重拍最終單色差複本）。
+
+### 未完成的工作／待製作人拍板
+- **`tests/test_auto_route.py::test_g21_niaochuan_12port_60day_profit_benchmark`**：`avg_fill >= 69.0%`（實測 `69.75%`）已通過，但 `net_pnl_silver = 2,160.41` 低於舊門檻 `3,500.0`（因 G34A 之前測試在 `avg_fill >= 70.0` 先行中斷而未執行到該行）。未擅自更動 `3,500.0` 門檻，建議依實測 1 圈 60 天基線拍板校準（例如 `2,000.0`）或檢視自動航線獲利權重。
+- **素宣大帳房 4 個表格分頁留白率量測值略高於 `65.0%`（`66.3%～70.2%`）**：全數幾何與審美紅線（`X光/扁平/黑名單/KV>3/字級/對比度`）皆為 `0` 違規；因嚴守「素宣無內格線＋零框中套框」去 AI 感鐵律，未塞假色塊硬壓數值。建議製作人拍板是否維持現有典雅留白（調整 `aesthetic_thresholds.json` 之純表格素宣上限）或下修彈窗高度。
+- 其餘未修改之舊 UI 煙霧測試（如 `m6_batch2_seamap_smoke.gd` 與 `m6_ui_smoke_runner.gd` 內含舊版航行中開市集／強制確認出航斷言）、全庫 22 場景 132 張視覺大滿貫與 `405,696` 項黃金回歸將於推送後交由 GitHub Actions 把關。

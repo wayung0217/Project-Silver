@@ -170,6 +170,7 @@ class VoyageState:
     current_bucket_id: int = 0
     accumulated_sailed_cells_raw: int = 0
     accumulated_weighted_wear_raw: int = 0
+    reroute_seg0_skip_cells: Fraction = Fraction(0, 1)
 
     def to_dict(self) -> dict[str, Any]:
         """序列化航行狀態（零浮點；分數以 [num, den] 儲存）。"""
@@ -222,6 +223,10 @@ class VoyageState:
             "current_bucket_id": self.current_bucket_id,
             "accumulated_sailed_cells_raw": self.accumulated_sailed_cells_raw,
             "accumulated_weighted_wear_raw": self.accumulated_weighted_wear_raw,
+            "reroute_seg0_skip_cells": [
+                self.reroute_seg0_skip_cells.numerator,
+                self.reroute_seg0_skip_cells.denominator,
+            ],
         }
 
     @classmethod
@@ -255,6 +260,7 @@ class VoyageState:
         spd_pair = data["speed_cells_per_tick"]
         rem_tot_pair = data["remaining_total_cells"]
         rem_seg_pair = data["remaining_segment_cells"]
+        skip_pair = data.get("reroute_seg0_skip_cells", [0, 1])
         return cls(
             route=route,
             departed_tick=int(data["departed_tick"]),
@@ -269,6 +275,7 @@ class VoyageState:
             current_bucket_id=int(data.get("current_bucket_id", 0)),
             accumulated_sailed_cells_raw=int(data.get("accumulated_sailed_cells_raw", 0)),
             accumulated_weighted_wear_raw=int(data.get("accumulated_weighted_wear_raw", 0)),
+            reroute_seg0_skip_cells=Fraction(int(skip_pair[0]), int(skip_pair[1])),
         )
 
     @classmethod
@@ -365,6 +372,7 @@ class VoyageState:
                 current_bucket_id=0,
                 accumulated_sailed_cells_raw=self.accumulated_sailed_cells_raw,
                 accumulated_weighted_wear_raw=self.accumulated_weighted_wear_raw,
+                reroute_seg0_skip_cells=self.reroute_seg0_skip_cells,
             ),
             False,
         )
@@ -766,15 +774,22 @@ def compute_mid_voyage_reroute_plan(
     else:
         branch = REROUTE_BRANCH_FORWARD
 
+    prev_seg0_skip = voyage.reroute_seg0_skip_cells
     new_acc_cells = voyage.accumulated_sailed_cells_raw
     new_acc_weighted = voyage.accumulated_weighted_wear_raw
     for idx in range(seg_idx):
+        p_dist = segs[idx].distance_cells
+        if idx == 0 and prev_seg0_skip > 0:
+            p_dist = max(Fraction(0, 1), p_dist - prev_seg0_skip)
         dc, dw = compute_segment_wear_raw(
-            segs[idx].distance_cells, segs[idx].sea_condition_wear_mult
+            p_dist, segs[idx].sea_condition_wear_mult
         )
         new_acc_cells += dc
         new_acc_weighted += dw
-    cur_dc, cur_dw = compute_segment_wear_raw(d_done, seg.sea_condition_wear_mult)
+    cur_d_done = d_done
+    if seg_idx == 0 and prev_seg0_skip > 0:
+        cur_d_done = max(Fraction(0, 1), cur_d_done - prev_seg0_skip)
+    cur_dc, cur_dw = compute_segment_wear_raw(cur_d_done, seg.sea_condition_wear_mult)
     new_acc_cells += cur_dc
     new_acc_weighted += cur_dw
 
@@ -844,6 +859,7 @@ def compute_mid_voyage_reroute_plan(
         if new_rem_total > 0
         else min_voyage_ticks
     )
+    new_seg0_skip = max(Fraction(0, 1), seg_len - new_rem_seg)
     new_voyage = VoyageState(
         route=new_route,
         departed_tick=voyage.departed_tick,
@@ -858,6 +874,7 @@ def compute_mid_voyage_reroute_plan(
         current_bucket_id=voyage.current_bucket_id,
         accumulated_sailed_cells_raw=new_acc_cells,
         accumulated_weighted_wear_raw=new_acc_weighted,
+        reroute_seg0_skip_cells=new_seg0_skip,
     )
     return MidVoyageReroutePlan(
         branch=branch,

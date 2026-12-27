@@ -119,6 +119,9 @@ var _mgmt_ship_caches: Dictionary = {}
 var _mgmt_ship_pool: Array = []
 var _btn_repair_inline: Button = null
 var _btn_open_shipyard: Button = null
+var _status_queue_row: PanelContainer = null
+var _status_queue_lbl: Label = null
+var _btn_status_cancel_queue: Button = null
 
 var _auto_route_lbl: Label = null
 var _auto_chain_lbl: Label = null
@@ -534,7 +537,7 @@ func _build_session_2_auto(parent: Node) -> void:
 	ap_hb.add_child(_auto_paused_lbl)
 	_auto_diagnose_btn = Button.new()
 	_auto_diagnose_btn.name = "BtnDiagnoseAutoRouteStatus"
-	_auto_diagnose_btn.text = "診斷／改線"
+	_auto_diagnose_btn.text = "診斷改線"
 	_auto_diagnose_btn.custom_minimum_size = Vector2(96.0, 26.0)
 	_auto_diagnose_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_auto_diagnose_btn.focus_mode = Control.FOCUS_NONE
@@ -931,12 +934,17 @@ func _render_list_page(fleets: Array) -> void:
 			continue
 		var card_d: Dictionary = _session.build_fleet_sidebar_card_data(fl)
 		var fid_s: String = String(card_d["fleet_id"])
+		var cur_pid_s: String = String(card_d.get("current_port_id", ""))
+		var is_cp_docked: bool = (fl.status == Fleet.STATUS_DOCKED and _session.is_chokepoint_node(cur_pid_s))
+		var q_dest_s: String = String(fl.queued_destination_id) if fl.status == Fleet.STATUS_DOCKED else ""
+		card_d["_is_cp_docked"] = is_cp_docked
+		card_d["_queued_dest_id"] = q_dest_s
 		var ar_h: Dictionary = _collect_fleet_autoroute_health(fid_s)
 		card_d["_ar_health"] = ar_h
 		visible_cards.append(card_d)
 		new_l_keys.append(fid_s)
 		var b_d: Dictionary = card_d.get("badge", {}) as Dictionary
-		sig_parts.append("%s,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%s,%d,%d,%d" % [
+		sig_parts.append("%s,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%s,%d,%d,%d,%d,%s" % [
 			fid_s,
 			String(card_d.get("display_name", "")),
 			String(card_d.get("location_text", "")),
@@ -952,6 +960,8 @@ func _render_list_page(fleets: Array) -> void:
 			1 if bool(ar_h.get("empty_warn", false)) else 0,
 			int(ar_h.get("empty_loops", 0)),
 			int(ar_h.get("unscheduled_cargo_units", 0)),
+			1 if is_cp_docked else 0,
+			q_dest_s,
 		])
 	sig_parts.append("cnt:%d,%d,%d" % [fleets.size(), sailing_cnt, docked_cnt])
 	var new_sig: String = ";".join(sig_parts)
@@ -1078,6 +1088,37 @@ func _create_fleet_card_slot() -> Dictionary:
 	_tb.apply_bold_numeric_font(loc_lbl)
 	vb.add_child(loc_lbl)
 
+	var queue_row := PanelContainer.new()
+	queue_row.visible = false
+	queue_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	queue_row.add_theme_stylebox_override("panel", _card_sb_amber_warn)
+	vb.add_child(queue_row)
+	var q_hb := HBoxContainer.new()
+	q_hb.add_theme_constant_override("separation", 6)
+	q_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	queue_row.add_child(q_hb)
+	var queue_lbl := Label.new()
+	queue_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	queue_lbl.clip_text = true
+	queue_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	queue_lbl.add_theme_font_override("font", _tb.bold_font())
+	queue_lbl.add_theme_font_size_override("font_size", 12)
+	queue_lbl.add_theme_color_override("font_color", _assets.color_of("bronze_dark"))
+	q_hb.add_child(queue_lbl)
+	var btn_cancel_queue := Button.new()
+	btn_cancel_queue.text = "取消預約"
+	btn_cancel_queue.custom_minimum_size = Vector2(76.0, 26.0)
+	btn_cancel_queue.size_flags_horizontal = Control.SIZE_SHRINK_END
+	btn_cancel_queue.focus_mode = Control.FOCUS_NONE
+	btn_cancel_queue.add_theme_font_size_override("font_size", 12)
+	_tb.style_compact_secondary_button(btn_cancel_queue, [6, 2])
+	UIMotion.attach_button_feedback(btn_cancel_queue)
+	btn_cancel_queue.pressed.connect(func() -> void:
+		var tfid: String = String(slot.get("fid", ""))
+		if not tfid.is_empty():
+			call_deferred("_on_cancel_queue_pressed", tfid))
+	q_hb.add_child(btn_cancel_queue)
+
 	var paused_bar := PanelContainer.new()
 	paused_bar.visible = false
 	paused_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1096,7 +1137,7 @@ func _create_fleet_card_slot() -> Dictionary:
 	paused_lbl.add_theme_color_override("font_color", PAUSED_BANNER_INK)
 	p_hb.add_child(paused_lbl)
 	var btn_diagnose := Button.new()
-	btn_diagnose.text = "診斷／改線"
+	btn_diagnose.text = "診斷改線"
 	btn_diagnose.custom_minimum_size = Vector2(96.0, 26.0)
 	btn_diagnose.size_flags_horizontal = Control.SIZE_SHRINK_END
 	btn_diagnose.focus_mode = Control.FOCUS_NONE
@@ -1137,7 +1178,7 @@ func _create_fleet_card_slot() -> Dictionary:
 
 	var cargo_bar := UIPhysicalBar.new()
 	cargo_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "貨艙容量", 16, true, 76)
+	cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 格（共 0 格）", "貨艙容量", 16, true, 76)
 	vb.add_child(_make_labeled_bar_row("艙容", cargo_bar))
 
 	var crew_lbl := Label.new()
@@ -1156,6 +1197,9 @@ func _create_fleet_card_slot() -> Dictionary:
 	slot["btn_pick"] = btn_pick
 	slot["state_icon"] = state_icon
 	slot["loc_lbl"] = loc_lbl
+	slot["queue_row"] = queue_row
+	slot["queue_lbl"] = queue_lbl
+	slot["btn_cancel_queue"] = btn_cancel_queue
 	slot["paused_bar"] = paused_bar
 	slot["paused_lbl"] = paused_lbl
 	slot["btn_diagnose"] = btn_diagnose
@@ -1176,7 +1220,9 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 	var cc: Dictionary = _list_card_caches[fid]
 	var is_sel: bool = (fid == _selected_fleet_id)
 	var badge: Dictionary = card_d["badge"]
-	var icon_key: String = String(badge.get("icon_key", "UI_Icon_Fleet_Docked"))
+	var is_cp_docked: bool = bool(card_d.get("_is_cp_docked", false))
+	var cur_pid_s: String = String(card_d.get("current_port_id", ""))
+	var icon_key: String = "UI_Icon_Fleet_Docked" if is_cp_docked else String(badge.get("icon_key", "UI_Icon_Fleet_Docked"))
 
 	var card_n: PanelContainer = cc["card"] as PanelContainer
 	card_n.name = "FleetCard_" + fid
@@ -1197,12 +1243,27 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 	if String(cc["last_icon_key"]) != icon_key:
 		cc["last_icon_key"] = icon_key
 		s_ico.texture = _assets.get_scaled_icon_texture(icon_key, FLEET_STATE_ICON_PX)
-	s_ico.tooltip_text = String(badge.get("label", "停泊"))
+	s_ico.tooltip_text = "駐留要衝" if is_cp_docked else String(badge.get("label", "停泊"))
 
 	var loc_l: Label = cc["loc_lbl"] as Label
-	loc_l.text = String(card_d["location_text"])
+	if is_cp_docked:
+		loc_l.text = "駐留要衝　%s" % _session.node_name_zh(cur_pid_s)
+		loc_l.add_theme_color_override("font_color", _assets.color_of("bronze_dark"))
+	else:
+		loc_l.text = String(card_d["location_text"])
+		loc_l.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
 	loc_l.tooltip_text = String(card_d.get("cooldown_tooltip", ""))
 	loc_l.mouse_filter = Control.MOUSE_FILTER_PASS if not loc_l.tooltip_text.is_empty() else Control.MOUSE_FILTER_IGNORE
+
+	var q_dest: String = String(card_d.get("_queued_dest_id", ""))
+	var q_row: PanelContainer = cc["queue_row"] as PanelContainer
+	var q_lbl: Label = cc["queue_lbl"] as Label
+	var b_cq: Button = cc["btn_cancel_queue"] as Button
+	q_row.name = "QueuedDepartureRow_" + fid
+	b_cq.name = "BtnCancelQueue_" + fid
+	q_row.visible = not q_dest.is_empty()
+	if not q_dest.is_empty():
+		q_lbl.text = "預約前往 %s" % _session.node_name_zh(q_dest)
 
 	var ar_h: Dictionary = card_d.get("_ar_health", {}) as Dictionary
 	var p_bar: PanelContainer = cc["paused_bar"] as PanelContainer
@@ -1229,7 +1290,7 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 	cw_lbl.visible = (unsched_u > 0)
 	if unsched_u > 0:
 		cw_lbl.text = "艙內有非排程餘貨（%d 件）" % unsched_u
-		cw_lbl.tooltip_text = "未排入賣出／卸棧之餘貨：%s" % String(ar_h.get("unscheduled_goods_text", ""))
+		cw_lbl.tooltip_text = "未排入賣出或卸棧之餘貨：%s" % String(ar_h.get("unscheduled_goods_text", ""))
 
 	var hull_pct: int = _pct_int_from_bigfrac(card_d["hull_bf"])
 	(cc["hull_bar"] as UIPhysicalBar).set_value(hull_pct, String(card_d["hull_pct_text"]), "船體耐久：%s" % String(card_d["hull_pct_text"]))
@@ -1242,14 +1303,14 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 
 	var c_lbl: Label = cc["crew_lbl"] as Label
 	c_lbl.name = "CrewLabel_" + fid
-	c_lbl.text = "艦艇（%d）　水手 %d／%d 人" % [
+	c_lbl.text = "艦艇（%d）　水手 %d 人（上限 %d）" % [
 		int(card_d["ship_count"]),
 		int(card_d["cur_crew"]),
 		int(card_d["max_crew"]),
 	]
 	var a_lbl: Label = cc["armory_lbl"] as Label
 	a_lbl.name = "ArmoryLabel_" + fid
-	a_lbl.text = "軍械 %d／%d 點" % [
+	a_lbl.text = "軍械 %d 點（上限 %d）" % [
 		int(card_d.get("armory_pts", 0)),
 		int(card_d.get("armory_cap", 0)),
 	]
@@ -1264,17 +1325,23 @@ func _render_status_page() -> void:
 		return
 	var card_d: Dictionary = detail["card"]
 	var badge: Dictionary = card_d["badge"]
+	var cur_pid_s: String = String(card_d.get("current_port_id", ""))
+	var is_cp_docked: bool = (fl.status == Fleet.STATUS_DOCKED and _session.is_chokepoint_node(cur_pid_s))
+	var q_dest_s: String = String(fl.queued_destination_id) if fl.status == Fleet.STATUS_DOCKED else ""
+	detail["_is_cp_docked"] = is_cp_docked
+	detail["_queued_dest_id"] = q_dest_s
 
 	if _status_plaque != null:
+		var sub_loc: String = ("駐留要衝　%s" % _session.node_name_zh(cur_pid_s)) if is_cp_docked else String(card_d["location_text"])
 		_status_plaque.set_title(
 			String(card_d["display_name"]),
-			String(card_d["location_text"])
+			sub_loc
 		)
 		_status_plaque.set_status_icons([
 			{
 				"id": "fleet_state",
-				"icon_key": String(badge.get("icon_key", "UI_Icon_Fleet_Docked")),
-				"tooltip": String(badge.get("label", "停泊")),
+				"icon_key": "UI_Icon_Fleet_Docked" if is_cp_docked else String(badge.get("icon_key", "UI_Icon_Fleet_Docked")),
+				"tooltip": "駐留要衝" if is_cp_docked else String(badge.get("label", "停泊")),
 			}
 		], 20)
 
@@ -1327,8 +1394,41 @@ func _ensure_mgmt_info_built() -> void:
 
 	_mgmt_cargo_bar = UIPhysicalBar.new()
 	_mgmt_cargo_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mgmt_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "貨艙容量", 18, true, 76)
+	_mgmt_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 格（共 0 格）", "貨艙容量", 18, true, 76)
 	hull_vb.add_child(_make_labeled_bar_row("艙容", _mgmt_cargo_bar))
+
+	_status_queue_row = PanelContainer.new()
+	_status_queue_row.name = "StatusQueuedDepartureRow"
+	_status_queue_row.visible = false
+	_status_queue_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_queue_row.add_theme_stylebox_override("panel", _card_sb_amber_warn)
+	hull_vb.add_child(_status_queue_row)
+	var sq_hb := HBoxContainer.new()
+	sq_hb.add_theme_constant_override("separation", 6)
+	sq_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	_status_queue_row.add_child(sq_hb)
+	_status_queue_lbl = Label.new()
+	_status_queue_lbl.name = "StatusQueuedDepartureLabel"
+	_status_queue_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_queue_lbl.clip_text = true
+	_status_queue_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_status_queue_lbl.add_theme_font_override("font", _tb.bold_font())
+	_status_queue_lbl.add_theme_font_size_override("font_size", 12)
+	_status_queue_lbl.add_theme_color_override("font_color", _assets.color_of("bronze_dark"))
+	sq_hb.add_child(_status_queue_lbl)
+	_btn_status_cancel_queue = Button.new()
+	_btn_status_cancel_queue.name = "BtnStatusCancelQueue"
+	_btn_status_cancel_queue.text = "取消預約"
+	_btn_status_cancel_queue.custom_minimum_size = Vector2(76.0, 26.0)
+	_btn_status_cancel_queue.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_btn_status_cancel_queue.focus_mode = Control.FOCUS_NONE
+	_btn_status_cancel_queue.add_theme_font_size_override("font_size", 12)
+	_tb.style_compact_secondary_button(_btn_status_cancel_queue, [6, 2])
+	UIMotion.attach_button_feedback(_btn_status_cancel_queue)
+	_btn_status_cancel_queue.pressed.connect(func() -> void:
+		if not _selected_fleet_id.is_empty():
+			call_deferred("_on_cancel_queue_pressed", _selected_fleet_id))
+	sq_hb.add_child(_btn_status_cancel_queue)
 
 	var grid := GridContainer.new()
 	grid.name = "MgmtStatGrid"
@@ -1357,11 +1457,18 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 
 	var card_d: Dictionary = detail["card"]
 	_selected_fleet_port_id = String(card_d.get("current_port_id", ""))
+	var is_cp_docked: bool = bool(detail.get("_is_cp_docked", false))
+	var q_dest_s: String = String(detail.get("_queued_dest_id", ""))
 	if _btn_open_shipyard != null:
-		var is_docked: bool = (String(card_d.get("status", "")) == Fleet.STATUS_DOCKED and not _selected_fleet_port_id.is_empty())
-		_btn_open_shipyard.visible = is_docked
-		_btn_open_shipyard.disabled = not is_docked
+		var is_docked_port: bool = (String(card_d.get("status", "")) == Fleet.STATUS_DOCKED and not _selected_fleet_port_id.is_empty() and not is_cp_docked)
+		_btn_open_shipyard.visible = is_docked_port
+		_btn_open_shipyard.disabled = not is_docked_port
 		UIMotion.sync_button_state(_btn_open_shipyard)
+
+	if _status_queue_row != null and _status_queue_lbl != null:
+		_status_queue_row.visible = not q_dest_s.is_empty()
+		if not q_dest_s.is_empty():
+			_status_queue_lbl.text = "預約前往 %s" % _session.node_name_zh(q_dest_s)
 
 	var r_spec: Dictionary = detail["repair_spec"]
 	_last_repair_spec = r_spec.duplicate(true)
@@ -1374,7 +1481,7 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 		String(detail.get("cargo_used_exact_text", ""))
 	)
 
-	var r_vis: bool = bool(r_spec.get("visible", false))
+	var r_vis: bool = bool(r_spec.get("visible", false)) and not is_cp_docked
 	var r_dis: bool = not bool(r_spec.get("enabled", false))
 	var r_danger: bool = bool(r_spec.get("is_danger", false))
 	_btn_repair_inline.visible = r_vis
@@ -1392,7 +1499,7 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 				_tb.style_compact_primary_button(_btn_repair_inline, [6, 2])
 		UIMotion.sync_button_state(_btn_repair_inline)
 
-	(_mgmt_kv_vals["crew"] as Label).text = "%d／%d 人" % [int(detail["cur_crew"]), int(detail["max_crew"])]
+	(_mgmt_kv_vals["crew"] as Label).text = "%d 人（滿%d）" % [int(detail["cur_crew"]), int(detail["max_crew"])]
 	(_mgmt_kv_vals["cannons"] as Label).text = "%d 門　威懾 %s" % [int(detail["total_cannons"]), String(detail["deterrence_text"])]
 	(_mgmt_kv_vals["speed"] as Label).text = String(detail["speed_text"])
 	(_mgmt_kv_vals["captain"] as Label).text = String(detail["captain_text"])
@@ -1471,7 +1578,7 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 		(sc["nm_lbl"] as Label).text = "%s（第%d艦）" % [String(sr2["type_name_zh"]), int(sc["ord"])]
 		var hp_i: int = int(sr2.get("hull_pct_int", 100))
 		(sc["hull_bar"] as UIPhysicalBar).set_value(hp_i, String(sr2["hull_pct_text"]), "單艦耐久：%s" % String(sr2["hull_pct_text"]))
-		(sc["l_crew"] as Label).text = "%d／%d 人" % [int(sr2["crew_count"]), int(sr2["max_crew"])]
+		(sc["l_crew"] as Label).text = "%d 人（滿%d）" % [int(sr2["crew_count"]), int(sr2["max_crew"])]
 		(sc["l_can"] as Label).text = String(sr2.get("cannons_text", "%d 門" % int(sr2["cannons"])))
 		(sc["l_spd"] as Label).text = String(sr2["speed_text"])
 		(sc["l_det"] as Label).text = String(sr2["deterrence_text"])
@@ -1508,7 +1615,7 @@ func _render_session_2_auto(detail: Dictionary) -> void:
 			_auto_cargo_warn_lbl.visible = (unsched_u > 0)
 			if unsched_u > 0:
 				_auto_cargo_warn_lbl.text = "艙內有非排程餘貨（%d 件）" % unsched_u
-				_auto_cargo_warn_lbl.tooltip_text = "未排入賣出／卸棧之餘貨：%s" % String(ar_h.get("unscheduled_goods_text", ""))
+				_auto_cargo_warn_lbl.tooltip_text = "未排入賣出或卸棧之餘貨：%s" % String(ar_h.get("unscheduled_goods_text", ""))
 	else:
 		_auto_route_lbl.text = String(detail["auto_route_name"])
 		_auto_route_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
@@ -1860,8 +1967,18 @@ func _on_diagnose_autoroute_pressed(fid: String) -> void:
 	open_modal_requested.emit("dispatch_autoroute")
 
 
+func _on_cancel_queue_pressed(fid: String) -> void:
+	if _session == null or fid.is_empty():
+		return
+	var res: Dictionary = _session.cancel_player_fleet_queued_departure(fid)
+	if bool(res.get("ok", false)):
+		_last_list_sig = ""
+		refresh()
+		world_state_mutated.emit("已取消預約啟航")
+
+
 func _on_open_shipyard_pressed() -> void:
-	if not _selected_fleet_port_id.is_empty() and not _selected_fleet_id.is_empty():
+	if not _selected_fleet_port_id.is_empty() and not _selected_fleet_id.is_empty() and not _session.is_chokepoint_node(_selected_fleet_port_id):
 		open_shipyard_requested.emit(_selected_fleet_port_id, _selected_fleet_id)
 
 
@@ -1876,6 +1993,8 @@ func get_controls() -> Dictionary:
 		"btn_mgmt_ships": _btn_mgmt_ships,
 		"btn_repair_inline": _btn_repair_inline,
 		"btn_open_shipyard": _btn_open_shipyard,
+		"status_queue_row": _status_queue_row,
+		"btn_status_cancel_queue": _btn_status_cancel_queue,
 		"btn_config_autoroute": _btn_config_autoroute,
 		"btn_toggle_autoroute": _btn_toggle_autoroute,
 		"btn_diagnose_autoroute": _auto_diagnose_btn,

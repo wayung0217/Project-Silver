@@ -6,6 +6,7 @@ extends Control
 ## 4. 輕量 2:1 等角城內景（9 座建築分流至市場／城情／住宅／工坊及 5 座未開放印匾）。
 
 const World = preload("res://core/world/world.gd")
+const SeaChart = preload("res://core/world/sea_chart.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 const UiRegistry = preload("res://ui/services/ui_registry.gd")
 const AudioSvc = preload("res://ui/services/audio_manager.gd")
@@ -14,6 +15,7 @@ const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 const GameSession = preload("res://ui/services/game_session.gd")
 const UIMotion = preload("res://ui/services/ui_motion.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
+const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const TopHudBar = preload("res://ui/world_map/top_hud_bar.gd")
 const SeaMapCanvas = preload("res://ui/world_map/sea_map_canvas.gd")
 const PortInfoPopup = preload("res://ui/world_map/port_info_popup.gd")
@@ -109,6 +111,8 @@ var _departure_confirm_popup: DepartureConfirmPopup = null
 var _pending_departure: Dictionary = {}
 var _suppress_dev_panel_refresh: bool = false
 var _danger_plaque: Control = null
+var _danger_backdrop: ColorRect = null
+var _danger_frame: PanelContainer = null
 var _danger_body_lbl: Label = null
 var _toast_panel: PanelContainer = null
 var _toast_lbl: Label = null
@@ -146,8 +150,11 @@ var _pointer_button: int = 0
 var _pointer_down_screen: Vector2 = Vector2.ZERO
 var _pointer_last_screen: Vector2 = Vector2.ZERO
 var _pointer_dragged: bool = false
+var _rc_down: bool = false
+var _rc_down_screen: Vector2 = Vector2.ZERO
 var _pending_reroute_waypoints: Array = []
 var _last_player_fleet_statuses: Dictionary = {}
+var _last_player_fleet_queued_dests: Dictionary = {}
 
 
 func _ready() -> void:
@@ -579,99 +586,50 @@ func _build_danger_warning_plaque(stage: Control) -> void:
 	_danger_plaque.mouse_filter = Control.MOUSE_FILTER_STOP
 	stage.add_child(_danger_plaque)
 
-	var backdrop := ColorRect.new()
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.08, 0.07, 0.06, 0.62)
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	_danger_plaque.add_child(backdrop)
+	_danger_backdrop = ColorRect.new()
+	_danger_backdrop.name = "DangerWarningBackdrop"
+	_danger_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_danger_backdrop.color = UIMotion.BACKDROP_COLOR
+	_danger_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_danger_backdrop.add_to_group("ui_decorative")
+	_danger_plaque.add_child(_danger_backdrop)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_danger_plaque.add_child(center)
 
-	var plaque_sb := StyleBoxFlat.new()
-	plaque_sb.bg_color = _assets.color_of("ebony_wood")
-	plaque_sb.border_color = _assets.color_of("vermilion_red")
-	plaque_sb.border_width_left = 3
-	plaque_sb.border_width_top = 3
-	plaque_sb.border_width_right = 3
-	plaque_sb.border_width_bottom = 3
-	plaque_sb.corner_radius_top_left = 5
-	plaque_sb.corner_radius_top_right = 5
-	plaque_sb.corner_radius_bottom_left = 5
-	plaque_sb.corner_radius_bottom_right = 5
-	plaque_sb.shadow_color = Color(0.071, 0.055, 0.043, 0.54)
-	plaque_sb.shadow_size = 16
-	plaque_sb.shadow_offset = Vector2(6.0, 8.0)
-	plaque_sb.content_margin_left = 5.0
-	plaque_sb.content_margin_right = 5.0
-	plaque_sb.content_margin_top = 5.0
-	plaque_sb.content_margin_bottom = 5.0
-
-	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(540.0, 290.0)
-	frame.add_theme_stylebox_override("panel", plaque_sb)
-	center.add_child(frame)
-
-	var inner_sb := StyleBoxFlat.new()
-	inner_sb.bg_color = _assets.color_of("parchment_card")
-	inner_sb.corner_radius_top_left = 2
-	inner_sb.corner_radius_top_right = 2
-	inner_sb.corner_radius_bottom_left = 2
-	inner_sb.corner_radius_bottom_right = 2
-	inner_sb.content_margin_left = 0.0
-	inner_sb.content_margin_right = 0.0
-	inner_sb.content_margin_top = 0.0
-	inner_sb.content_margin_bottom = 0.0
-
-	var inner := PanelContainer.new()
-	inner.clip_contents = true
-	inner.add_theme_stylebox_override("panel", inner_sb)
-	frame.add_child(inner)
-	_tb.attach_parchment_surface(inner, 0.0)
+	_danger_frame = PanelContainer.new()
+	_danger_frame.name = "DangerWarningFrame"
+	_danger_frame.custom_minimum_size = Vector2(540.0, 0.0)
+	_danger_frame.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tb.style_parchment_panel(_danger_frame)
+	center.add_child(_danger_frame)
 
 	var shell_vb := VBoxContainer.new()
-	shell_vb.add_theme_constant_override("separation", 0)
-	inner.add_child(shell_vb)
+	shell_vb.add_theme_constant_override("separation", 12)
+	_danger_frame.add_child(shell_vb)
 
-	var hdr: HBoxContainer = _tb.create_ebony_header_plaque(shell_vb, 14, 9)
-	hdr.add_child(_tb.make_seal_stamp("禁", "vermilion", 24))
+	var hdr_plaque := UIPlaqueHeader.new()
+	hdr_plaque.name = "DangerPlaqueHeader"
+	hdr_plaque.setup(_assets, _tb, "船體受損禁航", "", true, false)
+	hdr_plaque.close_requested.connect(close_active_modal)
+	shell_vb.add_child(hdr_plaque)
 
-	var title_lbl := Label.new()
-	title_lbl.text = "危船禁航 · 船體耐久已達紅線（≤ 20%）"
-	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_lbl.add_theme_font_override("font", _tb.bold_font())
-	title_lbl.add_theme_font_size_override("font_size", 18)
-	title_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_text"))
-	hdr.add_child(title_lbl)
+	var btn_x: Button = hdr_plaque.get_close_button()
+	if btn_x != null:
+		btn_x.name = "BtnCloseDangerPlaque"
 
-	var btn_x := Button.new()
-	btn_x.name = "BtnCloseDangerPlaque"
-	btn_x.text = ""
-	btn_x.icon = _assets.get_texture("UI_Icon_Close_Bronze")
-	btn_x.expand_icon = true
-	btn_x.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	btn_x.tooltip_text = "關閉警示"
-	btn_x.custom_minimum_size = Vector2(30.0, 28.0)
-	_tb.style_compact_secondary_button(btn_x, [4, 2])
-	btn_x.pressed.connect(close_active_modal)
-	hdr.add_child(btn_x)
+	var paper_frame := UIPaperGridFrame.new()
+	paper_frame.name = "DangerBodyPaperFrame"
+	paper_frame.setup(_assets, _tb, [], false)
+	shell_vb.add_child(paper_frame)
 
-	var body_pad := MarginContainer.new()
-	body_pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_pad.add_theme_constant_override("margin_left", 22)
-	body_pad.add_theme_constant_override("margin_right", 22)
-	body_pad.add_theme_constant_override("margin_top", 16)
-	body_pad.add_theme_constant_override("margin_bottom", 18)
-	shell_vb.add_child(body_pad)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
-	body_pad.add_child(vb)
+	var vb: VBoxContainer = paper_frame.body_container()
+	vb.add_theme_constant_override("separation", 16)
 
 	_danger_body_lbl = Label.new()
 	_danger_body_lbl.name = "DangerBodyLabel"
-	_danger_body_lbl.text = "船體耐久已達紅線，禁止出海遠航。"
+	_danger_body_lbl.text = "船隊船體損毀過重，須先入塢修繕方能出航。\n\n請於右側船隊欄安排修繕（庫銀不足時可緊急賒修），修妥後即可拔錨。"
 	_danger_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_danger_body_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_danger_body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -685,6 +643,7 @@ func _build_danger_warning_plaque(stage: Control) -> void:
 	btn_ack.custom_minimum_size = Vector2(140.0, 38.0)
 	btn_ack.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_tb.style_primary_button(btn_ack, [14, 4], "regular")
+	UIMotion.attach_button_feedback(btn_ack)
 	btn_ack.pressed.connect(close_active_modal)
 	vb.add_child(btn_ack)
 
@@ -946,6 +905,92 @@ func refresh_ui() -> void:
 		_dev_console_panel.refresh()
 
 
+func _is_auto_route_unsaved_open() -> bool:
+	if _auto_route_modal == null or not _auto_route_modal.visible:
+		return false
+	if _auto_route_modal.has_method("is_unsaved_overlay_open"):
+		return bool(_auto_route_modal.call("is_unsaved_overlay_open"))
+	var ctrls: Dictionary = _auto_route_modal.get_controls()
+	var ov: Control = ctrls.get("unsaved_overlay", null) as Control
+	return ov != null and ov.visible
+
+
+func _close_auto_route_unsaved_overlay() -> void:
+	if _auto_route_modal == null:
+		return
+	var ctrls: Dictionary = _auto_route_modal.get_controls()
+	var ov: Control = ctrls.get("unsaved_overlay", null) as Control
+	if ov != null:
+		ov.visible = false
+
+
+func _close_topmost_business_modal_step() -> void:
+	if _active_modal_id == MODAL_DISPATCH_AUTOROUTE and _auto_route_modal != null and _auto_route_modal.visible:
+		_auto_route_modal.close_modal(false)
+		if not _is_auto_route_unsaved_open():
+			_active_modal_id = ""
+		return
+	close_active_modal()
+
+
+## REQ-10 全域右鍵放開 5 層單步退出狀態機（僅於滑鼠右鍵放開且位移 <= 6px 時觸發，單次嚴格只退一層）
+func _handle_global_right_click_exit() -> bool:
+	# 第 1 層：最上層小型確認與警示框
+	if _save_load_modal != null and _save_load_modal.visible:
+		_save_load_modal.close_modal()
+		return true
+	if is_departure_confirm_open():
+		cancel_pending_departure()
+		return true
+	if _is_auto_route_unsaved_open():
+		_close_auto_route_unsaved_overlay()
+		return true
+	if _active_modal_id == MODAL_DANGER_WARNING or (_danger_plaque != null and _danger_plaque.visible):
+		close_active_modal()
+		return true
+	# 第 2 層：業務彈窗或系統選單（海戰彈窗沿用既有安全收合關閉規則）
+	if _system_menu_modal != null and _system_menu_modal.visible:
+		close_system_menu(true)
+		return true
+	if not _active_modal_id.is_empty():
+		_close_topmost_business_modal_step()
+		return true
+	# 第 3 層：港口資訊浮窗（禁止穿透到底層海圖派船）
+	if _port_info_popup != null and _port_info_popup.visible:
+		close_port_info_popup()
+		return true
+	# 第 4 層：城內景（先退建造放置模式，再退回大海圖）
+	if _view_mode == VIEW_CITY:
+		if _city_interior != null and _city_interior.handle_escape():
+			return true
+		return_to_seamap()
+		return true
+	# 第 5 層：大海圖底層無浮窗時放行給海圖右鍵調度；點空海無事發生（絕不開系統選單）
+	return false
+
+
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton):
+		return
+	var mb: InputEventMouseButton = event as InputEventMouseButton
+	if mb.button_index != MOUSE_BUTTON_RIGHT:
+		return
+	if mb.pressed:
+		_rc_down = true
+		_rc_down_screen = mb.position
+		return
+	if not _rc_down:
+		return
+	_rc_down = false
+	if mb.position.distance_to(_rc_down_screen) > DRAG_CLICK_THRESHOLD_PX:
+		return
+	if _handle_global_right_click_exit():
+		_pointer_down = false
+		_dragging_node_id = ""
+		if get_viewport() != null:
+			get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if is_dev_console_hotkey_event(event) and not _is_text_input_focused():
 		if _session != null and _session.is_dev_console_allowed():
@@ -988,8 +1033,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				cancel_pending_departure()
 				get_viewport().set_input_as_handled()
 				return
+			if _is_auto_route_unsaved_open():
+				_close_auto_route_unsaved_overlay()
+				get_viewport().set_input_as_handled()
+				return
 			if modal_open:
-				close_active_modal()
+				_close_topmost_business_modal_step()
 				get_viewport().set_input_as_handled()
 				return
 			elif _port_info_popup != null and _port_info_popup.visible:
@@ -1221,6 +1270,7 @@ func _check_player_fleet_arrival_sfx() -> void:
 	if w == null:
 		return
 	var next_statuses: Dictionary = {}
+	var next_queued: Dictionary = {}
 	for fl_v in w.fleet_registry().list_fleets():
 		var fl: Fleet.FleetInstance = fl_v
 		if fl == null or fl.owner_account_ref.size() <= Fleet.ACCT_TYPE_POS:
@@ -1230,6 +1280,7 @@ func _check_player_fleet_arrival_sfx() -> void:
 		var fid: String = fl.fleet_id
 		var st: String = String(fl.status)
 		next_statuses[fid] = st
+		next_queued[fid] = String(fl.queued_destination_id)
 		if _last_player_fleet_statuses.has(fid):
 			var prev_st: String = String(_last_player_fleet_statuses[fid])
 			if prev_st == Fleet.STATUS_SAILING and st == Fleet.STATUS_DOCKED:
@@ -1237,7 +1288,13 @@ func _check_player_fleet_arrival_sfx() -> void:
 				var is_auto_enabled: bool = (ar != null and ar.has_method("enabled") and bool(ar.call("enabled")))
 				if not is_auto_enabled:
 					AudioSvc.play_sfx_static("SFX_Ship_Arrive")
+			elif prev_st == Fleet.STATUS_DOCKED and st == Fleet.STATUS_SAILING:
+				var prev_q_dest: String = String(_last_player_fleet_queued_dests.get(fid, ""))
+				if not prev_q_dest.is_empty():
+					AudioSvc.play_sfx_static("SFX_Ship_Depart")
+					show_toast("%s 作業完成，已自動拔錨前往%s" % [_session.fleet_display_name(fl), _session.node_name_zh(prev_q_dest)])
 	_last_player_fleet_statuses = next_statuses
+	_last_player_fleet_queued_dests = next_queued
 
 
 func _sync_hud_overlay_positions() -> void:
@@ -1347,23 +1404,6 @@ func _on_port_info_popup_closed() -> void:
 
 func _on_popup_depart_requested(port_id: String) -> void:
 	if port_id.is_empty() or _session == null or not _session.is_ready():
-		return
-	var world: World = _session.world()
-	var sel_fid: String = _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else _session.player_initial_fleet_id()
-	var fl: Fleet.FleetInstance = world.fleet_registry().get_fleet(sel_fid) if not sel_fid.is_empty() else null
-	if fl == null:
-		var all_pf: Array = _session.all_player_fleets()
-		if not all_pf.is_empty():
-			fl = all_pf[0] as Fleet.FleetInstance
-	if fl != null and fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null and String(fl.current_port_id) != port_id:
-		var insp: Dictionary = world.inspect_player_auto_route(fl.fleet_id)
-		var ar_enabled: bool = bool(insp.get("ok", false)) and bool(insp.get("has_route", false)) and bool((insp.get("auto_route", {}) as Dictionary).get("enabled", false))
-		var res_rc: Dictionary = handle_map_right_click(port_id)
-		if bool(res_rc.get("ok", false)) and String(res_rc.get("action", "")) == "confirm_departure" and bool(res_rc.get("can_depart_now", false)):
-			if not ar_enabled:
-				confirm_pending_departure()
-				return
-			show_toast("此船隊正執行自動巡航，請確認是否改航前往%s" % _session.node_name_zh(port_id))
 		return
 	handle_map_right_click(port_id)
 
@@ -1541,9 +1581,11 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 			return
 		_active_modal_id = MODAL_DANGER_WARNING
 		if _danger_body_lbl != null:
-			var msg_txt: String = String(opts.get("message", "船體耐久已達 ≤ 20% 紅線，禁止出海遠航，請先於右側船隊管理欄修船。"))
+			var msg_txt: String = String(opts.get("message", "船隊船體損毀過重，須先入塢修繕方能出航。\n\n請於右側船隊欄安排修繕（庫銀不足時可緊急賒修），修妥後即可拔錨。"))
 			_danger_body_lbl.text = msg_txt
 		_danger_plaque.visible = true
+		if _danger_frame != null:
+			UIMotion.open_modal(_danger_frame, _danger_backdrop, UIMotion.is_instant())
 		return
 	if modal_id == MODAL_MARKET_TRADE:
 		if _market_modal == null:
@@ -1708,8 +1750,14 @@ func close_active_modal() -> void:
 		_battle_report_modal.close_modal()
 	if _placeholder_modal != null and _placeholder_modal.visible:
 		_placeholder_modal.close_modal()
-	if _danger_plaque != null:
-		_danger_plaque.visible = false
+	if _danger_plaque != null and _danger_plaque.visible:
+		if _danger_frame != null:
+			UIMotion.close_modal(_danger_frame, _danger_backdrop, func() -> void:
+				if _danger_plaque != null:
+					_danger_plaque.visible = false
+			, UIMotion.is_instant())
+		else:
+			_danger_plaque.visible = false
 
 
 func open_accounting_modal(tab_idx: int = -1) -> void:
@@ -1782,7 +1830,7 @@ func _update_urgent_hover_card(port_id: String) -> void:
 		_urgent_card.visible = false
 		return
 	var data: Dictionary = _session.port_urgent_hover_card_data(port_id)
-	_urgent_card_title.text = "%s · 港口急單" % String(data.get("name_zh", ""))
+	_urgent_card_title.text = "%s　港口急單" % String(data.get("name_zh", ""))
 	var rows: Array = data.get("rows", [])
 	for i in range(_urgent_card_rows.size()):
 		var lbl: Label = _urgent_card_rows[i]
@@ -1790,7 +1838,7 @@ func _update_urgent_hover_card(port_id: String) -> void:
 			var rd: Dictionary = rows[i]
 			var m_txt: String = String(rd.get("standing_mult_text", ""))
 			var m_part: String = ("　%s" % m_txt) if not m_txt.is_empty() else ""
-			lbl.text = "%s　收購 %s　%s%s　%s · %s" % [
+			lbl.text = "%s　收購 %s　%s%s　%s　%s" % [
 				String(rd.get("name_zh", "")), String(rd.get("unit_price_text", "")), String(rd.get("qty_text", "")),
 				m_part, String(rd.get("issuer_text", "")), String(rd.get("days_text", "")),
 			]
@@ -2194,20 +2242,109 @@ func _toggle_reroute_waypoint(node_id: String) -> Dictionary:
 	return {"ok": true, "action": "queue_waypoint" if added else "unqueue_waypoint", "node_id": node_id, "waypoints": _pending_reroute_waypoints.duplicate(), "message": msg}
 
 
+func _is_player_auto_route_enabled(world: World, fleet_id: String) -> bool:
+	if world == null or fleet_id.is_empty():
+		return false
+	var ar: Variant = world.get_player_auto_route(fleet_id)
+	return ar != null and ar.has_method("enabled") and bool(ar.call("enabled"))
+
+
+func _anchor_screen_for_node(node_id: String) -> Vector2:
+	if _map_canvas == null or _session == null:
+		return Vector2.INF
+	var dest_world: Vector2 = _session.node_pixel_pos(node_id)
+	return _map_canvas.get_global_transform_with_canvas() * dest_world - Vector2(0.0, DEPARTURE_ANCHOR_RISE_PX)
+
+
+func _fleet_effective_stay_info(fl: Fleet.FleetInstance) -> Dictionary:
+	var world: World = _session.world() if _session != null else null
+	if fl == null or world == null or fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return {"state_key": "ready", "label": "", "remaining_hours": 0}
+	var cur_tick: int = world.current_tick()
+	if fl.is_repairing(cur_tick):
+		return {
+			"state_key": "repair",
+			"label": "船塢修繕中",
+			"remaining_hours": maxi(1, fl.repair_complete_tick - cur_tick),
+		}
+	var origin_id: String = String(fl.current_port_id)
+	var is_cp: bool = _session.is_chokepoint_node(origin_id)
+	var eff_min_stay: int = 0 if is_cp else _session.port_min_stay_ticks()
+	var zero_stay: bool = is_cp or bool(world.config().get("zero_port_stay_without_cargo", false))
+	var earliest: int = fl.earliest_departure_tick(eff_min_stay, zero_stay)
+	if cur_tick < earliest:
+		var rem_h: int = maxi(1, earliest - cur_tick)
+		var is_shallow: bool = (not is_cp) and _session.city_harbor_depth(origin_id) == "shallow"
+		var is_lighterage: bool = (
+			is_shallow
+			and fl.has_deep_draft_ship
+			and fl.min_depart_tick_floor > fl.arrived_tick + eff_min_stay
+			and cur_tick < fl.min_depart_tick_floor
+		)
+		if is_lighterage:
+			return {"state_key": "lighterage", "label": "駁船轉運中", "remaining_hours": rem_h}
+		return {"state_key": "loading", "label": "靠港裝卸中", "remaining_hours": rem_h}
+	return {"state_key": "ready", "label": "", "remaining_hours": 0}
+
+
+func _estimate_lighterage_penalty(world: World, fl: Fleet.FleetInstance, dest_id: String) -> Dictionary:
+	var out: Dictionary = {"extra_hours": 0, "fee_raw": 0}
+	if world == null or fl == null or not _session.is_port_node(dest_id):
+		return out
+	var hlm: Variant = world.harbor_lighterage_manager()
+	if hlm == null:
+		return out
+	var pen: Dictionary = hlm.estimate_arrival_penalty(fl.has_deep_draft_ship, fl.deep_draft_cargo_capacity, dest_id)
+	out["extra_hours"] = int(pen.get("extra_ticks", 0))
+	out["fee_raw"] = int(pen.get("fee_raw", 0))
+	return out
+
+
+func _preview_dispatch_any_node(fl: Fleet.FleetInstance, dest_id: String, waypoints: Array) -> Dictionary:
+	var world: World = _session.world() if _session != null else null
+	if world == null or fl == null or fl.current_port_id == null:
+		return {"ok": false, "error": "route_unavailable"}
+	var origin_id: String = String(fl.current_port_id)
+	if origin_id == dest_id:
+		return {"ok": false, "error": "same_node"}
+	var mn: Variant = world.maritime_network()
+	var sc: SeaChart = world.sea_chart()
+	var r_res: Dictionary
+	if mn != null:
+		if not waypoints.is_empty():
+			r_res = mn.route_via_waypoints(origin_id, dest_id, waypoints)
+		else:
+			r_res = mn.shortest_route_fast(origin_id, dest_id)
+	else:
+		if not waypoints.is_empty():
+			r_res = sc.route_via_waypoints(origin_id, dest_id, waypoints)
+		else:
+			r_res = sc.shortest_route_any_node(origin_id, dest_id)
+	if not bool(r_res.get("ok", false)):
+		return r_res
+	var route: Dictionary = r_res["route"]
+	var eff_speed: PackedInt64Array = world.fleet_effective_speed(fl)
+	var min_voy_t: int = int(world.config().get("min_voyage_ticks", 1))
+	var vt_res: Dictionary = SeaChart.compute_voyage_ticks(route["total"], eff_speed, min_voy_t)
+	if not bool(vt_res.get("ok", false)):
+		return {"ok": false, "error": "voyage_calc_failed"}
+	var pen: Dictionary = _estimate_lighterage_penalty(world, fl, dest_id)
+	return {
+		"ok": true,
+		"voyage_ticks": int(vt_res["value"]),
+		"lighterage_extra_ticks": int(pen["extra_hours"]),
+		"lighterage_fee_raw": int(pen["fee_raw"]),
+	}
+
+
 func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictionary:
 	if node_id.is_empty() or _session == null or not _session.is_ready():
 		return {"ok": false, "action": "noop"}
 	var is_shift: bool = shift_held or Input.is_key_pressed(KEY_SHIFT)
 
-	# 規則 3：右鍵點擊海上要衝 / 航點（按住 Shift 可排入繞航途經點）
-	if not _session.is_port_node(node_id):
-		if is_shift:
-			return _toggle_reroute_waypoint(node_id)
-		var wp_msg: String = "海上要衝不可停泊，請右鍵點擊目標港口（按住 Shift 點選可設繞航途經點）"
-		show_toast(wp_msg)
-		if _map_canvas != null:
-			_map_canvas.set_transient_highlight_node(node_id)
-		return {"ok": false, "action": "waypoint_blocked", "node_id": node_id, "message": wp_msg}
+	# 保留 Shift + 右鍵於海上要衝排入繞航途經點
+	if is_shift and _session.is_chokepoint_node(node_id):
+		return _toggle_reroute_waypoint(node_id)
 
 	var world: World = _session.world()
 	var sel_fid: String = _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else _session.player_initial_fleet_id()
@@ -2217,65 +2354,163 @@ func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictio
 		if not all_pf.is_empty():
 			fl = all_pf[0] as Fleet.FleetInstance
 			sel_fid = fl.fleet_id
+	if fl == null:
+		return {"ok": false, "action": "noop"}
 
-	# 規則 4：選中船隊正在海上航行（有商棧開市，無商棧提示）
-	if fl == null or fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
-		var has_wh: bool = world.get_player_warehouse(node_id, _session.player_id()) != null
-		if has_wh:
-			open_market_trade_modal(node_id, sel_fid, "market_wh")
+	var use_wps: Array = _pending_reroute_waypoints.duplicate()
+	var dest_zh: String = _session.node_name_zh(node_id)
+
+	# M3：航行中船隊右鍵全 31 節點一律進入中途改道確認（已廢除舊版有商棧開市捷徑）
+	if fl.status == Fleet.STATUS_SAILING:
+		if fl.in_combat:
+			var cb_msg: String = "交戰中無法改道"
+			AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+			show_toast(cb_msg)
+			return {"ok": false, "action": "blocked_in_combat", "node_id": node_id, "message": cb_msg}
+		var rpv: Dictionary = _session.preview_player_fleet_reroute(fl.fleet_id, node_id, use_wps)
+		if not bool(rpv.get("ok", false)):
+			var blk_msg: String = "航路受阻，無法前往"
+			AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+			show_toast(blk_msg)
+			return {"ok": false, "action": "reroute_blocked", "node_id": node_id, "message": blk_msg}
+		var branch: String = String(rpv.get("chosen_branch", "forward"))
+		var pivot_id: String = String(rpv.get("pivot_node_id", ""))
+		var eta_ticks: int = int(rpv.get("eta_ticks", 1))
+		var pauses_auto: bool = bool(rpv.get("pauses_auto_route", false))
+		var r_pen: Dictionary = _estimate_lighterage_penalty(world, fl, node_id)
+		var r_light_h: int = int(r_pen["extra_hours"])
+		var r_light_raw: int = int(r_pen["fee_raw"])
+		_pending_departure = {
+			"mode": "reroute",
+			"fleet_id": fl.fleet_id,
+			"fleet_name": _session.fleet_display_name(fl),
+			"origin": "",
+			"origin_zh": "",
+			"destination": node_id,
+			"destination_zh": dest_zh,
+			"waypoints": use_wps,
+			"is_reroute": not use_wps.is_empty(),
+			"chosen_branch": branch,
+			"pivot_node_id": pivot_id,
+			"pivot_node_zh": _session.node_name_zh(pivot_id) if not pivot_id.is_empty() else "前方節點",
+			"voyage_ticks": eta_ticks,
+			"voyage_text": _session.format_ticks_duration(eta_ticks),
+			"lighterage_extra_hours": r_light_h,
+			"lighterage_fee_raw": r_light_raw,
+			"lighterage_fee_text": _session.format_money_raw(r_light_raw, GameSession.HUD_SILVER_DECIMALS),
+			"pauses_auto_route": pauses_auto,
+		}
+		if _departure_confirm_popup != null:
+			_departure_confirm_popup.open_popup(_pending_departure, _anchor_screen_for_node(node_id))
+		return {
+			"ok": true,
+			"action": "confirm_reroute",
+			"fleet_id": fl.fleet_id,
+			"destination": node_id,
+			"waypoints": use_wps,
+			"chosen_branch": branch,
+			"pivot_node_id": pivot_id,
+			"eta_ticks": eta_ticks,
+			"pauses_auto_route": pauses_auto,
+		}
+
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return {"ok": false, "action": "noop"}
+
+	var cur_node: String = String(fl.current_port_id)
+	# M1：右鍵點擊目前駐留節點
+	if cur_node == node_id:
+		if _session.is_port_node(node_id):
+			open_market_trade_modal(node_id, fl.fleet_id, "market_ship")
 			return {
 				"ok": true,
 				"action": "open_market",
-				"channel": "market_wh",
+				"channel": "market_ship",
 				"port_id": node_id,
-				"fleet_id": sel_fid,
+				"fleet_id": fl.fleet_id,
 			}
-		var sail_msg: String = "當前選中船隊正在海上航行，且該港無本號商棧；請先於右欄選中停泊船隊"
-		show_toast(sail_msg)
-		return {"ok": false, "action": "sailing_no_warehouse", "port_id": node_id, "message": sail_msg}
+		var cp_msg: String = "目前駐留於此要衝，右鍵其他港口或要衝即可拔錨"
+		show_toast(cp_msg)
+		return {"ok": false, "action": "chokepoint_current", "node_id": node_id, "message": cp_msg}
 
-	var cur_port: String = String(fl.current_port_id)
-	# 規則 1：右鍵點擊選中停泊船隊所在港口 -> 開啟市場雙價交易（船艙通道）
-	if cur_port == node_id:
-		open_market_trade_modal(node_id, fl.fleet_id, "market_ship")
-		return {
-			"ok": true,
-			"action": "open_market",
-			"channel": "market_ship",
-			"port_id": node_id,
-			"fleet_id": fl.fleet_id,
-		}
-
-	# 規則 2：右鍵點擊外港城市 -> A. 紅燈危船禁航 -> B. 修船/停泊冷卻 -> C. 即刻啟航
-	if world.fleet_requires_mandatory_repair(fl):
-		var warn_msg: String = "船隊「%s」目前最低船體耐久已達 ≤ 20%% 紅線，依海事法規嚴禁出海遠航。\n\n請於右側「船隊狀態 → 一 · 船隊編制」欄點擊「修滿」（現金不足時提供「緊急賒帳修至40%%」），修離紅線後即可立即右鍵啟航。" % _session.fleet_display_name(fl)
+	var cur_tick: int = world.current_tick()
+	# 船體損毀禁航（未在修繕中）
+	if not fl.is_repairing(cur_tick) and world.fleet_requires_mandatory_repair(fl):
+		var warn_msg: String = "船隊「%s」船體損毀過重，須先入塢修繕方能出航。\n\n請於右側船隊欄安排修繕（庫銀不足時可緊急賒修），修妥後即可拔錨。" % _session.fleet_display_name(fl)
 		open_exclusive_modal(MODAL_DANGER_WARNING, {"message": warn_msg, "fleet_id": fl.fleet_id})
 		return {"ok": false, "action": "blocked_red_hull", "port_id": node_id, "fleet_id": fl.fleet_id, "message": warn_msg}
 
-	var cur_tick: int = world.current_tick()
-	var cooldown_reason: String = ""
-	var remaining_hours: int = 0
-	var cooldown_msg: String = ""
-	var st_info: Dictionary = _session.fleet_dock_stay_state(fl)
-	if String(st_info.get("state_key", "ready")) != "ready":
-		cooldown_reason = "repairing" if String(st_info["state_key"]) == "repair" else "min_stay"
-		remaining_hours = int(st_info.get("remaining_hours", 1))
-		cooldown_msg = "%s，尚餘 %d 小時方可離港" % [String(st_info.get("label", "靠港裝卸")), remaining_hours]
+	var pv: Dictionary = _preview_dispatch_any_node(fl, node_id, use_wps)
+	if not bool(pv.get("ok", false)):
+		var blk_msg2: String = "航路受阻，無法前往"
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		show_toast(blk_msg2)
+		return {"ok": false, "action": "route_blocked", "node_id": node_id, "message": blk_msg2}
 
-	var use_wps: Array = _pending_reroute_waypoints.duplicate()
-	var pv: Dictionary = _session.preview_dispatch(fl, node_id)
 	var voy_ticks: int = int(pv.get("voyage_ticks", 0))
 	var light_extra_h: int = int(pv.get("lighterage_extra_ticks", 0))
 	var light_fee_raw: int = int(pv.get("lighterage_fee_raw", 0))
-	var can_depart_now: bool = cooldown_reason.is_empty()
+	var ar_enabled: bool = _is_player_auto_route_enabled(world, fl.fleet_id)
+	var stay_info: Dictionary = _fleet_effective_stay_info(fl)
+	var stay_key: String = String(stay_info.get("state_key", "ready"))
 
+	# M2：靠港裝卸／駁船轉運／船塢修繕倒數中 -> 開啟預約自動啟航確認框
+	if stay_key != "ready":
+		var act_lbl: String = String(stay_info.get("label", "作業中"))
+		var rem_h: int = int(stay_info.get("remaining_hours", 1))
+		var q_msg: String = (
+			"%s，尚餘 %d 小時。確認後將改為預約前往%s，於完成時自動啟航。" % [act_lbl, rem_h, dest_zh]
+			if not fl.queued_destination_id.is_empty()
+			else "%s，尚餘 %d 小時。確認後將於完成時自動啟航。" % [act_lbl, rem_h]
+		)
+		_pending_departure = {
+			"mode": "queue",
+			"fleet_id": fl.fleet_id,
+			"fleet_name": _session.fleet_display_name(fl),
+			"origin": cur_node,
+			"origin_zh": _session.node_name_zh(cur_node),
+			"destination": node_id,
+			"destination_zh": dest_zh,
+			"waypoints": use_wps,
+			"is_reroute": not use_wps.is_empty(),
+			"voyage_ticks": voy_ticks,
+			"voyage_text": _session.format_ticks_duration(voy_ticks),
+			"lighterage_extra_hours": light_extra_h,
+			"lighterage_fee_raw": light_fee_raw,
+			"lighterage_fee_text": _session.format_money_raw(light_fee_raw, GameSession.HUD_SILVER_DECIMALS),
+			"can_depart_now": false,
+			"cooldown_reason": stay_key,
+			"remaining_hours": rem_h,
+			"active_activity_label": act_lbl,
+			"queue_message": q_msg,
+			"pauses_auto_route": ar_enabled,
+		}
+		if _departure_confirm_popup != null:
+			_departure_confirm_popup.open_popup(_pending_departure, _anchor_screen_for_node(node_id))
+		return {
+			"ok": true,
+			"action": "confirm_queue",
+			"fleet_id": fl.fleet_id,
+			"origin": cur_node,
+			"destination": node_id,
+			"waypoints": use_wps,
+			"voyage_ticks": voy_ticks,
+			"lighterage_extra_hours": light_extra_h,
+			"lighterage_fee_raw": light_fee_raw,
+			"cooldown_reason": stay_key,
+			"remaining_hours": rem_h,
+			"message": q_msg,
+		}
+
+	# M1：可立即啟航
 	_pending_departure = {
+		"mode": "depart",
 		"fleet_id": fl.fleet_id,
 		"fleet_name": _session.fleet_display_name(fl),
-		"origin": cur_port,
-		"origin_zh": _session.node_name_zh(cur_port),
+		"origin": cur_node,
+		"origin_zh": _session.node_name_zh(cur_node),
 		"destination": node_id,
-		"destination_zh": _session.node_name_zh(node_id),
+		"destination_zh": dest_zh,
 		"waypoints": use_wps,
 		"is_reroute": not use_wps.is_empty(),
 		"voyage_ticks": voy_ticks,
@@ -2283,31 +2518,34 @@ func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictio
 		"lighterage_extra_hours": light_extra_h,
 		"lighterage_fee_raw": light_fee_raw,
 		"lighterage_fee_text": _session.format_money_raw(light_fee_raw, GameSession.HUD_SILVER_DECIMALS),
-		"can_depart_now": can_depart_now,
-		"cooldown_reason": cooldown_reason,
-		"remaining_hours": remaining_hours,
-		"cooldown_message": cooldown_msg,
+		"can_depart_now": true,
+		"cooldown_reason": "",
+		"remaining_hours": 0,
+		"cooldown_message": "",
+		"pauses_auto_route": ar_enabled,
 	}
+
+	var needs_confirm: bool = ar_enabled or light_fee_raw > 0 or light_extra_h > 0 or not use_wps.is_empty()
+	if not needs_confirm:
+		return confirm_pending_departure()
+
 	if _departure_confirm_popup != null:
-		var dep_anchor: Vector2 = Vector2.INF
-		if _map_canvas != null:
-			var dest_world: Vector2 = _session.node_pixel_pos(node_id)
-			dep_anchor = _map_canvas.get_global_transform_with_canvas() * dest_world - Vector2(0.0, DEPARTURE_ANCHOR_RISE_PX)
-		_departure_confirm_popup.open_popup(_pending_departure, dep_anchor)
+		_departure_confirm_popup.open_popup(_pending_departure, _anchor_screen_for_node(node_id))
 	return {
 		"ok": true,
 		"action": "confirm_departure",
 		"fleet_id": fl.fleet_id,
-		"origin": cur_port,
+		"origin": cur_node,
 		"destination": node_id,
 		"waypoints": use_wps,
 		"voyage_ticks": voy_ticks,
 		"lighterage_extra_hours": light_extra_h,
 		"lighterage_fee_raw": light_fee_raw,
-		"can_depart_now": can_depart_now,
-		"cooldown_reason": cooldown_reason,
-		"remaining_hours": remaining_hours,
-		"message": cooldown_msg if not can_depart_now else "",
+		"can_depart_now": true,
+		"cooldown_reason": "",
+		"remaining_hours": 0,
+		"pauses_auto_route": ar_enabled,
+		"message": "",
 	}
 
 
@@ -2315,6 +2553,7 @@ func confirm_pending_departure() -> Dictionary:
 	if _pending_departure.is_empty() or _session == null or not _session.is_ready():
 		return {"ok": false, "action": "noop", "message": "目前無待確認航次"}
 	var pend: Dictionary = _pending_departure.duplicate(true)
+	var mode: String = String(pend.get("mode", "depart"))
 	var fid: String = String(pend.get("fleet_id", ""))
 	var dest_id: String = String(pend.get("destination", ""))
 	var cur_port: String = String(pend.get("origin", ""))
@@ -2324,33 +2563,87 @@ func confirm_pending_departure() -> Dictionary:
 	if fl == null:
 		cancel_pending_departure()
 		return {"ok": false, "action": "depart_failed", "message": "找不到指定船隊"}
-	if world.fleet_requires_mandatory_repair(fl):
+
+	if mode == "queue":
+		var q_res: Dictionary = _session.queue_player_fleet_departure(fid, dest_id, use_wps)
+		if not bool(q_res.get("ok", false)):
+			AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+			var q_err: String = "預約啟航失敗"
+			if String(q_res.get("error", "")) == Fleet.ERR_HULL_TOO_DAMAGED:
+				q_err = "船體損毀過重，須先入塢修繕"
+			show_toast(q_err)
+			return {"ok": false, "action": "queue_failed", "message": q_err}
+		_pending_departure.clear()
+		if _departure_confirm_popup != null:
+			_departure_confirm_popup.close_popup(false)
+		_pending_reroute_waypoints.clear()
+		refresh_ui()
+		var q_ok_msg: String = "%s 已預約前往%s，將於作業完成後自動啟航" % [_session.fleet_display_name(fl), _session.node_name_zh(dest_id)]
+		show_toast(q_ok_msg)
+		return {
+			"ok": true,
+			"action": "queued",
+			"fleet_id": fl.fleet_id,
+			"origin": cur_port,
+			"destination": dest_id,
+			"waypoints": use_wps,
+			"message": q_ok_msg,
+		}
+
+	if mode == "reroute":
+		var rr_res: Dictionary = _session.reroute_player_sailing_fleet(fid, dest_id, use_wps)
+		if not bool(rr_res.get("ok", false)):
+			AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+			var rr_err: String = "交戰中無法改道" if String(rr_res.get("error", "")) == "fleet_in_combat" else "航路受阻，無法前往"
+			show_toast(rr_err)
+			return {"ok": false, "action": "reroute_failed", "message": rr_err}
+		_pending_departure.clear()
+		if _departure_confirm_popup != null:
+			_departure_confirm_popup.close_popup(false)
+		AudioSvc.play_sfx_static("SFX_Ship_Depart")
+		_pending_reroute_waypoints.clear()
+		var rr_np: Array = _session.fleet_active_route_node_path(fl)
+		if _map_canvas != null and not rr_np.is_empty():
+			_map_canvas.set_highlighted_route(rr_np, true)
+		_last_player_fleet_statuses[fl.fleet_id] = Fleet.STATUS_SAILING
+		refresh_ui()
+		var rr_msg: String = "%s 已改道前往%s" % [_session.fleet_display_name(fl), _session.node_name_zh(dest_id)]
+		show_toast(rr_msg)
+		return {
+			"ok": true,
+			"action": "rerouted",
+			"fleet_id": fl.fleet_id,
+			"destination": dest_id,
+			"waypoints": use_wps,
+			"node_path": rr_np,
+			"message": rr_msg,
+		}
+
+	# mode == "depart"
+	var cur_tick: int = world.current_tick()
+	if not fl.is_repairing(cur_tick) and world.fleet_requires_mandatory_repair(fl):
 		cancel_pending_departure()
 		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
-		return {"ok": false, "action": "blocked_red_hull", "message": "船體耐久低於紅線，須先修船"}
-	var cur_tick: int = world.current_tick()
-	if fl.is_repairing(cur_tick):
-		var rem_rep: int = maxi(1, fl.repair_complete_tick - cur_tick)
-		var rep_msg: String = "%s 正在船塢修繕中，尚餘 %d 小時方可離港" % [_session.fleet_display_name(fl), rem_rep]
-		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
-		show_toast(rep_msg)
-		return {"ok": false, "action": "blocked_cooldown", "reason": "repairing", "remaining_hours": rem_rep, "message": rep_msg}
-	var earliest: int = fl.earliest_departure_tick(_session.port_min_stay_ticks())
-	if cur_tick < earliest:
-		var st_c: Dictionary = _session.fleet_dock_stay_state(fl)
-		var rem_stay: int = int(st_c.get("remaining_hours", maxi(1, earliest - cur_tick)))
-		var stay_msg: String = "%s %s中，尚餘 %d 小時方可離港" % [_session.fleet_display_name(fl), String(st_c.get("label", "靠港裝卸")), rem_stay]
+		return {"ok": false, "action": "blocked_red_hull", "message": "船體損毀過重，須先入塢修繕"}
+	var stay_c: Dictionary = _fleet_effective_stay_info(fl)
+	var stay_k: String = String(stay_c.get("state_key", "ready"))
+	if stay_k != "ready":
+		var rem_h: int = int(stay_c.get("remaining_hours", 1))
+		var stay_msg: String = "%s %s，尚餘 %d 小時方可離港" % [_session.fleet_display_name(fl), String(stay_c.get("label", "作業中")), rem_h]
 		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		show_toast(stay_msg)
-		return {"ok": false, "action": "blocked_cooldown", "reason": "min_stay", "remaining_hours": rem_stay, "message": stay_msg}
+		return {"ok": false, "action": "blocked_cooldown", "reason": stay_k, "remaining_hours": rem_h, "message": stay_msg}
 
-	var pv: Dictionary = _session.preview_dispatch(fl, dest_id)
+	var pv: Dictionary = _preview_dispatch_any_node(fl, dest_id, use_wps)
 	var dep_res: Dictionary = world.player_depart_fleet(fl.fleet_id, dest_id, use_wps)
 	if not bool(dep_res.get("ok", false)):
 		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		var err_s: String = String(dep_res.get("error", "出航失敗"))
 		show_toast(err_s)
 		return {"ok": false, "action": "depart_failed", "message": err_s}
+
+	if _is_player_auto_route_enabled(world, fl.fleet_id):
+		world.pause_player_auto_route(fl.fleet_id)
 
 	_pending_departure.clear()
 	if _departure_confirm_popup != null:
@@ -2363,6 +2656,8 @@ func confirm_pending_departure() -> Dictionary:
 		_map_canvas.set_highlighted_route(route_np, true)
 	if dest_id != _session.player_home_port_id():
 		_guide_departed_once = true
+	_last_player_fleet_statuses[fl.fleet_id] = Fleet.STATUS_SAILING
+	_last_player_fleet_queued_dests[fl.fleet_id] = ""
 	refresh_ui()
 	_refresh_first_voyage_guide()
 	var voy_ticks: int = int(pv.get("voyage_ticks", 0))
@@ -2541,9 +2836,48 @@ func _on_in_game_load_completed(slot_id: String, _res: Dictionary) -> void:
 	show_toast("已讀取存檔：%s" % slot_id)
 
 
+func _format_tick_warning_zh(raw_warn: String) -> String:
+	if _session == null or _session.world() == null:
+		return raw_warn
+	if raw_warn.begins_with("fleet="):
+		var colon_i: int = raw_warn.find(": ")
+		if colon_i > 6:
+			var fid: String = raw_warn.substr(6, colon_i - 6)
+			var body: String = raw_warn.substr(colon_i + 2)
+			var fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(fid)
+			if fl == null:
+				return ""
+			if fl.owner_account_ref.size() <= Fleet.ACCT_TYPE_POS or String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS]).to_upper() != "PLAYER":
+				return ""
+			var fl_name: String = _session.fleet_display_name(fl)
+			if "queued departure to " in body and "cancelled" in body:
+				var after_to: String = body.substr(body.find("queued departure to ") + 20)
+				var sp_i: int = after_to.find(" ")
+				var dest_id: String = after_to.substr(0, sp_i) if sp_i > 0 else after_to
+				var dest_zh: String = _session.node_name_zh(dest_id)
+				if "hull red zone" in body:
+					return "%s 預約前往%s已取消：船體損毀過重，須先入塢修繕" % [fl_name, dest_zh]
+				if "insufficient crew" in body:
+					return "%s 預約前往%s已取消：水手不足，無法啟航" % [fl_name, dest_zh]
+				return "%s 預約前往%s已取消，請重新指派航向" % [fl_name, dest_zh]
+			return "%s 航務提醒：%s" % [fl_name, body]
+	return ""
+
+
+func _surface_last_tick_warnings() -> void:
+	if _session == null or not _session.is_ready() or _session.world() == null:
+		return
+	var warns: Array = _session.world().last_tick_warnings()
+	for w_v in warns:
+		var zh: String = _format_tick_warning_zh(String(w_v))
+		if not zh.is_empty():
+			show_toast(zh, OPENING_TOAST_DURATION_SEC * 0.65)
+
+
 func _handle_tick_result(adv: Dictionary) -> void:
 	if bool(adv.get("advanced", false)):
 		refresh_ui()
+		_surface_last_tick_warnings()
 	if bool(adv.get("day_completed", false)):
 		var completed_day: int = int(adv.get("completed_day_index", -1))
 		var save_mgr: SaveSlotManager = UiRegistry.get_save_manager()
@@ -2566,7 +2900,7 @@ func trigger_autosave_now(saved_unix_sec: int = 0, force_sync: bool = false) -> 
 
 func step_tick_with_hooks() -> Dictionary:
 	if _session == null or not _session.is_ready():
-		return {"ok": false, "advanced": false, "error": "遊戲尚未就緒"}
+		return {"ok": false, "advanced": false, "error": "遊戲尚未載妥"}
 	var adv: Dictionary = _session.step_tick()
 	_handle_tick_result(adv)
 	return adv

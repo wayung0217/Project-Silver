@@ -1205,6 +1205,36 @@ func fleets_by_discrete_node() -> Dictionary:
 	return grouped
 
 
+func docked_fleets_by_node() -> Dictionary:
+	var grouped: Dictionary = {}
+	if _world == null:
+		return grouped
+	var player_t: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var trader_t: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	for fl_v in _world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if fl == null or fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+			continue
+		var nid: String = String(fl.current_port_id)
+		if nid.is_empty():
+			continue
+		if not grouped.has(nid):
+			grouped[nid] = {
+				"player_fleets": [],
+				"merchant_fleets": [],
+				"hostile_fleets": [],
+			}
+		var bucket: Dictionary = grouped[nid]
+		var owner_t: String = String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS])
+		if owner_t == player_t:
+			(bucket["player_fleets"] as Array).append(fl)
+		elif owner_t == trader_t:
+			(bucket["merchant_fleets"] as Array).append(fl)
+		else:
+			(bucket["hostile_fleets"] as Array).append(fl)
+	return grouped
+
+
 func _resolve_discrete_node_for_fleet(fl: Fleet.FleetInstance) -> String:
 	if fl.status == Fleet.STATUS_DOCKED:
 		return String(fl.current_port_id) if fl.current_port_id != null else ""
@@ -4190,12 +4220,21 @@ func build_port_info_popup_data(city_id: String) -> Dictionary:
 	var age_days: int = port_intel_age_days(city_id)
 	var intel_status_text: String = ""
 	if tier == VISIBILITY_TIER_KNOWN:
-		intel_status_text = "情報 · 今日" if age_days <= 0 else "情報 · %d 日前" % age_days
+		intel_status_text = "今日情報" if age_days <= 0 else "%d 日前情報" % age_days
 	elif tier == VISIBILITY_TIER_UNKNOWN:
 		intel_status_text = "尚未派船造訪"
 
 	var pop: int = 0
 	var pop_text: String = "未探明"
+	var cur_day: int = int(_world.current_day())
+	if tier == VISIBILITY_TIER_KNOWN:
+		var rec: Dictionary = _port_pop_records.get(city_id, {})
+		if not rec.is_empty():
+			var rec_age: int = maxi(0, cur_day - int(rec["day"]))
+			pop = int(rec["total"])
+			pop_text = "%s 人（今日）" % format_int_comma(pop) if rec_age <= 0 else "%s 人（%d日前）" % [format_int_comma(pop), rec_age]
+		else:
+			pop_text = "人口未載"
 	var urgent: Array = []
 	var p_fleets: Array = []
 	var m_cnt: int = -1

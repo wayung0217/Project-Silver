@@ -16,13 +16,11 @@ const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
-const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 
 const BANNER_KEY: String = "UI_Banner_Toast_Notice"
 const COMBAT_ICON_KEY: String = "UI_Icon_Fleet_Combat"
 const DEFAULT_AVATAR_KEY: String = "UI_Icon_Steward_Avatar"
 const MEDALLION_FRAME_KEY: String = "UI_Frame_Steward_Medallion"
-const BADGE_BACKING_TINT: Color = Color(0.98, 0.95, 0.87, 1.0)
 
 ## 同時顯示之未讀氣泡上限（防洗版，最多 1 則）。
 const VISIBLE_MAX: int = 1
@@ -40,8 +38,17 @@ const MSEC_PER_SEC: float = 1000.0
 const SCROLL_GUTTER_PX: int = 16
 const COMBAT_BTN_MIN_H_PX: int = 40
 const COMBAT_BTN_MIN_W_PX: int = 320
-const BADGE_SEAL_SIZE_PX: int = 36
-const MAX_BADGE_COUNT: int = 99
+## G34B REQ-09：掌櫃青銅圓徽右上角圓形硃砂未讀計數點常數
+const UNREAD_BADGE_DIAMETER_PX: float = 25.0
+const UNREAD_BADGE_BORDER_W_PX: float = 1.6
+const UNREAD_BADGE_FILL: Color = Color("#8E261E")
+const UNREAD_BADGE_BORDER: Color = Color("#D4B47A")
+const UNREAD_BADGE_TEXT_COLOR: Color = Color("#FFF8EB")
+const UNREAD_BADGE_SINGLE_FS_PX: int = 13
+const UNREAD_BADGE_OVERFLOW_FS_PX: int = 12
+const UNREAD_BADGE_CAP: int = 9
+const UNREAD_BADGE_ANGLE_RAD: float = -PI * 0.25
+const UNREAD_BADGE_RIM_RATIO: float = 0.45
 const URGENT_RING_OUTSET_PX: float = 5.0
 const URGENT_RING_TINT: Color = Color(1.0, 0.22, 0.14, 0.95)
 const URGENT_PULSE_SPEED_RAD: float = 4.2
@@ -97,11 +104,58 @@ var _drawer_w: int = DEFAULT_DRAWER_W_PX
 var _drawer_h: int = DEFAULT_DRAWER_H_PX
 var _gap: int = DEFAULT_DRAWER_GAP_PX
 
+class StewardUnreadDot extends Control:
+	const ARC_SEGMENTS: int = 48
+	var _fill_color: Color = Color("#8E261E")
+	var _border_color: Color = Color("#D4B47A")
+	var _text_color: Color = Color("#FFF8EB")
+	var _border_width: float = 1.6
+	var _font: Font = null
+	var _font_size: int = 12
+	var _text: String = ""
+
+	func setup(p_diameter: float, p_fill: Color, p_border: Color, p_border_w: float, p_text_col: Color, p_font: Font, p_font_size: int) -> void:
+		_fill_color = p_fill
+		_border_color = p_border
+		_border_width = p_border_w
+		_text_color = p_text_col
+		_font = p_font
+		_font_size = p_font_size
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(p_diameter, p_diameter)
+		size = custom_minimum_size
+		queue_redraw()
+
+	func set_count_text(txt: String, font_sz: int = -1) -> void:
+		_text = txt
+		if font_sz > 0:
+			_font_size = font_sz
+		queue_redraw()
+
+	func get_badge_text() -> String:
+		return _text
+
+	func _draw() -> void:
+		var d: float = minf(size.x, size.y)
+		if d <= 2.0:
+			return
+		var c: Vector2 = size * 0.5
+		var fill_r: float = d * 0.5 - _border_width * 0.5
+		draw_circle(c, fill_r, _fill_color, true, -1.0, true)
+		draw_arc(c, fill_r, 0.0, TAU, ARC_SEGMENTS, _border_color, _border_width, true)
+		if _font != null and not _text.is_empty():
+			var tw: float = _font.get_string_size(_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_size).x
+			var asc: float = _font.get_ascent(_font_size)
+			var desc: float = _font.get_descent(_font_size)
+			var tx: float = (size.x - tw) * 0.5
+			var ty: float = (size.y - (asc + desc)) * 0.5 + asc
+			draw_string(_font, Vector2(tx, ty), _text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_size, _text_color)
+
+
 var _bubble_btn: Button = null
 var _avatar_rect: TextureRect = null
 var _medallion_frame: TextureRect = null
-var _unread_badge: PanelContainer = null
-var _unread_seal: UISealBadge = null
+var _unread_badge: StewardUnreadDot = null
 var _urgent_ring: TextureRect = null
 var _urgent_pulse_active: bool = false
 var _urgent_pulse_phase: float = 0.0
@@ -292,23 +346,21 @@ func _build_steward_bubble() -> void:
 	_medallion_frame.add_to_group("ui_decorative")
 	_bubble_btn.add_child(_medallion_frame)
 
-	# 右上角未讀數量朱印徽章（素宣紙微襯底＋UISealBadge）
-	_unread_badge = PanelContainer.new()
+	# G34B REQ-09：右上角圓形硃砂未讀計數徽章（純向量反鋸齒圓形＋細古銅金邊）
+	_unread_badge = StewardUnreadDot.new()
 	_unread_badge.name = "StewardUnreadBadge"
 	_unread_badge.visible = false
-	_unread_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_unread_badge.custom_minimum_size = Vector2(float(BADGE_SEAL_SIZE_PX), float(BADGE_SEAL_SIZE_PX))
-	_unread_badge.size = _unread_badge.custom_minimum_size
-	_unread_badge.add_theme_stylebox_override(
-		"panel",
-		_tb.make_recessed_card_stylebox(0, 0, BADGE_BACKING_TINT)
+	var badge_font: Font = _tb.bold_font() if _tb != null else null
+	_unread_badge.setup(
+		UNREAD_BADGE_DIAMETER_PX,
+		UNREAD_BADGE_FILL,
+		UNREAD_BADGE_BORDER,
+		UNREAD_BADGE_BORDER_W_PX,
+		UNREAD_BADGE_TEXT_COLOR,
+		badge_font,
+		UNREAD_BADGE_SINGLE_FS_PX
 	)
 	add_child(_unread_badge)
-
-	_unread_seal = UISealBadge.new()
-	_unread_seal.setup(_assets, _tb, "0", BADGE_SEAL_SIZE_PX)
-	_unread_seal.name = "StewardUnreadSeal"
-	_unread_badge.add_child(_unread_seal)
 
 
 func _build_combat_status_button() -> void:
@@ -432,8 +484,14 @@ func _sync_layout_positions() -> void:
 	_bubble_btn.position = Vector2(0.0, base_y)
 	_bubble_btn.pivot_offset = _bubble_btn.size * 0.5
 	if _unread_badge != null:
-		var bw: float = maxf(float(BADGE_SEAL_SIZE_PX), _unread_badge.size.x)
-		_unread_badge.position = Vector2(float(_bubble_sz) - bw + 10.0, base_y - 10.0)
+		var r_med: float = float(_bubble_sz) * UNREAD_BADGE_RIM_RATIO
+		var cx_med: float = float(_bubble_sz) * 0.5
+		var cy_med: float = base_y + float(_bubble_sz) * 0.5
+		var bd: float = UNREAD_BADGE_DIAMETER_PX
+		_unread_badge.position = Vector2(
+			cx_med + cos(UNREAD_BADGE_ANGLE_RAD) * r_med - bd * 0.5,
+			cy_med + sin(UNREAD_BADGE_ANGLE_RAD) * r_med - bd * 0.5
+		)
 	if _drawer_panel != null:
 		var dpos := Vector2(0.0, base_y - float(_gap) - float(_drawer_h))
 		_drawer_panel.position = dpos
@@ -769,13 +827,19 @@ func refresh(force: bool = false) -> void:
 
 
 func _update_unread_badge(unread_total: int) -> void:
-	if _unread_badge == null or _unread_seal == null:
+	if _unread_badge == null:
 		return
 	if unread_total != _last_unread_count:
 		_last_unread_count = unread_total
-		_unread_badge.visible = unread_total > 0
-		_unread_seal.set_seal_text(("%d+" % MAX_BADGE_COUNT) if unread_total > MAX_BADGE_COUNT else str(unread_total))
-		_unread_badge.reset_size()
+		if unread_total <= 0:
+			_unread_badge.visible = false
+			_unread_badge.set_count_text("", UNREAD_BADGE_SINGLE_FS_PX)
+		elif unread_total > UNREAD_BADGE_CAP:
+			_unread_badge.visible = true
+			_unread_badge.set_count_text("%d+" % UNREAD_BADGE_CAP, UNREAD_BADGE_OVERFLOW_FS_PX)
+		else:
+			_unread_badge.visible = true
+			_unread_badge.set_count_text(str(unread_total), UNREAD_BADGE_SINGLE_FS_PX)
 		if _bubble_btn != null:
 			_bubble_btn.tooltip_text = ("掌櫃通報總匣（未讀 %d 則）" % unread_total) if unread_total > 0 else "掌櫃通報總匣（點擊展開）"
 

@@ -527,8 +527,8 @@ func _stage2_prepare_scene(ws: Control, scene_key: String, state_tag: String) ->
 	if scene_key == "world_map_hud" or scene_key == "steward_drawer":
 		if state_tag != "empty":
 			if scene_key == "steward_drawer":
-				sess._push_notice("monthly_report", "第 1 月結財報", "近 30 日淨利 +1,240.00 兩（船隊 +820.00／實業 +420.00），期末庫銀 51,240.00 兩，總身家 68,500.00 兩。", "accounting", "overview")
-				sess._push_notice("procurement", "官府急單", "香港張貼 3 項官府急單（絲綢、瓷器等，最高收購價 180.00 兩・商引 2 倍）。", "port", sess.player_home_port_id())
+				sess._push_notice("monthly_report", "第 1 月結財報", "近 30 日淨利 +1,240.00 兩（船隊 +820.00　實業 +420.00），期末庫銀 51,240.00 兩，總身家 68,500.00 兩。", "accounting", "overview")
+				sess._push_notice("procurement", "官府急單", "香港張貼 3 項官府急單（絲綢、瓷器等，最高收購價 180.00 兩　商引 2 倍）。", "port", sess.player_home_port_id())
 				sess._push_notice("auto_route_empty_warn", "航線連空", "福船一隊已連續 2 圈未成交，建議調整限價或更換航線。", "auto_route", "")
 				if state_tag == "stress":
 					sess._push_notice("workshop_starve", "工坊斷料", "香港「茶坊」已連續缺料停產 3 日，請檢查商棧補料或派船運補。", "warehouse", sess.player_home_port_id())
@@ -826,14 +826,30 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 				ar_m1.call("set_active_tab", 2)
 		"accounting":
 			ws.call("open_accounting_modal", 0)
+			var am0: Control = ws.call("get_accounting_modal") as Control
+			if am0 != null and am0.has_method("set_finance_subtab"):
+				am0.call("set_finance_subtab", 0)
 		"accounting_details":
-			ws.call("open_accounting_modal", 1)
+			ws.call("open_accounting_modal", 0)
+			var am1: Control = ws.call("get_accounting_modal") as Control
+			if am1 != null and am1.has_method("set_finance_subtab"):
+				am1.call("set_finance_subtab", 1)
+		"accounting_breakdown":
+			ws.call("open_accounting_modal", 0)
+			var am2: Control = ws.call("get_accounting_modal") as Control
+			if am2 != null and am2.has_method("set_finance_subtab"):
+				am2.call("set_finance_subtab", 2)
+		"accounting_regions":
+			ws.call("open_accounting_modal", 0)
+			var am3: Control = ws.call("get_accounting_modal") as Control
+			if am3 != null and am3.has_method("set_finance_subtab"):
+				am3.call("set_finance_subtab", 3)
 		"accounting_private_intel":
-			ws.call("open_accounting_modal", 2)
+			ws.call("open_accounting_modal", 1)
 		"accounting_merchants":
-			ws.call("open_accounting_modal", 3)
+			ws.call("open_accounting_modal", 2)
 		"accounting_gazette":
-			ws.call("open_accounting_modal", 4)
+			ws.call("open_accounting_modal", 3)
 		"city_info":
 			ws.call("open_exclusive_modal", "city_info", {"city_id": home_port})
 		"yamen_treasury", "maritime_office":
@@ -979,7 +995,7 @@ func _infer_panel_role(ctrl: Control) -> String:
 		return "port_popup"
 	if nm == "WidgetGalleryModalFrame":
 		return "modal_frame"
-	if nm == "UIPaperGridFrame":
+	if nm == "UIPaperGridFrame" or nm.ends_with("PaperFrame") or nm.ends_with("PaperGrid"):
 		return ""
 	if nm.ends_with("Frame") and ("Modal" in path_s or "Menu" in path_s or "Setup" in path_s or "SaveLoad" in path_s):
 		return "modal_frame"

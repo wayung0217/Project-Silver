@@ -493,6 +493,7 @@ static func voyage_start(route: Dictionary, departed_tick: int, speed: PackedInt
 			"current_bucket_id": 0,
 			"accumulated_sailed_cells_raw": 0,
 			"accumulated_weighted_wear_raw": 0,
+			"reroute_seg0_skip_cells": IntFrac.zero(),
 		},
 	}
 
@@ -551,6 +552,7 @@ static func voyage_advance(state: Dictionary, min_ticks: int) -> Dictionary:
 			"current_bucket_id": 0,
 			"accumulated_sailed_cells_raw": int(state.get("accumulated_sailed_cells_raw", 0)),
 			"accumulated_weighted_wear_raw": int(state.get("accumulated_weighted_wear_raw", 0)),
+			"reroute_seg0_skip_cells": state.get("reroute_seg0_skip_cells", IntFrac.zero()),
 		},
 	}
 
@@ -654,14 +656,25 @@ static func compute_mid_voyage_reroute_plan(
 	else:
 		branch = REROUTE_BRANCH_FORWARD
 
+	var prev_seg0_skip: PackedInt64Array = voyage.get("reroute_seg0_skip_cells", IntFrac.zero())
 	var new_acc_cells: int = int(voyage.get("accumulated_sailed_cells_raw", 0))
 	var new_acc_weighted: int = int(voyage.get("accumulated_weighted_wear_raw", 0))
 	for i in range(seg_idx):
 		var p_seg: Dictionary = segs[i]
-		var pw: Array = compute_segment_wear_raw(p_seg["dist"], p_seg["wear"])
+		var p_dist: PackedInt64Array = p_seg["dist"]
+		if i == 0 and prev_seg0_skip[0] > 0:
+			p_dist = IntFrac.sub(p_dist, prev_seg0_skip)
+			if p_dist[0] < 0:
+				p_dist = IntFrac.zero()
+		var pw: Array = compute_segment_wear_raw(p_dist, p_seg["wear"])
 		new_acc_cells += int(pw[0])
 		new_acc_weighted += int(pw[1])
-	var cur_pw: Array = compute_segment_wear_raw(d_done, seg["wear"])
+	var cur_d_done: PackedInt64Array = d_done
+	if seg_idx == 0 and prev_seg0_skip[0] > 0:
+		cur_d_done = IntFrac.sub(cur_d_done, prev_seg0_skip)
+		if cur_d_done[0] < 0:
+			cur_d_done = IntFrac.zero()
+	var cur_pw: Array = compute_segment_wear_raw(cur_d_done, seg["wear"])
 	new_acc_cells += int(cur_pw[0])
 	new_acc_weighted += int(cur_pw[1])
 
@@ -738,6 +751,11 @@ static func compute_mid_voyage_reroute_plan(
 		"total": new_route_total,
 		"wear_ratio": new_ratio,
 	}
+	var new_seg0_skip: PackedInt64Array = IntFrac.sub(seg_len, new_rem_seg)
+	if not IntFrac.is_valid(new_seg0_skip):
+		return _frac_err()
+	if new_seg0_skip[0] < 0:
+		new_seg0_skip = IntFrac.zero()
 	var new_voyage: Dictionary = {
 		"route": new_route,
 		"departed_tick": int(voyage["departed_tick"]),
@@ -752,6 +770,7 @@ static func compute_mid_voyage_reroute_plan(
 		"current_bucket_id": int(voyage.get("current_bucket_id", 0)),
 		"accumulated_sailed_cells_raw": new_acc_cells,
 		"accumulated_weighted_wear_raw": new_acc_weighted,
+		"reroute_seg0_skip_cells": new_seg0_skip,
 	}
 	return {
 		"ok": true,

@@ -107,13 +107,13 @@ func _run() -> void:
 		if bubble != null:
 			_assert(bubble.find_child("StewardAvatarIcon", true, false) != null, "StewardAvatarIcon layer exists")
 			_assert(bubble.find_child("StewardMedallionFrame", true, false) != null, "StewardMedallionFrame layer exists")
-		var unread_seal: Node = feed.find_child("StewardUnreadSeal", true, false)
-		_assert(unread_seal is UISealBadge, "StewardUnreadSeal is UISealBadge")
+		var unread_badge: Control = feed.find_child("StewardUnreadBadge", true, false) as Control
+		_assert(unread_badge != null and not (unread_badge is PanelContainer), "StewardUnreadBadge is circular Control (no square PanelContainer)")
 
 	# 2d. 帳房兩榜瘦身、圖示正名與迷霧防護
-	_assert(AccountingModal.GAZETTE_COLUMNS.size() == 8, "Gazette columns == 8 (got %d)" % AccountingModal.GAZETTE_COLUMNS.size())
+	_assert(AccountingModal.GAZETTE_COLUMNS.size() == 11, "Gazette columns == 11 (got %d)" % AccountingModal.GAZETTE_COLUMNS.size())
 	_assert(AccountingModal.MERCHANT_COLUMNS.size() == 9, "Merchant columns == 9 (got %d)" % AccountingModal.MERCHANT_COLUMNS.size())
-	ws.call("open_exclusive_modal", "accounting", {"tab_idx": 4})
+	ws.call("open_exclusive_modal", "accounting", {"tab_idx": 3})
 	await process_frame
 	var acct: Control = ws.call("get_accounting_modal") as Control
 	if acct != null:

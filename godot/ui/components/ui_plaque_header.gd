@@ -108,7 +108,7 @@ func setup(
 		_close_btn.name = "PlaqueCloseBtn"
 		_close_btn.custom_minimum_size = Vector2(float(cbtn_px), float(cbtn_px))
 		_close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		_close_btn.tooltip_text = "關閉"
+		_close_btn.tooltip_text = "關閉（Esc 或右鍵）"
 		_close_btn.icon = assets.get_scaled_icon_texture(CLOSE_ICON_KEY, cico_px)
 		_close_btn.expand_icon = true
 		_close_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER

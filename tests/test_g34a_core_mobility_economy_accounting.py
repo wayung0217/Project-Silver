@@ -409,3 +409,103 @@ def test_g34a_req07_port_tier_distribution_and_zero_float_json() -> None:
     assert len(lv1) == 15
     assert sorted(lv2) == ["ayutthaya", "busan", "manila"]
     assert lv3p == []
+
+
+def test_g34b_cross_multiplier_reroute_wear_dedup() -> None:
+    """跨倍率航段 (1.0x 近海 -> 1.2x 外洋) 中途改道與二次折返，首段改道前區間絕不重複計權。"""
+    from silver_sim.hull_repair import compute_voyage_hull_wear_ratio
+    from silver_sim.sea_chart import (
+        SeaChart,
+        SeaLane,
+        SeaNode,
+        SeaNodeType,
+        SeaRoute,
+        VoyageState,
+        compute_mid_voyage_reroute_plan,
+        compute_segment_wear_raw,
+    )
+
+    nodes = tuple(SeaNode(nid, SeaNodeType.PORT, nid) for nid in ("A", "B", "C", "D"))
+    lanes = (
+        SeaLane("A", "B", Fraction(10, 1), Fraction(1, 1), "A__B", "coastal"),
+        SeaLane("B", "C", Fraction(10, 1), Fraction(6, 5), "B__C", "open_sea"),
+        SeaLane("C", "D", Fraction(10, 1), Fraction(1, 1), "C__D", "coastal"),
+    )
+    chart = SeaChart(nodes=nodes, lanes=lanes)
+    init_route = SeaRoute(
+        origin_port_id="A",
+        destination_port_id="C",
+        segments=(lanes[0], lanes[1]),
+        node_path=("A", "B", "C"),
+        total_distance_cells=Fraction(20, 1),
+    )
+    voy = VoyageState.start(
+        init_route, departed_tick=0, speed_cells_per_tick=Fraction(1, 1), min_voyage_ticks=1
+    )
+    # 航行 13 格：完成 A->B (10格, 1.0x) + 進入 B->C (3格, 1.2x)
+    for _ in range(13):
+        voy, arrived = voy.advance_one_tick(min_voyage_ticks=1)
+        assert not arrived
+        assert voy is not None
+
+    # 第一次改道：FORWARD 經 C 前往 D (再航行 7格@1.2x + 10格@1.0x)
+    p1 = compute_mid_voyage_reroute_plan(voy, "D", min_voyage_ticks=1, sea_chart=chart)
+    assert p1.branch == REROUTE_BRANCH_FORWARD
+    v1 = p1.new_voyage
+    assert v1.reroute_seg0_skip_cells == Fraction(3, 1)
+
+    # 驗證若就此直達 D，總加權距離精確等於 10*1.0 + 10*1.2 + 10*1.0 = 32.0
+    dc_tot = v1.accumulated_sailed_cells_raw
+    dw_tot = v1.accumulated_weighted_wear_raw
+    for idx, seg in enumerate(v1.route.segments):
+        eff = max(Fraction(0, 1), seg.distance_cells - (v1.reroute_seg0_skip_cells if idx == 0 else Fraction(0, 1)))
+        dc, dw = compute_segment_wear_raw(eff, seg.sea_condition_wear_mult)
+        dc_tot += dc
+        dw_tot += dw
+    assert dc_tot == 30_000
+    assert dw_tot == 32_000 * 10_000
+
+    # 在首段 B->C 再航行 2 格（累計在 B->C 已航 5 格），第二次改道：折返 B
+    for _ in range(2):
+        v1, arrived = v1.advance_one_tick(min_voyage_ticks=1)
+        assert not arrived
+        assert v1 is not None
+    p2 = compute_mid_voyage_reroute_plan(v1, "B", min_voyage_ticks=1, sea_chart=chart)
+    v2 = p2.new_voyage
+    # 總實際航行：A->B (10@1.0x) + B->C (5@1.2x) + 折返 C->B (5@1.2x) = 20 格，加權 22.0
+    dc_tot2 = v2.accumulated_sailed_cells_raw
+    dw_tot2 = v2.accumulated_weighted_wear_raw
+    for idx, seg in enumerate(v2.route.segments):
+        eff = max(Fraction(0, 1), seg.distance_cells - (v2.reroute_seg0_skip_cells if idx == 0 else Fraction(0, 1)))
+        dc, dw = compute_segment_wear_raw(eff, seg.sea_condition_wear_mult)
+        dc_tot2 += dc
+        dw_tot2 += dw
+    assert dc_tot2 == 20_000
+    assert dw_tot2 == 22_000 * 10_000
+
+    # 驗證與同加權比例直航 1:1 零誤差
+    _b, built = _build_fresh_world()
+    pf = _find_player_fleet(built.world)
+    ship_type = pf.ships[0].ship_type
+    equiv_route = SeaRoute(
+        origin_port_id="A",
+        destination_port_id="B",
+        segments=(
+            SeaLane("A", "X", Fraction(10, 1), Fraction(1, 1), "A__X", "coastal"),
+            SeaLane("X", "B", Fraction(10, 1), Fraction(6, 5), "X__B", "open_sea"),
+        ),
+        node_path=("A", "X", "B"),
+        total_distance_cells=Fraction(20, 1),
+    )
+    w_reroute = compute_accumulated_voyage_hull_wear_ratio(
+        v2.route,
+        20,
+        24,
+        ship_type,
+        accumulated_sailed_cells_raw=v2.accumulated_sailed_cells_raw,
+        accumulated_weighted_wear_raw=v2.accumulated_weighted_wear_raw,
+        reroute_seg0_skip_cells=v2.reroute_seg0_skip_cells,
+    )
+    w_equiv = compute_voyage_hull_wear_ratio(equiv_route, 20, 24, ship_type)
+    assert w_reroute == w_equiv
+

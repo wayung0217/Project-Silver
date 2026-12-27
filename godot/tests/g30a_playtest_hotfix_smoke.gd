@@ -328,8 +328,15 @@ func _run() -> void:
 	_assert_true(cash_after != cash_before or wages_after != wages_before, "切回本號損益與資產後應重算最新一日報表 (cash %d->%d, wages %d->%d)" % [cash_before, cash_after, wages_before, wages_after])
 	var acc_texts: Array = []
 	_collect_label_texts(acc_modal, acc_texts)
+	if acc_modal.has_method("set_finance_subtab"):
+		acc_modal.set_finance_subtab(1)
+		await process_frame
+	for ctrl_v in acc_modal.find_children("*", "Control", true, false):
+		var tip_s: String = (ctrl_v as Control).tooltip_text
+		if not tip_s.is_empty():
+			acc_texts.append(tip_s)
 	var joined_acc: String = "\n".join(PackedStringArray(acc_texts))
-	_assert_true("口徑說明" in joined_acc, "AccountingModal 應顯示稅務口徑說明")
+	_assert_true(("口徑" in joined_acc) or ("商稅" in joined_acc), "AccountingModal 應於標題懸停 Tooltip 保留稅務口徑說明")
 	acc_modal.queue_free()
 	await process_frame
 

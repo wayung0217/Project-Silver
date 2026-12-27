@@ -1782,6 +1782,8 @@ class FleetRegistry extends RefCounted:
 					voy_copy["accumulated_sailed_cells_raw"] = 0
 				if not voy_copy.has("accumulated_weighted_wear_raw"):
 					voy_copy["accumulated_weighted_wear_raw"] = 0
+				if not voy_copy.has("reroute_seg0_skip_cells"):
+					voy_copy["reroute_seg0_skip_cells"] = IntFrac.zero()
 				fl._voyage = voy_copy
 			else:
 				fl._voyage = null

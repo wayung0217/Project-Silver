@@ -182,7 +182,7 @@ func _run() -> void:
 	var acct_modal: AccountingModal = AccountingModal.new()
 	holder.add_child(acct_modal)
 	acct_modal.setup(sess, assets, tb)
-	acct_modal.open_modal(3)
+	acct_modal.open_modal(AccountingModal.TAB_MERCHANTS)
 	await process_frame
 	for col_spec in AccountingModal.MERCHANT_COLUMNS:
 		var title_s: String = String((col_spec as Array)[0])

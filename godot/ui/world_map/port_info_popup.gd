@@ -500,7 +500,7 @@ func _resolve_port_tax_info(city_id: String, fallback_base_txt: String) -> Dicti
 				base_txt = st_base
 			if not st_eff.is_empty():
 				eff_txt = st_eff
-	var short_txt: String = ("實質 %s（基 %s）" % [eff_txt, base_txt]) if base_txt == eff_txt else ("實質 %s（基 %s・%s）" % [eff_txt, base_txt, disc_txt])
+	var short_txt: String = ("實質 %s（基 %s）" % [eff_txt, base_txt]) if base_txt == eff_txt else ("實質 %s（基 %s，%s）" % [eff_txt, base_txt, disc_txt])
 	var tip_txt: String = ""
 	if base_txt == eff_txt:
 		tip_txt = "本港現行基礎港稅 %s（目前無商引折扣），實質買賣港稅 %s" % [base_txt, eff_txt]
@@ -537,7 +537,7 @@ func refresh() -> void:
 	var tax_base: String = String(tax_info.get("base_pct_text", tax_eff))
 	var tax_txt: String = ("%s（基 %s）" % [tax_eff, tax_base]) if tax_eff != tax_base else ("%s（原稅）" % tax_base)
 	var tax_tip: String = String(tax_info.get("tooltip_text", ""))
-	var pop_txt: String = String(data.get("population_text", "未探明")) if can_enter else "未探明"
+	var pop_txt: String = String(data.get("population_text", "未探明"))
 	var sy_txt: String = String(data.get("shipyard_tier_zh", "小型船塢"))
 	var st_txt: String = ""
 	var st_tip: String = ""
@@ -587,15 +587,15 @@ func refresh() -> void:
 			for ui in range(tip_cap):
 				var ud: Dictionary = urgents[ui] as Dictionary
 				var m_lbl: String = String(ud.get("standing_mult_text", ""))
-				var m_sfx: String = (" · %s" % m_lbl) if not m_lbl.is_empty() else ""
-				tip_lines.append("・%s 尚缺 %s 件（收購 %s 兩/件%s）" % [
+				var m_sfx: String = ("　%s" % m_lbl) if not m_lbl.is_empty() else ""
+				tip_lines.append("%s 尚缺 %s 件（每件收購 %s 兩%s）" % [
 					String(ud.get("name_zh", "")),
 					String(ud.get("qty_text", "0")),
 					String(ud.get("unit_price_text", "0.00")),
 					m_sfx,
 				])
 			if urgents.size() > tip_cap:
-				tip_lines.append("・另有 %d 項急單" % (urgents.size() - tip_cap))
+				tip_lines.append("另有 %d 項急單" % (urgents.size() - tip_cap))
 			status_icons.append({
 				"id": "urgent",
 				"icon_key": "UI_Icon_City_UrgentOrder",
@@ -658,7 +658,7 @@ func refresh() -> void:
 			var u_cap: int = mini(urgents.size(), 2)
 			for ui in range(u_cap):
 				var ud2: Dictionary = urgents[ui] as Dictionary
-				u_lines.append("%s %s 件 · %s 兩/件" % [
+				u_lines.append("%s %s 件　每件 %s 兩" % [
 					String(ud2.get("name_zh", "")),
 					String(ud2.get("qty_text", "0")),
 					String(ud2.get("unit_price_text", "0.00")),

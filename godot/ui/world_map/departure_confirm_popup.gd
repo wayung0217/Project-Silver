@@ -33,6 +33,7 @@ var _route_lbl: Label = null
 var _voyage_lbl: Label = null
 var _lighterage_lbl: Label = null
 var _cooldown_lbl: Label = null
+var _auto_route_warn_lbl: Label = null
 var _btn_confirm: Button = null
 var _btn_cancel: Button = null
 var _payload: Dictionary = {}
@@ -115,6 +116,15 @@ func _build_ui() -> void:
 	_tb.apply_numeric_font(_cooldown_lbl)
 	ivb.add_child(_cooldown_lbl)
 
+	_auto_route_warn_lbl = Label.new()
+	_auto_route_warn_lbl.name = "DepartureAutoRouteWarnLabel"
+	_auto_route_warn_lbl.visible = false
+	_auto_route_warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_auto_route_warn_lbl.add_theme_font_override("font", _tb.bold_font())
+	_auto_route_warn_lbl.add_theme_font_size_override("font_size", 14)
+	_auto_route_warn_lbl.add_theme_color_override("font_color", INK_LOSS)
+	ivb.add_child(_auto_route_warn_lbl)
+
 	var div := UIInkDivider.new()
 	div.setup(_assets, 6, 1)
 	vb.add_child(div)
@@ -152,6 +162,7 @@ func _build_ui() -> void:
 
 func open_popup(data: Dictionary, anchor_screen: Vector2 = Vector2.INF) -> void:
 	_payload = data.duplicate(true)
+	var mode: String = String(data.get("mode", "depart"))
 	var fleet_name: String = String(data.get("fleet_name", "我方船隊"))
 	var origin_zh: String = String(data.get("origin_zh", "—"))
 	var dest_zh: String = String(data.get("destination_zh", "—"))
@@ -162,31 +173,74 @@ func open_popup(data: Dictionary, anchor_screen: Vector2 = Vector2.INF) -> void:
 	var light_fee_txt: String = String(data.get("lighterage_fee_text", "0.00"))
 	var can_depart: bool = bool(data.get("can_depart_now", true))
 	var cd_msg: String = String(data.get("cooldown_message", ""))
+	var pauses_auto: bool = bool(data.get("pauses_auto_route", false))
 
 	_fleet_lbl.text = fleet_name
-	_route_lbl.text = "%s → %s%s" % [origin_zh, dest_zh, "（繞航）" if is_reroute else ""]
-	_voyage_lbl.text = "預計航程：%s" % voy_txt
 
 	if light_fee_raw > 0 or light_extra_h > 0:
 		_lighterage_lbl.visible = true
 		_lighterage_lbl.add_theme_color_override("font_color", INK_LOSS)
 		if light_extra_h > 0:
-			_lighterage_lbl.text = "淺港駁船警示：加時 %d 小時 · 深吃水大船停靠淺港每趟須付駁船費 %s 兩（短途低價貨易倒貼，宜滿載高價貨或改派淺水鳥船／沙船）" % [light_extra_h, light_fee_txt]
+			_lighterage_lbl.text = "淺港駁船警示：加時 %d 小時。深吃水大船停靠淺港每趟須付駁船費 %s 兩（短途低價貨易倒貼，宜滿載高價貨或改派淺水鳥船或沙船）" % [light_extra_h, light_fee_txt]
 		else:
-			_lighterage_lbl.text = "淺港駁船警示：深吃水大船停靠淺港每趟須付駁船費 %s 兩（短途低價貨易倒貼，宜滿載高價貨或改派淺水鳥船／沙船）" % light_fee_txt
+			_lighterage_lbl.text = "淺港駁船警示：深吃水大船停靠淺港每趟須付駁船費 %s 兩（短途低價貨易倒貼，宜滿載高價貨或改派淺水鳥船或沙船）" % light_fee_txt
 	else:
 		_lighterage_lbl.visible = false
 		_lighterage_lbl.add_theme_color_override("font_color", INK_AMBER)
 
-	if not can_depart and not cd_msg.is_empty():
+	if mode == "queue":
+		_title_lbl.text = "預約自動啟航"
+		_route_lbl.text = "%s 往 %s%s" % [origin_zh, dest_zh, "（繞航）" if is_reroute else ""]
+		_voyage_lbl.text = "預計航程：%s" % voy_txt
+		var q_msg: String = String(data.get("queue_message", ""))
+		if q_msg.is_empty():
+			var act_lbl: String = String(data.get("active_activity_label", "作業中"))
+			var rem_h: int = int(data.get("remaining_hours", 1))
+			q_msg = "%s，尚餘 %d 小時。確認後將於完成時自動啟航。" % [act_lbl, rem_h]
 		_cooldown_lbl.visible = true
-		_cooldown_lbl.text = cd_msg
-		_btn_confirm.disabled = true
-		_btn_confirm.tooltip_text = cd_msg
-	else:
-		_cooldown_lbl.visible = false
+		_cooldown_lbl.add_theme_color_override("font_color", INK_AMBER)
+		_cooldown_lbl.text = q_msg
+		_btn_confirm.text = "預約啟航"
 		_btn_confirm.disabled = false
-		_btn_confirm.tooltip_text = "確認立即拔錨啟航"
+		_btn_confirm.tooltip_text = "預約於目前作業完成時自動啟航"
+		if _auto_route_warn_lbl != null:
+			_auto_route_warn_lbl.visible = pauses_auto
+			_auto_route_warn_lbl.text = "自動啟航時將暫停本船隊自動航線"
+	elif mode == "reroute":
+		_title_lbl.text = "中途改道確認"
+		_route_lbl.text = "改往 %s%s" % [dest_zh, "（繞航）" if is_reroute else ""]
+		var branch: String = String(data.get("chosen_branch", "forward"))
+		var pivot_zh: String = String(data.get("pivot_node_zh", "前方節點"))
+		if branch == "turnaround":
+			_voyage_lbl.text = "航路方案：原地掉頭折返（預計剩餘 %s）" % voy_txt
+		else:
+			_voyage_lbl.text = "航路方案：順行經 %s 轉向（預計剩餘 %s）" % [pivot_zh, voy_txt]
+		_cooldown_lbl.visible = false
+		_btn_confirm.text = "確認改道"
+		_btn_confirm.disabled = false
+		_btn_confirm.tooltip_text = "確認立即依新航路改道"
+		if _auto_route_warn_lbl != null:
+			_auto_route_warn_lbl.visible = pauses_auto
+			_auto_route_warn_lbl.text = "改道將暫停本船隊自動航線"
+	else:
+		_title_lbl.text = "拔錨出航確認"
+		_route_lbl.text = "%s 往 %s%s" % [origin_zh, dest_zh, "（繞航）" if is_reroute else ""]
+		_voyage_lbl.text = "預計航程：%s" % voy_txt
+		_cooldown_lbl.add_theme_color_override("font_color", INK_LOSS)
+		if not can_depart and not cd_msg.is_empty():
+			_cooldown_lbl.visible = true
+			_cooldown_lbl.text = cd_msg
+			_btn_confirm.text = "確認出航"
+			_btn_confirm.disabled = true
+			_btn_confirm.tooltip_text = cd_msg
+		else:
+			_cooldown_lbl.visible = false
+			_btn_confirm.text = "確認出航"
+			_btn_confirm.disabled = false
+			_btn_confirm.tooltip_text = "確認立即拔錨啟航"
+		if _auto_route_warn_lbl != null:
+			_auto_route_warn_lbl.visible = pauses_auto
+			_auto_route_warn_lbl.text = "出航將暫停本船隊自動航線"
 
 	UIMotion.sync_button_state(_btn_confirm)
 	visible = true
@@ -226,7 +280,7 @@ func _input(event: InputEvent) -> void:
 	if not visible or not (event is InputEventMouseButton):
 		return
 	var mb: InputEventMouseButton = event as InputEventMouseButton
-	if not mb.pressed:
+	if not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
 		return
 	if frame_rect().has_point(get_local_mouse_position()):
 		return
@@ -250,11 +304,13 @@ func get_payload() -> Dictionary:
 func get_controls() -> Dictionary:
 	return {
 		"frame_panel": _frame_panel,
+		"title_lbl": _title_lbl,
 		"fleet_lbl": _fleet_lbl,
 		"route_lbl": _route_lbl,
 		"voyage_lbl": _voyage_lbl,
 		"lighterage_lbl": _lighterage_lbl,
 		"cooldown_lbl": _cooldown_lbl,
+		"auto_route_warn_lbl": _auto_route_warn_lbl,
 		"btn_confirm": _btn_confirm,
 		"btn_cancel": _btn_cancel,
 	}

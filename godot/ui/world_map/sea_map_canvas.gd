@@ -37,6 +37,9 @@ const BADGE_GAP_PX: float = 6.0
 const PLAQUE_ICON_PX: float = 18.0
 const PLAQUE_ICON_GAP_PX: float = 2.0
 const DOCKED_FLAGSHIP_OFFSET: Vector2 = Vector2(34.0, 10.0)
+const WAYPOINT_DOCKED_SHIP_OFFSET: Vector2 = Vector2(22.0, -4.0)
+const WAYPOINT_DOCKED_MERCHANT_OFFSET: Vector2 = Vector2(20.0, 2.0)
+const WAYPOINT_DOCKED_HOSTILE_OFFSET: Vector2 = Vector2(20.0, -2.0)
 const HOVER_KEEP_HALF_W_PX: float = 120.0
 const HOVER_KEEP_PAD_PX: float = 6.0
 const URGENT_SEAL_HIT_PAD_PX: float = 4.0
@@ -77,6 +80,9 @@ const DEFAULT_SEAGULL_ALPHA_PERMILLE: int = 780
 const DEFAULT_SEAGULL_DRAW_PX: float = 56.0
 const DEFAULT_SHIP_WAKE_ALPHA_PERMILLE: int = 440
 const DEFAULT_SHIP_WAKE_SCALE_PERMILLE: int = 560
+const DEFAULT_SHIP_WATERLINE_OFFSET_PERMILLE: int = 280
+const DEFAULT_SHIP_WAKE_STERN_OFFSET_PERMILLE: int = 180
+const DEFAULT_SHIP_WAKE_ISO_Y_SCALE_PERMILLE: int = 760
 const DEFAULT_SHIP_BOB_AMP_TENTHS_PX: float = 18.0
 const DEFAULT_SHIP_BOB_SPEED_PERMILLE: int = 1800
 const DEFAULT_SHIP_SWAY_DEG_TENTHS: float = 32.0
@@ -86,12 +92,23 @@ const DEFAULT_HARBOR_BEACON_ALPHA_PERMILLE: int = 520
 const SHEET_2X2_CELL_PX: float = 512.0
 const PROSPEROUS_BEACON_MIN_TIER: int = 3
 const WAKE_DRAW_MULT: float = 1.65
-const WAKE_STERN_OFFSET_RATIO: float = 0.42
+## 實測 Map_VFX_Ship_Wake.png (1024×1024) V 形浪尖位於頂端 y=97（97/1024 ≈ 0.095）
+const WAKE_TIP_TOP_RATIO: float = 0.095
 const MOORED_RIPPLE_COLOR: Color = Color(0.92, 0.90, 0.82, 1.0)
 const MOORED_RIPPLE_MAX_ALPHA: float = 0.34
 const BEACON_OFFSET_NORM: Vector2 = Vector2(0.28, -0.26)
 const VIEWPORT_CULL_PAD_PX: float = 120.0
 const CLOUD_DRIFT_DIR: Vector2 = Vector2(0.86, 0.51)
+## G34B M1：待發航線琥珀銅色虛線預覽常數
+const QUEUED_ROUTE_COLOR: Color = Color(0.84, 0.56, 0.16, 0.90)
+const QUEUED_ROUTE_GLOW_ALPHA: float = 0.22
+const QUEUED_ROUTE_DASH_PX: float = 12.0
+const QUEUED_ROUTE_GAP_PX: float = 8.0
+const QUEUED_ROUTE_WIDTH_PX: float = 2.6
+const QUEUED_ROUTE_GLOW_WIDTH_PX: float = 5.4
+const QUEUED_PORT_RING_PX: float = 18.0
+const QUEUED_RING_WIDTH_PX: float = 2.2
+const QUEUED_RING_INNER_WIDTH_PX: float = 1.2
 
 ## 實測 Map_VFX_Cloud_Wisp.png（1024×1024）三朵獨立雲帶之精確裁切範圍
 const CLOUD_BAND_REGIONS: Array[Rect2] = [
@@ -487,10 +504,19 @@ func sync_from_session() -> void:
 	_update_ambient_layer()
 
 
+func _filter_docked_at_node(raw: Array, nid: String) -> Array:
+	var out: Array = []
+	for fl_v in raw:
+		var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+		if fl != null and fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null and String(fl.current_port_id) == nid:
+			out.append(fl)
+	return out
+
+
 func refresh_fleets() -> void:
 	if _session == null or not _session.is_ready():
 		return
-	_fleet_groups = _session.fleets_by_discrete_node()
+	_fleet_groups = _session.docked_fleets_by_node()
 	var next_sailing: Array = _session.sailing_fleets_track_positions()
 	var next_curr: Dictionary = {}
 	var next_prev: Dictionary = {}
@@ -518,9 +544,10 @@ func refresh_fleets() -> void:
 	for gnid_v in _fleet_groups.keys():
 		var gnid: String = String(gnid_v)
 		var g_d: Dictionary = _fleet_groups[gnid] as Dictionary
-		var p_arr: Array = g_d.get("player_fleets", []) as Array
-		var m_cnt: int = int(g_d.get("merchant_count", (g_d.get("merchant_fleets", []) as Array).size()))
-		sig_parts.append("g:%s=%d:%d" % [gnid, p_arr.size(), m_cnt])
+		var p_cnt: int = _filter_docked_at_node(g_d.get("player_fleets", []) as Array, gnid).size()
+		var m_cnt: int = _filter_docked_at_node(g_d.get("merchant_fleets", []) as Array, gnid).size()
+		var h_cnt: int = _filter_docked_at_node(g_d.get("hostile_fleets", []) as Array, gnid).size()
+		sig_parts.append("g:%s=%d:%d:%d" % [gnid, p_cnt, m_cnt, h_cnt])
 	_pirate_patrols = _session.visible_pirate_patrols()
 	sig_parts.append("pi:%d" % _pirate_patrols.size())
 	_combat_node_marks.clear()
@@ -530,6 +557,8 @@ func refresh_fleets() -> void:
 			var cnid: String = String(fl_c.current_port_id)
 			_combat_node_marks.append(cnid)
 			sig_parts.append("c:" + cnid)
+		if fl_c.status == Fleet.STATUS_DOCKED and not fl_c.queued_destination_id.is_empty():
+			sig_parts.append("q:%s=%s:%s" % [fl_c.fleet_id, fl_c.queued_destination_id, ",".join(PackedStringArray(fl_c.queued_waypoints))])
 	_urgent_port_ids.clear()
 	_live_port_ids.clear()
 	_own_warehouse_port_ids.clear()
@@ -1129,16 +1158,80 @@ func _draw_moored_ripple(center: Vector2, rx: float, ry: float, seed_key: String
 	draw_polyline(pts, col, 1.4, true)
 
 
-func _draw_ship_wake(ship_pos: Vector2, ship_sz: Vector2, heading_vec: Vector2, wake_alpha: float, wake_scale: float) -> void:
+func _assemble_route_polyline(node_path: PackedStringArray) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if node_path.size() < 2 or _session == null:
+		return out
+	for idx in range(node_path.size() - 1):
+		var ru: String = String(node_path[idx])
+		var rv: String = String(node_path[idx + 1])
+		var seg_pts: Array = _session.get_lane_track_points(ru, rv)
+		var seg_poly := PackedVector2Array()
+		if seg_pts.size() >= 2:
+			for pt_v in seg_pts:
+				if pt_v is Array and (pt_v as Array).size() >= 2:
+					seg_poly.append(Vector2(float((pt_v as Array)[0]), float((pt_v as Array)[1])))
+		if seg_poly.size() < 2:
+			if _node_positions.has(ru) and _node_positions.has(rv):
+				seg_poly.append(_node_positions[ru] as Vector2)
+				seg_poly.append(_node_positions[rv] as Vector2)
+		for si in range(seg_poly.size()):
+			if idx > 0 and si == 0 and not out.is_empty():
+				continue
+			out.append(seg_poly[si])
+	return out
+
+
+func _draw_dashed_polyline(poly: PackedVector2Array, col: Color, width: float, dash_len: float, gap_len: float) -> void:
+	if poly.size() < 2 or dash_len <= 0.5:
+		return
+	var step_len: float = dash_len + maxf(0.5, gap_len)
+	var dist_acc: float = 0.0
+	for i in range(poly.size() - 1):
+		var p0: Vector2 = poly[i]
+		var p1: Vector2 = poly[i + 1]
+		var seg_len: float = p0.distance_to(p1)
+		if seg_len <= 0.25:
+			continue
+		var local_d: float = 0.0
+		while local_d < seg_len:
+			var cycle_pos: float = fposmod(dist_acc + local_d, step_len)
+			if cycle_pos < dash_len:
+				var draw_rem: float = dash_len - cycle_pos
+				var seg_end: float = minf(local_d + draw_rem, seg_len)
+				var t0: float = local_d / seg_len
+				var t1: float = seg_end / seg_len
+				draw_line(p0.lerp(p1, t0), p0.lerp(p1, t1), col, width, true)
+				local_d = seg_end
+			else:
+				var gap_rem: float = step_len - cycle_pos
+				local_d += gap_rem
+		dist_acc += seg_len
+
+
+func _draw_ship_wake(
+	base_pos: Vector2,
+	ship_sz: Vector2,
+	heading_vec: Vector2,
+	wake_alpha: float,
+	wake_scale: float,
+	waterline_ratio: float,
+	stern_ratio: float,
+	iso_y_scale: float
+) -> void:
 	if _tex_ship_wake == null or wake_alpha <= 0.005:
 		return
 	var dir_n: Vector2 = heading_vec.normalized() if heading_vec.length_squared() > 0.0001 else Vector2(0.7071, 0.7071)
-	# Map_VFX_Ship_Wake.png 之 V 形浪尖朝向 -Y，故旋轉 angle() + PI/2 使其緊貼船尾往反航向展開
+	# Map_VFX_Ship_Wake.png (1024×1024) V 形浪尖位於頂端 (512, 97)，朝向 -Y；
+	# 以無浮沉海面吃水線中心為基準，沿 -dir_n 依等角 Y 壓縮偏移至船尾吃水線，再繞浪尖旋轉對準反航向。
+	var waterline_center: Vector2 = base_pos + Vector2(0.0, ship_sz.y * waterline_ratio)
+	var stern_offset := Vector2(-dir_n.x * ship_sz.x * stern_ratio, -dir_n.y * ship_sz.y * stern_ratio * iso_y_scale)
+	var tip_pos: Vector2 = waterline_center + stern_offset
 	var rot_ang: float = dir_n.angle() + PI * 0.5
 	var w_sz: Vector2 = ship_sz * wake_scale * WAKE_DRAW_MULT
-	var wake_center: Vector2 = ship_pos - dir_n * (ship_sz.y * WAKE_STERN_OFFSET_RATIO + w_sz.y * 0.22)
-	draw_set_transform(wake_center, rot_ang, Vector2.ONE)
-	draw_texture_rect(_tex_ship_wake, Rect2(-w_sz * 0.5, w_sz), false, Color(1.0, 1.0, 1.0, wake_alpha))
+	var tip_top_px: float = w_sz.y * WAKE_TIP_TOP_RATIO
+	draw_set_transform(tip_pos, rot_ang, Vector2.ONE)
+	draw_texture_rect(_tex_ship_wake, Rect2(Vector2(-w_sz.x * 0.5, -tip_top_px), w_sz), false, Color(1.0, 1.0, 1.0, wake_alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -1200,6 +1293,9 @@ func _draw() -> void:
 	var ai_sailing_scale: float = float(int(lay.get("ai_sailing_scale_percent", 58))) / 100.0
 	var wake_alpha: float = float(int(lay.get("ship_wake_alpha_permille", DEFAULT_SHIP_WAKE_ALPHA_PERMILLE))) / 1000.0
 	var wake_scale: float = float(int(lay.get("ship_wake_scale_permille", DEFAULT_SHIP_WAKE_SCALE_PERMILLE))) / 1000.0
+	var wake_waterline_ratio: float = float(int(lay.get("ship_waterline_offset_permille", DEFAULT_SHIP_WATERLINE_OFFSET_PERMILLE))) / 1000.0
+	var wake_stern_ratio: float = float(int(lay.get("ship_wake_stern_offset_permille", DEFAULT_SHIP_WAKE_STERN_OFFSET_PERMILLE))) / 1000.0
+	var wake_iso_y_scale: float = float(int(lay.get("ship_wake_iso_y_scale_permille", DEFAULT_SHIP_WAKE_ISO_Y_SCALE_PERMILLE))) / 1000.0
 	var bob_amp_px: float = float(int(lay.get("ship_bob_amp_tenths_px", int(DEFAULT_SHIP_BOB_AMP_TENTHS_PX)))) / 10.0
 	var bob_speed: float = float(int(lay.get("ship_bob_speed_permille", DEFAULT_SHIP_BOB_SPEED_PERMILLE))) / 1000.0
 	var sway_rad: float = deg_to_rad(float(int(lay.get("ship_sway_deg_tenths", int(DEFAULT_SHIP_SWAY_DEG_TENTHS)))) / 10.0)
@@ -1339,17 +1435,36 @@ func _draw() -> void:
 	var beacon_drawn_arr: Array = []
 
 	# G20 項目 3：金色十字羅盤框唯一專屬於「當前選中我方船隊之即時座標」；在航時絕不出現在起終港。
+	var sel_fleet_obj: Fleet.FleetInstance = null
 	var sel_fleet_docked_nid: String = ""
 	var sel_fleet_is_sailing: bool = false
 	if not _selected_fleet_id.is_empty():
 		for pf_sel_v in _session.all_player_fleets():
 			var pf_sel: Fleet.FleetInstance = pf_sel_v
 			if pf_sel != null and pf_sel.fleet_id == _selected_fleet_id:
+				sel_fleet_obj = pf_sel
 				if pf_sel.status == Fleet.STATUS_DOCKED and pf_sel.current_port_id != null:
 					sel_fleet_docked_nid = String(pf_sel.current_port_id)
 				else:
 					sel_fleet_is_sailing = true
 				break
+
+	# 2c. G34B M1：選中停泊我方船隊若已預約啟航（queued_destination_id != ""），繪製琥珀銅色虛線預覽航線與目標環圈
+	if sel_fleet_obj != null and sel_fleet_obj.status == Fleet.STATUS_DOCKED and not sel_fleet_docked_nid.is_empty() and not sel_fleet_obj.queued_destination_id.is_empty():
+		var q_dest_id: String = sel_fleet_obj.queued_destination_id
+		var q_nodes: PackedStringArray = _session.preview_route_nodes(sel_fleet_docked_nid, q_dest_id, Array(sel_fleet_obj.queued_waypoints))
+		if q_nodes.size() >= 2:
+			var q_poly: PackedVector2Array = _assemble_route_polyline(q_nodes)
+			if q_poly.size() >= 2:
+				var q_glow := Color(QUEUED_ROUTE_COLOR.r, QUEUED_ROUTE_COLOR.g, QUEUED_ROUTE_COLOR.b, QUEUED_ROUTE_GLOW_ALPHA)
+				_draw_dashed_polyline(q_poly, q_glow, QUEUED_ROUTE_GLOW_WIDTH_PX, QUEUED_ROUTE_DASH_PX, QUEUED_ROUTE_GAP_PX)
+				_draw_dashed_polyline(q_poly, QUEUED_ROUTE_COLOR, QUEUED_ROUTE_WIDTH_PX, QUEUED_ROUTE_DASH_PX, QUEUED_ROUTE_GAP_PX)
+				if _node_positions.has(q_dest_id):
+					var q_end_pos: Vector2 = _node_positions[q_dest_id] as Vector2
+					var q_r: float = QUEUED_PORT_RING_PX if _session.is_port_node(q_dest_id) else (wp_base_px * 0.5 + 5.0)
+					draw_arc(q_end_pos, q_r, 0.0, TAU, 28, QUEUED_ROUTE_COLOR, QUEUED_RING_WIDTH_PX, true)
+					draw_arc(q_end_pos, q_r + 3.5, 0.0, TAU, 28, Color(QUEUED_ROUTE_COLOR.r, QUEUED_ROUTE_COLOR.g, QUEUED_ROUTE_COLOR.b, 0.50), QUEUED_RING_INNER_WIDTH_PX, true)
+
 	var route_dest_nid: String = String(_highlighted_route[_highlighted_route.size() - 1]) if _highlighted_route.size() >= 2 else ""
 
 	for nid_s in _all_node_ids:
@@ -1362,9 +1477,9 @@ func _draw() -> void:
 		var is_route_dest: bool = (is_port and not route_dest_nid.is_empty() and nid == route_dest_nid)
 		var hov_k: float = hover_strength_of(nid)
 		var grp: Dictionary = _fleet_groups.get(nid, {"player_fleets": [], "merchant_fleets": [], "hostile_fleets": []})
-		var p_fleets: Array = grp["player_fleets"]
-		var m_fleets: Array = grp["merchant_fleets"]
-		var h_fleets: Array = grp["hostile_fleets"]
+		var p_fleets: Array = _filter_docked_at_node(grp.get("player_fleets", []) as Array, nid)
+		var m_fleets: Array = _filter_docked_at_node(grp.get("merchant_fleets", []) as Array, nid)
+		var h_fleets: Array = _filter_docked_at_node(grp.get("hostile_fleets", []) as Array, nid)
 		var show_compass_ring: bool = (not sel_fleet_is_sailing and not sel_fleet_docked_nid.is_empty() and nid == sel_fleet_docked_nid)
 
 		# (a) 要衝底圖永遠保留繪製；金色十字羅盤選框僅跟隨當前選中我方船隊即時位置
@@ -1399,22 +1514,14 @@ func _draw() -> void:
 				_draw_harbor_beacon(pos, psz_s.x, beacon_sz_px, beacon_alpha, beacon_frame)
 				beacon_drawn_arr.append(nid)
 
-		# (c) 停港船隊渲染（微幅上下浮沉與淡墨波紋環）
-		var p_docked: Array = []
-		for pf_chk in p_fleets:
-			var pf_inst: Fleet.FleetInstance = pf_chk
-			if pf_inst != null and pf_inst.status == Fleet.STATUS_DOCKED:
-				p_docked.append(pf_inst)
-		var m_docked: Array = []
-		for mf_chk in m_fleets:
-			var mf_inst: Fleet.FleetInstance = mf_chk
-			if mf_inst != null and mf_inst.status == Fleet.STATUS_DOCKED:
-				m_docked.append(mf_inst)
-		if not p_docked.is_empty():
-			var extra_cnt: int = mini(MULTI_PLAYER_GHOST_LIMIT, p_docked.size() - 1)
-			var p_anchor: Vector2 = (pos + DOCKED_FLAGSHIP_OFFSET) if is_port else pos
+		# (c) 停港／停泊要衝船隊渲染（微幅上下浮沉與淡墨波紋環，嚴格僅含 STATUS_DOCKED）
+		if not p_fleets.is_empty():
+			var extra_cnt: int = mini(MULTI_PLAYER_GHOST_LIMIT, p_fleets.size() - 1)
+			var p_anchor: Vector2 = (pos + DOCKED_FLAGSHIP_OFFSET) if is_port else (pos + WAYPOINT_DOCKED_SHIP_OFFSET)
 			for g_i in range(extra_cnt, 0, -1):
-				var gfl: Fleet.FleetInstance = p_docked[g_i]
+				var gfl: Fleet.FleetInstance = p_fleets[g_i]
+				if gfl.ships.is_empty():
+					continue
 				var g_stype: String = String(gfl.ships[0]["ship_type_id"])
 				var g_tex: Texture2D = _assets.get_ship_texture(g_stype)
 				var g_sz := Vector2(SHIP_BASE_PX * 0.72, SHIP_BASE_PX * 0.72)
@@ -1422,27 +1529,37 @@ func _draw() -> void:
 				var g_pos := p_anchor + Vector2(14.0 * float(g_i), -10.0 * float(g_i) + g_bob)
 				draw_texture_rect(g_tex, Rect2(g_pos - g_sz * 0.5, g_sz), false, Color(1.0, 1.0, 1.0, 0.55))
 
-			var flag_fl: Fleet.FleetInstance = p_docked[0]
-			var flag_stype: String = String(flag_fl.ships[0]["ship_type_id"])
+			var flag_fl: Fleet.FleetInstance = p_fleets[0]
+			var flag_stype: String = String(flag_fl.ships[0]["ship_type_id"]) if not flag_fl.ships.is_empty() else "fuchuan"
 			var flag_tex: Texture2D = _assets.get_ship_texture(flag_stype)
 			var flag_sz := Vector2(SHIP_BASE_PX * player_scale, SHIP_BASE_PX * player_scale)
 			var flag_bob: float = _ship_bob_offset(flag_fl.fleet_id, bob_amp_px, bob_speed)
-			_draw_moored_ripple(p_anchor + Vector2(0.0, flag_sz.y * 0.28), flag_sz.x * 0.40, flag_sz.y * 0.14, flag_fl.fleet_id, bob_speed)
+			_draw_moored_ripple(p_anchor + Vector2(0.0, flag_sz.y * wake_waterline_ratio), flag_sz.x * 0.40, flag_sz.y * 0.14, flag_fl.fleet_id, bob_speed)
 			_draw_ellipse_shadow(p_anchor + Vector2(0.0, flag_sz.y * 0.30), flag_sz.x * 0.34, flag_sz.y * 0.11, contact_shadow_c)
 			var flag_rect := Rect2(p_anchor + Vector2(0.0, flag_bob) - flag_sz * 0.5, flag_sz)
 			draw_texture_rect(flag_tex, flag_rect, false)
 			_player_ship_hit_rects.append({"node_id": nid, "fleet_id": flag_fl.fleet_id, "rect": flag_rect})
-		elif not m_docked.is_empty():
-			var ai_fl: Fleet.FleetInstance = m_docked[0]
-			var ai_stype: String = String(ai_fl.ships[0]["ship_type_id"])
+		elif not m_fleets.is_empty():
+			var ai_fl: Fleet.FleetInstance = m_fleets[0]
+			var ai_stype: String = String(ai_fl.ships[0]["ship_type_id"]) if not ai_fl.ships.is_empty() else "fuchuan"
 			var ai_tex: Texture2D = _assets.get_ship_texture(ai_stype)
 			var ai_sz := Vector2(SHIP_BASE_PX * ai_scale, SHIP_BASE_PX * ai_scale)
-			var ai_offset := Vector2(30.0, 12.0) if is_port else Vector2.ZERO
+			var ai_offset := Vector2(30.0, 12.0) if is_port else WAYPOINT_DOCKED_MERCHANT_OFFSET
 			var ai_center: Vector2 = pos + ai_offset
 			var ai_bob: float = _ship_bob_offset(ai_fl.fleet_id, bob_amp_px * 0.8, bob_speed)
-			_draw_moored_ripple(ai_center + Vector2(0.0, ai_sz.y * 0.28), ai_sz.x * 0.36, ai_sz.y * 0.12, ai_fl.fleet_id, bob_speed)
+			_draw_moored_ripple(ai_center + Vector2(0.0, ai_sz.y * wake_waterline_ratio), ai_sz.x * 0.36, ai_sz.y * 0.12, ai_fl.fleet_id, bob_speed)
 			_draw_ellipse_shadow(ai_center + Vector2(0.0, ai_sz.y * 0.30), ai_sz.x * 0.32, ai_sz.y * 0.10, contact_shadow_c)
 			draw_texture_rect(ai_tex, Rect2(ai_center + Vector2(0.0, ai_bob) - ai_sz * 0.5, ai_sz), false, Color(0.86, 0.84, 0.80, 0.92))
+		elif not is_port and not h_fleets.is_empty():
+			var ho_fl: Fleet.FleetInstance = h_fleets[0]
+			var ho_stype: String = String(ho_fl.ships[0]["ship_type_id"]) if not ho_fl.ships.is_empty() else "fuchuan"
+			var ho_tex: Texture2D = _assets.get_ship_texture(ho_stype)
+			var ho_sz := Vector2(SHIP_BASE_PX * ai_scale, SHIP_BASE_PX * ai_scale)
+			var ho_center: Vector2 = pos + WAYPOINT_DOCKED_HOSTILE_OFFSET
+			var ho_bob: float = _ship_bob_offset(ho_fl.fleet_id, bob_amp_px * 0.8, bob_speed)
+			_draw_moored_ripple(ho_center + Vector2(0.0, ho_sz.y * wake_waterline_ratio), ho_sz.x * 0.36, ho_sz.y * 0.12, ho_fl.fleet_id, bob_speed)
+			_draw_ellipse_shadow(ho_center + Vector2(0.0, ho_sz.y * 0.30), ho_sz.x * 0.32, ho_sz.y * 0.10, contact_shadow_c)
+			draw_texture_rect(ho_tex, Rect2(ho_center + Vector2(0.0, ho_bob) - ho_sz * 0.5, ho_sz), false, Color(0.95, 0.72, 0.66, 0.96))
 
 		# (d) 器物 9-Slice 城名牌／要衝銘牌（狀態印章圖示掛載於城名木牌右上側）
 		var label_str: String = _session.node_name_zh(nid)
@@ -1523,6 +1640,9 @@ func _draw() -> void:
 				var wrh: float = float(wp_ent["h"])
 				_draw_badge_row(nid, pos.x, [wp_ent], roundf(cur_top_y + wrh * 0.5), 1.0, true, pill_shadow_c)
 				cur_top_y += wrh + BADGE_TRACK_GAP_PX
+			if is_hovered and not wp_rows.is_empty():
+				var wp_keep_bottom: float = cur_top_y - BADGE_TRACK_GAP_PX + HOVER_KEEP_PAD_PX
+				_hover_keep_rect = Rect2(Vector2(pos.x - HOVER_KEEP_HALF_W_PX, pill_pos.y - HOVER_KEEP_PAD_PX), Vector2(HOVER_KEEP_HALF_W_PX * 2.0, wp_keep_bottom - pill_pos.y + HOVER_KEEP_PAD_PX))
 
 		# (f) F12 座標校準框線
 		if _calibration_mode:
@@ -1583,8 +1703,8 @@ func _draw() -> void:
 		var b_bob: float = _ship_bob_offset(b_fid, bob_amp_px * 0.75, bob_speed)
 		var b_sway: float = _ship_sway_rad(b_fid, sway_rad * 0.85, bob_speed)
 		var b_draw_pos := b_pos + Vector2(0.0, b_bob)
-		_draw_ship_wake(b_pos, b_sz, b_hvec, wake_alpha * 0.82, wake_scale)
-		_draw_ellipse_shadow(b_pos + Vector2(0.0, b_sz.y * 0.28), b_sz.x * 0.30, b_sz.y * 0.10, contact_shadow_c)
+		_draw_ship_wake(b_pos, b_sz, b_hvec, wake_alpha * 0.82, wake_scale, wake_waterline_ratio, wake_stern_ratio, wake_iso_y_scale)
+		_draw_ellipse_shadow(b_pos + Vector2(0.0, b_sz.y * wake_waterline_ratio), b_sz.x * 0.30, b_sz.y * 0.10, contact_shadow_c)
 		if b_tex != null:
 			var b_tint: Color = Color(0.95, 0.72, 0.66, 0.96) if b_h else Color(0.90, 0.88, 0.84, 0.90)
 			if b_flip or absf(b_sway) > 0.0005:
@@ -1633,8 +1753,8 @@ func _draw() -> void:
 		var p_sway: float = _ship_sway_rad(fid_p, sway_rad, bob_speed)
 		var p_draw_pos := p_pos + Vector2(0.0, p_bob)
 		var p_rect := Rect2(p_draw_pos - p_sz * 0.5, p_sz)
-		_draw_ship_wake(p_pos, p_sz, p_hvec, wake_alpha, wake_scale)
-		_draw_ellipse_shadow(p_pos + Vector2(0.0, p_sz.y * 0.30), p_sz.x * 0.34, p_sz.y * 0.11, contact_shadow_c)
+		_draw_ship_wake(p_pos, p_sz, p_hvec, wake_alpha, wake_scale, wake_waterline_ratio, wake_stern_ratio, wake_iso_y_scale)
+		_draw_ellipse_shadow(p_pos + Vector2(0.0, p_sz.y * wake_waterline_ratio), p_sz.x * 0.34, p_sz.y * 0.11, contact_shadow_c)
 		if fid_p == _selected_fleet_id:
 			var active_ring_t: Texture2D = _tex_wp_active if _tex_wp_active != null else _assets.get_texture("Map_Node_Waypoint_Active")
 			var r_sz := Vector2(p_sz.x * 1.25, p_sz.y * 1.25)

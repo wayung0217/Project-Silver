@@ -8,6 +8,7 @@ extends SceneTree
 ## 存讀檔（跨日＋預約＋要衝駐留＋改道狀態無損往返＋舊檔兼容）
 
 const StrictJson = preload("res://core/io/strict_json.gd")
+const IntFrac = preload("res://core/num/int_frac.gd")
 const BigFrac = preload("res://core/num/big_frac.gd")
 const Ledger = preload("res://core/economy/ledger.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
@@ -297,10 +298,86 @@ func _test_req07_game_session_tiers() -> void:
 	_assert_true(bool(intel_v.get("ok", false)), "GameSession build_filtered_private_intel_view ok")
 
 
+func _test_g34b_cross_multiplier_reroute_wear_dedup() -> void:
+	var nodes_spec: Array = [
+		["A", SeaChart.NODE_PORT, "A"],
+		["B", SeaChart.NODE_PORT, "B"],
+		["C", SeaChart.NODE_PORT, "C"],
+		["D", SeaChart.NODE_PORT, "D"],
+	]
+	var lanes_spec: Array = [
+		["A", "B", "10", true, "1", "A__B", "coastal", []],
+		["B", "C", "10", true, "1.2", "B__C", "open_sea", []],
+		["C", "D", "10", true, "1", "C__D", "coastal", []],
+	]
+	var chart_res: Dictionary = SeaChart.create_from_spec(nodes_spec, lanes_spec)
+	_assert_true(bool(chart_res.get("ok", false)), "G34B 測試海圖建構 ok")
+	var chart: SeaChart = chart_res["chart"] as SeaChart
+	var seg_ab: Dictionary = {"from": "A", "to": "B", "dist": IntFrac.from_int(10), "wear": IntFrac.from_int(1), "lane_id": "A__B", "lane_category": "coastal", "track_points": []}
+	var seg_bc: Dictionary = {"from": "B", "to": "C", "dist": IntFrac.from_int(10), "wear": IntFrac.make(6, 5), "lane_id": "B__C", "lane_category": "open_sea", "track_points": []}
+	var init_route: Dictionary = {
+		"origin": "A",
+		"destination": "C",
+		"segments": [seg_ab, seg_bc],
+		"node_path": ["A", "B", "C"],
+		"total": IntFrac.from_int(20),
+		"wear_ratio": IntFrac.make(11, 10),
+	}
+	var vs: Dictionary = SeaChart.voyage_start(init_route, 0, IntFrac.from_int(1), 1)
+	_assert_true(bool(vs.get("ok", false)), "G34B 跨倍率改道開航 ok")
+	var voy: Dictionary = vs["state"] as Dictionary
+	for _i in range(13):
+		var adv: Dictionary = SeaChart.voyage_advance(voy, 1)
+		_assert_true(not bool(adv.get("arrived", true)), "G34B 前 13 tick 未到港")
+		voy = adv["state"] as Dictionary
+	var p1: Dictionary = SeaChart.compute_mid_voyage_reroute_plan(voy, "D", 1, [], Callable(), chart, [])
+	_assert_true(bool(p1.get("ok", false)), "G34B 第一次跨倍率改道 ok")
+	_assert_true(String(p1["branch"]) == SeaChart.REROUTE_BRANCH_FORWARD, "G34B 選 FORWARD")
+	var v1: Dictionary = p1["new_voyage"] as Dictionary
+	var skip1: PackedInt64Array = v1["reroute_seg0_skip_cells"]
+	_assert_eq_int(IntFrac.cmp(skip1, IntFrac.from_int(3)), 0, "G34B 首段扣除距離 == 3")
+
+	var dc_tot: int = int(v1["accumulated_sailed_cells_raw"])
+	var dw_tot: int = int(v1["accumulated_weighted_wear_raw"])
+	var s1_arr: Array = (v1["route"] as Dictionary)["segments"] as Array
+	for idx in range(s1_arr.size()):
+		var sg: Dictionary = s1_arr[idx]
+		var eff: PackedInt64Array = sg["dist"]
+		if idx == 0 and skip1[0] > 0:
+			eff = IntFrac.sub(eff, skip1)
+		var pw: Array = SeaChart.compute_segment_wear_raw(eff, sg["wear"])
+		dc_tot += int(pw[0])
+		dw_tot += int(pw[1])
+	_assert_eq_int(dc_tot, 30000, "G34B 一次改道總距離精確 30.000")
+	_assert_eq_int(dw_tot, 320000000, "G34B 一次改道總加權距離精確 32.000")
+
+	for _j in range(2):
+		var adv2: Dictionary = SeaChart.voyage_advance(v1, 1)
+		v1 = adv2["state"] as Dictionary
+	var p2: Dictionary = SeaChart.compute_mid_voyage_reroute_plan(v1, "B", 1, [], Callable(), chart, [])
+	_assert_true(bool(p2.get("ok", false)), "G34B 第二次折返改道 ok")
+	var v2: Dictionary = p2["new_voyage"] as Dictionary
+	var skip2: PackedInt64Array = v2["reroute_seg0_skip_cells"]
+	var dc_tot2: int = int(v2["accumulated_sailed_cells_raw"])
+	var dw_tot2: int = int(v2["accumulated_weighted_wear_raw"])
+	var s2_arr: Array = (v2["route"] as Dictionary)["segments"] as Array
+	for idx in range(s2_arr.size()):
+		var sg2: Dictionary = s2_arr[idx]
+		var eff2: PackedInt64Array = sg2["dist"]
+		if idx == 0 and skip2[0] > 0:
+			eff2 = IntFrac.sub(eff2, skip2)
+		var pw2: Array = SeaChart.compute_segment_wear_raw(eff2, sg2["wear"])
+		dc_tot2 += int(pw2[0])
+		dw_tot2 += int(pw2[1])
+	_assert_eq_int(dc_tot2, 20000, "G34B 二次折返總距離精確 20.000")
+	_assert_eq_int(dw_tot2, 220000000, "G34B 二次折返總加權距離精確 22.000")
+
+
 func _init() -> void:
 	_test_m1_mobility_and_queue()
 	_test_m2_31x31_and_chokepoint()
 	_test_m3_m4_m5_reroute_intel_accounting()
 	_test_req07_game_session_tiers()
+	_test_g34b_cross_multiplier_reroute_wear_dedup()
 	print("=== G34A Parity Suite: passed=%d failed=%d ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)

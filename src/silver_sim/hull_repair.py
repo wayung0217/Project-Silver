@@ -344,6 +344,7 @@ def compute_accumulated_voyage_hull_wear_ratio(
     *,
     accumulated_sailed_cells_raw: int,
     accumulated_weighted_wear_raw: int,
+    reroute_seg0_skip_cells: Fraction = Fraction(0, 1),
 ) -> Fraction:
     """中途改道防洗損耗：合併前段累計加權損耗距離與末段航路各段，計算精確損耗比例。"""
     _require_non_bool_int(actual_voyage_ticks, "actual_voyage_ticks")
@@ -359,9 +360,12 @@ def compute_accumulated_voyage_hull_wear_ratio(
 
     total_sailed_raw = accumulated_sailed_cells_raw
     total_weighted_raw = accumulated_weighted_wear_raw
-    for seg in route.segments:
+    for idx, seg in enumerate(route.segments):
+        eff_dist = seg.distance_cells
+        if idx == 0 and reroute_seg0_skip_cells > 0:
+            eff_dist = max(Fraction(0, 1), eff_dist - reroute_seg0_skip_cells)
         dc, dw = compute_segment_wear_raw(
-            seg.distance_cells, seg.sea_condition_wear_mult
+            eff_dist, seg.sea_condition_wear_mult
         )
         total_sailed_raw += dc
         total_weighted_raw += dw
@@ -845,6 +849,7 @@ class HullRepairManager:
 
         acc_sailed = getattr(completed_voyage, "accumulated_sailed_cells_raw", 0)
         acc_weighted = getattr(completed_voyage, "accumulated_weighted_wear_raw", 0)
+        seg0_skip = getattr(completed_voyage, "reroute_seg0_skip_cells", Fraction(0, 1))
 
         for ship in fleet.ships:
             if acc_sailed > 0:
@@ -855,6 +860,7 @@ class HullRepairManager:
                     ship.ship_type,
                     accumulated_sailed_cells_raw=acc_sailed,
                     accumulated_weighted_wear_raw=acc_weighted,
+                    reroute_seg0_skip_cells=seg0_skip,
                 )
             else:
                 wear_ratio = compute_voyage_hull_wear_ratio(
