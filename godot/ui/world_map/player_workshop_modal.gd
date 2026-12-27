@@ -1268,7 +1268,10 @@ func _compute_single_diagnostics(ws_row: Dictionary) -> Dictionary:
 	var grp_cnt: int = int(grp.get("workshop_count", 1))
 	var out_qty_int_disp: String = String(ws_row.get("out_qty_text", "0 件/日"))
 	if not is_moth and not BigFrac.is_zero(out_qty_bf):
-		out_qty_int_disp = "+%s 件/日" % _session.format_frac_decimal(out_qty_bf, 1)
+		var out_txt: String = _session.format_frac_decimal(out_qty_bf, 1)
+		if out_txt.ends_with(".0"):
+			out_txt = out_txt.substr(0, out_txt.length() - 2)
+		out_qty_int_disp = "+%s 件/日" % out_txt
 
 	return {
 		"has_unit_cost": has_unit_cost,

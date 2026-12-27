@@ -3244,9 +3244,16 @@
       "nagasaki",
       "hoian",
       "dengzhou",
-      "sakai"
+      "busan",
+      "naha",
+      "yuegang",
+      "manila",
+      "makassar",
+      "batavia",
+      "ayutthaya",
+      "brunei"
     ],
-    "hub_industrial_relay_cap_days": "14",
+    "hub_industrial_relay_cap_days": "12",
     "min_safe_cash": "3000",
     "corridor_min_trigger_gap_days": "1.5",
     "low_relief_trigger_days": "7.5",

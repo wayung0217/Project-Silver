@@ -69,7 +69,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
 
 EXPECTED_SHIP_COUNT = 8
-EXPECTED_INITIAL_FLEET_COUNT = 56
+EXPECTED_INITIAL_FLEET_COUNT = 33
+EXPECTED_INITIAL_SHIP_COUNT = 56
 EXPECTED_INITIAL_TOTAL_CAPACITY = Fraction(11760, 1)
 EXPECTED_INITIAL_TOTAL_CREW = 736
 EXPECTED_TRADER_COUNT = 33
@@ -244,7 +245,8 @@ def test_l4b2_data_zero_json_floats_8_ships_allocation_and_no_hardcoded_ids() ->
                 total_cap += sp.cargo_capacity
                 total_crew += sp.min_crew
                 assert sp.is_ai_trade_ship
-    assert sum(ship_counter.values()) == EXPECTED_INITIAL_FLEET_COUNT
+    assert sum(len(tr.fleets) for tr in bundle.world_map.traders) == EXPECTED_INITIAL_FLEET_COUNT
+    assert sum(ship_counter.values()) == EXPECTED_INITIAL_SHIP_COUNT
     assert dict(ship_counter) == EXPECTED_INITIAL_SHIP_COUNTS
     assert total_cap == EXPECTED_INITIAL_TOTAL_CAPACITY
     assert total_crew == EXPECTED_INITIAL_TOTAL_CREW

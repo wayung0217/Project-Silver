@@ -2332,3 +2332,20 @@
 - **審美量化腳本（`tools/visual/aesthetic_linter.py`）**：本 VM `/opt/pyenv` 缺少 `numpy`，故 `run_visual_gate.sh` 第 3/3 步未能在本地執行（第 1/3 步 24 張截圖與第 2/3 步 X 光幾何檢查已通過 `0/0/0/0`），待 push 上 GitHub Actions CI 完整執行。
 - **360 天觀察指標**：`lacquerware` 在 360 天內仍有 `73.8%` 城日位於 `B0`（`tung_oil` 有 `49.7%` 城日於產地處 `B4`），後續可評估漆器產線擴充或桐油—漆器中繼優先度；`player_workshop` 畫面 `+12.0 件/日` 尚帶 `.0` 整數小數尾綴，建議下階段微調格式器。
 - **全量未改動測試與雲端 22 場景 132 張視覺大滿貫**：依 `AGENTS.md` 第 14/23 條留待分支推送後交由 GitHub Actions CI 把關；全量 `pytest` 在修完 25 項舊斷言後尚有未重跑全套的其餘未改動舊測試（各修正檔案皆已個別複驗通過）。
+
+### G33 收官補記（CI 前全量綠燈修正、15 中繼港打通與 `+12 件/日` 去 `.0`）
+- **測試常數與全量 `pytest` 清零**：
+  - `tests/test_l4b2_ships_lighterage_accounting.py`：拆清 `EXPECTED_INITIAL_FLEET_COUNT = 33`（船隊數）與 `EXPECTED_INITIAL_SHIP_COUNT = 56`（總船數）並分別斷言。
+  - 全量無過濾 `PYTHONPATH=src /opt/pipx/bin/pytest -q --tb=short` 首輪 `407 passed, 2 failed`；僅 `tests/test_world_data.py` 遺留兩項舊斷言（`initial_crews` `302 → 736` 與 G19 `tung_oil` 開局 Band 4 改對齊 G33 全部 18 品 Band 2）。修正後複驗 `tests/test_world_data.py` **`27 passed`**（合計 **`409 / 409` 全過，`0 failed`**）。
+- **15 個非末端中繼港（`deg >= 2`）與 `hub_industrial_relay_cap_days: "12"`**：
+  - `data/economy_rules.json`、`src/silver_sim/official_staple_service.py`、`godot/core/shipping/official_staple_service.gd` 同步將 `hub_relay_ports` 擴充至全部 15 個度數 `>= 2` 港（補入 `busan, naha, yuegang, manila, makassar, batavia, ayutthaya, brunei`，排除純末端 `aceh, yazhou, sakai`），`hub_industrial_relay_cap_days` 設為 `"12"`。
+  - 31 份黃金檔重產與 `--check` 通過；`golden_runner.gd` **`[PASS] 全部 405,020 項檢查通過`（`0 diff`）**。
+- **360 天 8 宿敵 audit v2（`seed=42`，`174.99s`）**：
+  - 六大守恆與對帳紅線：**全部嚴格 `0 raw`**；**`zombies_60d=0 []`**；官船 21 線 **`3,657` 趟、`583,593.0` 單位、`691` 急診（較前輪 `580` 增 `111`）、`0` 破產**。
+  - 總人口 **`10,598 → 13,047`（`123.11%`，較前輪 `+706` 人）**；工坊 **`324 → 414`（較前輪 `+18`）**。
+  - 明顯改善品項：`liquor` B0 `21.0% → 9.7%`、`ore` B0 `10.3% → 4.5%`、`raw_silk` B0 `16.7% → 10.5%`、`bricks` B4 `24.7% → 21.1%`、`salt` B4 `36.6% → 33.8%`、`meat` B0 `25.3% → 24.3%`、`sugar` B0 `10.0% → 9.6%`。
+  - 誠實數據：`tung_oil` B4 為 **`49.1%`**（前輪 `49.7%`）、`lacquerware` B0 仍為 **`73.8%`**（B1 `17.7% → 19.4%`、`2xSpread` `66.7%`）；另因人口成長加速，`silk` B0 `40.8% → 61.0%`、`porcelain` B0 `19.6% → 41.5%`。主因無工坊中繼港 `min_reference_rate = 0.25 × 12 = 3 件` 單跳暫存量小，加上富貴人口需求提升；不擅改核定配方／底線，留待後續調優評估。
+- **工坊 UI 日產量整數去 `.0`**：
+  - `godot/ui/world_map/player_workshop_modal.gd`：精確整數顯示 `+12 件/日`，保留非零小數（如 `+8.4 件/日`）。
+  - `g33_ever_normal_balance_absorption_and_ux_smoke.gd` **`passed=35 failed=0`**；重拍 `player_workshop_1920x1080_stress.png`（`breaches=0 overlaps=0 clips=0 vp_overflows=0`）並以 `view_file` 目視確認顯示 **`+12 件/日`**。
+- **推送觸發雲端 CI**：即將執行 `git push -u origin G33-EverNormalCanal-MacroBalance-AbsorptionCOGS-And-2TabUX`，交由 GitHub Actions 執行完整 `aesthetic_linter.py`、全量 Godot 回歸與 22 場景 132 張視覺大滿貫。

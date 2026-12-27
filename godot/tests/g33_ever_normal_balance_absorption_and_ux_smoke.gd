@@ -83,6 +83,10 @@ func _test_core_world_and_grid() -> void:
 		_assert(routes.size() == 21, "官船應為 21 線 (actual=%d)" % routes.size())
 		_assert(goods.size() == 18, "官船服務品項應為 18 種 (actual=%d)" % goods.size())
 		_assert(not goods.has("weapons") and not goods.has("cannons"), "官船永久排除軍火")
+		var hubs: Array = off_svc.get("_hub_relay_ports") as Array
+		_assert(hubs.size() == 15, "中繼樞紐港應涵蓋全部 15 個度數 >= 2 港 (actual=%d)" % hubs.size())
+		_assert(hubs.has("busan") and hubs.has("naha") and hubs.has("batavia") and hubs.has("manila") and hubs.has("makassar") and hubs.has("yuegang"), "中繼樞紐港應涵蓋釜山／那霸／巴達維亞／馬尼拉／望加錫／月港")
+		_assert(not hubs.has("aceh") and not hubs.has("yazhou") and not hubs.has("sakai"), "純末端港（度數 1）不得列為中繼港")
 
 	# 3. 城內 L 型 6 棟 2×2 自動鋪路避讓（hongkong 坊 (46,37)）
 	var cat_res: Dictionary = CityGrid.CityGridCatalog.load_default()

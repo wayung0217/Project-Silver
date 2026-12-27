@@ -60,7 +60,14 @@ const DEFAULT_HUB_RELAY_PORTS: Array[String] = [
 	"nagasaki",
 	"hoian",
 	"dengzhou",
-	"sakai",
+	"busan",
+	"naha",
+	"yuegang",
+	"manila",
+	"makassar",
+	"batavia",
+	"ayutthaya",
+	"brunei",
 ]
 
 const MARGIN_EXEMPT: int = 0
@@ -137,7 +144,7 @@ func _init(
 	_min_margin_ratio_bps = int(raw_cfg.get("min_margin_ratio_bps", 0))
 	_min_cargo_ratio_bps = int(raw_cfg.get("min_cargo_ratio_bps", 500))
 
-	_hub_industrial_relay_cap_days = _parse_bf_safe(raw_cfg.get("hub_industrial_relay_cap_days", "14"), 14)
+	_hub_industrial_relay_cap_days = _parse_bf_safe(raw_cfg.get("hub_industrial_relay_cap_days", "12"), 12)
 	_min_safe_cash = _parse_bf_safe(raw_cfg.get("min_safe_cash", "3000"), 3000)
 	_corridor_min_trigger_gap_days = _parse_bf_safe_ratio(raw_cfg.get("corridor_min_trigger_gap_days", "1.5"), 3, 2)
 	_low_relief_trigger_days = _parse_bf_safe_ratio(raw_cfg.get("low_relief_trigger_days", "7.5"), 15, 2)

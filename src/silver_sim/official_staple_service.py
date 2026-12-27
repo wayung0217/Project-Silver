@@ -76,7 +76,14 @@ DEFAULT_HUB_RELAY_PORTS: tuple[str, ...] = (
     "nagasaki",
     "hoian",
     "dengzhou",
-    "sakai",
+    "busan",
+    "naha",
+    "yuegang",
+    "manila",
+    "makassar",
+    "batavia",
+    "ayutthaya",
+    "brunei",
 )
 
 _MARGIN_EXEMPT = 0
@@ -135,7 +142,7 @@ class OfficialStapleConfig:
     min_cargo_ratio_bps: int = 500
     pure_industrial_goods: tuple[str, ...] = DEFAULT_PURE_INDUSTRIAL_GOODS
     hub_relay_ports: tuple[str, ...] = DEFAULT_HUB_RELAY_PORTS
-    hub_industrial_relay_cap_days: Fraction = Fraction(14, 1)
+    hub_industrial_relay_cap_days: Fraction = Fraction(12, 1)
     min_safe_cash: Fraction = Fraction(3000, 1)
     corridor_min_trigger_gap_days: Fraction = Fraction(3, 2)
     low_relief_trigger_days: Fraction = Fraction(15, 2)
@@ -202,7 +209,7 @@ def parse_official_staple_config(raw: Mapping[str, Any] | None) -> OfficialStapl
             raw, "hub_relay_ports", DEFAULT_HUB_RELAY_PORTS
         ),
         hub_industrial_relay_cap_days=_parse_frac(
-            raw, "hub_industrial_relay_cap_days", "14"
+            raw, "hub_industrial_relay_cap_days", "12"
         ),
         min_safe_cash=_parse_frac(raw, "min_safe_cash", "3000"),
         corridor_min_trigger_gap_days=_parse_frac(

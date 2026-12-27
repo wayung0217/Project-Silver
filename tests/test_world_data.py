@@ -500,7 +500,7 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     # 另建乾淨世界實例推進完整 3 天（72 tick），確認每日金錢＋全世界貨物守恆誤差為 0 且水手人數完全不變
     clean_built = build_world_from_data(bundle)
     initial_crews = clean_built.world.fleet_registry.snapshot_ship_crews()
-    assert sum(initial_crews.values()) == 302
+    assert sum(initial_crews.values()) == 736
     for day in range(1, 4):
         report = clean_built.world.advance_day()
         assert report.day_index == day
@@ -696,10 +696,10 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
         required = proc_costs[gid] * (Fraction(1) + rules.min_processing_base_margin_ratio)
         assert g.base_price >= required, f"{gid}: base={g.base_price} < {required}"
 
-    # 2-A 與開局庫存對齊驗證：G19 一般 5x 工坊產出品第 0 天必須處於 2 級平穩區；
-    # 戰略節流品（tung_oil 2x、weapons/cannons 1x，但 initial_stocks 依規格 5x）預期為 BAND_4_GLUT。
+    # 2-A 與開局庫存對齊驗證：G33 全部 18 種民生物資與工料（含 tung_oil）第 0 天必須處於 2 級平穩區；
+    # 僅保留軍火（weapons/cannons）預期為 BAND_4_GLUT。
     built = build_world_from_data(bundle)
-    g19_throttled_goods = {"tung_oil", "weapons", "cannons"}
+    g19_throttled_goods = {"weapons", "cannons"}
     for city in bundle.world_map.cities:
         market = built.world.get_city(city.city_id).market
         for ws in city.workshops:
