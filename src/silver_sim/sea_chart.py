@@ -9,9 +9,37 @@
 from __future__ import annotations
 
 import heapq
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from fractions import Fraction
+from typing import Any
+
+# 用途：航程格數與進度定點放大倍率（單位：raw/格；來源：G34A M3 規格已定）
+CELL_PROGRESS_SCALE: int = 1000
+# 用途：航段海況損耗倍率放大倍率（單位：基點/倍率；來源：G34A M3 規格已定）
+WEAR_MULT_BPS_SCALE: int = 10_000
+# 用途：累計加權損耗距離放大倍率（單位：raw/格·倍率，= 1000 * 10000；來源：G34A M3 規格已定）
+WEIGHTED_WEAR_SCALE: int = CELL_PROGRESS_SCALE * WEAR_MULT_BPS_SCALE
+
+
+def compute_segment_wear_raw(
+    distance_cells: Fraction,
+    wear_multiplier: Fraction,
+) -> tuple[int, int]:
+    """回傳 (delta_cells_raw, delta_weighted_wear_raw)，皆採精確整數向下取整。"""
+    if distance_cells <= 0:
+        return (0, 0)
+    delta_cells_raw = (
+        distance_cells.numerator * CELL_PROGRESS_SCALE
+    ) // distance_cells.denominator
+    dw = distance_cells * wear_multiplier
+    delta_weighted_raw = (
+        (dw.numerator * WEIGHTED_WEAR_SCALE) // dw.denominator
+        if dw.numerator > 0
+        else 0
+    )
+    return (delta_cells_raw, delta_weighted_raw)
 
 
 class SeaNodeType(str, Enum):
@@ -140,6 +168,108 @@ class VoyageState:
     dot_idx: int = 0
     current_lane_id: str = ""
     current_bucket_id: int = 0
+    accumulated_sailed_cells_raw: int = 0
+    accumulated_weighted_wear_raw: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        """序列化航行狀態（零浮點；分數以 [num, den] 儲存）。"""
+        return {
+            "route": {
+                "origin_port_id": self.route.origin_port_id,
+                "destination_port_id": self.route.destination_port_id,
+                "node_path": list(self.route.node_path),
+                "total_distance_cells": [
+                    self.route.total_distance_cells.numerator,
+                    self.route.total_distance_cells.denominator,
+                ],
+                "segments": [
+                    {
+                        "from_node_id": seg.from_node_id,
+                        "to_node_id": seg.to_node_id,
+                        "distance_cells": [
+                            seg.distance_cells.numerator,
+                            seg.distance_cells.denominator,
+                        ],
+                        "sea_condition_wear_mult": [
+                            seg.sea_condition_wear_mult.numerator,
+                            seg.sea_condition_wear_mult.denominator,
+                        ],
+                        "lane_id": seg.lane_id,
+                        "lane_category": seg.lane_category,
+                        "track_points": [[p[0], p[1]] for p in seg.track_points],
+                    }
+                    for seg in self.route.segments
+                ],
+            },
+            "departed_tick": self.departed_tick,
+            "speed_cells_per_tick": [
+                self.speed_cells_per_tick.numerator,
+                self.speed_cells_per_tick.denominator,
+            ],
+            "remaining_total_cells": [
+                self.remaining_total_cells.numerator,
+                self.remaining_total_cells.denominator,
+            ],
+            "current_segment_index": self.current_segment_index,
+            "remaining_segment_cells": [
+                self.remaining_segment_cells.numerator,
+                self.remaining_segment_cells.denominator,
+            ],
+            "eta_ticks": self.eta_ticks,
+            "progress_raw": self.progress_raw,
+            "dot_idx": self.dot_idx,
+            "current_lane_id": self.current_lane_id,
+            "current_bucket_id": self.current_bucket_id,
+            "accumulated_sailed_cells_raw": self.accumulated_sailed_cells_raw,
+            "accumulated_weighted_wear_raw": self.accumulated_weighted_wear_raw,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> VoyageState:
+        """自序列化字典還原航行狀態（缺漏新欄位時安全退回預設 0）。"""
+        r_data = data["route"]
+        segs: list[SeaLane] = []
+        for s in r_data["segments"]:
+            d_pair = s["distance_cells"]
+            w_pair = s.get("sea_condition_wear_mult", [1, 1])
+            pts = tuple((int(p[0]), int(p[1])) for p in s.get("track_points", ()))
+            segs.append(
+                SeaLane(
+                    from_node_id=str(s["from_node_id"]),
+                    to_node_id=str(s["to_node_id"]),
+                    distance_cells=Fraction(int(d_pair[0]), int(d_pair[1])),
+                    sea_condition_wear_mult=Fraction(int(w_pair[0]), int(w_pair[1])),
+                    lane_id=str(s.get("lane_id", "")),
+                    lane_category=str(s.get("lane_category", "coastal")),
+                    track_points=pts,
+                )
+            )
+        t_pair = r_data["total_distance_cells"]
+        route = SeaRoute(
+            origin_port_id=str(r_data["origin_port_id"]),
+            destination_port_id=str(r_data["destination_port_id"]),
+            segments=tuple(segs),
+            node_path=tuple(str(n) for n in r_data["node_path"]),
+            total_distance_cells=Fraction(int(t_pair[0]), int(t_pair[1])),
+        )
+        spd_pair = data["speed_cells_per_tick"]
+        rem_tot_pair = data["remaining_total_cells"]
+        rem_seg_pair = data["remaining_segment_cells"]
+        return cls(
+            route=route,
+            departed_tick=int(data["departed_tick"]),
+            speed_cells_per_tick=Fraction(int(spd_pair[0]), int(spd_pair[1])),
+            remaining_total_cells=Fraction(int(rem_tot_pair[0]), int(rem_tot_pair[1])),
+            current_segment_index=int(data["current_segment_index"]),
+            remaining_segment_cells=Fraction(int(rem_seg_pair[0]), int(rem_seg_pair[1])),
+            eta_ticks=int(data["eta_ticks"]),
+            progress_raw=int(data.get("progress_raw", 0)),
+            dot_idx=int(data.get("dot_idx", 0)),
+            current_lane_id=str(data.get("current_lane_id", "")),
+            current_bucket_id=int(data.get("current_bucket_id", 0)),
+            accumulated_sailed_cells_raw=int(data.get("accumulated_sailed_cells_raw", 0)),
+            accumulated_weighted_wear_raw=int(data.get("accumulated_weighted_wear_raw", 0)),
+        )
 
     @classmethod
     def start(
@@ -176,6 +306,8 @@ class VoyageState:
             dot_idx=0,
             current_lane_id=first_seg.lane_id or f"{min(first_seg.from_node_id, first_seg.to_node_id)}__{max(first_seg.from_node_id, first_seg.to_node_id)}",
             current_bucket_id=0,
+            accumulated_sailed_cells_raw=0,
+            accumulated_weighted_wear_raw=0,
         )
 
     def advance_one_tick(
@@ -207,9 +339,9 @@ class VoyageState:
         # 純整數離散航點進度映射（O(1) 單次整數除法）
         seg_len = seg_lane.distance_cells
         n_seg_dots = max(1, len(seg_lane.track_points) - 1) if seg_lane.track_points else 1
-        # 以 1000 為整數進度基底（與 qty_scale 獨立）
-        prog_raw = (cursor.numerator * 1000) // cursor.denominator if cursor.numerator > 0 else 0
-        seg_len_raw = (seg_len.numerator * 1000) // seg_len.denominator if seg_len.numerator > 0 else 1
+        # 以 CELL_PROGRESS_SCALE (1000) 為整數進度基底（與 qty_scale 獨立）
+        prog_raw = (cursor.numerator * CELL_PROGRESS_SCALE) // cursor.denominator if cursor.numerator > 0 else 0
+        seg_len_raw = (seg_len.numerator * CELL_PROGRESS_SCALE) // seg_len.denominator if seg_len.numerator > 0 else 1
         dot_idx = min(n_seg_dots, max(0, (prog_raw * n_seg_dots) // max(1, seg_len_raw)))
         lane_id = seg_lane.lane_id or f"{min(seg_lane.from_node_id, seg_lane.to_node_id)}__{max(seg_lane.from_node_id, seg_lane.to_node_id)}"
 
@@ -231,6 +363,8 @@ class VoyageState:
                 dot_idx=dot_idx,
                 current_lane_id=lane_id,
                 current_bucket_id=0,
+                accumulated_sailed_cells_raw=self.accumulated_sailed_cells_raw,
+                accumulated_weighted_wear_raw=self.accumulated_weighted_wear_raw,
             ),
             False,
         )
@@ -323,6 +457,14 @@ class SeaChart:
         node = self._nodes.get(node_id)
         return node is not None and node.node_type is SeaNodeType.PORT
 
+    def is_chokepoint(self, node_id: str) -> bool:
+        """判斷節點是否為海上要衝／轉折航點。"""
+        node = self._nodes.get(node_id)
+        return node is not None and node.node_type in (
+            SeaNodeType.WAYPOINT,
+            SeaNodeType.CHOKEPOINT,
+        )
+
     def list_port_ids(self) -> tuple[str, ...]:
         """依字典序回傳海圖上所有城市港口 ID。"""
         return self._port_ids
@@ -401,3 +543,327 @@ class SeaChart:
         raise RouteNotFoundError(
             f"No sea route from port {origin_port_id!r} to {destination_port_id!r}"
         )
+
+    def shortest_route_any_node(
+        self,
+        origin_node_id: str,
+        destination_node_id: str,
+        *,
+        blocked_chokepoints: Iterable[str] = (),
+    ) -> SeaRoute:
+        """計算任意兩宏觀節點（港口或要衝）間的最短固定航路（若起點遭封鎖仍允許向外撤離）。"""
+        if origin_node_id not in self._nodes:
+            raise KeyError(f"Unknown sea node: {origin_node_id!r}")
+        if destination_node_id not in self._nodes:
+            raise KeyError(f"Unknown sea node: {destination_node_id!r}")
+        if origin_node_id == destination_node_id:
+            raise ValueError(
+                f"Origin and destination node must differ: {origin_node_id!r}"
+            )
+        blocked = frozenset(blocked_chokepoints)
+        if destination_node_id in blocked:
+            raise RouteNotFoundError(
+                f"Destination node is blocked: {destination_node_id!r}"
+            )
+        if not blocked and self.is_port(origin_node_id) and self.is_port(destination_node_id):
+            return self.shortest_route(origin_node_id, destination_node_id)
+
+        start_key: tuple[Fraction, tuple[str, ...]] = (Fraction(0), (origin_node_id,))
+        best: dict[str, tuple[Fraction, tuple[str, ...]]] = {origin_node_id: start_key}
+        heap: list[tuple[Fraction, tuple[str, ...], str]] = [
+            (Fraction(0), (origin_node_id,), origin_node_id)
+        ]
+        while heap:
+            dist, path, curr = heapq.heappop(heap)
+            if (dist, path) > best[curr]:
+                continue
+            if curr == destination_node_id:
+                segments: list[SeaLane] = []
+                for idx in range(len(path) - 1):
+                    u = path[idx]
+                    v = path[idx + 1]
+                    edge = next(e for e in self._adj[u] if e.to_node_id == v)
+                    segments.append(edge)
+                return SeaRoute(
+                    origin_port_id=origin_node_id,
+                    destination_port_id=destination_node_id,
+                    segments=tuple(segments),
+                    node_path=path,
+                    total_distance_cells=dist,
+                )
+            for lane in self._adj[curr]:
+                nxt = lane.to_node_id
+                if nxt in blocked:
+                    continue
+                next_dist = dist + lane.distance_cells
+                next_path = path + (nxt,)
+                next_key = (next_dist, next_path)
+                prev_best = best.get(nxt)
+                if prev_best is None or next_key < prev_best:
+                    best[nxt] = next_key
+                    heapq.heappush(heap, (next_dist, next_path, nxt))
+
+        raise RouteNotFoundError(
+            f"No sea route from node {origin_node_id!r} to {destination_node_id!r}"
+        )
+
+    def route_via_waypoints(
+        self,
+        origin_node_id: str,
+        destination_node_id: str,
+        waypoints: Iterable[str],
+        *,
+        blocked_chokepoints: Iterable[str] = (),
+    ) -> SeaRoute:
+        """計算經中繼節點依序串接之固定航路（支援港口與要衝節點）。"""
+        wp_list = [
+            wp
+            for wp in waypoints
+            if wp and wp != origin_node_id and wp != destination_node_id
+        ]
+        if not wp_list:
+            return self.shortest_route_any_node(
+                origin_node_id,
+                destination_node_id,
+                blocked_chokepoints=blocked_chokepoints,
+            )
+        chain = [origin_node_id, *wp_list, destination_node_id]
+        all_segs: list[SeaLane] = []
+        node_path: list[str] = [origin_node_id]
+        total_dist = Fraction(0, 1)
+        for idx in range(len(chain) - 1):
+            if chain[idx] == chain[idx + 1]:
+                continue
+            leg = self.shortest_route_any_node(
+                chain[idx],
+                chain[idx + 1],
+                blocked_chokepoints=blocked_chokepoints,
+            )
+            all_segs.extend(leg.segments)
+            node_path.extend(leg.node_path[1:])
+            total_dist += leg.total_distance_cells
+        if not all_segs:
+            raise ValueError(
+                f"Origin and destination node must differ: {origin_node_id!r}"
+            )
+        return SeaRoute(
+            origin_port_id=origin_node_id,
+            destination_port_id=destination_node_id,
+            segments=tuple(all_segs),
+            node_path=tuple(node_path),
+            total_distance_cells=total_dist,
+        )
+
+
+_EMPTY_TAIL_SENTINEL = object()
+_UNREACHABLE_SENTINEL = object()
+
+REROUTE_BRANCH_TURNAROUND: str = "turnaround"
+REROUTE_BRANCH_FORWARD: str = "forward"
+
+
+@dataclass(frozen=True)
+class MidVoyageReroutePlan:
+    """中途改道試算與新航程狀態結果（防洗損耗、零座標跳移）。"""
+
+    branch: str
+    target_node_id: str
+    new_voyage: VoyageState
+    candidate_a_cells: Fraction | None
+    candidate_b_cells: Fraction | None
+
+
+def compute_mid_voyage_reroute_plan(
+    voyage: VoyageState,
+    target_node_id: str,
+    *,
+    waypoints: Iterable[str] = (),
+    min_voyage_ticks: int,
+    route_finder: Callable[[str, str, tuple[str, ...]], SeaRoute | None] | None = None,
+    sea_chart: SeaChart | None = None,
+    blocked_chokepoints: Iterable[str] = (),
+) -> MidVoyageReroutePlan:
+    """計算航行中途改道之雙向較短路徑與累計損耗防洗新 `VoyageState`。
+
+    - 候選 A（turnaround）：原地掉頭返航段起點 `u`，再前往目標（若經中繼點）。
+    - 候選 B（forward）：續行至航段終點 `v`，再前往目標（若經中繼點）。
+    - 平手（`total_A == total_B`）採 forward；若僅一方可達則採可達方。
+    - 保留 `departed_tick` 不變，並累加先前已完成航段與本航段已航距離 `d_done`。
+    """
+    segs = voyage.route.segments
+    if not segs:
+        raise ValueError("VoyageState route has no segments")
+    seg_idx = voyage.current_segment_index
+    if seg_idx < 0 or seg_idx >= len(segs):
+        raise ValueError(
+            f"current_segment_index {seg_idx} out of bounds [0, {len(segs) - 1}]"
+        )
+    blocked = frozenset(blocked_chokepoints)
+    if target_node_id in blocked:
+        raise RouteNotFoundError(
+            f"Mid-voyage reroute target node is blocked: {target_node_id!r}"
+        )
+
+    seg = segs[seg_idx]
+    u = seg.from_node_id
+    v = seg.to_node_id
+    seg_len = seg.distance_cells
+    d_rem = max(Fraction(0, 1), min(seg_len, voyage.remaining_segment_cells))
+    d_done = seg_len - d_rem
+    wp_tuple = tuple(str(w) for w in waypoints if str(w))
+
+    def _find_tail(start_id: str) -> Any:
+        eff_wps = tuple(
+            w for w in wp_tuple if w != start_id and w != target_node_id
+        )
+        if start_id == target_node_id and not eff_wps:
+            return _EMPTY_TAIL_SENTINEL
+        if route_finder is not None:
+            try:
+                found = route_finder(start_id, target_node_id, eff_wps)
+            except RouteNotFoundError:
+                return _UNREACHABLE_SENTINEL
+            return _UNREACHABLE_SENTINEL if found is None else found
+        if sea_chart is not None:
+            try:
+                return sea_chart.route_via_waypoints(
+                    start_id,
+                    target_node_id,
+                    eff_wps,
+                    blocked_chokepoints=blocked,
+                )
+            except RouteNotFoundError:
+                return _UNREACHABLE_SENTINEL
+        raise ValueError("Either route_finder or sea_chart must be provided")
+
+    tail_a = _find_tail(u)
+    if tail_a is _EMPTY_TAIL_SENTINEL:
+        total_a: Fraction | None = d_done
+    elif tail_a is _UNREACHABLE_SENTINEL:
+        total_a = None
+    else:
+        total_a = d_done + tail_a.total_distance_cells
+
+    tail_b = _find_tail(v)
+    if tail_b is _EMPTY_TAIL_SENTINEL:
+        total_b: Fraction | None = d_rem
+    elif tail_b is _UNREACHABLE_SENTINEL:
+        total_b = None
+    else:
+        total_b = d_rem + tail_b.total_distance_cells
+
+    if total_a is None and total_b is None:
+        raise RouteNotFoundError(
+            f"No reachable mid-voyage reroute from ({u!r}->{v!r}) to {target_node_id!r}"
+        )
+
+    if total_b is None:
+        branch = REROUTE_BRANCH_TURNAROUND
+    elif total_a is None:
+        branch = REROUTE_BRANCH_FORWARD
+    elif total_a < total_b:
+        branch = REROUTE_BRANCH_TURNAROUND
+    else:
+        branch = REROUTE_BRANCH_FORWARD
+
+    new_acc_cells = voyage.accumulated_sailed_cells_raw
+    new_acc_weighted = voyage.accumulated_weighted_wear_raw
+    for idx in range(seg_idx):
+        dc, dw = compute_segment_wear_raw(
+            segs[idx].distance_cells, segs[idx].sea_condition_wear_mult
+        )
+        new_acc_cells += dc
+        new_acc_weighted += dw
+    cur_dc, cur_dw = compute_segment_wear_raw(d_done, seg.sea_condition_wear_mult)
+    new_acc_cells += cur_dc
+    new_acc_weighted += cur_dw
+
+    canon_lane_id = seg.lane_id or f"{min(u, v)}__{max(u, v)}"
+    if branch == REROUTE_BRANCH_FORWARD:
+        assert total_b is not None
+        tail_segs = () if tail_b is _EMPTY_TAIL_SENTINEL else tail_b.segments
+        tail_nodes = () if tail_b is _EMPTY_TAIL_SENTINEL else tail_b.node_path[1:]
+        tail_dist = (
+            Fraction(0, 1)
+            if tail_b is _EMPTY_TAIL_SENTINEL
+            else tail_b.total_distance_cells
+        )
+        new_route = SeaRoute(
+            origin_port_id=u,
+            destination_port_id=target_node_id,
+            segments=(seg,) + tail_segs,
+            node_path=(u, v) + tail_nodes,
+            total_distance_cells=seg_len + tail_dist,
+        )
+        new_rem_total = total_b
+        new_rem_seg = d_rem
+        new_prog_raw = voyage.progress_raw
+        new_dot_idx = voyage.dot_idx
+    else:
+        assert total_a is not None
+        rev_seg = SeaLane(
+            from_node_id=v,
+            to_node_id=u,
+            distance_cells=seg_len,
+            sea_condition_wear_mult=seg.sea_condition_wear_mult,
+            lane_id=seg.lane_id,
+            lane_category=seg.lane_category,
+            track_points=tuple(reversed(seg.track_points)),
+        )
+        tail_segs = () if tail_a is _EMPTY_TAIL_SENTINEL else tail_a.segments
+        tail_nodes = () if tail_a is _EMPTY_TAIL_SENTINEL else tail_a.node_path[1:]
+        tail_dist = (
+            Fraction(0, 1)
+            if tail_a is _EMPTY_TAIL_SENTINEL
+            else tail_a.total_distance_cells
+        )
+        new_route = SeaRoute(
+            origin_port_id=v,
+            destination_port_id=target_node_id,
+            segments=(rev_seg,) + tail_segs,
+            node_path=(v, u) + tail_nodes,
+            total_distance_cells=seg_len + tail_dist,
+        )
+        new_rem_total = total_a
+        new_rem_seg = d_done
+        n_seg_dots = max(1, len(seg.track_points) - 1) if seg.track_points else 1
+        old_dot_idx = max(0, min(n_seg_dots, voyage.dot_idx))
+        new_dot_idx = max(0, min(n_seg_dots, n_seg_dots - old_dot_idx))
+        new_prog_raw = (
+            (d_rem.numerator * CELL_PROGRESS_SCALE) // d_rem.denominator
+            if d_rem.numerator > 0
+            else 0
+        )
+
+    eta_ticks = (
+        compute_voyage_ticks(
+            new_rem_total,
+            voyage.speed_cells_per_tick,
+            min_voyage_ticks=min_voyage_ticks,
+        )
+        if new_rem_total > 0
+        else min_voyage_ticks
+    )
+    new_voyage = VoyageState(
+        route=new_route,
+        departed_tick=voyage.departed_tick,
+        speed_cells_per_tick=voyage.speed_cells_per_tick,
+        remaining_total_cells=new_rem_total,
+        current_segment_index=0,
+        remaining_segment_cells=new_rem_seg,
+        eta_ticks=eta_ticks,
+        progress_raw=new_prog_raw,
+        dot_idx=new_dot_idx,
+        current_lane_id=canon_lane_id,
+        current_bucket_id=voyage.current_bucket_id,
+        accumulated_sailed_cells_raw=new_acc_cells,
+        accumulated_weighted_wear_raw=new_acc_weighted,
+    )
+    return MidVoyageReroutePlan(
+        branch=branch,
+        target_node_id=target_node_id,
+        new_voyage=new_voyage,
+        candidate_a_cells=total_a,
+        candidate_b_cells=total_b,
+    )
+

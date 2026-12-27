@@ -445,14 +445,14 @@ func get_setup_catalog() -> Dictionary:
 	var suburb_score: int = int(zone_scores.get("suburb", 40))
 	var lv3_sys: Array = _tier_rules.get("lv3_qualifying_shipyard_tiers", ["medium", "large"])
 	var lv5_sys: Array = _tier_rules.get("lv5_qualifying_shipyard_tiers", ["large"])
-	var lv5_bld: int = int(_tier_rules.get("lv5_min_total_buildings", 100))
+	var lv5_bld: int = int(_tier_rules.get("lv5_min_total_buildings", 180))
 	var lv5_outer: int = int(_tier_rules.get("lv5_min_outer_ring_housing", 30))
 	var lv5_suburb: int = int(_tier_rules.get("lv5_min_suburb_housing", 1))
-	var lv4_bld: int = int(_tier_rules.get("lv4_min_total_buildings", 65))
+	var lv4_bld: int = int(_tier_rules.get("lv4_min_total_buildings", 130))
 	var lv4_outer: int = int(_tier_rules.get("lv4_min_outer_ring_housing", 1))
-	var lv3_bld: int = int(_tier_rules.get("lv3_min_total_buildings", 35))
+	var lv3_bld: int = int(_tier_rules.get("lv3_min_total_buildings", 90))
 	var lv3_ws: int = int(_tier_rules.get("lv3_min_t2_t3_workshops", 1))
-	var lv2_bld: int = int(_tier_rules.get("lv2_min_total_buildings", 16))
+	var lv2_bld: int = int(_tier_rules.get("lv2_min_total_buildings", 50))
 	var tier_labels: Dictionary = _tier_rules.get("tier_labels", {}) as Dictionary
 
 	var ports_out: Array = []
@@ -1054,17 +1054,17 @@ func _compute_port_tier(city_id: String) -> int:
 	if total_buildings >= lv5_bld and (outer_h >= lv5_outer or suburb_h >= lv5_suburb or lv5_sys.has(sy_tier)):
 		return 5
 
-	var lv4_bld: int = int(_tier_rules.get("lv4_min_total_buildings", 65))
+	var lv4_bld: int = int(_tier_rules.get("lv4_min_total_buildings", 130))
 	var lv4_outer: int = int(_tier_rules.get("lv4_min_outer_ring_housing", 1))
 	if total_buildings >= lv4_bld and outer_h >= lv4_outer:
 		return 4
 
-	var lv3_bld: int = int(_tier_rules.get("lv3_min_total_buildings", 35))
+	var lv3_bld: int = int(_tier_rules.get("lv3_min_total_buildings", 90))
 	var lv3_ws: int = int(_tier_rules.get("lv3_min_t2_t3_workshops", 1))
 	if total_buildings >= lv3_bld and (t2_t3_ws >= lv3_ws or lv3_sys.has(sy_tier)):
 		return 3
 
-	var lv2_bld: int = int(_tier_rules.get("lv2_min_total_buildings", 16))
+	var lv2_bld: int = int(_tier_rules.get("lv2_min_total_buildings", 50))
 	if total_buildings >= lv2_bld:
 		return 2
 
@@ -16018,3 +16018,113 @@ func list_valid_build_placements(
 			if valid:
 				out.append({"gx": gx, "gy": gy, "w": w, "h": h})
 	return out
+
+
+# ---------------------------------------------------------------- G34A 海運機動與大帳房／商情薄門面
+
+func is_chokepoint_node(node_id: String) -> bool:
+	if _world == null or node_id.is_empty():
+		return false
+	var sc: SeaChart = _world.sea_chart()
+	if sc == null:
+		return false
+	return sc.is_chokepoint(node_id)
+
+
+func queue_player_fleet_departure(fleet_id: String, destination_id: String, waypoints: Array = []) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "world_not_ready"}
+	var fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "fleet_not_found"}
+	var p_ref: Array = player_account_ref()
+	if fl.owner_account_ref.size() < 2 or String(fl.owner_account_ref[0]) != String(p_ref[0]) or String(fl.owner_account_ref[1]) != String(p_ref[1]):
+		return {"ok": false, "error": "ownership_mismatch"}
+	return _world.queue_fleet_departure(fleet_id, destination_id, waypoints)
+
+
+func cancel_player_fleet_queued_departure(fleet_id: String) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "world_not_ready"}
+	var fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "fleet_not_found"}
+	var p_ref: Array = player_account_ref()
+	if fl.owner_account_ref.size() < 2 or String(fl.owner_account_ref[0]) != String(p_ref[0]) or String(fl.owner_account_ref[1]) != String(p_ref[1]):
+		return {"ok": false, "error": "ownership_mismatch"}
+	return _world.clear_queued_fleet_departure(fleet_id)
+
+
+func preview_player_fleet_reroute(fleet_id: String, target_node_id: String, waypoints: Array = []) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "world_not_ready"}
+	var fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "fleet_not_found"}
+	var p_ref: Array = player_account_ref()
+	if fl.owner_account_ref.size() < 2 or String(fl.owner_account_ref[0]) != String(p_ref[0]) or String(fl.owner_account_ref[1]) != String(p_ref[1]):
+		return {"ok": false, "error": "ownership_mismatch"}
+	return _world.preview_mid_voyage_reroute(fleet_id, target_node_id, waypoints)
+
+
+func reroute_player_sailing_fleet(fleet_id: String, target_node_id: String, waypoints: Array = []) -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "world_not_ready"}
+	var fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "fleet_not_found"}
+	var p_ref: Array = player_account_ref()
+	if fl.owner_account_ref.size() < 2 or String(fl.owner_account_ref[0]) != String(p_ref[0]) or String(fl.owner_account_ref[1]) != String(p_ref[1]):
+		return {"ok": false, "error": "ownership_mismatch"}
+	return _world.reroute_sailing_fleet(fleet_id, target_node_id, waypoints)
+
+
+func build_player_finance_2_data(period_id: String = "days_30", history_metric_id: String = "total_net_worth_raw") -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "world_not_ready"}
+	var acct: Accounting = _world.accounting_engine()
+	if acct == null:
+		return {"ok": false, "error": "accounting_unavailable"}
+	var p_ref: Array = player_account_ref()
+	var div_pnl: Dictionary = acct.query_player_division_pnl(period_id)
+	var reg_pnl: Dictionary = acct.query_player_regional_pnl(period_id)
+	var hist: Dictionary = acct.query_player_history_series(history_metric_id, period_id)
+	var fleets: Array = acct.query_player_fleet_performance(period_id, p_ref)
+	var workshops: Array = acct.query_player_workshop_groups(period_id, p_ref)
+	var housings: Array = acct.query_player_housing_summary(_world, p_ref, period_id)
+	return {
+		"ok": true,
+		"period_id": period_id,
+		"history_metric_id": history_metric_id,
+		"history_series": hist,
+		"total_pnl": div_pnl.get("total", {}),
+		"divisions": div_pnl.get("divisions", {}),
+		"fleet_details": fleets,
+		"workshop_details": workshops,
+		"housing_details": housings,
+		"regional_ports": reg_pnl.get("ports", {}),
+		"cross_sea_shared": reg_pnl.get("cross_sea_shared", {}),
+		"division_reconcile": acct.verify_player_division_reconciliation(p_ref, period_id),
+		"regional_reconcile": acct.verify_player_regional_reconciliation(p_ref, period_id),
+	}
+
+
+func build_filtered_private_intel_view(good_id: String, selected_port_ids: Array = [], period_id: String = "days_30") -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "world_not_ready"}
+	var bms: BrokerMacroStats = _world.broker_macro_stats()
+	if bms == null:
+		return {"ok": false, "error": "broker_macro_stats_unavailable"}
+	var eff_ports: Array = selected_port_ids.duplicate()
+	if eff_ports.is_empty():
+		for cid_v in _world.list_city_ids():
+			eff_ports.append(String(cid_v))
+	return {
+		"ok": true,
+		"good_id": good_id,
+		"period_id": period_id,
+		"selected_port_ids": eff_ports,
+		"series": bms.query_filtered_player_series(good_id, eff_ports, period_id),
+		"summary": bms.query_filtered_player_summary(_world, good_id, eff_ports, period_id),
+	}
+

@@ -2349,3 +2349,35 @@
   - `godot/ui/world_map/player_workshop_modal.gd`：精確整數顯示 `+12 件/日`，保留非零小數（如 `+8.4 件/日`）。
   - `g33_ever_normal_balance_absorption_and_ux_smoke.gd` **`passed=35 failed=0`**；重拍 `player_workshop_1920x1080_stress.png`（`breaches=0 overlaps=0 clips=0 vp_overflows=0`）並以 `view_file` 目視確認顯示 **`+12 件/日`**。
 - **推送觸發雲端 CI**：即將執行 `git push -u origin G33-EverNormalCanal-MacroBalance-AbsorptionCOGS-And-2TabUX`，交由 GitHub Actions 執行完整 `aesthetic_linter.py`、全量 Godot 回歸與 22 場景 132 張視覺大滿貫。
+
+---
+
+## 2026-12-27｜Stage G34A：雙端海運機動核心、開局三層庫存精算與大帳房 2.0 會計／商情雙核升級
+
+### 討論了什麼與實際進度
+- 由乾淨 `G33-EverNormalCanal-MacroBalance-AbsorptionCOGS-And-2TabUX`（`2a06980`）切出新分支 `G34A-CoreMobility-Day0Economy-And-Accounting2`，採 4 位平行 Subagent（S1～S4 互斥寫界）＋ Lead 總控接線完成純資料與 Python ↔ Godot 4.8 雙核同步（零 UI 彈窗排版更動、`docs/reports/**`／`.github/**`／`godot/assets/art/**` `0` 行異動）：
+  - **M1（靠港 4h／空靠 0h／官船 4+4h／預約啟航）**：`data/economy_rules.json` 更新 `port_min_stay_ticks: 4`、新增 `zero_port_stay_without_cargo: true`、`official_staple_service.extra_port_stay_ticks: 4` 並補齊 `parameter_metadata`；`fleet.py/.gd` 追蹤 4 類實質動貨標記（買賣／急單／搬倉／工地直投）與預約欄位；`world.py/.gd` 區分玩家空靠 `0h`、AI 維持標準 `4h`、深船淺港 `4+8=12h`、常平官船 `4+4=8h`，並於 Step 2b 執行預約自動啟航（缺員／紅燈／斷航安全取消並寫入警告）。
+  - **M2（31×31 全節點 O(1) 路由與要衝駐留）**：`maritime_network.py/.gd` 擴展為 31×31（`930` 條預計算最短航路），封鎖要衝禁作中轉與終點但允許自封鎖起點撤離；抵達要衝不觸發城市港專屬鉤子、維持 `0h` 離要衝並登記要衝空間桶槽（讀檔同步復原）；同步修正 `pirate_director.py/.gd` 允許駐留要衝（非城市港、桶槽 `> 0`）之 `STATUS_DOCKED` 船隊攔截海寇（城市港桶槽 `0` 永不觸發海戰）。
+  - **M3（中途小航點改道與防洗磨損）**：`sea_chart.py/.gd` 與 `hull_repair.py/.gd`／`hull_repair_manager.gd` 實作雙向比短（平手採 `forward`）、鏡像航點零跳移、`departed_tick` 保留不重置、累計航程與加權磨損防洗、`world.py/.gd` 提供預覽與改道並自動暫停 `PlayerAutoRoute`。
+  - **M4（商情私簿分港環形簿）**：`broker_macro_stats.py/.gd` 新增 `_player_port_series`（嚴守迷霧剔除 `observed_tick == 0`）、子集篩選均價／摘要查詢與舊存檔回退。
+  - **M5（大帳房 2.0 雙邊會計）**：`accounting.py/.gd` 新增 `PlayerDailyHistoryRing`（10 指標、30d／360d／`<= 360` 點 `all_time`）、四大業務分部＋18 港／跨海共用三尺度同步單筆歸戶、各城純住宅物業摘要及 `0 raw` 對帳驗證器。
+  - **REQ-02 & REQ-07（開局三層庫存與新港階）**：`port_tier_rules.json` 更新為 `50 / 90 / 130 / 180`（開局 **15 座 Lv1 ＋ 3 座 Lv2：`ayutthaya` 83、`busan` 63、`manila` 58**）；`data/world_map.json` 僅更新 18 城 `initial_stocks`（52 格非產地純工業死庫存嚴格歸零、零 JSON 浮點），新增 `scripts/calibrate_g34_initial_stocks.py`。
+  - **`GameSession` 薄門面預接線**：更新港階備援常數至 `50/90/130/180`，新增 `is_chokepoint_node`、`queue_player_fleet_departure`、`cancel_player_fleet_queued_departure`、`preview_player_fleet_reroute`、`reroute_player_sailing_fleet`、`build_player_finance_2_data`、`build_filtered_private_intel_view`。
+
+### 踩坑與誠實修正紀錄
+- **本機 Godot 編譯即時攔截**：`accounting.gd` 內部類別 `PlayerDailyHistoryRing` 直接呼叫外層靜態輔助函式導致 parse error（已改為在內部類別宣告靜態方法，隨即通過 `--check-only`）。
+- **測試與黃金對齊**：修正 `world.gd` 誤讀 `remaining_total_cells`/`eta_ticks`（實際為 `remaining_total`/`eta`）、修正 `world.py` 誤呼 `list_blocked_chokepoints()`（實際屬性為 `blocked_chokepoints`）；修正 `scripts/godot_golden_m4b_liner_expansion.py` 第 1 節遺漏傳入 `port_min_stay_ticks=PORT_MIN_STAY_TICKS` 造成 Python 與 GDScript `expected_daily_score` 不一致（修正後全庫 31 套黃金基準達 `405,696 / 405,696` `0 diff`）。
+
+### 已執行並通過的測試
+- JSON 零浮點：`check_strict_json.gd`（`20/20`）、Python `parse_float` 拒絕檢查（`data/world_map.json`、`data/economy_rules.json`、`port_tier_rules.json` 全過）。
+- Day-0 開局高毛利商路（`scripts/calibrate_g34_initial_stocks.py --verify`）：鄰港直達 `>= 40%` 淨利商路 **502 條**（零中繼直連亦達 **30 條**）；前 10 條：`nagasaki→dengzhou lacquerware 72.2%`、`ningbo→hongkong silk 72.2%`、`ningbo→nagasaki silk 72.1%`、`nagasaki→hongkong lacquerware 72.1%`、`yuegang→dengzhou porcelain 72.0%`、`yuegang→nagasaki porcelain 71.9%`、`ningbo→yuegang silk 71.2%`、`yuegang→ningbo porcelain 71.1%`、`nagasaki→ningbo lacquerware 71.1%`、`nagasaki→yuegang lacquerware 71.0%`。前 10 日 **0 饑荒、0 斷鹽、最大單城人口跌幅 0.00%**。
+- 專項雙端測試：`tests/test_g34a_core_mobility_economy_accounting.py`（**`5 passed`**）、`godot/tests/g34a_core_mobility_economy_accounting_parity.gd`（**`passed=60 failed=0`**）。
+- 既有核心回歸：`golden_runner.gd`（**`405,696 / 405,696 PASS`, `0 diff`**）、`g9c_batch1_macro_stats_parity.gd`（**`passed=4 failed=0`**）、`g6b_batch1_saveload_parity.gd`（**PASS `0 raw`**）、更新後 `test_l4b2`／`test_l4c_7`／`test_l3a5`（**`12 passed`**）。
+- 玩家大帳房 2.0 35 天跨視窗對帳（`days_30`／`days_360`／`all_time`）：四大分部與分港＋跨海共用誤差全數 **`0 raw`**。
+- 360 天 8 宿敵生態審計（`run_g29_multiyear_audit.py --days 360 --cases 8:42`，`95.25s`）：守恆 **`money=0 goods=0 cash=0 fleet=0 lord_div=0`**、**`zombies_60d=0`**、官督 21 隊 **`bankrupt=0 standing=0`**、人口 **`10,598 → 11,949 (112.75%)`**、工坊 **`324 → 395`**、曾有商首港 **`17/18`**（累計分紅 `95,243.13` 兩）、港務大工程 **`6`**（完 `2`、在建 `4`）。
+- 凍結區確認：`git diff docs/reports/ .github/ godot/assets/art/` 為 **`0`** 行；`docs/REPO_MAP.md` 已重產（`452` 行）。
+
+### 未完成的工作／已知觀察項
+- **`tests/test_auto_route.py::test_g21_niaochuan_12port_60day_profit_benchmark`**：全量 `pytest` 首輪為 `404 passed, 5 failed`（其中 4 項已依 G34A 規格修正並複驗通過；唯獨 `test_g21` 出現 `avg_fill = 69.75%` 低於舊門檻 `70.0%` 約 `0.25` 個百分點），未擅自調低舊基準門檻，待製作人確認是否於後續調整或隨 G34B 一起校準。
+- 其餘未修改 UI 測試、22 場景視覺大滿貫與全量 CI 將於推送後交由 GitHub Actions 把關；異倍率航段中途改道時首段 `d_done` 於末段加權磨損計算可能重複計權一次（單一倍率航段完全精確）。
+- 本階段完成後即推送 `G34A-CoreMobility-Day0Economy-And-Accounting2`，待 CI 綠燈與製作人驗收後進入 G34B UI 接線。

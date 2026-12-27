@@ -111,6 +111,7 @@ var _mid_corridor_gap_days: Array = []
 var _mid_corridor_smooth_ratio: Array = []
 var _first_pass_max_cargo_ratio: Array = []
 var _intel_relay_enabled: bool = true
+var _extra_port_stay_ticks: int = 0
 
 var _trader_routes: Dictionary = {}        # trader_id -> [port_a, port_b]
 var _trader_display_names: Dictionary = {} # trader_id -> display_name_zh
@@ -164,6 +165,7 @@ func _init(
 	_mid_corridor_smooth_ratio = _parse_bf_safe_ratio(raw_cfg.get("mid_corridor_smooth_ratio", "0.35"), 7, 20)
 	_first_pass_max_cargo_ratio = _parse_bf_safe_ratio(raw_cfg.get("first_pass_max_cargo_ratio", "0.35"), 7, 20)
 	_intel_relay_enabled = bool(raw_cfg.get("intel_relay_enabled", true))
+	_extra_port_stay_ticks = maxi(0, int(raw_cfg.get("extra_port_stay_ticks", 0)))
 
 	_trader_routes = {}
 	for tid_v in trader_routes:
@@ -214,6 +216,10 @@ static func _ceil_bf_to_int(val: Array) -> int:
 
 func enabled() -> bool:
 	return _enabled
+
+
+func extra_port_stay_ticks() -> int:
+	return _extra_port_stay_ticks
 
 
 func official_trader_ids() -> Array[String]:
@@ -761,7 +767,7 @@ func handle_docked_fleet(world: Variant, fleet: Fleet.FleetInstance, port_id: St
 	var cfg: Dictionary = world.config()
 	if fleet.is_repairing(tick_idx):
 		return {"ok": true, "handled": true}
-	if tick_idx < fleet.earliest_departure_tick(int(cfg["port_min_stay_ticks"])):
+	if tick_idx < fleet.earliest_departure_tick(int(cfg["port_min_stay_ticks"]) + _extra_port_stay_ticks):
 		return {"ok": true, "handled": true}
 	if tick_idx < int(_next_action_tick.get(fleet.fleet_id, 0)):
 		return {"ok": true, "handled": true}

@@ -2401,6 +2401,7 @@ def execute_player_auto_route_at_port(
     phase_timings: dict[str, float] | None = None,
     world_ref: object | None = None,
     tavern_manager: object | None = None,
+    zero_stay_if_no_cargo: bool = False,
 ) -> tuple[tuple[AutoRouteActionRecord, ...], str | None]:
     """為停港玩家船隊執行自動循環航線當站動作（五步靠港流水線），並於滿足停泊與出塢時數後回傳下一站港 ID。"""
     if fleet.owner_account.account_type not in (AccountType.PLAYER, AccountType.TRADER):
@@ -2526,7 +2527,9 @@ def execute_player_auto_route_at_port(
                     PAUSE_REASON_STUCK_CREW, port_id, current_tick, round_index
                 )
                 return ((), None)
-        if current_tick >= fleet.earliest_departure_tick(port_min_stay_ticks):
+        if current_tick >= fleet.earliest_departure_tick(
+            port_min_stay_ticks, zero_stay_if_no_cargo=zero_stay_if_no_cargo
+        ):
             return ((), target_port)
         return ((), None)
 
@@ -3031,7 +3034,9 @@ def execute_player_auto_route_at_port(
         or hull_repair_manager is None
         or fleet.min_hull_ratio > hull_repair_manager.config.red_zone_mandatory_ratio
     ):
-        if current_tick >= fleet.earliest_departure_tick(port_min_stay_ticks):
+        if current_tick >= fleet.earliest_departure_tick(
+            port_min_stay_ticks, zero_stay_if_no_cargo=zero_stay_if_no_cargo
+        ):
             is_loop_end = (auto_route.current_stop_index + 1) % len(auto_route.stops) == 0
             if is_loop_end and auto_route.last_loop_checked_arrived_tick != fleet.arrived_tick:
                 auto_route.mark_loop_checked_for_arrival(fleet.arrived_tick)

@@ -885,6 +885,7 @@ class EconomyRulesData:
     trader_ai_perf: TraderAIPerfRulesData | None = None
     save_retention: SaveRetentionRulesData | None = None
     min_reference_rates_by_good: Mapping[str, Fraction] = field(default_factory=dict)
+    zero_port_stay_without_cargo: bool = False
 
 
 @dataclass(frozen=True)
@@ -1706,6 +1707,10 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         ticks_per_day=parse_strict_int(time_sec.get("ticks_per_day"), field_name="time.ticks_per_day"),
         port_min_stay_ticks=parse_strict_int(
             time_sec.get("port_min_stay_ticks"), field_name="time.port_min_stay_ticks"
+        ),
+        zero_port_stay_without_cargo=parse_strict_bool(
+            time_sec.get("zero_port_stay_without_cargo", False),
+            field_name="time.zero_port_stay_without_cargo",
         ),
         min_voyage_ticks=parse_strict_int(
             time_sec.get("min_voyage_ticks"), field_name="time.min_voyage_ticks"
@@ -6159,6 +6164,7 @@ def build_world_from_data(
         min_voyage_ticks=rules.min_voyage_ticks,
         default_good_cargo_space=rules.default_good_cargo_space,
         per_good_cargo_spaces=per_good_cargo_spaces,
+        zero_port_stay_without_cargo=rules.zero_port_stay_without_cargo,
     )
 
     hull_repair_mgr: HullRepairManager | None = None

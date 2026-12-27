@@ -187,7 +187,7 @@ func rebuild_routing_table(blocked_list: Array = []) -> void:
 	var new_routes: Dictionary = {}
 	var new_dists: Dictionary = {}
 
-	for origin_v in _port_ids:
+	for origin_v in _all_node_ids:
 		var origin: String = String(origin_v)
 		var start_path: Array = [origin]
 		var best: Dictionary = {origin: [IntFrac.zero(), start_path]}
@@ -221,9 +221,9 @@ func rebuild_routing_table(blocked_list: Array = []) -> void:
 					best[nxt] = [nxt_dist, nxt_path]
 					open.append([nxt_dist, nxt_path, nxt])
 
-		for dest_v in _port_ids:
+		for dest_v in _all_node_ids:
 			var dest: String = String(dest_v)
-			if dest == origin:
+			if dest == origin or _blocked_chokepoints.has(dest):
 				continue
 			if not best.has(dest):
 				continue
@@ -253,8 +253,12 @@ func shortest_route_fast(origin_port_id: String, destination_port_id: String) ->
 	var rk: String = _dir_key(origin_port_id, destination_port_id)
 	if _route_table.has(rk):
 		return {"ok": true, "route": _route_table[rk]}
+	if origin_port_id == destination_port_id:
+		return {"ok": false, "error": ERR_VALUE}
 	if not _blocked_chokepoints.is_empty():
 		return {"ok": false, "error": ERR_ROUTE_NOT_FOUND}
+	if not _sea_chart.is_port(origin_port_id) or not _sea_chart.is_port(destination_port_id):
+		return _shortest_between_any_nodes(origin_port_id, destination_port_id)
 	return _sea_chart.shortest_route(origin_port_id, destination_port_id)
 
 
@@ -305,7 +309,7 @@ func _shortest_between_any_nodes(start_id: String, end_id: String) -> Dictionary
 		for lane_v in _sea_chart.neighbors(curr):
 			var lane: Dictionary = lane_v
 			var nxt: String = String(lane["to"])
-			if _blocked_chokepoints.has(nxt) and nxt != start_id:
+			if _blocked_chokepoints.has(nxt):
 				continue
 			var nxt_dist: PackedInt64Array = IntFrac.add(dist, lane["dist"])
 			if not IntFrac.is_valid(nxt_dist):
@@ -335,7 +339,11 @@ func route_via_waypoints(origin_port_id: String, destination_port_id: String, wa
 	var node_path: Array = [origin_port_id]
 	var total_dist: PackedInt64Array = IntFrac.zero()
 	for idx in range(chain.size() - 1):
-		var leg_res: Dictionary = _shortest_between_any_nodes(String(chain[idx]), String(chain[idx + 1]))
+		var a: String = String(chain[idx])
+		var b: String = String(chain[idx + 1])
+		if a == b:
+			continue
+		var leg_res: Dictionary = shortest_route_fast(a, b)
 		if not bool(leg_res.get("ok", false)):
 			return leg_res
 		var leg: Dictionary = leg_res["route"]
@@ -344,6 +352,8 @@ func route_via_waypoints(origin_port_id: String, destination_port_id: String, wa
 		for j in range(1, leg_nodes.size()):
 			node_path.append(leg_nodes[j])
 		total_dist = IntFrac.add(total_dist, leg["total"])
+	if all_segs.is_empty():
+		return {"ok": false, "error": ERR_VALUE}
 	var ratio: PackedInt64Array = SeaChart._wear_ratio(all_segs, total_dist)
 	return {
 		"ok": true,

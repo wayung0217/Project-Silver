@@ -25,7 +25,11 @@ from silver_sim.ledger import (
     MoneyFlowCategory,
     TransferSpec,
 )
-from silver_sim.sea_chart import SeaRoute
+from silver_sim.sea_chart import (
+    WEAR_MULT_BPS_SCALE,
+    SeaRoute,
+    compute_segment_wear_raw,
+)
 
 if TYPE_CHECKING:
     from silver_sim.accounting import AccountingEngine
@@ -327,6 +331,49 @@ def compute_voyage_hull_wear_ratio(
     return (
         Fraction(actual_voyage_ticks, ticks_per_day)
         * route.weighted_wear_distance_ratio
+        * ship_type.base_wear_rate_per_sailing_day
+        * ship_type.rough_sea_wear_factor
+    )
+
+
+def compute_accumulated_voyage_hull_wear_ratio(
+    route: SeaRoute,
+    actual_voyage_ticks: int,
+    ticks_per_day: int,
+    ship_type: ShipTypeSpec,
+    *,
+    accumulated_sailed_cells_raw: int,
+    accumulated_weighted_wear_raw: int,
+) -> Fraction:
+    """中途改道防洗損耗：合併前段累計加權損耗距離與末段航路各段，計算精確損耗比例。"""
+    _require_non_bool_int(actual_voyage_ticks, "actual_voyage_ticks")
+    _require_non_bool_int(ticks_per_day, "ticks_per_day")
+    if actual_voyage_ticks <= 0:
+        raise ValueError(
+            f"actual_voyage_ticks must be > 0, got {actual_voyage_ticks}"
+        )
+    if ticks_per_day <= 0:
+        raise ValueError(f"ticks_per_day must be > 0, got {ticks_per_day}")
+    if ship_type.base_wear_rate_per_sailing_day == 0:
+        return Fraction(0, 1)
+
+    total_sailed_raw = accumulated_sailed_cells_raw
+    total_weighted_raw = accumulated_weighted_wear_raw
+    for seg in route.segments:
+        dc, dw = compute_segment_wear_raw(
+            seg.distance_cells, seg.sea_condition_wear_mult
+        )
+        total_sailed_raw += dc
+        total_weighted_raw += dw
+    if total_sailed_raw <= 0:
+        return Fraction(0, 1)
+
+    weighted_mult = Fraction(
+        total_weighted_raw, total_sailed_raw * WEAR_MULT_BPS_SCALE
+    )
+    return (
+        Fraction(actual_voyage_ticks, ticks_per_day)
+        * weighted_mult
         * ship_type.base_wear_rate_per_sailing_day
         * ship_type.rough_sea_wear_factor
     )
@@ -796,13 +843,26 @@ class HullRepairManager:
         floor_den = floor_ratio.denominator
         cur_min = self._telemetry.min_observed_hull_ratio
 
+        acc_sailed = getattr(completed_voyage, "accumulated_sailed_cells_raw", 0)
+        acc_weighted = getattr(completed_voyage, "accumulated_weighted_wear_raw", 0)
+
         for ship in fleet.ships:
-            wear_ratio = compute_voyage_hull_wear_ratio(
-                completed_voyage.route,
-                actual_voyage_ticks,
-                self._ticks_per_day,
-                ship.ship_type,
-            )
+            if acc_sailed > 0:
+                wear_ratio = compute_accumulated_voyage_hull_wear_ratio(
+                    completed_voyage.route,
+                    actual_voyage_ticks,
+                    self._ticks_per_day,
+                    ship.ship_type,
+                    accumulated_sailed_cells_raw=acc_sailed,
+                    accumulated_weighted_wear_raw=acc_weighted,
+                )
+            else:
+                wear_ratio = compute_voyage_hull_wear_ratio(
+                    completed_voyage.route,
+                    actual_voyage_ticks,
+                    self._ticks_per_day,
+                    ship.ship_type,
+                )
             max_raw = ship.max_hull_raw
             old_raw = ship.effective_hull_raw
             floor_raw = (

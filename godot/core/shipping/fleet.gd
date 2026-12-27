@@ -418,6 +418,9 @@ class FleetInstance extends RefCounted:
 	var _cargo_hold: CargoHold = null
 	var _repair_complete_tick: int = 0
 	var _min_depart_tick_floor: int = 0
+	var _has_cargo_activity_at_port: bool = false
+	var _queued_destination_id: String = ""
+	var _queued_waypoints: Array[String] = []
 
 	static func _sort_ships(ships: Array) -> Array:
 		var copy: Array = ships.duplicate()
@@ -531,6 +534,12 @@ class FleetInstance extends RefCounted:
 		get: return _repair_complete_tick
 	var min_depart_tick_floor: int:
 		get: return _min_depart_tick_floor
+	var has_cargo_activity_at_port: bool:
+		get: return _has_cargo_activity_at_port
+	var queued_destination_id: String:
+		get: return _queued_destination_id
+	var queued_waypoints: Array[String]:
+		get: return _queued_waypoints
 	var min_hull_ratio: PackedInt64Array:
 		get: return _min_hull_ratio
 	var voyage: Variant:
@@ -575,6 +584,25 @@ class FleetInstance extends RefCounted:
 		get: return not _active_battle_id.is_empty()
 	var pirate_immunity_until_tick: int:
 		get: return _pirate_immunity_until_tick
+
+	func mark_cargo_activity_at_port() -> void:
+		_has_cargo_activity_at_port = true
+
+	func clear_cargo_activity_at_port() -> void:
+		_has_cargo_activity_at_port = false
+
+	func set_queued_departure(destination_id: String, waypoints: Array = []) -> void:
+		_queued_destination_id = destination_id
+		var clean: Array[String] = []
+		for wp_v in waypoints:
+			var wp_s: String = String(wp_v)
+			if not wp_s.is_empty():
+				clean.append(wp_s)
+		_queued_waypoints = clean
+
+	func clear_queued_departure() -> void:
+		_queued_destination_id = ""
+		_queued_waypoints = []
 
 	func set_armory_pts(pts: int) -> void:
 		_armory_pts = clampi(pts, 0, armory_pts_cap)
@@ -628,8 +656,9 @@ class FleetInstance extends RefCounted:
 	func is_repairing(current_tick: int) -> bool:
 		return _status == STATUS_DOCKED and current_tick < _repair_complete_tick
 
-	func earliest_departure_tick(port_min_stay_ticks: int) -> int:
-		return maxi(maxi(_arrived_tick + port_min_stay_ticks, _repair_complete_tick), _min_depart_tick_floor)
+	func earliest_departure_tick(port_min_stay_ticks: int, zero_stay_if_no_cargo: bool = false) -> int:
+		var base_threshold: int = _arrived_tick if (zero_stay_if_no_cargo and not _has_cargo_activity_at_port) else (_arrived_tick + port_min_stay_ticks)
+		return maxi(maxi(base_threshold, _repair_complete_tick), _min_depart_tick_floor)
 
 	func _refresh_ship_caches() -> void:
 		var first_st: Dictionary = _ships[0]["ship_type"]
@@ -820,6 +849,9 @@ class FleetInstance extends RefCounted:
 			"auto_armory_max_unit_price_raw": _auto_armory_max_unit_price_raw,
 			"active_battle_id": _active_battle_id,
 			"pirate_immunity_until_tick": _pirate_immunity_until_tick,
+			"has_cargo_activity_at_port": _has_cargo_activity_at_port,
+			"queued_destination_id": _queued_destination_id,
+			"queued_waypoints": Array(_queued_waypoints),
 		}
 
 	func start_voyage(p_voyage: Dictionary) -> bool:
@@ -834,12 +866,20 @@ class FleetInstance extends RefCounted:
 		_current_port_id = null
 		_repair_complete_tick = 0
 		_min_depart_tick_floor = 0
+		_has_cargo_activity_at_port = false
+		clear_queued_departure()
 		_voyage = p_voyage
 		return true
 
 	func set_voyage_bucket_id(bucket_id: int) -> void:
 		if _voyage is Dictionary:
 			(_voyage as Dictionary)["current_bucket_id"] = bucket_id
+
+	func replace_voyage(new_voyage: Dictionary) -> bool:
+		if _status != STATUS_SAILING or _voyage == null or in_combat:
+			return false
+		_voyage = new_voyage
+		return true
 
 	func advance_voyage_tick(current_tick: int, min_voyage_ticks: int) -> bool:
 		if _status != STATUS_SAILING or _voyage == null:
@@ -853,6 +893,7 @@ class FleetInstance extends RefCounted:
 			_status = STATUS_DOCKED
 			_current_port_id = dest_port
 			_arrived_tick = current_tick
+			_has_cargo_activity_at_port = false
 			_voyage = null
 			return true
 		_voyage = res["state"]
@@ -976,6 +1017,8 @@ static func fleet_buy_from_market(
 		good_id, eff_qty_raw, total_cost_with_tax, current_tick, null, q["trade_amount_raw"])
 	if slot.is_empty():
 		return {}
+	if eff_qty_raw > 0:
+		fleet.mark_cargo_activity_at_port()
 	return receipt
 
 
@@ -1012,6 +1055,8 @@ static func fleet_sell_to_market(
 	var wd: Array = fleet.cargo_hold.withdraw_with_ex_tax(good_id, eff_qty_raw)
 	if wd.is_empty():
 		return {}
+	if eff_qty_raw > 0:
+		fleet.mark_cargo_activity_at_port()
 	var seller_ex_tax_cogs_raw: int = wd[1]
 	var acct_res: Dictionary = market.record_fleet_sell_accounting(
 		receipt, fleet.fleet_id, seller_ex_tax_cogs_raw)
@@ -1080,6 +1125,8 @@ static func transfer_warehouse_to_fleet(
 		good_id, eff_qty_raw, wd[0], current_tick, null, wd[1])
 	if slot.is_empty():
 		return -1
+	if eff_qty_raw > 0:
+		fleet.mark_cargo_activity_at_port()
 	return wd[0]
 
 
@@ -1112,6 +1159,8 @@ static func transfer_fleet_to_warehouse(
 		good_id, eff_qty_raw, wd[0], wd[1])
 	if slot.is_empty():
 		return -1
+	if eff_qty_raw > 0:
+		fleet.mark_cargo_activity_at_port()
 	return wd[0]
 
 
@@ -1271,6 +1320,8 @@ class FleetRegistry extends RefCounted:
 		if not target.replace_ships(combined_ships):
 			return {"ok": false, "error": Int128Math.take_error()}
 		target.set_dock_timing_state(merged_arrived, merged_repair, merged_floor)
+		target.clear_queued_departure()
+		source.clear_queued_departure()
 
 		for gid in source.cargo_hold.list_active_goods():
 			var qty: int = source.cargo_hold.quantity_of(gid)
@@ -1415,6 +1466,7 @@ class FleetRegistry extends RefCounted:
 		if not new_fleet.is_valid:
 			return {"ok": false, "error": Int128Math.take_error()}
 		source.replace_ships(kept_ships)
+		source.clear_queued_departure()
 		for pair in transfers_clean:
 			var gid: String = pair[0]
 			var move_qty: int = pair[1]
@@ -1627,7 +1679,8 @@ class FleetRegistry extends RefCounted:
 			min_voyage_ticks: int,
 			hull_config: Variant = null,
 			route_override: Variant = null,
-			undercrew_floor_ratio: Variant = null) -> Dictionary:
+			undercrew_floor_ratio: Variant = null,
+			zero_stay_if_no_cargo: bool = false) -> Dictionary:
 		Int128Math.clear_error()
 		if port_min_stay_ticks < 0:
 			return {"ok": false, "error": ERR_VALUE}
@@ -1642,7 +1695,7 @@ class FleetRegistry extends RefCounted:
 			return {"ok": false, "error": ERR_INSUFFICIENT_CREW}
 		if fl.is_repairing(current_tick):
 			return {"ok": false, "error": ERR_REPAIR_IN_PROGRESS}
-		var earliest: int = fl.earliest_departure_tick(port_min_stay_ticks)
+		var earliest: int = fl.earliest_departure_tick(port_min_stay_ticks, zero_stay_if_no_cargo)
 		if current_tick < earliest:
 			return {"ok": false, "error": ERR_PORT_STAY}
 		if hull_config != null and hull_config["enabled"]:
@@ -1723,7 +1776,15 @@ class FleetRegistry extends RefCounted:
 			fl._arrived_tick = int(fl_st["arrived_tick"])
 			fl._home_port_id = fl_st.get("home_port_id", null)
 			var voy_v: Variant = fl_st.get("voyage", null)
-			fl._voyage = (voy_v as Dictionary).duplicate(true) if voy_v != null else null
+			if voy_v is Dictionary:
+				var voy_copy: Dictionary = (voy_v as Dictionary).duplicate(true)
+				if not voy_copy.has("accumulated_sailed_cells_raw"):
+					voy_copy["accumulated_sailed_cells_raw"] = 0
+				if not voy_copy.has("accumulated_weighted_wear_raw"):
+					voy_copy["accumulated_weighted_wear_raw"] = 0
+				fl._voyage = voy_copy
+			else:
+				fl._voyage = null
 			fl._repair_complete_tick = int(fl_st["repair_complete_tick"])
 			fl._min_depart_tick_floor = int(fl_st["min_depart_tick_floor"])
 			fl._armory_pts = maxi(0, int(fl_st.get("armory_pts", 0)))
@@ -1733,6 +1794,17 @@ class FleetRegistry extends RefCounted:
 			var ab_v: Variant = fl_st.get("active_battle_id", "")
 			fl._active_battle_id = String(ab_v) if ab_v != null else ""
 			fl._pirate_immunity_until_tick = int(fl_st.get("pirate_immunity_until_tick", 0))
+			fl._has_cargo_activity_at_port = bool(fl_st.get("has_cargo_activity_at_port", false))
+			var qd_v: Variant = fl_st.get("queued_destination_id", "")
+			fl._queued_destination_id = String(qd_v) if qd_v != null else ""
+			var qwp_clean: Array[String] = []
+			var qwp_v: Variant = fl_st.get("queued_waypoints", [])
+			if qwp_v is Array:
+				for wp_item in (qwp_v as Array):
+					var wp_s: String = String(wp_item)
+					if not wp_s.is_empty():
+						qwp_clean.append(wp_s)
+			fl._queued_waypoints = qwp_clean
 			var ch_res: Dictionary = fl._cargo_hold.restore_save_state(fl_st["cargo_hold"] as Dictionary)
 			if not bool(ch_res.get("ok", false)):
 				return ch_res

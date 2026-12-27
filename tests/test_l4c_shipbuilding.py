@@ -1620,6 +1620,7 @@ def test_l4c_7_advisor_attribute_three_step_dispatch() -> None:
         bound_to_home_port=False,
         current_or_dest_port_id=sym_d0,
     )
+    cfg_sym = dataclasses.replace(cfg_on, max_triangle_loops_per_anchor=0)
     mandates_sym = assign_guild_mandates(
         owner_key="mixed_guild_sym",
         archetype=MerchantArchetype.TRUNK_MERCHANT,
@@ -1628,8 +1629,10 @@ def test_l4c_7_advisor_attribute_three_step_dispatch() -> None:
         known_intels=sym_intels,
         distance_cells_by_pair=sym_dists,
         current_tick=1,
-        config=cfg_on,
+        config=cfg_sym,
         shallow_port_ids=frozenset({sym_s1}),
+        lighterage_extra_stay_ticks=lt_stay,
+        lighterage_fee_per_deep_cap=lt_fee,
     )
     assert mandates_sym["fl_deep_large"].role is MandateRole.TRUNK_TRADE_LOOP
     assert mandates_sym["fl_shallow_large"].role is MandateRole.STAPLE_FEEDER_LOOP

@@ -696,22 +696,24 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
         required = proc_costs[gid] * (Fraction(1) + rules.min_processing_base_margin_ratio)
         assert g.base_price >= required, f"{gid}: base={g.base_price} < {required}"
 
-    # 2-A 與開局庫存對齊驗證：G33 全部 18 種民生物資與工料（含 tung_oil）第 0 天必須處於 2 級平穩區；
-    # 僅保留軍火（weapons/cannons）預期為 BAND_4_GLUT。
+    # 2-A 與開局庫存對齊驗證：G34A REQ-02 三層開局庫存下，18 種民生物資之工坊產出城
+    # （第一層淨出口產地 28~35 天／第二層在地自平衡 12 天）第 0 天處於 2~3 級；
+    # 僅軍火（weapons/cannons）預期為 BAND_4_GLUT。
     built = build_world_from_data(bundle)
     g19_throttled_goods = {"weapons", "cannons"}
     for city in bundle.world_map.cities:
         market = built.world.get_city(city.city_id).market
         for ws in city.workshops:
             out_gid = recipes_map[ws.recipe_id].output_good_id
-            expected_band = (
-                PriceBand.BAND_4_GLUT
-                if out_gid in g19_throttled_goods
-                else PriceBand.BAND_2_EQUILIBRIUM
-            )
-            assert market.current_band(out_gid) is expected_band, (
-                f"{city.city_id}.{out_gid} 開局預期 {expected_band}，實際 {market.current_band(out_gid)}"
-            )
+            if out_gid in g19_throttled_goods:
+                assert market.current_band(out_gid) is PriceBand.BAND_4_GLUT, (
+                    f"{city.city_id}.{out_gid} 開局預期 BAND_4_GLUT，實際 {market.current_band(out_gid)}"
+                )
+            else:
+                assert market.current_band(out_gid) in (
+                    PriceBand.BAND_2_EQUILIBRIUM,
+                    PriceBand.BAND_3_SURPLUS,
+                ), f"{city.city_id}.{out_gid} 開局預期 BAND_2/BAND_3，實際 {market.current_band(out_gid)}"
 
     # 負向驗證 1：壓低加工品基準價低於原料基準價成本×(1+min_margin) 須被 1-A 攔截
     low_cloth_goods = tuple(

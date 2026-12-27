@@ -287,6 +287,7 @@ class BrokerMacroStatsEngine:
             raise ValueError(f"stale_age_days must be >= 1, got {stale_age_days}")
 
         self._city_ids: tuple[str, ...] = tuple(sorted(set(city_ids)))
+        self._city_id_set: frozenset[str] = frozenset(self._city_ids)
         self._active_goods: tuple[str, ...] = tuple(active_goods)
         self._short_window_days = int(short_window_days)
         self._long_window_days = int(long_window_days)
@@ -300,6 +301,8 @@ class BrokerMacroStatsEngine:
             [port_book_id(cid) for cid in self._city_ids] + [PLAYER_BOOK_ID]
         )
         self._series: dict[str, dict[str, GoodRingSeries]] = {}
+        self._player_port_series: dict[str, dict[str, GoodRingSeries]] = {}
+        self._player_port_recorded_days: int = 0
         self._player_visited_snapshots: dict[str, dict[str, Any]] = {}
         self._needs_legacy_visited_seed: bool = False
         self._init_empty_series()
@@ -311,6 +314,16 @@ class BrokerMacroStatsEngine:
                 gid: GoodRingSeries(long_window_days=self._long_window_days)
                 for gid in self._active_goods
             }
+        self._init_empty_player_port_series()
+
+    def _init_empty_player_port_series(self) -> None:
+        self._player_port_series.clear()
+        for cid in self._city_ids:
+            self._player_port_series[cid] = {
+                gid: GoodRingSeries(long_window_days=self._long_window_days)
+                for gid in self._active_goods
+            }
+        self._player_port_recorded_days = 0
 
     @property
     def short_window_days(self) -> int:
@@ -343,6 +356,10 @@ class BrokerMacroStatsEngine:
     @property
     def last_recorded_tick(self) -> int:
         return self._last_recorded_tick
+
+    @property
+    def player_port_recorded_days(self) -> int:
+        return self._player_port_recorded_days
 
     def _player_account_ref(self) -> AccountId:
         return self._player_account
@@ -573,18 +590,32 @@ class BrokerMacroStatsEngine:
         for bid in self._book_ids:
             live_ports, snaps = self._known_snapshot_map(world, bid)
             book_series = self._series[bid]
+            is_player_book = bid == PLAYER_BOOK_ID
             for gid in self._active_goods:
                 obs_list: list[_PortGoodObservation] = []
+                port_px_by_cid: dict[str, int] = {}
                 for cid in sorted(live_ports):
                     obs = self._collect_live_port_good(world, cid, gid, current_tick)
                     if obs is not None:
                         obs_list.append(obs)
+                        if is_player_book and obs.price_raw >= 0:
+                            port_px_by_cid[cid] = obs.price_raw
                 for cid in sorted(snaps.keys()):
                     obs = self._collect_non_live_obs(world, bid, cid, snaps[cid], gid)
                     if obs is not None:
                         obs_list.append(obs)
+                        if is_player_book and obs.price_raw >= 0:
+                            port_px_by_cid[cid] = obs.price_raw
                 avg_px_raw = self._compute_weighted_price_raw(obs_list, qty_scale)
                 book_series[gid].push(avg_px_raw, self._short_window_days, int(day_index))
+                if is_player_book:
+                    for cid in self._city_ids:
+                        port_px = port_px_by_cid.get(cid, NO_SAMPLE_SENTINEL)
+                        self._player_port_series[cid][gid].push(
+                            port_px, self._short_window_days, int(day_index)
+                        )
+            if is_player_book:
+                self._player_port_recorded_days += 1
         self._last_recorded_day = int(day_index)
         self._last_recorded_tick = int(current_tick)
 
@@ -937,6 +968,199 @@ class BrokerMacroStatsEngine:
         """供測試直接核對環形緩衝與滑動累加器內部狀態。"""
         return self._series[book_id][good_id]
 
+    def query_player_port_ring_series(
+        self, city_id: str, good_id: str
+    ) -> GoodRingSeries | None:
+        """供測試直接核對單港玩家私簿環形緩衝狀態。"""
+        return self._player_port_series.get(city_id, {}).get(good_id)
+
+    def query_filtered_player_series(
+        self,
+        good_id: str,
+        selected_port_ids: Iterable[str],
+        period: str = PERIOD_DAYS_30,
+    ) -> list[dict[str, int]]:
+        """依篩選港群查詢玩家私簿純整數日均價走勢（嚴守三級非全知與舊檔回退）。"""
+        if period not in VALID_PERIODS:
+            raise ValueError(f"Unsupported period {period!r}, expected {VALID_PERIODS}")
+
+        raw_selected = [str(cid) for cid in selected_port_ids]
+        raw_selected_empty = len(raw_selected) == 0
+        selected_set = {cid for cid in raw_selected if cid in self._city_id_set}
+        selected_valid = sorted(selected_set)
+
+        # 舊版存檔無分港私簿歷史時，若篩選為空或涵蓋已知港，安全回退讀取既有 PLAYER_BOOK_ID 序列
+        if self._player_port_recorded_days == 0:
+            legacy_ser = self._series.get(PLAYER_BOOK_ID, {}).get(good_id)
+            if legacy_ser is not None and legacy_ser.all_time_valid_days > 0:
+                known_visited = {
+                    cid
+                    for cid, rec in self._player_visited_snapshots.items()
+                    if cid in self._city_id_set
+                    and isinstance(rec, Mapping)
+                    and int(rec.get("observed_tick", 0)) > 0
+                }
+                covers_known = (
+                    raw_selected_empty
+                    or (bool(known_visited) and known_visited.issubset(selected_set))
+                    or (not known_visited and self._city_id_set.issubset(selected_set))
+                )
+                if covers_known:
+                    legacy_pts = legacy_ser.query_series_points(
+                        period, self._short_window_days
+                    )
+                    return [
+                        {"day": int(pt["day"]), "price_raw": int(pt["price_raw"])}
+                        for pt in legacy_pts
+                        if int(pt["price_raw"]) >= 0
+                    ]
+            return []
+
+        if not selected_valid:
+            return []
+
+        sum_by_day: dict[int, int] = {}
+        cnt_by_day: dict[int, int] = {}
+        for cid in selected_valid:
+            ser = self._player_port_series.get(cid, {}).get(good_id)
+            if ser is None or ser.recorded_days <= 0:
+                continue
+            pts = ser.query_series_points(period, self._short_window_days)
+            for pt in pts:
+                px = int(pt["price_raw"])
+                if px < 0:
+                    continue
+                d_val = int(pt["day"])
+                sum_by_day[d_val] = sum_by_day.get(d_val, 0) + px
+                cnt_by_day[d_val] = cnt_by_day.get(d_val, 0) + 1
+
+        out: list[dict[str, int]] = []
+        for d_val in sorted(sum_by_day.keys()):
+            out.append(
+                {
+                    "day": d_val,
+                    "price_raw": _div_half_up_int(sum_by_day[d_val], cnt_by_day[d_val]),
+                }
+            )
+        return out
+
+    def query_filtered_player_summary(
+        self,
+        world: MultiCityWorld,
+        good_id: str,
+        selected_port_ids: Iterable[str],
+        period: str = PERIOD_CURRENT,
+        *,
+        current_tick: int | None = None,
+    ) -> dict[str, Any]:
+        """依篩選港群計算玩家私簿純整數彙總指標（嚴格剔除未探明與 observed_tick == 0 港）。"""
+        if period not in VALID_PERIODS:
+            raise ValueError(f"Unsupported period {period!r}, expected {VALID_PERIODS}")
+
+        tick_now = world.current_tick if current_tick is None else int(current_tick)
+        tpd = max(1, world.config.ticks_per_day)
+        qty_scale = max(1, world.config.qty_scale)
+        ref_price_raw = self._base_price_raw_of(world, good_id)
+
+        selected_valid = sorted(
+            {str(cid) for cid in selected_port_ids if str(cid) in self._city_id_set}
+        )
+        live_ports, snaps = self._known_snapshot_map(world, PLAYER_BOOK_ID)
+
+        valid_port_count = 0
+        sum_price_raw = 0
+        daily_prod_sum_raw = 0
+        daily_cons_sum_raw = 0
+        sum_urgent_raw = 0
+        min_port_id = ""
+        min_price_raw = NO_SAMPLE_SENTINEL
+        max_port_id = ""
+        max_price_raw = NO_SAMPLE_SENTINEL
+        oldest_intel_age_days = NO_SAMPLE_SENTINEL
+
+        for cid in selected_valid:
+            obs: _PortGoodObservation | None = None
+            if cid in live_ports:
+                obs = self._collect_live_port_good(world, cid, good_id, tick_now)
+            elif cid in snaps:
+                obs = self._collect_visited_port_good(cid, good_id)
+            if obs is None or obs.price_raw < 0:
+                continue
+
+            valid_port_count += 1
+            sum_price_raw += obs.price_raw
+            daily_prod_sum_raw += obs.daily_prod_raw
+            daily_cons_sum_raw += obs.daily_cons_raw
+            sum_urgent_raw += obs.urgent_shortfall_raw
+
+            if min_port_id == "" or obs.price_raw < min_price_raw:
+                min_port_id = cid
+                min_price_raw = obs.price_raw
+            if max_port_id == "" or obs.price_raw > max_price_raw:
+                max_port_id = cid
+                max_price_raw = obs.price_raw
+
+            age_days = (
+                0 if obs.is_live else (max(0, tick_now - obs.observed_tick) // tpd)
+            )
+            if oldest_intel_age_days < 0 or age_days > oldest_intel_age_days:
+                oldest_intel_age_days = age_days
+
+        if valid_port_count > 0:
+            avg_price_raw = _div_half_up_int(sum_price_raw, valid_port_count)
+            if ref_price_raw > 0:
+                avg_vs_ref_pct = _div_half_up_int(
+                    (avg_price_raw - ref_price_raw) * PCT_SCALE, ref_price_raw
+                )
+            else:
+                avg_vs_ref_pct = 0
+        else:
+            avg_price_raw = 0
+            avg_vs_ref_pct = 0
+
+        has_spread = (
+            valid_port_count >= 2
+            and min_port_id != ""
+            and max_port_id != ""
+            and max_port_id != min_port_id
+            and max_price_raw > min_price_raw
+        )
+        if has_spread:
+            spread_raw = max_price_raw - min_price_raw
+            sp = _resolve_cargo_space(world, good_id)
+            spread_per_cell_raw = _div_half_up_int(
+                spread_raw * sp.denominator, sp.numerator
+            )
+        else:
+            min_port_id = ""
+            min_price_raw = NO_SAMPLE_SENTINEL
+            max_port_id = ""
+            max_price_raw = NO_SAMPLE_SENTINEL
+            spread_raw = 0
+            spread_per_cell_raw = 0
+
+        return {
+            "good_id": good_id,
+            "period": period,
+            "selected_port_count": len(selected_valid),
+            "valid_port_count": valid_port_count,
+            "avg_price_raw": avg_price_raw,
+            "ref_price_raw": ref_price_raw,
+            "avg_vs_ref_pct": avg_vs_ref_pct,
+            "daily_prod_sum_raw": daily_prod_sum_raw,
+            "daily_cons_sum_raw": daily_cons_sum_raw,
+            "daily_net_balance_raw": daily_prod_sum_raw - daily_cons_sum_raw,
+            "has_spread": has_spread,
+            "min_port_id": min_port_id,
+            "min_price_raw": min_price_raw,
+            "max_port_id": max_port_id,
+            "max_price_raw": max_price_raw,
+            "spread_raw": spread_raw,
+            "spread_per_cell_raw": spread_per_cell_raw,
+            "buy_order_gap_qty": sum_urgent_raw // qty_scale,
+            "oldest_intel_age_days": oldest_intel_age_days,
+        }
+
     def export_save_state(self) -> dict[str, Any]:
         """匯出 100% 純整數可序列化狀態（供 WorldSave 與跨語言對拍）。"""
         books_out: dict[str, dict[str, Any]] = {}
@@ -945,6 +1169,17 @@ class BrokerMacroStatsEngine:
                 gid: self._series[bid][gid].export_state()
                 for gid in self._active_goods
             }
+        player_port_series_out: dict[str, dict[str, Any]] = {}
+        if self._player_port_recorded_days > 0:
+            for cid in self._city_ids:
+                src_pm = self._player_port_series.get(cid, {})
+                out_pm: dict[str, Any] = {}
+                for gid in self._active_goods:
+                    ser = src_pm.get(gid)
+                    if ser is not None and ser.recorded_days > 0:
+                        out_pm[gid] = ser.export_state()
+                if out_pm:
+                    player_port_series_out[cid] = out_pm
         visited_out: dict[str, dict[str, Any]] = {}
         for cid in sorted(self._player_visited_snapshots.keys()):
             rec = self._player_visited_snapshots[cid]
@@ -973,10 +1208,12 @@ class BrokerMacroStatsEngine:
             "city_ids": list(self._city_ids),
             "books": books_out,
             "player_visited_snapshots": visited_out,
+            "player_port_recorded_days": self._player_port_recorded_days,
+            "player_port_series": player_port_series_out,
         }
 
     def restore_save_state(self, raw: Mapping[str, Any] | None) -> None:
-        """還原存檔狀態；若傳入 None 或缺 player_visited_snapshots（舊版存檔），安全回退初始化。"""
+        """還原存檔狀態；若傳入 None 或缺 player_visited_snapshots / player_port_series（舊版存檔），安全回退初始化。"""
         if raw is None:
             self._init_empty_series()
             self._player_visited_snapshots.clear()
@@ -1009,6 +1246,24 @@ class BrokerMacroStatsEngine:
                     self._series[bid][gid] = GoodRingSeries.from_state(
                         g_in, self._long_window_days
                     )
+        pps_raw = raw.get("player_port_series")
+        saved_pprd = int(raw.get("player_port_recorded_days", 0))
+        max_rd = 0
+        if isinstance(pps_raw, Mapping):
+            for cid in self._city_ids:
+                pm_in = pps_raw.get(cid)
+                if not isinstance(pm_in, Mapping):
+                    continue
+                for gid in self._active_goods:
+                    gs_in = pm_in.get(gid)
+                    if isinstance(gs_in, Mapping):
+                        restored_ser = GoodRingSeries.from_state(
+                            gs_in, self._long_window_days
+                        )
+                        self._player_port_series[cid][gid] = restored_ser
+                        if restored_ser.recorded_days > max_rd:
+                            max_rd = restored_ser.recorded_days
+        self._player_port_recorded_days = saved_pprd if saved_pprd > 0 else max_rd
         self._player_visited_snapshots.clear()
         if "player_visited_snapshots" in raw and isinstance(
             raw.get("player_visited_snapshots"), Mapping

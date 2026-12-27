@@ -936,6 +936,11 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 	else:
 		out["steward_normal_message_auto_archive_days"] = 15
 
+	var zps_raw: Variant = time_sec.get("zero_port_stay_without_cargo", false)
+	if typeof(zps_raw) != TYPE_BOOL:
+		return {"ok": false, "error": "time.zero_port_stay_without_cargo 須為布林值"}
+	out["zero_port_stay_without_cargo"] = bool(zps_raw)
+
 	var int_specs: Array = [
 		["money_scale", precision, "money_scale", "precision.money_scale", null],
 		["qty_scale", precision, "qty_scale", "precision.qty_scale", null],

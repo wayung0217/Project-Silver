@@ -31,6 +31,9 @@ from silver_sim.buy_orders import (
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import (
     Fleet,
+    FleetHullTooDamagedError,
+    FleetInCombatError,
+    FleetInsufficientCrewError,
     FleetNotDockedError,
     FleetOwnershipError,
     FleetRegistry,
@@ -76,7 +79,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from silver_sim.accounting import AccountingEngine
 from silver_sim.market import TradeReceipt
-from silver_sim.sea_chart import SeaChart, VoyageState
+from silver_sim.sea_chart import (
+    CELL_PROGRESS_SCALE,
+    RouteNotFoundError,
+    SeaChart,
+    VoyageState,
+    compute_mid_voyage_reroute_plan,
+)
 from silver_sim.simulation import (
     DailyStepReport,
     PreStep9CitySnapshot,
@@ -96,6 +105,7 @@ class WorldSimulationConfig:
     min_voyage_ticks: int
     default_good_cargo_space: Fraction
     per_good_cargo_spaces: Mapping[str, Fraction] = field(default_factory=dict)
+    zero_port_stay_without_cargo: bool = False
 
     def __post_init__(self) -> None:
         if self.money_scale < 1:
@@ -802,6 +812,21 @@ class MultiCityWorld:
         if "current_day" in state:
             self._current_day = int(state["current_day"])
         self._sync_world_ctx_clock()
+        self._sync_chokepoint_docked_buckets()
+
+    def _sync_chokepoint_docked_buckets(self) -> None:
+        """確保所有停泊於海上要衝之船隊皆正確登記於該要衝空間碰撞桶槽。"""
+        if self._maritime_network is None:
+            return
+        for fl in self._fleet_registry.list_fleets():
+            if (
+                fl.status is FleetStatus.DOCKED
+                and fl.current_port_id is not None
+                and not self._sea_chart.is_port(fl.current_port_id)
+            ):
+                cp_b = self._maritime_network.chokepoint_bucket_id(fl.current_port_id)
+                if cp_b > 0:
+                    self._maritime_network.register_fleet_bucket(fl.fleet_id, cp_b)
 
     def get_merchant_warehouse(
         self, owner_type: WarehouseOwnerType, city_id: str, owner_id: str
@@ -986,6 +1011,8 @@ class MultiCityWorld:
                 f"Cannot attach PlayerAutoRoute to non-player fleet {fleet_id!r}"
             )
         self.set_merchant_auto_route(fleet_id, auto_route, preserve_pnl=preserve_pnl)
+        if auto_route.enabled:
+            fleet.clear_queued_departure()
 
     def get_player_auto_route(self, fleet_id: str) -> PlayerAutoRoute | None:
         return self._auto_routes.get(fleet_id)
@@ -1009,6 +1036,8 @@ class MultiCityWorld:
             raise KeyError(f"No auto route attached to fleet {fleet_id!r}")
         self._sync_route_pnl(fleet_id, apply_delta=False)
         route.resume()
+        if fleet_id in self._fleet_registry.list_fleet_ids():
+            self._fleet_registry.get_fleet(fleet_id).clear_queued_departure()
 
     def clear_merchant_auto_route(self, fleet_id: str) -> None:
         self._auto_routes.pop(fleet_id, None)
@@ -1142,17 +1171,27 @@ class MultiCityWorld:
             if self._tavern_manager is not None
             else Fraction(1, 2)
         )
+        is_cp_origin = (
+            origin_port_id is not None and not self._sea_chart.is_port(origin_port_id)
+        )
+        eff_min_stay = 0 if is_cp_origin else self._config.port_min_stay_ticks
+        eff_zero_stay = is_cp_origin or (
+            self._config.zero_port_stay_without_cargo
+            and fleet.owner_account.account_type is AccountType.PLAYER
+        )
         voyage = self._fleet_registry.depart_fleet(
             fleet_id=fleet_id,
             destination_port_id=destination_port_id,
             sea_chart=self._sea_chart,
             current_tick=tick,
-            port_min_stay_ticks=self._config.port_min_stay_ticks,
+            port_min_stay_ticks=eff_min_stay,
             min_voyage_ticks=self._config.min_voyage_ticks,
             hull_config=hull_cfg,
             route_override=route_ovr,
             undercrew_floor_ratio=undercrew_floor,
+            zero_stay_if_no_cargo=eff_zero_stay,
         )
+        fleet.clear_queued_departure()
         self.set_fleet_dwell_until_tick(fleet_id, 0)
         if self._maritime_network is not None and voyage.route.segments:
             b_id = self._maritime_network.bucket_id_for_lane_dot(
@@ -1171,6 +1210,223 @@ class MultiCityWorld:
                 self, fleet, origin_port_id, tick
             )
         return voyage
+
+    def _fleet_effective_zero_stay_and_min_stay(self, fleet: Fleet) -> tuple[int, bool]:
+        """計算船隊當前駐泊點之有效最少停泊時數與零動貨免停留旗標。"""
+        if fleet.current_port_id is not None and not self._sea_chart.is_port(
+            fleet.current_port_id
+        ):
+            return 0, True
+        zero_stay = bool(
+            self._config.zero_port_stay_without_cargo
+            and fleet.owner_account.account_type is AccountType.PLAYER
+        )
+        return self._config.port_min_stay_ticks, zero_stay
+
+    def queue_fleet_departure(
+        self,
+        fleet_id: str,
+        destination_id: str,
+        waypoints: tuple[str, ...] = (),
+        *,
+        current_tick: int | None = None,
+    ) -> None:
+        """G34A M1：預約自動啟航（允許於修船／駁船／裝卸倒數期間寫入並覆蓋舊預約）。"""
+        tick = self._current_tick if current_tick is None else current_tick
+        fleet = self._fleet_registry.get_fleet(fleet_id)
+        if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id is None:
+            raise FleetNotDockedError(
+                f"Fleet {fleet_id!r} is not docked and cannot queue departure"
+            )
+        origin_id = fleet.current_port_id
+        if destination_id == origin_id:
+            raise ValueError(
+                f"Queued destination {destination_id!r} must differ from current node"
+            )
+        wp_tuple = tuple(str(w) for w in waypoints if str(w))
+        if self._maritime_network is not None:
+            if wp_tuple:
+                self._maritime_network.route_via_waypoints(
+                    origin_id, destination_id, wp_tuple
+                )
+            else:
+                self._maritime_network.shortest_route_fast(origin_id, destination_id)
+        else:
+            if wp_tuple:
+                self._sea_chart.route_via_waypoints(
+                    origin_id, destination_id, wp_tuple
+                )
+            else:
+                self._sea_chart.shortest_route_any_node(origin_id, destination_id)
+        if self._hull_repair_manager is not None and not fleet.is_repairing(tick):
+            red_ratio = self._hull_repair_manager.config.red_zone_mandatory_ratio
+            if fleet.min_hull_ratio <= red_ratio:
+                raise FleetHullTooDamagedError(
+                    f"Fleet {fleet_id!r} hull ratio {fleet.min_hull_ratio} is in mandatory red zone"
+                )
+        fleet.set_queued_departure(destination_id, wp_tuple)
+
+    def clear_queued_fleet_departure(self, fleet_id: str) -> None:
+        """G34A M1：取消船隊預約自動啟航。"""
+        fleet = self._fleet_registry.get_fleet(fleet_id)
+        fleet.clear_queued_departure()
+
+    def _execute_queued_departures(
+        self, tick_idx: int, departed_ids: list[str]
+    ) -> None:
+        """G34A M1：於可離港時刻自動執行預約啟航；前置檢查失敗則清除預約並寫入警告。"""
+        for fl in self._fleet_registry.list_fleets():
+            if fl.status is not FleetStatus.DOCKED or not fl.queued_destination_id:
+                continue
+            if fl.in_combat or fl.is_repairing(tick_idx):
+                continue
+            eff_min_stay, eff_zero_stay = self._fleet_effective_zero_stay_and_min_stay(fl)
+            if tick_idx < fl.earliest_departure_tick(
+                eff_min_stay, zero_stay_if_no_cargo=eff_zero_stay
+            ):
+                continue
+            dest_id = fl.queued_destination_id
+            wps = fl.queued_waypoints
+            fl.clear_queued_departure()
+            if (
+                self._hull_repair_manager is not None
+                and fl.min_hull_ratio <= self._hull_repair_manager.config.red_zone_mandatory_ratio
+            ):
+                self._last_tick_warnings.append(
+                    f"fleet={fl.fleet_id}: queued departure to {dest_id} cancelled (hull red zone)"
+                )
+                continue
+            if not fl.has_min_crew_to_depart:
+                self._last_tick_warnings.append(
+                    f"fleet={fl.fleet_id}: queued departure to {dest_id} cancelled (insufficient crew)"
+                )
+                continue
+            try:
+                self.depart_fleet_with_hooks(
+                    fleet_id=fl.fleet_id,
+                    destination_port_id=dest_id,
+                    current_tick=tick_idx,
+                    waypoints=wps,
+                )
+                departed_ids.append(fl.fleet_id)
+            except (
+                RouteNotFoundError,
+                FleetHullTooDamagedError,
+                FleetInsufficientCrewError,
+                ValueError,
+            ) as exc:
+                self._last_tick_warnings.append(
+                    f"fleet={fl.fleet_id}: queued departure to {dest_id} cancelled ({exc})"
+                )
+
+    def _make_reroute_finder(self):
+        if self._maritime_network is not None:
+            mn = self._maritime_network
+            return lambda start_id, target_id, wps: (
+                mn.route_via_waypoints(start_id, target_id, wps)
+                if wps
+                else mn.shortest_route_fast(start_id, target_id)
+            )
+        sc = self._sea_chart
+        return lambda start_id, target_id, wps: (
+            sc.route_via_waypoints(start_id, target_id, wps)
+            if wps
+            else sc.shortest_route_any_node(start_id, target_id)
+        )
+
+    def _blocked_chokepoints_tuple(self) -> tuple[str, ...]:
+        if self._maritime_network is None:
+            return ()
+        return tuple(sorted(self._maritime_network.blocked_chokepoints))
+
+    def preview_mid_voyage_reroute(
+        self,
+        fleet_id: str,
+        target_node_id: str,
+        waypoints: tuple[str, ...] = (),
+    ) -> dict[str, Any]:
+        """G34A M3：純唯讀試算航行中途改道方案（不改變任何船隊狀態）。"""
+        fleet = self._fleet_registry.get_fleet(fleet_id)
+        if fleet.status is not FleetStatus.SAILING or fleet.voyage is None:
+            return {"ok": False, "error": "fleet_not_sailing"}
+        if fleet.in_combat:
+            return {"ok": False, "error": "fleet_in_combat"}
+        wp_tuple = tuple(str(w) for w in waypoints if str(w))
+        try:
+            plan = compute_mid_voyage_reroute_plan(
+                fleet.voyage,
+                target_node_id,
+                waypoints=wp_tuple,
+                min_voyage_ticks=self._config.min_voyage_ticks,
+                route_finder=self._make_reroute_finder(),
+                sea_chart=self._sea_chart,
+                blocked_chokepoints=self._blocked_chokepoints_tuple(),
+            )
+        except RouteNotFoundError as exc:
+            return {"ok": False, "error": str(exc)}
+        rem = plan.new_voyage.remaining_total_cells
+        rem_raw = (rem.numerator * CELL_PROGRESS_SCALE) // rem.denominator
+        cur_seg = fleet.voyage.route.segments[fleet.voyage.current_segment_index]
+        pivot_node = (
+            cur_seg.from_node_id
+            if plan.branch == "turnaround"
+            else cur_seg.to_node_id
+        )
+        auto_route = self._auto_routes.get(fleet_id)
+        pauses_auto = bool(
+            fleet.owner_account.account_type is AccountType.PLAYER
+            and auto_route is not None
+            and auto_route.enabled
+        )
+        return {
+            "ok": True,
+            "chosen_branch": plan.branch,
+            "pivot_node_id": pivot_node,
+            "target_node_id": target_node_id,
+            "remaining_cells_raw": rem_raw,
+            "eta_ticks": plan.new_voyage.eta_ticks,
+            "pauses_auto_route": pauses_auto,
+        }
+
+    def reroute_sailing_fleet(
+        self,
+        fleet_id: str,
+        target_node_id: str,
+        waypoints: tuple[str, ...] = (),
+    ) -> VoyageState:
+        """G34A M3：執行航行中途小航點雙向比短即時改道，並保留 departed_tick 與累計磨損。"""
+        fleet = self._fleet_registry.get_fleet(fleet_id)
+        if fleet.status is not FleetStatus.SAILING or fleet.voyage is None:
+            raise FleetNotDockedError(
+                f"Fleet {fleet_id!r} is not sailing and cannot reroute"
+            )
+        if fleet.in_combat:
+            raise FleetInCombatError(
+                f"Fleet {fleet_id!r} is in combat and cannot reroute"
+            )
+        wp_tuple = tuple(str(w) for w in waypoints if str(w))
+        plan = compute_mid_voyage_reroute_plan(
+            fleet.voyage,
+            target_node_id,
+            waypoints=wp_tuple,
+            min_voyage_ticks=self._config.min_voyage_ticks,
+            route_finder=self._make_reroute_finder(),
+            sea_chart=self._sea_chart,
+            blocked_chokepoints=self._blocked_chokepoints_tuple(),
+        )
+        fleet.replace_voyage(plan.new_voyage)
+        if self._maritime_network is not None and plan.new_voyage.route.segments:
+            seg = plan.new_voyage.route.segments[plan.new_voyage.current_segment_index]
+            b_id = self._maritime_network.bucket_id_for_lane_dot(
+                seg, plan.new_voyage.dot_idx
+            )
+            fleet.set_voyage_bucket_id(b_id)
+            self._maritime_network.register_fleet_bucket(fleet_id, b_id)
+        if fleet.owner_account.account_type is AccountType.PLAYER:
+            auto_route = self._auto_routes.get(fleet_id)
+            if auto_route is not None and auto_route.enabled:
+                self.pause_player_auto_route(fleet_id)
+        return plan.new_voyage
 
     def fleet_effective_speed(self, fleet: Fleet) -> Fraction:
         """查詢船隊目前有效航速（已計入黃燈線性降速與缺員跛行倍率）。"""
@@ -1356,12 +1612,15 @@ class MultiCityWorld:
                 f"Fleet {fleet_id!r} is sailing and cannot deliver to buy orders"
             )
         city = self.get_city(fleet.current_port_id)
-        return city.deliver_fleet_to_buy_orders(
+        receipts = city.deliver_fleet_to_buy_orders(
             fleet=fleet,
             good_id=good_id,
             max_quantity=max_quantity,
             round_index=self.active_round_index,
         )
+        if any(r.quote.quantity.raw > 0 for r in receipts):
+            fleet.mark_cargo_activity_at_port()
+        return receipts
 
     def deliver_fleet_to_port_buy_order(
         self,
@@ -1377,12 +1636,15 @@ class MultiCityWorld:
                 f"Fleet {fleet_id!r} is sailing and cannot deliver to buy order"
             )
         city = self.get_city(fleet.current_port_id)
-        return city.deliver_fleet_to_buy_order(
+        rcpt = city.deliver_fleet_to_buy_order(
             fleet=fleet,
             order_id=order_id,
             quantity=quantity,
             round_index=self.active_round_index,
         )
+        if rcpt.quote.quantity.raw > 0:
+            fleet.mark_cargo_activity_at_port()
+        return rcpt
 
     def get_port_market_sell_display(
         self,
@@ -1552,6 +1814,8 @@ class MultiCityWorld:
             total_net_raw += bo_rcpt.quote.seller_net_cash_delta.raw
             remaining = remaining - deliv
 
+        if total_sold_raw > 0:
+            fleet.mark_cargo_activity_at_port()
         return UnifiedMarketSellReport(
             city_id=port_id,
             fleet_id=fleet_id,
@@ -1799,6 +2063,11 @@ class MultiCityWorld:
                         "day_trader_advisor_plan", 0.0
                     ) + (time.perf_counter() - t_adv)
 
+        if self._accounting_engine is not None and hasattr(
+            self._accounting_engine, "record_player_daily_snapshot"
+        ):
+            self._accounting_engine.record_player_daily_snapshot(self, day_index)
+
         # §4.5：當日與全期金錢守恆
         t_cons = time.perf_counter() if timings is not None else 0.0
         self._ledger.assert_conservation(round_index=day_index)
@@ -1922,6 +2191,11 @@ class MultiCityWorld:
         day_index: int,
         tick_in_day: int,
     ) -> TickReport:
+        if self._accounting_engine is not None and hasattr(
+            self._accounting_engine, "set_accounting_day"
+        ):
+            self._accounting_engine.set_accounting_day(day_index)
+
         if (
             self._shipbuilding_manager is not None
             and self._shipbuilding_manager.enabled
@@ -1968,40 +2242,45 @@ class MultiCityWorld:
                     min_voyage_ticks=self._config.min_voyage_ticks,
                 )
                 if arrived:
+                    is_city_port = (
+                        fl.current_port_id is not None
+                        and fl.current_port_id in self._cities
+                    )
                     if self._maritime_network is not None:
-                        self._maritime_network.register_fleet_bucket(fl.fleet_id, 0)
-                    fl.cargo_hold.increment_all_hops()
+                        if is_city_port:
+                            self._maritime_network.register_fleet_bucket(fl.fleet_id, 0)
+                        elif fl.current_port_id is not None:
+                            cp_b = self._maritime_network.chokepoint_bucket_id(
+                                fl.current_port_id
+                            )
+                            self._maritime_network.register_fleet_bucket(
+                                fl.fleet_id, cp_b
+                            )
                     arrived_ids.append(fl.fleet_id)
                     if completed_voyage is not None:
                         arrived_voyages.append((fl, completed_voyage))
-                    self._assign_trader_arrival_dwell(fl, tick_idx)
-                    if (
-                        self._intel_sync_hook is not None
-                        and fl.current_port_id is not None
-                        and fl.current_port_id in self._cities
-                    ):
-                        self._intel_sync_hook.on_fleet_arrival(
-                            self, fl, fl.current_port_id, tick_idx
-                        )
-                    if (
-                        self._broker_macro_stats is not None
-                        and fl.current_port_id is not None
-                        and fl.current_port_id in self._cities
-                        and fl.owner_account.account_type is AccountType.PLAYER
-                    ):
-                        self._broker_macro_stats.record_player_visit(
-                            self, fl.current_port_id, tick_idx
-                        )
-                    if (
-                        self._tavern_manager is not None
-                        and self._tavern_manager.enabled
-                        and fl.current_port_id is not None
-                        and fl.current_port_id in self._cities
-                        and not self._has_active_player_auto_route(fl)
-                    ):
-                        self._tavern_manager.auto_resupply_docked_fleet(
-                            self, fl, fl.current_port_id, day_index
-                        )
+                    if is_city_port and fl.current_port_id is not None:
+                        fl.cargo_hold.increment_all_hops()
+                        self._assign_trader_arrival_dwell(fl, tick_idx)
+                        if self._intel_sync_hook is not None:
+                            self._intel_sync_hook.on_fleet_arrival(
+                                self, fl, fl.current_port_id, tick_idx
+                            )
+                        if (
+                            self._broker_macro_stats is not None
+                            and fl.owner_account.account_type is AccountType.PLAYER
+                        ):
+                            self._broker_macro_stats.record_player_visit(
+                                self, fl.current_port_id, tick_idx
+                            )
+                        if (
+                            self._tavern_manager is not None
+                            and self._tavern_manager.enabled
+                            and not self._has_active_player_auto_route(fl)
+                        ):
+                            self._tavern_manager.auto_resupply_docked_fleet(
+                                self, fl, fl.current_port_id, day_index
+                            )
                 elif self._maritime_network is not None and fl.voyage is not None:
                     seg = fl.voyage.route.segments[fl.voyage.current_segment_index]
                     b_id = self._maritime_network.bucket_id_for_lane_dot(
@@ -2156,6 +2435,10 @@ class MultiCityWorld:
                                 phase_timings=timings,
                                 world_ref=self,
                                 tavern_manager=self._tavern_manager,
+                                zero_stay_if_no_cargo=bool(
+                                    self._config.zero_port_stay_without_cargo
+                                    and fl.owner_account.account_type is AccountType.PLAYER
+                                ),
                             )
                             self._sync_route_pnl(fl.fleet_id, apply_delta=True)
                             if recs:
@@ -2254,6 +2537,9 @@ class MultiCityWorld:
             timings["tick_port_scan_overhead"] = (
                 timings.get("tick_port_scan_overhead", 0.0) + scan_overhead
             )
+
+        # 2b. 預約自動啟航執行（同時涵蓋城市港與海上要衝駐泊船隊）
+        self._execute_queued_departures(tick_idx, departed_ids)
 
         # 3. 當日最後一個 tick 結束：全城同步日結算＋船員日薪＋雙重守恆
         daily_settlement: WorldDailySettlementReport | None = None

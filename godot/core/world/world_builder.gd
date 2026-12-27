@@ -1154,6 +1154,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"qty_scale": qty_scale,
 		"ticks_per_day": ticks_per_day,
 		"port_min_stay_ticks": int(rules["port_min_stay_ticks"]),
+		"zero_port_stay_without_cargo": bool(rules.get("zero_port_stay_without_cargo", false)),
 		"min_voyage_ticks": int(rules["min_voyage_ticks"]),
 		"default_good_cargo_space": _bf_to_intfrac(rules["default_good_cargo_space"]),
 		"per_good_cargo_spaces": per_good_cargo_spaces_if,

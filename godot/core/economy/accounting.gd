@@ -41,6 +41,92 @@ const CONSTRUCTION_KIND_WORKSHOP: String = "workshop"
 const KEY_SEP: String = ":"
 const GROUP_SEP: String = "|"
 
+## 大帳房 2.0：玩家四大業務分部、三大查詢期間與跨海共用桶常數（零浮點整數規格）。
+const DIVISION_FLEET: String = "fleet"
+const DIVISION_WORKSHOP: String = "workshop"
+const DIVISION_HOUSING: String = "housing"
+const DIVISION_WAREHOUSE_OTHER: String = "warehouse_other"
+const PLAYER_DIVISIONS: PackedStringArray = [
+	DIVISION_FLEET,
+	DIVISION_WORKSHOP,
+	DIVISION_HOUSING,
+	DIVISION_WAREHOUSE_OTHER,
+]
+
+const PERIOD_DAYS_30: String = "days_30"
+const PERIOD_DAYS_360: String = "days_360"
+const PERIOD_ALL_TIME: String = "all_time"
+const VALID_PERIOD_IDS: PackedStringArray = [
+	PERIOD_DAYS_30,
+	PERIOD_DAYS_360,
+	PERIOD_ALL_TIME,
+]
+
+const CROSS_SEA_SHARED_ID: String = "cross_sea_shared"
+
+const HISTORY_SHORT_WINDOW_DAYS: int = 30
+const HISTORY_LONG_WINDOW_DAYS: int = 360
+const HISTORY_ALL_TIME_MAX_POINTS: int = 360
+const RETIRED_FLEET_SUMMARY_ID: String = "__retired__"
+
+const PLAYER_HISTORY_METRICS: PackedStringArray = [
+	"day_index",
+	"total_net_worth_raw",
+	"cash_raw",
+	"daily_revenue_raw",
+	"daily_net_profit_raw",
+	"ship_count",
+	"fleet_count",
+	"warehouse_count",
+	"workshop_count",
+	"housing_count",
+]
+
+const PNL_FIELD_NAMES: PackedStringArray = [
+	"sales_revenue_raw",
+	"repair_income_raw",
+	"shipbuilding_income_raw",
+	"lighterage_income_raw",
+	"rent_income_raw",
+	"city_tax_income_raw",
+	"gov_tax_income_raw",
+	"land_rent_income_raw",
+	"cogs_raw",
+	"trade_tax_raw",
+	"crew_wages_raw",
+	"ship_repair_raw",
+	"lighterage_fee_raw",
+	"workshop_wages_raw",
+	"land_rent_raw",
+	"sailor_recruitment_raw",
+	"armory_supply_raw",
+	"capex_ship_purchase_raw",
+	"capex_construction_cash_raw",
+	"capex_construction_materials_raw",
+	"capex_housing_raw",
+	"capex_workshop_raw",
+	"capex_property_acquisition_raw",
+	"non_operating_net_raw",
+	"non_operating_expense_raw",
+	"pirate_ransom_raw",
+	"combat_cargo_loss_raw",
+	"naval_bounty_income_raw",
+	"property_disposal_income_raw",
+	"governor_dividend_income_raw",
+]
+
+const RECONCILE_OPEX_FIELDS: PackedStringArray = [
+	"trade_tax_raw",
+	"crew_wages_raw",
+	"ship_repair_raw",
+	"lighterage_fee_raw",
+	"workshop_wages_raw",
+	"land_rent_raw",
+	"sailor_recruitment_raw",
+	"armory_supply_raw",
+]
+
+
 ## 帳戶類型字串（對齊 Ledger.ACCOUNT_TYPE_VALUES）。
 const ACCT_CITY: String = "city"
 const ACCT_CITY_LORD: String = "city_lord"
@@ -160,6 +246,384 @@ static func _sorted_keys_by_acct_ref(keys: Array, ref_map: Dictionary) -> Array:
 
 
 # ---------------------------------------------------------------- Inner Classes
+
+## 負數友善整數向下取整（對齊 Python a // b，零浮點）。
+static func _floor_div_int(a: int, b: int) -> int:
+	if b == 0:
+		return 0
+	var q: int = a / b
+	var r: int = a % b
+	if r != 0 and ((r < 0) != (b < 0)):
+		q -= 1
+	return q
+
+
+static func _is_history_flow_metric(metric_id: String) -> bool:
+	return metric_id == "daily_revenue_raw" or metric_id == "daily_net_profit_raw"
+
+
+static func _empty_history_snapshot(day_index: int = 0) -> Dictionary:
+	return {
+		"day_index": day_index,
+		"total_net_worth_raw": 0,
+		"cash_raw": 0,
+		"daily_revenue_raw": 0,
+		"daily_net_profit_raw": 0,
+		"ship_count": 0,
+		"fleet_count": 0,
+		"warehouse_count": 0,
+		"workshop_count": 0,
+		"housing_count": 0,
+	}
+
+
+static func _merge_history_pair(a: Dictionary, b: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k in PLAYER_HISTORY_METRICS:
+		if _is_history_flow_metric(k):
+			out[k] = _floor_div_int(int(a[k]) + int(b[k]), 2)
+		else:
+			out[k] = int(b[k])
+	return out
+
+
+static func _reduce_history_group(items: Array) -> Dictionary:
+	var last: Dictionary = items[items.size() - 1]
+	var cnt: int = items.size()
+	var out: Dictionary = {}
+	for k in PLAYER_HISTORY_METRICS:
+		if _is_history_flow_metric(k):
+			var tot: int = 0
+			for it_v in items:
+				tot += int((it_v as Dictionary)[k])
+			out[k] = _floor_div_int(tot, cnt)
+		else:
+			out[k] = int(last[k])
+	return out
+
+
+## 稀疏日增量滾動環（保留最近 max_days 日，純整數字典，零浮點、O(1) 入帳）。
+class RollingIntRing:
+	var _max_days: int = HISTORY_LONG_WINDOW_DAYS
+	var _days: Dictionary = {}
+
+	func _init(p_max_days: int = HISTORY_LONG_WINDOW_DAYS) -> void:
+		_max_days = p_max_days
+
+	func add(day_index: int, field_name: String, delta_raw: int) -> void:
+		if delta_raw == 0:
+			return
+		var slot: Dictionary
+		if _days.has(day_index):
+			slot = _days[day_index]
+		else:
+			slot = {}
+			_days[day_index] = slot
+		var nv: int = int(slot.get(field_name, 0)) + delta_raw
+		if nv == 0:
+			slot.erase(field_name)
+			if slot.is_empty():
+				_days.erase(day_index)
+		else:
+			slot[field_name] = nv
+
+	func merge_from(other: RollingIntRing) -> void:
+		for d_v in other._days:
+			var d_i: int = int(d_v)
+			var slot: Dictionary = other._days[d_v]
+			for fk in slot:
+				add(d_i, String(fk), int(slot[fk]))
+
+	func prune_before(min_day: int) -> void:
+		var stale: Array = []
+		for d_v in _days:
+			if int(d_v) < min_day:
+				stale.append(d_v)
+		for sd in stale:
+			_days.erase(sd)
+
+	func sum_window_dict(start_day: int, end_day: int) -> Dictionary:
+		var out: Dictionary = {}
+		for d_v in _days:
+			var d_i: int = int(d_v)
+			if d_i >= start_day and d_i <= end_day:
+				var slot: Dictionary = _days[d_v]
+				for fk in slot:
+					var fs: String = String(fk)
+					out[fs] = int(out.get(fs, 0)) + int(slot[fk])
+		return out
+
+	func sum_window_bucket(start_day: int, end_day: int) -> PnLBucket:
+		var b := PnLBucket.new()
+		var totals: Dictionary = sum_window_dict(start_day, end_day)
+		for fk in totals:
+			b.add_field_delta(String(fk), int(totals[fk]))
+		return b
+
+	func is_empty() -> bool:
+		return _days.is_empty()
+
+	func export_save_state() -> Dictionary:
+		var d_out: Dictionary = {}
+		var keys: Array = []
+		for d_v in _days:
+			keys.append(int(d_v))
+		keys.sort()
+		for d_i in keys:
+			var slot: Dictionary = _days[d_i]
+			var s_out: Dictionary = {}
+			for fk in slot:
+				s_out[String(fk)] = int(slot[fk])
+			d_out[str(d_i)] = s_out
+		return {"max_days": _max_days, "days": d_out}
+
+	static func restore_save_state(st: Dictionary) -> RollingIntRing:
+		var ring := RollingIntRing.new(int(st.get("max_days", HISTORY_LONG_WINDOW_DAYS)))
+		var days_in: Variant = st.get("days", {})
+		if days_in is Dictionary:
+			for dk in (days_in as Dictionary):
+				var slot_in: Variant = (days_in as Dictionary)[dk]
+				if not (slot_in is Dictionary):
+					continue
+				var d_i: int = int(String(dk))
+				var clean: Dictionary = {}
+				for fk in (slot_in as Dictionary):
+					var iv: int = int((slot_in as Dictionary)[fk])
+					if iv != 0:
+						clean[String(fk)] = iv
+				if not clean.is_empty():
+					ring._days[d_i] = clean
+		return ring
+
+
+## 玩家專屬三尺度每日快照環（30 日／360 日／<=360 等距降採樣全期，純整數）。
+class PlayerDailyHistoryRing:
+	var short_window_days: int = HISTORY_SHORT_WINDOW_DAYS
+	var long_window_days: int = HISTORY_LONG_WINDOW_DAYS
+	var all_time_max_points: int = HISTORY_ALL_TIME_MAX_POINTS
+	var daily_30: Array = []
+	var daily_360: Array = []
+	var all_time_points: Array = []
+	var all_time_pending: Array = []
+	var all_time_stride: int = 1
+	var has_last_day: bool = false
+	var last_day_index: int = 0
+
+	func _init(
+			p_short: int = HISTORY_SHORT_WINDOW_DAYS,
+			p_long: int = HISTORY_LONG_WINDOW_DAYS,
+			p_all_max: int = HISTORY_ALL_TIME_MAX_POINTS) -> void:
+		short_window_days = p_short
+		long_window_days = p_long
+		all_time_max_points = p_all_max
+
+	static func _floor_div_int(a: int, b: int) -> int:
+		if b <= 0:
+			return 0
+		var q: int = int(a / b)
+		var r: int = a % b
+		if r != 0 and ((r < 0) != (b < 0)):
+			q -= 1
+		return q
+
+	static func _is_history_flow_metric(metric_id: String) -> bool:
+		return metric_id == "daily_revenue_raw" or metric_id == "daily_net_profit_raw"
+
+	static func _merge_history_pair(a: Dictionary, b: Dictionary) -> Dictionary:
+		var out: Dictionary = {}
+		for k in PLAYER_HISTORY_METRICS:
+			if _is_history_flow_metric(k):
+				out[k] = _floor_div_int(int(a[k]) + int(b[k]), 2)
+			else:
+				out[k] = int(b[k])
+		return out
+
+	static func _reduce_history_group(items: Array) -> Dictionary:
+		var last: Dictionary = items[items.size() - 1]
+		var cnt: int = items.size()
+		var out: Dictionary = {}
+		for k in PLAYER_HISTORY_METRICS:
+			if _is_history_flow_metric(k):
+				var tot: int = 0
+				for it_v in items:
+					tot += int((it_v as Dictionary)[k])
+				out[k] = _floor_div_int(tot, cnt)
+			else:
+				out[k] = int(last[k])
+		return out
+
+	func _compact_all_time_once() -> void:
+		var pairs: Array = []
+		var n: int = all_time_points.size()
+		var i: int = 0
+		while i + 1 < n:
+			pairs.append(_merge_history_pair(all_time_points[i] as Dictionary, all_time_points[i + 1] as Dictionary))
+			i += 2
+		var next_pending: Array = []
+		if i < n:
+			next_pending.append(all_time_points[i])
+		for pv in all_time_pending:
+			next_pending.append(pv)
+		all_time_points = pairs
+		all_time_pending = next_pending
+		all_time_stride *= 2
+
+	func record(snapshot: Dictionary) -> void:
+		var clean: Dictionary = {}
+		for k in PLAYER_HISTORY_METRICS:
+			clean[k] = int(snapshot.get(k, 0))
+		var day_idx: int = int(clean["day_index"])
+		if has_last_day and day_idx == last_day_index:
+			if not daily_30.is_empty():
+				daily_30[daily_30.size() - 1] = clean.duplicate()
+			if not daily_360.is_empty():
+				daily_360[daily_360.size() - 1] = clean.duplicate()
+			if not all_time_pending.is_empty():
+				all_time_pending[all_time_pending.size() - 1] = clean.duplicate()
+			elif not all_time_points.is_empty():
+				if all_time_stride == 1:
+					all_time_points[all_time_points.size() - 1] = clean.duplicate()
+				else:
+					var prev: Dictionary = (all_time_points[all_time_points.size() - 1] as Dictionary).duplicate()
+					for k in PLAYER_HISTORY_METRICS:
+						if not _is_history_flow_metric(k):
+							prev[k] = clean[k]
+					all_time_points[all_time_points.size() - 1] = prev
+			return
+
+		has_last_day = true
+		last_day_index = day_idx
+		daily_30.append(clean.duplicate())
+		while daily_30.size() > short_window_days:
+			daily_30.pop_front()
+		daily_360.append(clean.duplicate())
+		while daily_360.size() > long_window_days:
+			daily_360.pop_front()
+
+		all_time_pending.append(clean.duplicate())
+		while all_time_pending.size() >= all_time_stride:
+			var chunk: Array = []
+			for _j in range(all_time_stride):
+				chunk.append(all_time_pending.pop_front())
+			if all_time_points.size() >= all_time_max_points:
+				_compact_all_time_once()
+			all_time_points.append(_reduce_history_group(chunk))
+
+		if not all_time_pending.is_empty() and all_time_points.size() >= all_time_max_points:
+			_compact_all_time_once()
+
+	func series_entries(period_id: String) -> Array:
+		var out: Array = []
+		if period_id == PERIOD_DAYS_30:
+			for it_v in daily_30:
+				out.append((it_v as Dictionary).duplicate())
+			return out
+		if period_id == PERIOD_DAYS_360:
+			for it_v in daily_360:
+				out.append((it_v as Dictionary).duplicate())
+			return out
+		if period_id == PERIOD_ALL_TIME:
+			for it_v in all_time_points:
+				out.append((it_v as Dictionary).duplicate())
+			if not all_time_pending.is_empty():
+				out.append(_reduce_history_group(all_time_pending))
+			return out
+		return out
+
+	func query_series(metric_id: String, period_id: String) -> Dictionary:
+		if not (metric_id in PLAYER_HISTORY_METRICS) or not (period_id in VALID_PERIOD_IDS):
+			return {
+				"metric_id": metric_id,
+				"period_id": period_id,
+				"points": [],
+				"start_value": 0,
+				"end_value": 0,
+				"delta_value": 0,
+			}
+		var entries: Array = series_entries(period_id)
+		var points: Array = []
+		for it_v in entries:
+			var it: Dictionary = it_v
+			points.append({"day": int(it["day_index"]), "value": int(it[metric_id])})
+		var start_val: int = int((points[0] as Dictionary)["value"]) if not points.is_empty() else 0
+		var end_val: int = int((points[points.size() - 1] as Dictionary)["value"]) if not points.is_empty() else 0
+		return {
+			"metric_id": metric_id,
+			"period_id": period_id,
+			"points": points,
+			"start_value": start_val,
+			"end_value": end_val,
+			"delta_value": end_val - start_val,
+		}
+
+	func export_save_state() -> Dictionary:
+		return {
+			"short_window_days": short_window_days,
+			"long_window_days": long_window_days,
+			"all_time_max_points": all_time_max_points,
+			"daily_30": daily_30.duplicate(true),
+			"daily_360": daily_360.duplicate(true),
+			"all_time_points": all_time_points.duplicate(true),
+			"all_time_pending": all_time_pending.duplicate(true),
+			"all_time_stride": all_time_stride,
+			"last_day_index": last_day_index if has_last_day else null,
+		}
+
+	static func restore_save_state(st: Dictionary) -> PlayerDailyHistoryRing:
+		var ring := PlayerDailyHistoryRing.new(
+			int(st.get("short_window_days", HISTORY_SHORT_WINDOW_DAYS)),
+			int(st.get("long_window_days", HISTORY_LONG_WINDOW_DAYS)),
+			int(st.get("all_time_max_points", HISTORY_ALL_TIME_MAX_POINTS))
+		)
+		for row_v in st.get("daily_30", []):
+			var clean: Dictionary = {}
+			var rd: Dictionary = row_v
+			for k in PLAYER_HISTORY_METRICS:
+				clean[k] = int(rd.get(k, 0))
+			ring.daily_30.append(clean)
+		for row_v in st.get("daily_360", []):
+			var clean2: Dictionary = {}
+			var rd2: Dictionary = row_v
+			for k in PLAYER_HISTORY_METRICS:
+				clean2[k] = int(rd2.get(k, 0))
+			ring.daily_360.append(clean2)
+		for row_v in st.get("all_time_points", []):
+			var clean3: Dictionary = {}
+			var rd3: Dictionary = row_v
+			for k in PLAYER_HISTORY_METRICS:
+				clean3[k] = int(rd3.get(k, 0))
+			ring.all_time_points.append(clean3)
+		for row_v in st.get("all_time_pending", []):
+			var clean4: Dictionary = {}
+			var rd4: Dictionary = row_v
+			for k in PLAYER_HISTORY_METRICS:
+				clean4[k] = int(rd4.get(k, 0))
+			ring.all_time_pending.append(clean4)
+		ring.all_time_stride = maxi(1, int(st.get("all_time_stride", 1)))
+		var ld: Variant = st.get("last_day_index", null)
+		if ld != null:
+			ring.has_last_day = true
+			ring.last_day_index = int(ld)
+		return ring
+
+
+## 玩家單城純住宅租金／地租累計器（避免與同城工坊地租混淆）。
+class HousingPortPnL:
+	var rent_revenue_raw: int = 0
+	var land_rent_raw: int = 0
+
+	func export_save_state() -> Dictionary:
+		return {
+			"rent_revenue_raw": rent_revenue_raw,
+			"land_rent_raw": land_rent_raw,
+		}
+
+	static func restore_save_state(st: Dictionary) -> HousingPortPnL:
+		var hp := HousingPortPnL.new()
+		hp.rent_revenue_raw = int(st.get("rent_revenue_raw", 0))
+		hp.land_rent_raw = int(st.get("land_rent_raw", 0))
+		return hp
+
 
 ## 純整數（零 float）金額與百分比排版器（供 PnLBucket、對帳摘要與未來 UI 共用）。
 class PureFormat:
@@ -563,6 +1027,115 @@ class PnLBucket:
 		b.governor_dividend_income_raw = int(st.get("governor_dividend_income_raw", 0))
 		return b
 
+	func add_field_delta(field_name: String, delta_raw: int) -> void:
+		if delta_raw == 0:
+			return
+		match field_name:
+			"sales_revenue_raw": sales_revenue_raw += delta_raw
+			"repair_income_raw": repair_income_raw += delta_raw
+			"shipbuilding_income_raw": shipbuilding_income_raw += delta_raw
+			"lighterage_income_raw": lighterage_income_raw += delta_raw
+			"rent_income_raw": rent_income_raw += delta_raw
+			"city_tax_income_raw": city_tax_income_raw += delta_raw
+			"gov_tax_income_raw": gov_tax_income_raw += delta_raw
+			"land_rent_income_raw": land_rent_income_raw += delta_raw
+			"cogs_raw": cogs_raw += delta_raw
+			"trade_tax_raw": trade_tax_raw += delta_raw
+			"crew_wages_raw": crew_wages_raw += delta_raw
+			"ship_repair_raw": ship_repair_raw += delta_raw
+			"lighterage_fee_raw": lighterage_fee_raw += delta_raw
+			"workshop_wages_raw": workshop_wages_raw += delta_raw
+			"land_rent_raw": land_rent_raw += delta_raw
+			"sailor_recruitment_raw": sailor_recruitment_raw += delta_raw
+			"armory_supply_raw": armory_supply_raw += delta_raw
+			"capex_ship_purchase_raw": capex_ship_purchase_raw += delta_raw
+			"capex_construction_cash_raw": capex_construction_cash_raw += delta_raw
+			"capex_construction_materials_raw": capex_construction_materials_raw += delta_raw
+			"capex_housing_raw": capex_housing_raw += delta_raw
+			"capex_workshop_raw": capex_workshop_raw += delta_raw
+			"capex_property_acquisition_raw": capex_property_acquisition_raw += delta_raw
+			"non_operating_net_raw": non_operating_net_raw += delta_raw
+			"non_operating_expense_raw": non_operating_expense_raw += delta_raw
+			"pirate_ransom_raw": pirate_ransom_raw += delta_raw
+			"combat_cargo_loss_raw": combat_cargo_loss_raw += delta_raw
+			"naval_bounty_income_raw": naval_bounty_income_raw += delta_raw
+			"property_disposal_income_raw": property_disposal_income_raw += delta_raw
+			"governor_dividend_income_raw": governor_dividend_income_raw += delta_raw
+
+	func get_field_value(field_name: String) -> int:
+		match field_name:
+			"sales_revenue_raw": return sales_revenue_raw
+			"repair_income_raw": return repair_income_raw
+			"shipbuilding_income_raw": return shipbuilding_income_raw
+			"lighterage_income_raw": return lighterage_income_raw
+			"rent_income_raw": return rent_income_raw
+			"city_tax_income_raw": return city_tax_income_raw
+			"gov_tax_income_raw": return gov_tax_income_raw
+			"land_rent_income_raw": return land_rent_income_raw
+			"cogs_raw": return cogs_raw
+			"trade_tax_raw": return trade_tax_raw
+			"crew_wages_raw": return crew_wages_raw
+			"ship_repair_raw": return ship_repair_raw
+			"lighterage_fee_raw": return lighterage_fee_raw
+			"workshop_wages_raw": return workshop_wages_raw
+			"land_rent_raw": return land_rent_raw
+			"sailor_recruitment_raw": return sailor_recruitment_raw
+			"armory_supply_raw": return armory_supply_raw
+			"capex_ship_purchase_raw": return capex_ship_purchase_raw
+			"capex_construction_cash_raw": return capex_construction_cash_raw
+			"capex_construction_materials_raw": return capex_construction_materials_raw
+			"capex_housing_raw": return capex_housing_raw
+			"capex_workshop_raw": return capex_workshop_raw
+			"capex_property_acquisition_raw": return capex_property_acquisition_raw
+			"non_operating_net_raw": return non_operating_net_raw
+			"non_operating_expense_raw": return non_operating_expense_raw
+			"pirate_ransom_raw": return pirate_ransom_raw
+			"combat_cargo_loss_raw": return combat_cargo_loss_raw
+			"naval_bounty_income_raw": return naval_bounty_income_raw
+			"property_disposal_income_raw": return property_disposal_income_raw
+			"governor_dividend_income_raw": return governor_dividend_income_raw
+		return 0
+
+	func to_raw_dict() -> Dictionary:
+		return {
+			"total_revenue_raw": total_revenue_raw(),
+			"sales_revenue_raw": sales_revenue_raw,
+			"repair_income_raw": repair_income_raw,
+			"shipbuilding_income_raw": shipbuilding_income_raw,
+			"lighterage_income_raw": lighterage_income_raw,
+			"rent_income_raw": rent_income_raw,
+			"city_tax_income_raw": city_tax_income_raw,
+			"gov_tax_income_raw": gov_tax_income_raw,
+			"land_rent_income_raw": land_rent_income_raw,
+			"cogs_raw": cogs_raw,
+			"gross_profit_raw": gross_profit_raw(),
+			"total_opex_raw": total_opex_raw(),
+			"trade_tax_raw": trade_tax_raw,
+			"crew_wages_raw": crew_wages_raw,
+			"ship_repair_raw": ship_repair_raw,
+			"lighterage_fee_raw": lighterage_fee_raw,
+			"workshop_wages_raw": workshop_wages_raw,
+			"land_rent_raw": land_rent_raw,
+			"sailor_recruitment_raw": sailor_recruitment_raw,
+			"armory_supply_raw": armory_supply_raw,
+			"operating_net_profit_raw": operating_net_profit_raw(),
+			"total_capex_raw": total_capex_raw(),
+			"capex_ship_purchase_raw": capex_ship_purchase_raw,
+			"capex_construction_cash_raw": capex_construction_cash_raw,
+			"capex_construction_materials_raw": capex_construction_materials_raw,
+			"capex_housing_raw": capex_housing_raw,
+			"capex_workshop_raw": capex_workshop_raw,
+			"capex_property_acquisition_raw": capex_property_acquisition_raw,
+			"non_operating_net_raw": non_operating_net_raw,
+			"non_operating_expense_raw": non_operating_expense_raw,
+			"pirate_ransom_raw": pirate_ransom_raw,
+			"combat_cargo_loss_raw": combat_cargo_loss_raw,
+			"naval_bounty_income_raw": naval_bounty_income_raw,
+			"property_disposal_income_raw": property_disposal_income_raw,
+			"governor_dividend_income_raw": governor_dividend_income_raw,
+		}
+
+
 
 ## 工坊群組（owner × city × recipe）O(1) 內部轉移價管理損益桶（對齊 WorkshopGroupPnLBucket）。
 class WorkshopGroupPnLBucket:
@@ -761,6 +1334,202 @@ var _sim_days_recorded: int = 0
 var _workshop_group_buckets: Dictionary = {}
 var _city_default_ws_groups: Dictionary = {}
 var _initial_inventory_raw: Dictionary = {}
+
+## 大帳房 2.0：僅為玩家啟用（AI 零額外環狀記憶體開銷）。
+var _accounting_day_index: int = 0
+var _player_account_key: String = ""
+var _player_has_prev_snapshot: bool = false
+var _player_prev_snap_cum_revenue_raw: int = 0
+var _player_prev_snap_cum_net_profit_raw: int = 0
+var _player_history_ring: PlayerDailyHistoryRing = PlayerDailyHistoryRing.new()
+var _player_division_buckets: Dictionary = {}
+var _player_port_pnl: Dictionary = {}
+var _player_cross_sea_pnl: PnLBucket = PnLBucket.new()
+var _player_housing_port_pnl: Dictionary = {}
+var _player_total_rolling: RollingIntRing = RollingIntRing.new(HISTORY_LONG_WINDOW_DAYS)
+var _player_division_rolling: Dictionary = {}
+var _player_port_rolling: Dictionary = {}
+var _player_cross_sea_rolling: RollingIntRing = RollingIntRing.new(HISTORY_LONG_WINDOW_DAYS)
+var _player_housing_port_rolling: Dictionary = {}
+var _player_fleet_rolling: Dictionary = {}
+var _player_retired_fleet_rolling: RollingIntRing = RollingIntRing.new(HISTORY_LONG_WINDOW_DAYS)
+var _player_workshop_group_rolling: Dictionary = {}
+
+
+func _ensure_player_div_maps() -> void:
+	if _player_division_buckets.size() != PLAYER_DIVISIONS.size():
+		for div_id in PLAYER_DIVISIONS:
+			if not _player_division_buckets.has(div_id):
+				_player_division_buckets[div_id] = PnLBucket.new()
+	if _player_division_rolling.size() != PLAYER_DIVISIONS.size():
+		for div_id in PLAYER_DIVISIONS:
+			if not _player_division_rolling.has(div_id):
+				_player_division_rolling[div_id] = RollingIntRing.new(HISTORY_LONG_WINDOW_DAYS)
+
+
+func accounting_day_index() -> int:
+	return _accounting_day_index
+
+
+func set_accounting_day(day_index: int) -> void:
+	_accounting_day_index = day_index
+	_prune_player_rolling_rings(day_index - (HISTORY_LONG_WINDOW_DAYS - 1))
+
+
+func _prune_player_rolling_rings(min_day: int) -> void:
+	_player_total_rolling.prune_before(min_day)
+	for div_id in _player_division_rolling:
+		(_player_division_rolling[div_id] as RollingIntRing).prune_before(min_day)
+	for cid in _player_port_rolling:
+		(_player_port_rolling[cid] as RollingIntRing).prune_before(min_day)
+	_player_cross_sea_rolling.prune_before(min_day)
+	for cid in _player_housing_port_rolling:
+		(_player_housing_port_rolling[cid] as RollingIntRing).prune_before(min_day)
+	for fid in _player_fleet_rolling:
+		(_player_fleet_rolling[fid] as RollingIntRing).prune_before(min_day)
+	_player_retired_fleet_rolling.prune_before(min_day)
+	for gk in _player_workshop_group_rolling:
+		(_player_workshop_group_rolling[gk] as RollingIntRing).prune_before(min_day)
+
+
+static func _city_id_from_parsed(acct_p: Dictionary, override_city_id: String = "") -> String:
+	if not override_city_id.is_empty():
+		return override_city_id
+	if not acct_p.is_empty():
+		var t: String = String(acct_p.get("type", ""))
+		if t == ACCT_CITY or t == ACCT_CITY_TREASURY or t == ACCT_CITY_LORD:
+			return String(acct_p.get("entity_id", ""))
+	return ""
+
+
+static func _city_id_from_transfers(revenue_transfers: Array, override_city_id: String = "") -> String:
+	if not override_city_id.is_empty():
+		return override_city_id
+	for tr_v in revenue_transfers:
+		var arr: Array = tr_v
+		var rec_p: Dictionary
+		if arr.size() == TRANSFER_TRIPLE_SIZE:
+			rec_p = _parse_acct_ref([arr[0], arr[1]])
+		else:
+			rec_p = _parse_acct_ref(arr[0])
+		if not rec_p.is_empty():
+			var t: String = String(rec_p.get("type", ""))
+			if t == ACCT_CITY_TREASURY or t == ACCT_CITY:
+				return String(rec_p.get("entity_id", ""))
+	return ""
+
+
+func _route_player_delta_parsed(
+		acct_p: Dictionary,
+		field_name: String,
+		delta_raw: int,
+		division_id: String,
+		city_id: String = "") -> void:
+	if delta_raw == 0 or acct_p.is_empty() or String(acct_p.get("type", "")) != ACCT_PLAYER:
+		return
+	_ensure_player_div_maps()
+	_player_account_key = String(acct_p["key"])
+	var day: int = _accounting_day_index
+	(_player_division_buckets[division_id] as PnLBucket).add_field_delta(field_name, delta_raw)
+	(_player_division_rolling[division_id] as RollingIntRing).add(day, field_name, delta_raw)
+	if not city_id.is_empty():
+		if not _player_port_pnl.has(city_id):
+			_player_port_pnl[city_id] = PnLBucket.new()
+		(_player_port_pnl[city_id] as PnLBucket).add_field_delta(field_name, delta_raw)
+		if not _player_port_rolling.has(city_id):
+			_player_port_rolling[city_id] = RollingIntRing.new(HISTORY_LONG_WINDOW_DAYS)
+		(_player_port_rolling[city_id] as RollingIntRing).add(day, field_name, delta_raw)
+	else:
+		_player_cross_sea_pnl.add_field_delta(field_name, delta_raw)
+		_player_cross_sea_rolling.add(day, field_name, delta_raw)
+	_player_total_rolling.add(day, field_name, delta_raw)
+
+
+func _route_player_fleet_rolling(
+		acct_p: Dictionary,
+		fleet_id: Variant,
+		field_name: String,
+		delta_raw: int) -> void:
+	if delta_raw == 0 or fleet_id == null or acct_p.is_empty() or String(acct_p.get("type", "")) != ACCT_PLAYER:
+		return
+	var fid: String = String(fleet_id)
+	if fid.is_empty():
+		return
+	_player_account_key = String(acct_p["key"])
+	if not _player_fleet_rolling.has(fid):
+		_player_fleet_rolling[fid] = RollingIntRing.new(HISTORY_LONG_WINDOW_DAYS)
+	(_player_fleet_rolling[fid] as RollingIntRing).add(_accounting_day_index, field_name, delta_raw)
+
+
+func _route_player_housing_port(
+		acct_p: Dictionary,
+		city_id: String,
+		field_name: String,
+		delta_raw: int) -> void:
+	if delta_raw == 0 or city_id.is_empty() or acct_p.is_empty() or String(acct_p.get("type", "")) != ACCT_PLAYER:
+		return
+	_player_account_key = String(acct_p["key"])
+	if not _player_housing_port_pnl.has(city_id):
+		_player_housing_port_pnl[city_id] = HousingPortPnL.new()
+	var hp: HousingPortPnL = _player_housing_port_pnl[city_id]
+	if field_name == "rent_revenue_raw":
+		hp.rent_revenue_raw += delta_raw
+	elif field_name == "land_rent_raw":
+		hp.land_rent_raw += delta_raw
+	if not _player_housing_port_rolling.has(city_id):
+		_player_housing_port_rolling[city_id] = RollingIntRing.new(HISTORY_LONG_WINDOW_DAYS)
+	(_player_housing_port_rolling[city_id] as RollingIntRing).add(_accounting_day_index, field_name, delta_raw)
+
+
+func _route_player_ws_group_rolling(
+		acct_p: Dictionary,
+		city_id: String,
+		recipe_id: String,
+		field_name: String,
+		delta_raw: int) -> void:
+	if delta_raw == 0 or acct_p.is_empty() or String(acct_p.get("type", "")) != ACCT_PLAYER:
+		return
+	_player_account_key = String(acct_p["key"])
+	var gkey: String = "%s%s%s" % [city_id, GROUP_SEP, recipe_id]
+	if not _player_workshop_group_rolling.has(gkey):
+		_player_workshop_group_rolling[gkey] = RollingIntRing.new(HISTORY_LONG_WINDOW_DAYS)
+	(_player_workshop_group_rolling[gkey] as RollingIntRing).add(_accounting_day_index, field_name, delta_raw)
+
+
+func _period_window_bounds(period_id: String) -> Array:
+	var end_day: int = _accounting_day_index
+	if period_id == PERIOD_DAYS_30:
+		return [end_day - (HISTORY_SHORT_WINDOW_DAYS - 1), end_day]
+	return [end_day - (HISTORY_LONG_WINDOW_DAYS - 1), end_day]
+
+
+func _resolve_player_key(ctx_or_world: Variant = null, player_account: Variant = null) -> String:
+	if player_account != null:
+		var p_in: Dictionary = _parse_acct_ref(player_account)
+		if not p_in.is_empty():
+			_player_account_key = String(p_in["key"])
+			return _player_account_key
+	if not _player_account_key.is_empty():
+		return _player_account_key
+	if ctx_or_world is Object:
+		var wo: Object = ctx_or_world as Object
+		if wo.has_method("ledger"):
+			var led_v: Variant = wo.call("ledger")
+			if led_v is Ledger:
+				var led: Ledger = led_v as Ledger
+				for idx in range(led.account_count()):
+					if led.account_type_of(idx) == Ledger.AccountType.PLAYER:
+						_player_account_key = _acct_key_from_ledger(led, idx)
+						return _player_account_key
+	elif ctx_or_world is Dictionary and (ctx_or_world as Dictionary).has("ledger"):
+		var led2: Ledger = (ctx_or_world as Dictionary)["ledger"] as Ledger
+		if led2 != null:
+			for idx2 in range(led2.account_count()):
+				if led2.account_type_of(idx2) == Ledger.AccountType.PLAYER:
+					_player_account_key = _acct_key_from_ledger(led2, idx2)
+					return _player_account_key
+	return ""
+
 
 
 func _init(
@@ -1079,17 +1848,18 @@ func consume_events(events: Array) -> Dictionary:
 
 func consume_event(ev: Dictionary) -> Dictionary:
 	var kind: String = String(ev.get("kind", ""))
+	var ev_cid: String = String(ev.get("city_id", ""))
 	if kind == EVENT_MARKET_BUY:
 		record_market_buy(
 			ev["city_account"], ev["gov_account"], ev["buyer_account"], ev.get("fleet_id", null),
 			int(ev["trade_amount_raw"]), int(ev["city_tax_raw"]), int(ev["gov_tax_raw"]),
-			int(ev["city_cogs_raw"]), ev.get("city_tax_account", null))
+			int(ev["city_cogs_raw"]), ev.get("city_tax_account", null), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_MARKET_SELL:
 		record_market_sell(
 			ev["city_account"], ev["gov_account"], ev["seller_account"], ev.get("fleet_id", null),
 			int(ev["trade_amount_raw"]), int(ev["city_tax_raw"]), int(ev["gov_tax_raw"]),
-			int(ev["seller_cogs_raw"]), ev.get("city_tax_account", null))
+			int(ev["seller_cogs_raw"]), ev.get("city_tax_account", null), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_BUY_ORDER_DELIVERY:
 		record_buy_order_delivery(
@@ -1097,55 +1867,55 @@ func consume_event(ev: Dictionary) -> Dictionary:
 			ev.get("fleet_id", null), ev["city_account"], ev["gov_account"],
 			int(ev["gross_amount_raw"]), int(ev["city_tax_raw"]), int(ev["gov_tax_raw"]),
 			int(ev["seller_cogs_raw"]), bool(ev.get("order_purpose_is_shipbuilding", false)),
-			ev.get("construction_kind", null), bool(ev.get("order_purpose_is_official_procurement", false)))
+			ev.get("construction_kind", null), bool(ev.get("order_purpose_is_official_procurement", false)), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_SHIP_REPAIR:
-		record_ship_repair(ev["payer_account"], String(ev["fleet_id"]), int(ev["net_paid_raw"]), ev["revenue_transfers"])
+		record_ship_repair(ev["payer_account"], String(ev["fleet_id"]), int(ev["net_paid_raw"]), ev["revenue_transfers"], ev_cid)
 		return {"ok": true}
 	if kind == EVENT_HARBOR_LIGHTERAGE:
-		record_harbor_lighterage(ev["payer_account"], String(ev["fleet_id"]), int(ev["net_paid_raw"]), ev["revenue_transfers"])
+		record_harbor_lighterage(ev["payer_account"], String(ev["fleet_id"]), int(ev["net_paid_raw"]), ev["revenue_transfers"], ev_cid)
 		return {"ok": true}
 	if kind == EVENT_SHIP_PURCHASE:
-		record_ship_purchase(ev["owner_account"], String(ev["fleet_id"]), int(ev["cost_raw"]))
+		record_ship_purchase(ev["owner_account"], String(ev["fleet_id"]), int(ev["cost_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_SHIPBUILDING_PREPAYMENT:
 		record_shipbuilding_prepayment(
-			ev["buyer_account"], ev.get("target_fleet_id", null), ev["dockyard_account"], int(ev["amount_raw"]))
+			ev["buyer_account"], ev.get("target_fleet_id", null), ev["dockyard_account"], int(ev["amount_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_SHIPYARD_DIRECT_BUY:
 		record_shipyard_direct_material_buy(
-			ev["city_account"], ev["buyer_account"], int(ev["trade_amount_raw"]), int(ev["city_cogs_raw"]))
+			ev["city_account"], ev["buyer_account"], int(ev["trade_amount_raw"]), int(ev["city_cogs_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_OFFICIAL_PROCUREMENT_DIRECT_BUY:
 		record_official_procurement_direct_buy(
-			ev["city_account"], ev["gov_account"], int(ev["trade_amount_raw"]), int(ev["city_cogs_raw"]))
+			ev["city_account"], ev["gov_account"], int(ev["trade_amount_raw"]), int(ev["city_cogs_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_SHIPBUILDING_ORDNANCE:
-		record_shipbuilding_ordnance_cost(ev["dockyard_account"], int(ev["cost_raw"]))
+		record_shipbuilding_ordnance_cost(ev["dockyard_account"], int(ev["cost_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_SHIPBUILDING_MARGIN_SPLIT:
-		record_shipbuilding_margin_split(ev["dockyard_account"], ev["recipient_account"], int(ev["amount_raw"]))
+		record_shipbuilding_margin_split(ev["dockyard_account"], ev["recipient_account"], int(ev["amount_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_SHIPBUILDING_CANCELLATION:
 		return record_shipbuilding_cancellation(
 			ev["buyer_account"], ev.get("capex_fleet_id", null), ev["dockyard_account"],
-			int(ev["prepaid_raw"]), int(ev["refund_raw"]), int(ev["sunk_loss_raw"]))
+			int(ev["prepaid_raw"]), int(ev["refund_raw"]), int(ev["sunk_loss_raw"]), ev_cid)
 	if kind == EVENT_REATTRIBUTE_SHIPBUILDING_CAPEX:
 		reattribute_shipbuilding_capex_to_fleet(
 			ev["owner_account"], ev.get("from_fleet_id", null), String(ev["to_fleet_id"]), int(ev["amount_raw"]))
 		return {"ok": true}
 	if kind == EVENT_CONSTRUCTION_CASH:
 		record_construction_cash(
-			ev["owner_account"], int(ev["cash_cost_raw"]), bool(ev.get("is_housing_construction", false)))
+			ev["owner_account"], int(ev["cash_cost_raw"]), bool(ev.get("is_housing_construction", false)), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_CONSTRUCTION_MATERIAL_PULL:
 		record_construction_material_pull(
-			ev["owner_account"], int(ev["material_cost_raw"]), bool(ev.get("is_housing_construction", false)))
+			ev["owner_account"], int(ev["material_cost_raw"]), bool(ev.get("is_housing_construction", false)), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_CONSTRUCTION_DIRECT_BUY:
 		record_construction_direct_material_buy(
 			ev["city_account"], ev["buyer_account"], int(ev["trade_amount_raw"]),
-			int(ev["city_cogs_raw"]), bool(ev["is_housing_construction"]))
+			int(ev["city_cogs_raw"]), bool(ev["is_housing_construction"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_RETIRE_FLEETS_FOR_REORG:
 		retire_fleets_for_reorg(ev["owner_account"], ev["fleet_ids"])
@@ -1154,40 +1924,40 @@ func consume_event(ev: Dictionary) -> Dictionary:
 		record_crew_wages(ev["crew_payments"])
 		return {"ok": true}
 	if kind == EVENT_MUNICIPAL_DONATION or kind == EVENT_REGIME_TRIBUTE:
-		record_non_operating_transfer(ev["payer_account"], ev["recipient_account"], int(ev["amount_raw"]))
+		record_non_operating_transfer(ev["payer_account"], ev["recipient_account"], int(ev["amount_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_TREASURY_TRIBUTE:
-		record_treasury_tribute(ev["treasury_account"], ev["gov_account"], int(ev["amount_raw"]))
+		record_treasury_tribute(ev["treasury_account"], ev["gov_account"], int(ev["amount_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == "record_land_rent_transfer":
-		record_land_rent_transfer(ev["payer_account"], ev["recipient_account"], int(ev["amount_raw"]))
+		record_land_rent_transfer(ev["payer_account"], ev["recipient_account"], int(ev["amount_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_SAILOR_RECRUITMENT:
-		record_sailor_recruitment(ev["owner_account"], String(ev["fleet_id"]), int(ev["amount_raw"]))
+		record_sailor_recruitment(ev["owner_account"], String(ev["fleet_id"]), int(ev["amount_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_ARMORY_WAREHOUSE_PULL:
-		record_armory_warehouse_pull(ev["owner_account"], String(ev["fleet_id"]), int(ev["ex_tax_cost_raw"]))
+		record_armory_warehouse_pull(ev["owner_account"], String(ev["fleet_id"]), int(ev["ex_tax_cost_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_ARMORY_MARKET_BUY:
-		record_armory_market_buy(ev["buyer_account"], String(ev["fleet_id"]), int(ev["trade_amount_raw"]))
+		record_armory_market_buy(ev["buyer_account"], String(ev["fleet_id"]), int(ev["trade_amount_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_PIRATE_RANSOM:
-		record_pirate_ransom(ev["owner_account"], String(ev["fleet_id"]), int(ev["ransom_cash_raw"]))
+		record_pirate_ransom(ev["owner_account"], String(ev["fleet_id"]), int(ev["ransom_cash_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_COMBAT_CARGO_LOSS:
-		record_combat_cargo_loss(ev["owner_account"], String(ev["fleet_id"]), int(ev["lost_ex_tax_cost_raw"]))
+		record_combat_cargo_loss(ev["owner_account"], String(ev["fleet_id"]), int(ev["lost_ex_tax_cost_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_NAVAL_BOUNTY:
-		record_naval_bounty(ev["gov_account"], ev["recipient_account"], String(ev["fleet_id"]), int(ev["amount_raw"]))
+		record_naval_bounty(ev["gov_account"], ev["recipient_account"], String(ev["fleet_id"]), int(ev["amount_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_RETIRE_FLEET_BUCKET:
 		retire_fleet_bucket(ev["owner_account"], String(ev["fleet_id"]))
 		return {"ok": true}
 	if kind == EVENT_PROPERTY_ACQUISITION:
-		record_property_acquisition(ev["buyer_account"], ev["seller_account"], int(ev["amount_raw"]))
+		record_property_acquisition(ev["buyer_account"], ev["seller_account"], int(ev["amount_raw"]), ev_cid)
 		return {"ok": true}
 	if kind == EVENT_GOVERNOR_DIVIDEND:
-		record_governor_dividend(ev["treasury_account"], ev["governor_account"], int(ev["amount_raw"]))
+		record_governor_dividend(ev["treasury_account"], ev["governor_account"], int(ev["amount_raw"]), ev_cid)
 		return {"ok": true}
 	return _fail_res("%s:%s" % [ERR_UNKNOWN_EVENT, kind])
 
@@ -1203,24 +1973,37 @@ func record_market_buy(
 		city_tax_raw: int,
 		gov_tax_raw: int,
 		city_cogs_raw: int,
-		city_tax_account: Variant = null) -> void:
+		city_tax_account: Variant = null,
+		city_id: String = "") -> void:
 	var city_p: Dictionary = _parse_acct_ref(city_account)
+	var resolved_cid: String = _city_id_from_parsed(city_p, city_id)
 	var c_b: PnLBucket = _acct_bucket_parsed(city_p)
 	c_b.sales_revenue_raw += trade_amount_raw
 	c_b.cogs_raw += city_cogs_raw
+	if String(city_p["type"]) == ACCT_PLAYER:
+		_route_player_delta_parsed(city_p, "sales_revenue_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
+		_route_player_delta_parsed(city_p, "cogs_raw", city_cogs_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 	if city_tax_raw > 0:
 		if city_tax_account == null:
 			c_b.city_tax_income_raw += city_tax_raw
+			if String(city_p["type"]) == ACCT_PLAYER:
+				_route_player_delta_parsed(city_p, "city_tax_income_raw", city_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 		else:
 			var ct_p: Dictionary = _parse_acct_ref(city_tax_account)
 			if ct_p["key"] == city_p["key"]:
 				c_b.city_tax_income_raw += city_tax_raw
+				if String(city_p["type"]) == ACCT_PLAYER:
+					_route_player_delta_parsed(city_p, "city_tax_income_raw", city_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 			else:
 				_acct_bucket_parsed(ct_p).city_tax_income_raw += city_tax_raw
+				if String(ct_p["type"]) == ACCT_PLAYER:
+					_route_player_delta_parsed(ct_p, "city_tax_income_raw", city_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 	var gov_p: Dictionary = _parse_acct_ref(gov_account)
 	if gov_tax_raw > 0 and gov_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(gov_p).gov_tax_income_raw += gov_tax_raw
+		if String(gov_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(gov_p, "gov_tax_income_raw", gov_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 	var total_tax: int = city_tax_raw + gov_tax_raw
 	var buyer_p: Dictionary = _parse_acct_ref(buyer_account)
@@ -1229,6 +2012,12 @@ func record_market_buy(
 		var fb: Variant = _fleet_or_non_fleet_bucket(buyer_p, fleet_id)
 		if fb != null:
 			(fb as PnLBucket).trade_tax_raw += total_tax
+		if String(buyer_p["type"]) == ACCT_PLAYER:
+			if fleet_id != null:
+				_route_player_delta_parsed(buyer_p, "trade_tax_raw", total_tax, DIVISION_FLEET, resolved_cid)
+				_route_player_fleet_rolling(buyer_p, fleet_id, "trade_tax_raw", total_tax)
+			else:
+				_route_player_delta_parsed(buyer_p, "trade_tax_raw", total_tax, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 
 func record_market_sell(
@@ -1240,7 +2029,10 @@ func record_market_sell(
 		city_tax_raw: int,
 		gov_tax_raw: int,
 		seller_cogs_raw: int,
-		city_tax_account: Variant = null) -> void:
+		city_tax_account: Variant = null,
+		city_id: String = "") -> void:
+	var city_p: Dictionary = _parse_acct_ref(city_account)
+	var resolved_cid: String = _city_id_from_parsed(city_p, city_id)
 	var total_tax: int = city_tax_raw + gov_tax_raw
 	var seller_p: Dictionary = _parse_acct_ref(seller_account)
 	if seller_p["type"] != ACCT_MARS_POOL:
@@ -1254,14 +2046,27 @@ func record_market_sell(
 			f_b.sales_revenue_raw += trade_amount_raw
 			f_b.cogs_raw += seller_cogs_raw
 			f_b.trade_tax_raw += total_tax
+		if String(seller_p["type"]) == ACCT_PLAYER:
+			var div_s: String = DIVISION_FLEET if fleet_id != null else DIVISION_WAREHOUSE_OTHER
+			_route_player_delta_parsed(seller_p, "sales_revenue_raw", trade_amount_raw, div_s, resolved_cid)
+			_route_player_delta_parsed(seller_p, "cogs_raw", seller_cogs_raw, div_s, resolved_cid)
+			_route_player_delta_parsed(seller_p, "trade_tax_raw", total_tax, div_s, resolved_cid)
+			if fleet_id != null:
+				_route_player_fleet_rolling(seller_p, fleet_id, "sales_revenue_raw", trade_amount_raw)
+				_route_player_fleet_rolling(seller_p, fleet_id, "cogs_raw", seller_cogs_raw)
+				_route_player_fleet_rolling(seller_p, fleet_id, "trade_tax_raw", total_tax)
 
 	if city_tax_raw > 0:
-		var tax_p: Dictionary = _parse_acct_ref(city_account if city_tax_account == null else city_tax_account)
+		var tax_p: Dictionary = city_p if city_tax_account == null else _parse_acct_ref(city_tax_account)
 		_acct_bucket_parsed(tax_p).city_tax_income_raw += city_tax_raw
+		if String(tax_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(tax_p, "city_tax_income_raw", city_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 	var gov_p: Dictionary = _parse_acct_ref(gov_account)
 	if gov_tax_raw > 0 and gov_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(gov_p).gov_tax_income_raw += gov_tax_raw
+		if String(gov_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(gov_p, "gov_tax_income_raw", gov_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 
 func record_buy_order_delivery(
@@ -1277,7 +2082,10 @@ func record_buy_order_delivery(
 		seller_cogs_raw: int,
 		order_purpose_is_shipbuilding: bool = false,
 		construction_kind: Variant = null,
-		order_purpose_is_official_procurement: bool = false) -> void:
+		order_purpose_is_official_procurement: bool = false,
+		city_id: String = "") -> void:
+	var city_p: Dictionary = _parse_acct_ref(city_account)
+	var resolved_cid: String = _city_id_from_parsed(city_p, city_id)
 	var total_tax: int = city_tax_raw + gov_tax_raw
 	var seller_p: Dictionary = _parse_acct_ref(seller_account)
 	if seller_p["type"] != ACCT_MARS_POOL:
@@ -1291,6 +2099,15 @@ func record_buy_order_delivery(
 			f_b.sales_revenue_raw += gross_amount_raw
 			f_b.cogs_raw += seller_cogs_raw
 			f_b.trade_tax_raw += total_tax
+		if String(seller_p["type"]) == ACCT_PLAYER:
+			var div_s: String = DIVISION_FLEET if fleet_id != null else DIVISION_WAREHOUSE_OTHER
+			_route_player_delta_parsed(seller_p, "sales_revenue_raw", gross_amount_raw, div_s, resolved_cid)
+			_route_player_delta_parsed(seller_p, "cogs_raw", seller_cogs_raw, div_s, resolved_cid)
+			_route_player_delta_parsed(seller_p, "trade_tax_raw", total_tax, div_s, resolved_cid)
+			if fleet_id != null:
+				_route_player_fleet_rolling(seller_p, fleet_id, "sales_revenue_raw", gross_amount_raw)
+				_route_player_fleet_rolling(seller_p, fleet_id, "cogs_raw", seller_cogs_raw)
+				_route_player_fleet_rolling(seller_p, fleet_id, "trade_tax_raw", total_tax)
 
 	var buyer_p: Dictionary = _parse_acct_ref(buyer_account)
 	var b_type: String = buyer_p["type"]
@@ -1311,62 +2128,95 @@ func record_buy_order_delivery(
 		var nf: Variant = _non_fleet_bucket_parsed(buyer_p)
 		if nf != null:
 			(nf as PnLBucket).capex_construction_materials_raw += gross_amount_raw
+		if b_type == ACCT_PLAYER:
+			var div_c: String = DIVISION_HOUSING if String(construction_kind) == CONSTRUCTION_KIND_HOUSING else DIVISION_WORKSHOP
+			_route_player_delta_parsed(buyer_p, "capex_construction_materials_raw", gross_amount_raw, div_c, resolved_cid)
 	elif order_purpose_is_shipbuilding and gross_amount_raw > 0 and b_type != ACCT_MARS_POOL:
 		_acct_bucket_parsed(buyer_p).cogs_raw += gross_amount_raw
 		var nf2: Variant = _non_fleet_bucket_parsed(buyer_p)
 		if nf2 != null:
 			(nf2 as PnLBucket).cogs_raw += gross_amount_raw
+		if b_type == ACCT_PLAYER:
+			_route_player_delta_parsed(buyer_p, "cogs_raw", gross_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 	elif order_purpose_is_official_procurement and gross_amount_raw > 0 and b_type != ACCT_MARS_POOL:
 		_acct_bucket_parsed(buyer_p).non_operating_expense_raw += gross_amount_raw
+		if b_type == ACCT_PLAYER:
+			_route_player_delta_parsed(buyer_p, "non_operating_expense_raw", gross_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 	if city_tax_raw > 0:
-		_acct_bucket_parsed(_parse_acct_ref(city_account)).city_tax_income_raw += city_tax_raw
+		_acct_bucket_parsed(city_p).city_tax_income_raw += city_tax_raw
+		if String(city_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(city_p, "city_tax_income_raw", city_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 	var gov_p: Dictionary = _parse_acct_ref(gov_account)
 	if gov_tax_raw > 0 and gov_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(gov_p).gov_tax_income_raw += gov_tax_raw
+		if String(gov_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(gov_p, "gov_tax_income_raw", gov_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 
 func record_official_procurement_direct_buy(
 		city_account: Variant,
 		gov_account: Variant,
 		trade_amount_raw: int,
-		city_cogs_raw: int) -> void:
-	var c_b: PnLBucket = _acct_bucket_parsed(_parse_acct_ref(city_account))
+		city_cogs_raw: int,
+		city_id: String = "") -> void:
+	var city_p: Dictionary = _parse_acct_ref(city_account)
+	var resolved_cid: String = _city_id_from_parsed(city_p, city_id)
+	var c_b: PnLBucket = _acct_bucket_parsed(city_p)
 	c_b.sales_revenue_raw += trade_amount_raw
 	c_b.cogs_raw += city_cogs_raw
+	if String(city_p["type"]) == ACCT_PLAYER:
+		_route_player_delta_parsed(city_p, "sales_revenue_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
+		_route_player_delta_parsed(city_p, "cogs_raw", city_cogs_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 	var gov_p: Dictionary = _parse_acct_ref(gov_account)
 	if gov_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(gov_p).non_operating_expense_raw += trade_amount_raw
+		if String(gov_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(gov_p, "non_operating_expense_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 
 func record_treasury_tribute(
 		treasury_account: Variant,
 		gov_account: Variant,
-		amount_raw: int) -> void:
+		amount_raw: int,
+		city_id: String = "") -> void:
 	if amount_raw <= 0:
 		return
-	_acct_bucket_parsed(_parse_acct_ref(treasury_account)).non_operating_expense_raw += amount_raw
-	_acct_bucket_parsed(_parse_acct_ref(gov_account)).non_operating_net_raw += amount_raw
+	var tr_p: Dictionary = _parse_acct_ref(treasury_account)
+	var gov_p: Dictionary = _parse_acct_ref(gov_account)
+	var resolved_cid: String = _city_id_from_parsed(tr_p, city_id)
+	_acct_bucket_parsed(tr_p).non_operating_expense_raw += amount_raw
+	_acct_bucket_parsed(gov_p).non_operating_net_raw += amount_raw
+	if String(tr_p["type"]) == ACCT_PLAYER:
+		_route_player_delta_parsed(tr_p, "non_operating_expense_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
+	if String(gov_p["type"]) == ACCT_PLAYER:
+		_route_player_delta_parsed(gov_p, "non_operating_net_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 
 func record_land_rent_transfer(
 		payer_account: Variant,
 		recipient_account: Variant,
-		amount_raw: int) -> void:
+		amount_raw: int,
+		city_id: String = "") -> void:
 	if amount_raw <= 0:
 		return
 	var payer_p: Dictionary = _parse_acct_ref(payer_account)
 	var recp_p: Dictionary = _parse_acct_ref(recipient_account)
+	var resolved_cid: String = _city_id_from_parsed(recp_p, city_id)
 	if payer_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(payer_p).land_rent_raw += amount_raw
 		var nf_lr: Variant = _non_fleet_bucket_parsed(payer_p)
 		if nf_lr != null:
 			(nf_lr as PnLBucket).land_rent_raw += amount_raw
+		if String(payer_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(payer_p, "land_rent_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 	if recp_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(recp_p).land_rent_income_raw += amount_raw
+		if String(recp_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(recp_p, "land_rent_income_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 
-func _apply_transfer_income(revenue_transfers: Array, is_repair: bool) -> void:
+func _apply_transfer_income(revenue_transfers: Array, is_repair: bool, resolved_cid: String = "") -> void:
 	for tr_v in revenue_transfers:
 		var arr: Array = tr_v
 		var rec_p: Dictionary
@@ -1385,115 +2235,156 @@ func _apply_transfer_income(revenue_transfers: Array, is_repair: bool) -> void:
 			rb.repair_income_raw += amt_raw
 			if nf != null:
 				(nf as PnLBucket).repair_income_raw += amt_raw
+			if String(rec_p["type"]) == ACCT_PLAYER:
+				_route_player_delta_parsed(rec_p, "repair_income_raw", amt_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 		else:
 			rb.lighterage_income_raw += amt_raw
 			if nf != null:
 				(nf as PnLBucket).lighterage_income_raw += amt_raw
+			if String(rec_p["type"]) == ACCT_PLAYER:
+				_route_player_delta_parsed(rec_p, "lighterage_income_raw", amt_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 
 func record_ship_repair(
 		payer_account: Variant,
 		fleet_id: String,
 		net_paid_raw: int,
-		revenue_transfers: Array) -> void:
+		revenue_transfers: Array,
+		city_id: String = "") -> void:
+	var resolved_cid: String = _city_id_from_transfers(revenue_transfers, city_id)
 	var payer_p: Dictionary = _parse_acct_ref(payer_account)
 	if net_paid_raw > 0 and payer_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(payer_p).ship_repair_raw += net_paid_raw
 		var fb: Variant = _fleet_or_non_fleet_bucket(payer_p, fleet_id)
 		if fb != null:
 			(fb as PnLBucket).ship_repair_raw += net_paid_raw
-	_apply_transfer_income(revenue_transfers, true)
+		if String(payer_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(payer_p, "ship_repair_raw", net_paid_raw, DIVISION_FLEET, resolved_cid)
+			_route_player_fleet_rolling(payer_p, fleet_id, "ship_repair_raw", net_paid_raw)
+	_apply_transfer_income(revenue_transfers, true, resolved_cid)
 
 
 func record_harbor_lighterage(
 		payer_account: Variant,
 		fleet_id: String,
 		net_paid_raw: int,
-		revenue_transfers: Array) -> void:
+		revenue_transfers: Array,
+		city_id: String = "") -> void:
+	var resolved_cid: String = _city_id_from_transfers(revenue_transfers, city_id)
 	var payer_p: Dictionary = _parse_acct_ref(payer_account)
 	if net_paid_raw > 0 and payer_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(payer_p).lighterage_fee_raw += net_paid_raw
 		var fb: Variant = _fleet_or_non_fleet_bucket(payer_p, fleet_id)
 		if fb != null:
 			(fb as PnLBucket).lighterage_fee_raw += net_paid_raw
-	_apply_transfer_income(revenue_transfers, false)
+		if String(payer_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(payer_p, "lighterage_fee_raw", net_paid_raw, DIVISION_FLEET, resolved_cid)
+			_route_player_fleet_rolling(payer_p, fleet_id, "lighterage_fee_raw", net_paid_raw)
+	_apply_transfer_income(revenue_transfers, false, resolved_cid)
 
 
-func record_ship_purchase(owner_account: Variant, fleet_id: String, cost_raw: int) -> void:
+func record_ship_purchase(owner_account: Variant, fleet_id: String, cost_raw: int, city_id: String = "") -> void:
 	var owner_p: Dictionary = _parse_acct_ref(owner_account)
 	if cost_raw > 0 and owner_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(owner_p).capex_ship_purchase_raw += cost_raw
 		var fb: Variant = _fleet_or_non_fleet_bucket(owner_p, fleet_id)
 		if fb != null:
 			(fb as PnLBucket).capex_ship_purchase_raw += cost_raw
+		if String(owner_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(owner_p, "capex_ship_purchase_raw", cost_raw, DIVISION_FLEET, city_id)
+			_route_player_fleet_rolling(owner_p, fleet_id, "capex_ship_purchase_raw", cost_raw)
 
 
 func record_shipbuilding_prepayment(
 		buyer_account: Variant,
 		target_fleet_id: Variant,
 		dockyard_account: Variant,
-		amount_raw: int) -> void:
+		amount_raw: int,
+		city_id: String = "") -> void:
 	if amount_raw <= 0:
 		return
+	var dock_p: Dictionary = _parse_acct_ref(dockyard_account)
+	var resolved_cid: String = _city_id_from_parsed(dock_p, city_id)
 	var buyer_p: Dictionary = _parse_acct_ref(buyer_account)
 	if buyer_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(buyer_p).capex_ship_purchase_raw += amount_raw
 		var fb: Variant = _fleet_or_non_fleet_bucket(buyer_p, target_fleet_id)
 		if fb != null:
 			(fb as PnLBucket).capex_ship_purchase_raw += amount_raw
-	var dock_p: Dictionary = _parse_acct_ref(dockyard_account)
+		if String(buyer_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(buyer_p, "capex_ship_purchase_raw", amount_raw, DIVISION_FLEET, resolved_cid)
+			_route_player_fleet_rolling(buyer_p, target_fleet_id, "capex_ship_purchase_raw", amount_raw)
 	if dock_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(dock_p).shipbuilding_income_raw += amount_raw
 		var nf: Variant = _non_fleet_bucket_parsed(dock_p)
 		if nf != null:
 			(nf as PnLBucket).shipbuilding_income_raw += amount_raw
+		if String(dock_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(dock_p, "shipbuilding_income_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 
 func record_shipyard_direct_material_buy(
 		city_account: Variant,
 		buyer_account: Variant,
 		trade_amount_raw: int,
-		city_cogs_raw: int) -> void:
-	var c_b: PnLBucket = _acct_bucket_parsed(_parse_acct_ref(city_account))
+		city_cogs_raw: int,
+		city_id: String = "") -> void:
+	var city_p: Dictionary = _parse_acct_ref(city_account)
+	var resolved_cid: String = _city_id_from_parsed(city_p, city_id)
+	var c_b: PnLBucket = _acct_bucket_parsed(city_p)
 	c_b.sales_revenue_raw += trade_amount_raw
 	c_b.cogs_raw += city_cogs_raw
+	if String(city_p["type"]) == ACCT_PLAYER:
+		_route_player_delta_parsed(city_p, "sales_revenue_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
+		_route_player_delta_parsed(city_p, "cogs_raw", city_cogs_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 	var buyer_p: Dictionary = _parse_acct_ref(buyer_account)
 	if buyer_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(buyer_p).cogs_raw += trade_amount_raw
 		var nf: Variant = _non_fleet_bucket_parsed(buyer_p)
 		if nf != null:
 			(nf as PnLBucket).cogs_raw += trade_amount_raw
+		if String(buyer_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(buyer_p, "cogs_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 
-func record_shipbuilding_ordnance_cost(dockyard_account: Variant, cost_raw: int) -> void:
+func record_shipbuilding_ordnance_cost(dockyard_account: Variant, cost_raw: int, city_id: String = "") -> void:
 	if cost_raw <= 0:
 		return
 	var dock_p: Dictionary = _parse_acct_ref(dockyard_account)
+	var resolved_cid: String = _city_id_from_parsed(dock_p, city_id)
 	if dock_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(dock_p).cogs_raw += cost_raw
 		var nf: Variant = _non_fleet_bucket_parsed(dock_p)
 		if nf != null:
 			(nf as PnLBucket).cogs_raw += cost_raw
+		if String(dock_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(dock_p, "cogs_raw", cost_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 
 func record_shipbuilding_margin_split(
 		dockyard_account: Variant,
 		recipient_account: Variant,
-		amount_raw: int) -> void:
+		amount_raw: int,
+		city_id: String = "") -> void:
 	if amount_raw <= 0:
 		return
 	var dock_p: Dictionary = _parse_acct_ref(dockyard_account)
+	var resolved_cid: String = _city_id_from_parsed(dock_p, city_id)
 	if dock_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(dock_p).shipbuilding_income_raw -= amount_raw
 		var nf: Variant = _non_fleet_bucket_parsed(dock_p)
 		if nf != null:
 			(nf as PnLBucket).shipbuilding_income_raw -= amount_raw
+		if String(dock_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(dock_p, "shipbuilding_income_raw", -amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 	var rec_p: Dictionary = _parse_acct_ref(recipient_account)
 	if rec_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(rec_p).shipbuilding_income_raw += amount_raw
 		var nf2: Variant = _non_fleet_bucket_parsed(rec_p)
 		if nf2 != null:
 			(nf2 as PnLBucket).shipbuilding_income_raw += amount_raw
+		if String(rec_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(rec_p, "shipbuilding_income_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 
 func record_shipbuilding_cancellation(
@@ -1502,15 +2393,19 @@ func record_shipbuilding_cancellation(
 		dockyard_account: Variant,
 		prepaid_raw: int,
 		refund_raw: int,
-		sunk_loss_raw: int) -> Dictionary:
+		sunk_loss_raw: int,
+		city_id: String = "") -> Dictionary:
 	if prepaid_raw != refund_raw + sunk_loss_raw:
 		return _fail_res(ERR_VALUE)
 	var dock_p: Dictionary = _parse_acct_ref(dockyard_account)
+	var resolved_cid: String = _city_id_from_parsed(dock_p, city_id)
 	if refund_raw > 0 and dock_p["type"] != ACCT_MARS_POOL:
 		_acct_bucket_parsed(dock_p).shipbuilding_income_raw -= refund_raw
 		var nf: Variant = _non_fleet_bucket_parsed(dock_p)
 		if nf != null:
 			(nf as PnLBucket).shipbuilding_income_raw -= refund_raw
+		if String(dock_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(dock_p, "shipbuilding_income_raw", -refund_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 	var buyer_p: Dictionary = _parse_acct_ref(buyer_account)
 	if buyer_p["type"] != ACCT_MARS_POOL:
@@ -1534,6 +2429,17 @@ func record_shipbuilding_cancellation(
 			var sb: PnLBucket = sub_b as PnLBucket
 			sb.capex_ship_purchase_raw -= prepaid_raw
 			sb.non_operating_expense_raw += sunk_loss_raw
+		if String(buyer_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(buyer_p, "capex_ship_purchase_raw", -prepaid_raw, DIVISION_FLEET, resolved_cid)
+			_route_player_delta_parsed(buyer_p, "non_operating_expense_raw", sunk_loss_raw, DIVISION_FLEET, resolved_cid)
+			if capex_fleet_id != null:
+				var fid_s: String = String(capex_fleet_id)
+				if _fleet_buckets.has(fid_s):
+					_route_player_fleet_rolling(buyer_p, fid_s, "capex_ship_purchase_raw", -prepaid_raw)
+					_route_player_fleet_rolling(buyer_p, fid_s, "non_operating_expense_raw", sunk_loss_raw)
+				else:
+					_player_retired_fleet_rolling.add(_accounting_day_index, "capex_ship_purchase_raw", -prepaid_raw)
+					_player_retired_fleet_rolling.add(_accounting_day_index, "non_operating_expense_raw", sunk_loss_raw)
 	return {"ok": true}
 
 
@@ -1549,6 +2455,7 @@ func reattribute_shipbuilding_capex_to_fleet(
 	var owner_p: Dictionary = _parse_acct_ref(owner_account)
 	if owner_p["type"] == ACCT_MARS_POOL:
 		return
+	var from_is_active: bool = (from_fleet_id != null and _fleet_buckets.has(String(from_fleet_id)))
 	var src_b: Variant = null
 	if from_fleet_id != null:
 		src_b = _fleet_buckets.get(String(from_fleet_id), null)
@@ -1560,12 +2467,19 @@ func reattribute_shipbuilding_capex_to_fleet(
 	if src_b != null and dst_b != null:
 		(src_b as PnLBucket).capex_ship_purchase_raw -= amount_raw
 		(dst_b as PnLBucket).capex_ship_purchase_raw += amount_raw
+		if String(owner_p["type"]) == ACCT_PLAYER:
+			if from_is_active:
+				_route_player_fleet_rolling(owner_p, from_fleet_id, "capex_ship_purchase_raw", -amount_raw)
+			elif from_fleet_id != null:
+				_player_retired_fleet_rolling.add(_accounting_day_index, "capex_ship_purchase_raw", -amount_raw)
+			_route_player_fleet_rolling(owner_p, to_fleet_id, "capex_ship_purchase_raw", amount_raw)
 
 
 func record_construction_cash(
 		owner_account: Variant,
 		cash_cost_raw: int,
-		is_housing_construction: bool = false) -> void:
+		is_housing_construction: bool = false,
+		city_id: String = "") -> void:
 	if cash_cost_raw <= 0:
 		return
 	var owner_p: Dictionary = _parse_acct_ref(owner_account)
@@ -1588,12 +2502,16 @@ func record_construction_cash(
 	var nf: Variant = _non_fleet_bucket_parsed(owner_p)
 	if nf != null:
 		(nf as PnLBucket).capex_construction_cash_raw += cash_cost_raw
+	if o_type == ACCT_PLAYER:
+		var div_c: String = DIVISION_HOUSING if is_housing_construction else DIVISION_WORKSHOP
+		_route_player_delta_parsed(owner_p, "capex_construction_cash_raw", cash_cost_raw, div_c, city_id)
 
 
 func record_construction_material_pull(
 		owner_account: Variant,
 		material_cost_raw: int,
-		is_housing_construction: bool = false) -> void:
+		is_housing_construction: bool = false,
+		city_id: String = "") -> void:
 	if material_cost_raw <= 0:
 		return
 	var owner_p: Dictionary = _parse_acct_ref(owner_account)
@@ -1616,6 +2534,9 @@ func record_construction_material_pull(
 	var nf: Variant = _non_fleet_bucket_parsed(owner_p)
 	if nf != null:
 		(nf as PnLBucket).capex_construction_materials_raw += material_cost_raw
+	if o_type == ACCT_PLAYER:
+		var div_c: String = DIVISION_HOUSING if is_housing_construction else DIVISION_WORKSHOP
+		_route_player_delta_parsed(owner_p, "capex_construction_materials_raw", material_cost_raw, div_c, city_id)
 
 
 func record_construction_direct_material_buy(
@@ -1623,10 +2544,16 @@ func record_construction_direct_material_buy(
 		buyer_account: Variant,
 		trade_amount_raw: int,
 		city_cogs_raw: int,
-		is_housing_construction: bool) -> void:
-	var c_b: PnLBucket = _acct_bucket_parsed(_parse_acct_ref(city_account))
+		is_housing_construction: bool,
+		city_id: String = "") -> void:
+	var city_p: Dictionary = _parse_acct_ref(city_account)
+	var resolved_cid: String = _city_id_from_parsed(city_p, city_id)
+	var c_b: PnLBucket = _acct_bucket_parsed(city_p)
 	c_b.sales_revenue_raw += trade_amount_raw
 	c_b.cogs_raw += city_cogs_raw
+	if String(city_p["type"]) == ACCT_PLAYER:
+		_route_player_delta_parsed(city_p, "sales_revenue_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
+		_route_player_delta_parsed(city_p, "cogs_raw", city_cogs_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 	var buyer_p: Dictionary = _parse_acct_ref(buyer_account)
 	var b_type: String = buyer_p["type"]
@@ -1647,12 +2574,16 @@ func record_construction_direct_material_buy(
 		var nf: Variant = _non_fleet_bucket_parsed(buyer_p)
 		if nf != null:
 			(nf as PnLBucket).capex_construction_materials_raw += trade_amount_raw
+		if b_type == ACCT_PLAYER:
+			var div_c: String = DIVISION_HOUSING if is_housing_construction else DIVISION_WORKSHOP
+			_route_player_delta_parsed(buyer_p, "capex_construction_materials_raw", trade_amount_raw, div_c, resolved_cid)
 
 
 func record_non_operating_transfer(
 		payer_account: Variant,
 		recipient_account: Variant,
-		amount_raw: int) -> void:
+		amount_raw: int,
+		city_id: String = "") -> void:
 	if amount_raw <= 0:
 		return
 	var payer_p: Dictionary = _parse_acct_ref(payer_account)
@@ -1662,6 +2593,8 @@ func record_non_operating_transfer(
 		var p_nf: Variant = _non_fleet_bucket_parsed(payer_p)
 		if p_nf != null:
 			(p_nf as PnLBucket).non_operating_expense_raw += amount_raw
+		if String(payer_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(payer_p, "non_operating_expense_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, city_id)
 	var recip_p: Dictionary = _parse_acct_ref(recipient_account)
 	if not recip_p.is_empty() and String(recip_p["type"]) != ACCT_MARS_POOL:
 		var rb: PnLBucket = _acct_bucket_parsed(recip_p)
@@ -1669,12 +2602,15 @@ func record_non_operating_transfer(
 		var r_nf: Variant = _non_fleet_bucket_parsed(recip_p)
 		if r_nf != null:
 			(r_nf as PnLBucket).non_operating_net_raw += amount_raw
+		if String(recip_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(recip_p, "non_operating_net_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, city_id)
 
 
 func record_property_acquisition(
 		buyer_account: Variant,
 		seller_account: Variant,
-		amount_raw: int) -> void:
+		amount_raw: int,
+		city_id: String = "") -> void:
 	if amount_raw <= 0:
 		return
 	var buyer_p: Dictionary = _parse_acct_ref(buyer_account)
@@ -1684,6 +2620,8 @@ func record_property_acquisition(
 		var b_nf: Variant = _non_fleet_bucket_parsed(buyer_p)
 		if b_nf != null:
 			(b_nf as PnLBucket).capex_property_acquisition_raw += amount_raw
+		if String(buyer_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(buyer_p, "capex_property_acquisition_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, city_id)
 	var seller_p: Dictionary = _parse_acct_ref(seller_account)
 	if not seller_p.is_empty() and String(seller_p["type"]) != ACCT_MARS_POOL:
 		var sb: PnLBucket = _acct_bucket_parsed(seller_p)
@@ -1693,17 +2631,24 @@ func record_property_acquisition(
 		if s_nf != null:
 			(s_nf as PnLBucket).non_operating_net_raw += amount_raw
 			(s_nf as PnLBucket).property_disposal_income_raw += amount_raw
+		if String(seller_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(seller_p, "non_operating_net_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, city_id)
+			_route_player_delta_parsed(seller_p, "property_disposal_income_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, city_id)
 
 
 func record_governor_dividend(
 		treasury_account: Variant,
 		governor_account: Variant,
-		amount_raw: int) -> void:
+		amount_raw: int,
+		city_id: String = "") -> void:
 	if amount_raw <= 0:
 		return
 	var treas_p: Dictionary = _parse_acct_ref(treasury_account)
+	var resolved_cid: String = _city_id_from_parsed(treas_p, city_id)
 	if not treas_p.is_empty() and String(treas_p["type"]) != ACCT_MARS_POOL:
 		_acct_bucket_parsed(treas_p).non_operating_expense_raw += amount_raw
+		if String(treas_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(treas_p, "non_operating_expense_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 	var gov_p: Dictionary = _parse_acct_ref(governor_account)
 	if not gov_p.is_empty() and String(gov_p["type"]) != ACCT_MARS_POOL:
 		var gb: PnLBucket = _acct_bucket_parsed(gov_p)
@@ -1713,6 +2658,9 @@ func record_governor_dividend(
 		if g_nf != null:
 			(g_nf as PnLBucket).non_operating_net_raw += amount_raw
 			(g_nf as PnLBucket).governor_dividend_income_raw += amount_raw
+		if String(gov_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(gov_p, "non_operating_net_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
+			_route_player_delta_parsed(gov_p, "governor_dividend_income_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid)
 
 
 func retire_fleets_for_reorg(owner_account: Variant, fleet_ids: Array) -> void:
@@ -1724,6 +2672,7 @@ func retire_fleets_for_reorg(owner_account: Variant, fleet_ids: Array) -> void:
 	if retired == null:
 		retired = PnLBucket.new()
 		_retired_fleet_buckets[okey] = retired
+	var is_player: bool = (String(owner_p["type"]) == ACCT_PLAYER)
 	for fid_v in fleet_ids:
 		var fid: String = String(fid_v)
 		var fb: Variant = _fleet_buckets.get(fid, null)
@@ -1731,6 +2680,10 @@ func retire_fleets_for_reorg(owner_account: Variant, fleet_ids: Array) -> void:
 		_fleet_owners.erase(fid)
 		if fb != null:
 			(retired as PnLBucket).add_from(fb as PnLBucket)
+		if is_player and _player_fleet_rolling.has(fid):
+			var fr: RollingIntRing = _player_fleet_rolling[fid]
+			_player_fleet_rolling.erase(fid)
+			_player_retired_fleet_rolling.merge_from(fr)
 
 
 func _ensure_fleet_bucket(owner_p: Dictionary, fleet_id: String) -> PnLBucket:
@@ -1744,7 +2697,7 @@ func _ensure_fleet_bucket(owner_p: Dictionary, fleet_id: String) -> PnLBucket:
 	return fb as PnLBucket
 
 
-func record_sailor_recruitment(owner_account: Variant, fleet_id: String, amount_raw: int) -> void:
+func record_sailor_recruitment(owner_account: Variant, fleet_id: String, amount_raw: int, city_id: String = "") -> void:
 	if amount_raw <= 0:
 		return
 	var owner_p: Dictionary = _parse_acct_ref(owner_account)
@@ -1752,9 +2705,12 @@ func record_sailor_recruitment(owner_account: Variant, fleet_id: String, amount_
 		return
 	_acct_bucket_parsed(owner_p).sailor_recruitment_raw += amount_raw
 	_ensure_fleet_bucket(owner_p, fleet_id).sailor_recruitment_raw += amount_raw
+	if String(owner_p["type"]) == ACCT_PLAYER:
+		_route_player_delta_parsed(owner_p, "sailor_recruitment_raw", amount_raw, DIVISION_FLEET, city_id)
+		_route_player_fleet_rolling(owner_p, fleet_id, "sailor_recruitment_raw", amount_raw)
 
 
-func record_armory_warehouse_pull(owner_account: Variant, fleet_id: String, ex_tax_cost_raw: int) -> void:
+func record_armory_warehouse_pull(owner_account: Variant, fleet_id: String, ex_tax_cost_raw: int, city_id: String = "") -> void:
 	if ex_tax_cost_raw <= 0:
 		return
 	var owner_p: Dictionary = _parse_acct_ref(owner_account)
@@ -1762,9 +2718,12 @@ func record_armory_warehouse_pull(owner_account: Variant, fleet_id: String, ex_t
 		return
 	_acct_bucket_parsed(owner_p).armory_supply_raw += ex_tax_cost_raw
 	_ensure_fleet_bucket(owner_p, fleet_id).armory_supply_raw += ex_tax_cost_raw
+	if String(owner_p["type"]) == ACCT_PLAYER:
+		_route_player_delta_parsed(owner_p, "armory_supply_raw", ex_tax_cost_raw, DIVISION_FLEET, city_id)
+		_route_player_fleet_rolling(owner_p, fleet_id, "armory_supply_raw", ex_tax_cost_raw)
 
 
-func record_armory_market_buy(buyer_account: Variant, fleet_id: String, trade_amount_raw: int) -> void:
+func record_armory_market_buy(buyer_account: Variant, fleet_id: String, trade_amount_raw: int, city_id: String = "") -> void:
 	if trade_amount_raw <= 0:
 		return
 	var buyer_p: Dictionary = _parse_acct_ref(buyer_account)
@@ -1772,9 +2731,12 @@ func record_armory_market_buy(buyer_account: Variant, fleet_id: String, trade_am
 		return
 	_acct_bucket_parsed(buyer_p).armory_supply_raw += trade_amount_raw
 	_ensure_fleet_bucket(buyer_p, fleet_id).armory_supply_raw += trade_amount_raw
+	if String(buyer_p["type"]) == ACCT_PLAYER:
+		_route_player_delta_parsed(buyer_p, "armory_supply_raw", trade_amount_raw, DIVISION_FLEET, city_id)
+		_route_player_fleet_rolling(buyer_p, fleet_id, "armory_supply_raw", trade_amount_raw)
 
 
-func record_pirate_ransom(owner_account: Variant, fleet_id: String, ransom_cash_raw: int) -> void:
+func record_pirate_ransom(owner_account: Variant, fleet_id: String, ransom_cash_raw: int, city_id: String = "") -> void:
 	if ransom_cash_raw <= 0:
 		return
 	var owner_p: Dictionary = _parse_acct_ref(owner_account)
@@ -1786,9 +2748,14 @@ func record_pirate_ransom(owner_account: Variant, fleet_id: String, ransom_cash_
 	ob.non_operating_expense_raw += ransom_cash_raw
 	fb.pirate_ransom_raw += ransom_cash_raw
 	fb.non_operating_expense_raw += ransom_cash_raw
+	if String(owner_p["type"]) == ACCT_PLAYER:
+		_route_player_delta_parsed(owner_p, "pirate_ransom_raw", ransom_cash_raw, DIVISION_FLEET, city_id)
+		_route_player_delta_parsed(owner_p, "non_operating_expense_raw", ransom_cash_raw, DIVISION_FLEET, city_id)
+		_route_player_fleet_rolling(owner_p, fleet_id, "pirate_ransom_raw", ransom_cash_raw)
+		_route_player_fleet_rolling(owner_p, fleet_id, "non_operating_expense_raw", ransom_cash_raw)
 
 
-func record_combat_cargo_loss(owner_account: Variant, fleet_id: String, lost_ex_tax_cost_raw: int) -> void:
+func record_combat_cargo_loss(owner_account: Variant, fleet_id: String, lost_ex_tax_cost_raw: int, city_id: String = "") -> void:
 	if lost_ex_tax_cost_raw <= 0:
 		return
 	var owner_p: Dictionary = _parse_acct_ref(owner_account)
@@ -1800,18 +2767,26 @@ func record_combat_cargo_loss(owner_account: Variant, fleet_id: String, lost_ex_
 	ob.non_operating_expense_raw += lost_ex_tax_cost_raw
 	fb.combat_cargo_loss_raw += lost_ex_tax_cost_raw
 	fb.non_operating_expense_raw += lost_ex_tax_cost_raw
+	if String(owner_p["type"]) == ACCT_PLAYER:
+		_route_player_delta_parsed(owner_p, "combat_cargo_loss_raw", lost_ex_tax_cost_raw, DIVISION_FLEET, city_id)
+		_route_player_delta_parsed(owner_p, "non_operating_expense_raw", lost_ex_tax_cost_raw, DIVISION_FLEET, city_id)
+		_route_player_fleet_rolling(owner_p, fleet_id, "combat_cargo_loss_raw", lost_ex_tax_cost_raw)
+		_route_player_fleet_rolling(owner_p, fleet_id, "non_operating_expense_raw", lost_ex_tax_cost_raw)
 
 
 func record_naval_bounty(
 		gov_account: Variant,
 		recipient_account: Variant,
 		fleet_id: String,
-		amount_raw: int) -> void:
+		amount_raw: int,
+		city_id: String = "") -> void:
 	if amount_raw <= 0:
 		return
 	var gov_p: Dictionary = _parse_acct_ref(gov_account)
 	if not gov_p.is_empty() and String(gov_p["type"]) != ACCT_MARS_POOL:
 		_acct_bucket_parsed(gov_p).non_operating_expense_raw += amount_raw
+		if String(gov_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(gov_p, "non_operating_expense_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, city_id)
 	var rec_p: Dictionary = _parse_acct_ref(recipient_account)
 	if not rec_p.is_empty() and String(rec_p["type"]) != ACCT_MARS_POOL:
 		var ob: PnLBucket = _acct_bucket_parsed(rec_p)
@@ -1820,10 +2795,16 @@ func record_naval_bounty(
 		ob.non_operating_net_raw += amount_raw
 		fb.naval_bounty_income_raw += amount_raw
 		fb.non_operating_net_raw += amount_raw
+		if String(rec_p["type"]) == ACCT_PLAYER:
+			_route_player_delta_parsed(rec_p, "naval_bounty_income_raw", amount_raw, DIVISION_FLEET, city_id)
+			_route_player_delta_parsed(rec_p, "non_operating_net_raw", amount_raw, DIVISION_FLEET, city_id)
+			_route_player_fleet_rolling(rec_p, fleet_id, "naval_bounty_income_raw", amount_raw)
+			_route_player_fleet_rolling(rec_p, fleet_id, "non_operating_net_raw", amount_raw)
 
 
 func retire_fleet_bucket(owner_account: Variant, fleet_id: String) -> void:
 	retire_fleets_for_reorg(owner_account, [fleet_id])
+
 
 
 # ---------------------------------------------------------------- 每日單城結算（100% 相容 settlement.gd）
@@ -1862,6 +2843,9 @@ func record_city_daily_settlement(
 			res_cogs_raw += int(rec.get("accounting_cogs_raw", 0))
 	c_b.sales_revenue_raw += res_rev_raw
 	c_b.cogs_raw += res_cogs_raw
+	if city_type == ACCT_PLAYER:
+		_route_player_delta_parsed(city_p, "sales_revenue_raw", res_rev_raw, DIVISION_WAREHOUSE_OTHER, city_id)
+		_route_player_delta_parsed(city_p, "cogs_raw", res_cogs_raw, DIVISION_WAREHOUSE_OTHER, city_id)
 
 	# 2. 住宅租金收入
 	var city_is_non_trader: bool = (city_type != ACCT_TRADER and city_type != ACCT_PLAYER)
@@ -1881,6 +2865,9 @@ func record_city_daily_settlement(
 				var nf: Variant = _non_fleet_bucket_parsed(r_p)
 				if nf != null:
 					(nf as PnLBucket).rent_income_raw += r_raw
+				if String(r_p["type"]) == ACCT_PLAYER:
+					_route_player_delta_parsed(r_p, "rent_income_raw", r_raw, DIVISION_HOUSING, city_id)
+					_route_player_housing_port(r_p, city_id, "rent_revenue_raw", r_raw)
 
 	# 2b. 三圈住宅租金與床日統計
 	var counted_owner_zones: Dictionary = {}
@@ -1918,11 +2905,19 @@ func record_city_daily_settlement(
 		if tot_lr > 0:
 			if recp_p["type"] != ACCT_MARS_POOL:
 				_acct_bucket_parsed(recp_p).land_rent_income_raw += tot_lr
+				if String(recp_p["type"]) == ACCT_PLAYER:
+					_route_player_delta_parsed(recp_p, "land_rent_income_raw", tot_lr, DIVISION_WAREHOUSE_OTHER, city_id)
 			if lr_owner_p["type"] != ACCT_MARS_POOL:
 				_acct_bucket_parsed(lr_owner_p).land_rent_raw += tot_lr
 				var nf_lr: Variant = _non_fleet_bucket_parsed(lr_owner_p)
 				if nf_lr != null:
 					(nf_lr as PnLBucket).land_rent_raw += tot_lr
+				if String(lr_owner_p["type"]) == ACCT_PLAYER:
+					if h_tot != 0:
+						_route_player_delta_parsed(lr_owner_p, "land_rent_raw", h_tot, DIVISION_HOUSING, city_id)
+						_route_player_housing_port(lr_owner_p, city_id, "land_rent_raw", h_tot)
+					if w_tot != 0:
+						_route_player_delta_parsed(lr_owner_p, "land_rent_raw", w_tot, DIVISION_WORKSHOP, city_id)
 		if lr_owner_p["type"] == ACCT_CITY_LORD:
 			if h_tot > 0:
 				_lord_housing_bucket_parsed(lr_owner_p).land_rent_raw += h_tot
@@ -2004,6 +2999,8 @@ func record_city_daily_settlement(
 			var ws_days: int = int(gs["workshop_days"])
 			var prod_days: int = int(gs["producing_days"])
 			var ws_lr: int = int(gs.get("workshop_land_rent_raw", 0))
+			var locked_wd: int = int(gs["locked_worker_days"])
+			var max_wd: int = int(gs["max_worker_days"])
 			gb.wages_paid_raw += w_paid
 			if ws_lr > 0:
 				gb.land_rent_raw += ws_lr
@@ -2012,8 +3009,19 @@ func record_city_daily_settlement(
 				gb.producing_days += prod_days
 			if out_raw > 0:
 				gb.output_qty_raw += out_raw
-			gb.locked_worker_days += int(gs["locked_worker_days"])
-			gb.max_worker_days += int(gs["max_worker_days"])
+			gb.locked_worker_days += locked_wd
+			gb.max_worker_days += max_wd
+			if String(ws_owner_p["type"]) == ACCT_PLAYER:
+				_route_player_ws_group_rolling(ws_owner_p, city_id, recipe_id, "wages_paid_raw", w_paid)
+				if ws_lr > 0:
+					_route_player_ws_group_rolling(ws_owner_p, city_id, recipe_id, "land_rent_raw", ws_lr)
+				_route_player_ws_group_rolling(ws_owner_p, city_id, recipe_id, "workshop_days", ws_days)
+				if prod_days > 0:
+					_route_player_ws_group_rolling(ws_owner_p, city_id, recipe_id, "producing_days", prod_days)
+				if out_raw > 0:
+					_route_player_ws_group_rolling(ws_owner_p, city_id, recipe_id, "output_qty_raw", out_raw)
+				_route_player_ws_group_rolling(ws_owner_p, city_id, recipe_id, "locked_worker_days", locked_wd)
+				_route_player_ws_group_rolling(ws_owner_p, city_id, recipe_id, "max_worker_days", max_wd)
 
 			var mkt_settled: bool = bool(gs.get("market_settled", false))
 			if mkt_settled:
@@ -2022,8 +3030,12 @@ func record_city_daily_settlement(
 				var city_cogs: int = int(gs["city_warehouse_input_cogs_raw"])
 				if mkt_in > 0:
 					c_b.sales_revenue_raw += mkt_in
+					if city_type == ACCT_PLAYER:
+						_route_player_delta_parsed(city_p, "sales_revenue_raw", mkt_in, DIVISION_WAREHOUSE_OTHER, city_id)
 				if city_cogs > 0:
 					c_b.cogs_raw += city_cogs
+					if city_type == ACCT_PLAYER:
+						_route_player_delta_parsed(city_p, "cogs_raw", city_cogs, DIVISION_WAREHOUSE_OTHER, city_id)
 				if (mkt_out > 0 or mkt_in > 0) and ws_owner_p["type"] != ACCT_MARS_POOL:
 					var ws_b: PnLBucket = _acct_bucket_parsed(ws_owner_p)
 					ws_b.sales_revenue_raw += mkt_out
@@ -2032,8 +3044,14 @@ func record_city_daily_settlement(
 					if nf_ws != null:
 						(nf_ws as PnLBucket).sales_revenue_raw += mkt_out
 						(nf_ws as PnLBucket).cogs_raw += mkt_in
+					if String(ws_owner_p["type"]) == ACCT_PLAYER:
+						_route_player_delta_parsed(ws_owner_p, "sales_revenue_raw", mkt_out, DIVISION_WORKSHOP, city_id)
+						_route_player_delta_parsed(ws_owner_p, "cogs_raw", mkt_in, DIVISION_WORKSHOP, city_id)
 				gb.internal_output_value_raw += mkt_out
 				gb.internal_input_cost_raw += mkt_in
+				if String(ws_owner_p["type"]) == ACCT_PLAYER:
+					_route_player_ws_group_rolling(ws_owner_p, city_id, recipe_id, "internal_output_value_raw", mkt_out)
+					_route_player_ws_group_rolling(ws_owner_p, city_id, recipe_id, "internal_input_cost_raw", mkt_in)
 			else:
 				if out_raw > 0:
 					gb._day_out_raw += out_raw
@@ -2097,6 +3115,8 @@ func record_city_daily_settlement(
 
 			var out_raw2: int = int(ws_rec["output_quantity"])
 			var lr2: int = int(ws_rec.get("workshop_land_rent_raw", 0))
+			var locked2: int = int(ws_rec["locked_workers"])
+			var max2: int = int(ws_rec["max_workers"])
 			gb2.wages_paid_raw += w_paid2
 			if lr2 > 0:
 				gb2.land_rent_raw += lr2
@@ -2104,8 +3124,18 @@ func record_city_daily_settlement(
 			if out_raw2 > 0:
 				gb2.producing_days += 1
 				gb2.output_qty_raw += out_raw2
-			gb2.locked_worker_days += int(ws_rec["locked_workers"])
-			gb2.max_worker_days += int(ws_rec["max_workers"])
+			gb2.locked_worker_days += locked2
+			gb2.max_worker_days += max2
+			if String(eff_p["type"]) == ACCT_PLAYER:
+				_route_player_ws_group_rolling(eff_p, city_id, recipe2, "wages_paid_raw", w_paid2)
+				if lr2 > 0:
+					_route_player_ws_group_rolling(eff_p, city_id, recipe2, "land_rent_raw", lr2)
+				_route_player_ws_group_rolling(eff_p, city_id, recipe2, "workshop_days", 1)
+				if out_raw2 > 0:
+					_route_player_ws_group_rolling(eff_p, city_id, recipe2, "producing_days", 1)
+					_route_player_ws_group_rolling(eff_p, city_id, recipe2, "output_qty_raw", out_raw2)
+				_route_player_ws_group_rolling(eff_p, city_id, recipe2, "locked_worker_days", locked2)
+				_route_player_ws_group_rolling(eff_p, city_id, recipe2, "max_worker_days", max2)
 
 			var mkt_settled2: bool = bool(ws_rec.get("market_settled", false))
 			if mkt_settled2:
@@ -2114,8 +3144,12 @@ func record_city_daily_settlement(
 				var city_cogs2: int = int(ws_rec["city_warehouse_input_cogs_raw"])
 				if mkt_in2 > 0:
 					c_b.sales_revenue_raw += mkt_in2
+					if city_type == ACCT_PLAYER:
+						_route_player_delta_parsed(city_p, "sales_revenue_raw", mkt_in2, DIVISION_WAREHOUSE_OTHER, city_id)
 				if city_cogs2 > 0:
 					c_b.cogs_raw += city_cogs2
+					if city_type == ACCT_PLAYER:
+						_route_player_delta_parsed(city_p, "cogs_raw", city_cogs2, DIVISION_WAREHOUSE_OTHER, city_id)
 				if (mkt_out2 > 0 or mkt_in2 > 0) and eff_p["type"] != ACCT_MARS_POOL:
 					var ws_b2: PnLBucket = _acct_bucket_parsed(eff_p)
 					ws_b2.sales_revenue_raw += mkt_out2
@@ -2124,8 +3158,14 @@ func record_city_daily_settlement(
 					if nf_ws2 != null:
 						(nf_ws2 as PnLBucket).sales_revenue_raw += mkt_out2
 						(nf_ws2 as PnLBucket).cogs_raw += mkt_in2
+					if String(eff_p["type"]) == ACCT_PLAYER:
+						_route_player_delta_parsed(eff_p, "sales_revenue_raw", mkt_out2, DIVISION_WORKSHOP, city_id)
+						_route_player_delta_parsed(eff_p, "cogs_raw", mkt_in2, DIVISION_WORKSHOP, city_id)
 				gb2.internal_output_value_raw += mkt_out2
 				gb2.internal_input_cost_raw += mkt_in2
+				if String(eff_p["type"]) == ACCT_PLAYER:
+					_route_player_ws_group_rolling(eff_p, city_id, recipe2, "internal_output_value_raw", mkt_out2)
+					_route_player_ws_group_rolling(eff_p, city_id, recipe2, "internal_input_cost_raw", mkt_in2)
 			else:
 				if out_raw2 > 0:
 					gb2._day_out_raw += out_raw2
@@ -2156,6 +3196,8 @@ func record_city_daily_settlement(
 
 	if city_wages_raw != 0:
 		c_b.workshop_wages_raw += city_wages_raw
+		if city_type == ACCT_PLAYER:
+			_route_player_delta_parsed(city_p, "workshop_wages_raw", city_wages_raw, DIVISION_WORKSHOP, city_id)
 	for ok2 in other_wages:
 		var w_raw: int = int(other_wages[ok2])
 		var op2: Dictionary = other_wages_refs[ok2]
@@ -2164,6 +3206,8 @@ func record_city_daily_settlement(
 			var nf_o: Variant = _non_fleet_bucket_parsed(op2)
 			if nf_o != null:
 				(nf_o as PnLBucket).workshop_wages_raw += w_raw
+			if String(op2["type"]) == ACCT_PLAYER:
+				_route_player_delta_parsed(op2, "workshop_wages_raw", w_raw, DIVISION_WORKSHOP, city_id)
 	for ok_lr2 in other_cap_lr:
 		var cap_lr_raw: int = int(other_cap_lr[ok_lr2])
 		var op_lr: Dictionary = other_cap_lr_refs[ok_lr2]
@@ -2172,6 +3216,8 @@ func record_city_daily_settlement(
 			var nf_lr2: Variant = _non_fleet_bucket_parsed(op_lr)
 			if nf_lr2 != null:
 				(nf_lr2 as PnLBucket).land_rent_raw -= cap_lr_raw
+			if String(op_lr["type"]) == ACCT_PLAYER:
+				_route_player_delta_parsed(op_lr, "land_rent_raw", -cap_lr_raw, DIVISION_WORKSHOP, city_id)
 
 	var parsed_prices: Dictionary = {}
 	for gid_v in locked_market_prices:
@@ -2184,16 +3230,24 @@ func record_city_daily_settlement(
 
 
 func _flush_group_internal_day(gb: WorkshopGroupPnLBucket, parsed_prices: Dictionary) -> void:
+	var owner_p: Dictionary = _parse_acct_ref(gb.owner_account_ref)
+	var is_player: bool = (not owner_p.is_empty() and String(owner_p["type"]) == ACCT_PLAYER)
 	if gb._day_out_raw > 0:
 		if parsed_prices.has(gb.output_good_id):
-			gb.internal_output_value_raw += _internal_transfer_value_raw(gb._day_out_raw, parsed_prices[gb.output_good_id])
+			var val_delta: int = _internal_transfer_value_raw(gb._day_out_raw, parsed_prices[gb.output_good_id])
+			gb.internal_output_value_raw += val_delta
+			if is_player:
+				_route_player_ws_group_rolling(owner_p, gb.city_id, gb.recipe_id, "internal_output_value_raw", val_delta)
 		gb._day_out_raw = 0
 	if not gb._day_in_raw.is_empty():
 		for inp_gid_v in gb._day_in_raw:
 			var inp_gid: String = String(inp_gid_v)
 			if parsed_prices.has(inp_gid):
-				gb.internal_input_cost_raw += _internal_transfer_value_raw(
+				var cost_delta: int = _internal_transfer_value_raw(
 					int(gb._day_in_raw[inp_gid_v]), parsed_prices[inp_gid])
+				gb.internal_input_cost_raw += cost_delta
+				if is_player:
+					_route_player_ws_group_rolling(owner_p, gb.city_id, gb.recipe_id, "internal_input_cost_raw", cost_delta)
 		gb._day_in_raw.clear()
 
 
@@ -2211,6 +3265,11 @@ func record_crew_wages(crew_payments: Array) -> void:
 		var fb: Variant = _fleet_or_non_fleet_bucket(owner_p, fid)
 		if fb != null:
 			(fb as PnLBucket).crew_wages_raw += amt_raw
+		if String(owner_p["type"]) == ACCT_PLAYER:
+			var rec_cid: String = String(rec.get("city_id", ""))
+			_route_player_delta_parsed(owner_p, "crew_wages_raw", amt_raw, DIVISION_FLEET, rec_cid)
+			_route_player_fleet_rolling(owner_p, fid, "crew_wages_raw", amt_raw)
+
 
 
 func record_daily_fleet_capital(ctx: Dictionary) -> void:
@@ -3161,7 +4220,675 @@ static func _restore_pnl_map(mp: Dictionary) -> Dictionary:
 	return out
 
 
+static func _export_rolling_map(mp: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k_v in mp:
+		out[String(k_v)] = (mp[k_v] as RollingIntRing).export_save_state()
+	return out
+
+
+static func _restore_rolling_map(mp: Variant) -> Dictionary:
+	var out: Dictionary = {}
+	if mp is Dictionary:
+		for k_v in (mp as Dictionary):
+			var v: Variant = (mp as Dictionary)[k_v]
+			if v is Dictionary:
+				out[String(k_v)] = RollingIntRing.restore_save_state(v as Dictionary)
+	return out
+
+
+static func _export_housing_port_map(mp: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k_v in mp:
+		out[String(k_v)] = (mp[k_v] as HousingPortPnL).export_save_state()
+	return out
+
+
+static func _restore_housing_port_map(mp: Variant) -> Dictionary:
+	var out: Dictionary = {}
+	if mp is Dictionary:
+		for k_v in (mp as Dictionary):
+			var v: Variant = (mp as Dictionary)[k_v]
+			if v is Dictionary:
+				out[String(k_v)] = HousingPortPnL.restore_save_state(v as Dictionary)
+	return out
+
+
+# ---------------------------------------------------------------- 大帳房 2.0 公開查詢／對帳／快照
+
+func _calc_materials_base_value_raw(materials: Variant, base_prices: Dictionary) -> int:
+	if materials == null or base_prices.is_empty():
+		return 0
+	var total: int = 0
+	var rows: Array = []
+	if materials is Dictionary:
+		for gid_v in (materials as Dictionary):
+			rows.append([String(gid_v), int((materials as Dictionary)[gid_v])])
+	elif materials is Array:
+		for item_v in (materials as Array):
+			if item_v is Array and (item_v as Array).size() >= 2:
+				rows.append([String((item_v as Array)[0]), int((item_v as Array)[1])])
+			elif item_v is Dictionary:
+				var d: Dictionary = item_v
+				var gid_s: String = String(d.get("good_id", ""))
+				if not gid_s.is_empty():
+					rows.append([gid_s, int(d.get("qty_raw", d.get("quantity_raw", 0)))])
+	var ms_big: PackedInt64Array = BigInt.from_int(_money_scale)
+	var qs_big: PackedInt64Array = BigInt.from_int(_qty_scale)
+	for r_v in rows:
+		var r: Array = r_v
+		var gid: String = String(r[0])
+		var qty_raw: int = int(r[1])
+		if qty_raw <= 0 or not base_prices.has(gid):
+			continue
+		var bp_bf: Array = _parse_bf(base_prices[gid])
+		if bp_bf.is_empty():
+			continue
+		var num_b: PackedInt64Array = BigInt.mul(BigInt.mul(BigInt.from_int(qty_raw), bp_bf[BigFrac.NUM]), ms_big)
+		var den_b: PackedInt64Array = BigInt.mul(bp_bf[BigFrac.DEN], qs_big)
+		total += BigInt.to_int(BigInt.floor_div(num_b, den_b))
+	return total
+
+
+func _compute_player_snapshot_from_world(world_obj: Variant, day_index: int, player_key: String) -> Dictionary:
+	var snap: Dictionary = _empty_history_snapshot(day_index)
+	if world_obj == null or not (world_obj is Object) or player_key.is_empty():
+		return snap
+	var wo: Object = world_obj as Object
+	var p_parsed: Dictionary = _parse_acct_ref(player_key)
+	if p_parsed.is_empty():
+		return snap
+	var p_entity_id: String = String(p_parsed["entity_id"])
+	var p_type_str: String = String(p_parsed["type"])
+
+	# 1. 現金
+	var cash_raw: int = 0
+	if wo.has_method("ledger"):
+		var led_v: Variant = wo.call("ledger")
+		if led_v is Ledger:
+			var led: Ledger = led_v as Ledger
+			var p_idx: int = led.find_account(Ledger.AccountType.PLAYER, p_entity_id)
+			if p_idx >= 0:
+				cash_raw = led.balance_of(p_idx)
+
+	# 2. 艦隊、船數、船貨存貨、船艦基準造價
+	var fleet_count: int = 0
+	var ship_count: int = 0
+	var cargo_inv_raw: int = 0
+	var ship_val_raw: int = 0
+	var ship_price_raw_by_type: Dictionary = {}
+	if wo.has_method("shipbuilding_manager"):
+		var sb_mgr: Variant = wo.call("shipbuilding_manager")
+		if sb_mgr is Object and (sb_mgr as Object).has_method("ship_types"):
+			var st_map: Dictionary = (sb_mgr as Object).call("ship_types")
+			for st_id_v in st_map:
+				var st_spec: Variant = st_map[st_id_v]
+				if st_spec is Dictionary and (st_spec as Dictionary).has("effective_reference_price"):
+					var eff_bf: Array = _parse_bf((st_spec as Dictionary)["effective_reference_price"])
+					if not eff_bf.is_empty():
+						ship_price_raw_by_type[String(st_id_v)] = BigFrac.round_half_to_even_int(
+							BigFrac.mul(eff_bf, BigFrac.from_int(_money_scale)))
+
+	if wo.has_method("fleet_registry"):
+		var freg: Variant = wo.call("fleet_registry")
+		if freg is Object and (freg as Object).has_method("list_fleets"):
+			for fl_v in (freg as Object).call("list_fleets"):
+				var fl: Object = fl_v as Object
+				var op: Dictionary = _parse_acct_ref(fl.get("owner_account_ref"))
+				if String(op.get("key", "")) != player_key:
+					continue
+				fleet_count += 1
+				var ships_arr: Array = fl.get("ships") as Array
+				ship_count += ships_arr.size()
+				var hold_v: Variant = fl.get("cargo_hold")
+				if hold_v is Object and (hold_v as Object).has_method("total_ex_tax_inventory_value_raw"):
+					cargo_inv_raw += int((hold_v as Object).call("total_ex_tax_inventory_value_raw"))
+				for sh_v in ships_arr:
+					if sh_v is Dictionary:
+						var sh_d: Dictionary = sh_v
+						var st_id_s: String = String(sh_d.get("ship_type_id", ""))
+						if ship_price_raw_by_type.has(st_id_s):
+							ship_val_raw += int(ship_price_raw_by_type[st_id_s])
+						elif sh_d.has("ship_type") and (sh_d["ship_type"] is Dictionary):
+							var st2: Dictionary = sh_d["ship_type"]
+							if st2.has("effective_reference_price"):
+								var eff2: Array = _parse_bf(st2["effective_reference_price"])
+								if not eff2.is_empty():
+									ship_val_raw += BigFrac.round_half_to_even_int(
+										BigFrac.mul(eff2, BigFrac.from_int(_money_scale)))
+
+	# 3. 商棧與商棧不含稅存貨
+	var warehouse_count: int = 0
+	var wh_inv_raw: int = 0
+	if wo.has_method("all_warehouses"):
+		for wh_v in wo.call("all_warehouses"):
+			var wh: Warehouse = wh_v as Warehouse
+			if wh != null and wh.owner_type == Warehouse.OwnerType.PLAYER and wh.owner_id == p_entity_id:
+				warehouse_count += 1
+				wh_inv_raw += wh.total_accounting_inventory_value_raw()
+
+	# 4. 未結案造船預付訂金
+	var sb_prepaid_raw: int = 0
+	var active_sb: PackedStringArray = ["pending", "gathering_materials", "waiting_slipway", "building", "ready_for_pickup"]
+	if wo.has_method("list_shipbuilding_orders"):
+		for od_v in wo.call("list_shipbuilding_orders"):
+			if not (od_v is Dictionary):
+				continue
+			var od: Dictionary = od_v
+			var ost: String = String(od.get("status", ""))
+			if not (ost in active_sb):
+				continue
+			var bp: Dictionary = _parse_acct_ref(od.get("buyer_account", null))
+			if String(bp.get("key", "")) == player_key:
+				sb_prepaid_raw += int(od.get("prepaid_price_raw", 0))
+
+	# 5. 住宅／工坊標準造價與外港開棧費
+	var base_prices: Dictionary = {}
+	var h_std_cost_raw: int = _housing_standard_capex_raw
+	var ws_std_cost_by_tier: Dictionary = _workshop_standard_capex_by_tier_raw.duplicate(true)
+	var wh_est_fee_raw: int = 0
+	if wo.has_method("player_build_catalog"):
+		var cat: Dictionary = wo.call("player_build_catalog") as Dictionary
+		if cat.get("base_prices") is Dictionary:
+			base_prices = cat["base_prices"] as Dictionary
+		if h_std_cost_raw == 0:
+			h_std_cost_raw = int(cat.get("housing_cash_cost_raw", 0)) + _calc_materials_base_value_raw(
+				cat.get("housing_required_materials_raw", {}), base_prices)
+		var ws_cash_map: Dictionary = cat.get("workshop_cash_cost_by_tier_raw", {}) as Dictionary
+		var ws_mat_map: Dictionary = cat.get("workshop_required_materials_by_tier_raw", {}) as Dictionary
+		for t_k in ws_cash_map:
+			var t_i: int = int(t_k)
+			if not ws_std_cost_by_tier.has(t_i):
+				var mats_v: Variant = ws_mat_map.get(t_i, ws_mat_map.get(str(t_i), {}))
+				ws_std_cost_by_tier[t_i] = int(ws_cash_map[t_k]) + _calc_materials_base_value_raw(mats_v, base_prices)
+	if wo.has_method("player_industry_rules"):
+		var ir: Dictionary = wo.call("player_industry_rules") as Dictionary
+		wh_est_fee_raw = int(ir.get("outport_warehouse_establish_fee_taels", 0)) * _money_scale
+
+	# 6. 玩家擁有之住宅、工坊與在建工程（CIP）
+	var housing_count: int = 0
+	var workshop_count: int = 0
+	var prop_fixed_raw: int = 0
+	var constr_cip_raw: int = 0
+	if wo.has_method("list_city_ids") and wo.has_method("get_city"):
+		for cid_v in wo.call("list_city_ids"):
+			var city_v: Variant = wo.call("get_city", String(cid_v))
+			if not (city_v is Object):
+				continue
+			var city: Object = city_v as Object
+			if city.has_method("housing_buildings"):
+				for hb_v in city.call("housing_buildings"):
+					var hb_owner: Variant = hb_v.get("owner_account") if hb_v is Object else (hb_v as Dictionary).get("owner_account", null)
+					var hbp: Dictionary = _parse_acct_ref(hb_owner)
+					if String(hbp.get("key", "")) == player_key:
+						housing_count += 1
+						prop_fixed_raw += h_std_cost_raw
+			if city.has_method("workshops"):
+				for ws_v in city.call("workshops"):
+					var ws_owner: Variant = ws_v.get("owner_account") if ws_v is Object else (ws_v as Dictionary).get("owner_account", null)
+					var wsp: Dictionary = _parse_acct_ref(ws_owner)
+					if String(wsp.get("key", "")) == player_key:
+						workshop_count += 1
+						var t_lvl: int = int(ws_v.get("tier") if ws_v is Object else (ws_v as Dictionary).get("tier", 1))
+						prop_fixed_raw += int(ws_std_cost_by_tier.get(t_lvl, ws_std_cost_by_tier.get(1, 0)))
+			if city.has_method("construction_manager"):
+				var cm_v: Variant = city.call("construction_manager")
+				if cm_v is Object and (cm_v as Object).has_method("list_projects"):
+					for proj_v in (cm_v as Object).call("list_projects"):
+						var p_st: String = ""
+						var p_owner: Variant = null
+						var p_cash: int = 0
+						var p_deliv: Variant = []
+						if proj_v is Dictionary:
+							var pd: Dictionary = proj_v
+							p_st = String(pd.get("status", ""))
+							p_owner = pd.get("owner_account", null)
+							p_cash = int(pd.get("cash_cost_raw", 0))
+							p_deliv = pd.get("delivered_materials", [])
+						elif proj_v is Object:
+							var po: Object = proj_v as Object
+							p_st = String(po.get("status"))
+							p_owner = po.get("owner_account")
+							p_cash = int(po.get("cash_cost_raw"))
+							p_deliv = po.get("delivered_materials")
+						if p_st == "completed":
+							continue
+						var pp: Dictionary = _parse_acct_ref(p_owner)
+						if String(pp.get("key", "")) == player_key:
+							constr_cip_raw += p_cash + _calc_materials_base_value_raw(p_deliv, base_prices)
+
+	var outport_wh_cap_raw: int = maxi(0, warehouse_count - 1) * wh_est_fee_raw
+	var total_nw: int = (
+		cash_raw
+		+ cargo_inv_raw
+		+ wh_inv_raw
+		+ sb_prepaid_raw
+		+ constr_cip_raw
+		+ ship_val_raw
+		+ outport_wh_cap_raw
+		+ prop_fixed_raw
+	)
+	snap["total_net_worth_raw"] = total_nw
+	snap["cash_raw"] = cash_raw
+	snap["ship_count"] = ship_count
+	snap["fleet_count"] = fleet_count
+	snap["warehouse_count"] = warehouse_count
+	snap["workshop_count"] = workshop_count
+	snap["housing_count"] = housing_count
+	return snap
+
+
+func record_player_daily_snapshot(
+		world_obj: Variant,
+		day_index: int,
+		player_account: Variant = null,
+		snapshot_override: Variant = null) -> Dictionary:
+	if day_index > _accounting_day_index:
+		_accounting_day_index = day_index
+	_prune_player_rolling_rings(_accounting_day_index - (HISTORY_LONG_WINDOW_DAYS - 1))
+
+	var p_key: String = _resolve_player_key(world_obj, player_account)
+	var snap: Dictionary
+	var has_ovr: bool = (snapshot_override is Dictionary)
+	if has_ovr:
+		var ovr: Dictionary = snapshot_override as Dictionary
+		snap = _empty_history_snapshot(day_index)
+		for k in PLAYER_HISTORY_METRICS:
+			if ovr.has(k):
+				snap[k] = int(ovr[k])
+		snap["day_index"] = day_index
+	else:
+		snap = _compute_player_snapshot_from_world(world_obj, day_index, p_key)
+
+	var cur_cum_rev: int = 0
+	var cur_cum_net: int = 0
+	if not p_key.is_empty() and _account_buckets.has(p_key):
+		var cb: PnLBucket = _account_buckets[p_key]
+		cur_cum_rev = cb.total_revenue_raw()
+		cur_cum_net = cb.operating_net_profit_raw()
+	if not has_ovr or not (snapshot_override as Dictionary).has("daily_revenue_raw"):
+		if _player_has_prev_snapshot:
+			snap["daily_revenue_raw"] = cur_cum_rev - _player_prev_snap_cum_revenue_raw
+		else:
+			snap["daily_revenue_raw"] = cur_cum_rev
+	if not has_ovr or not (snapshot_override as Dictionary).has("daily_net_profit_raw"):
+		if _player_has_prev_snapshot:
+			snap["daily_net_profit_raw"] = cur_cum_net - _player_prev_snap_cum_net_profit_raw
+		else:
+			snap["daily_net_profit_raw"] = cur_cum_net
+
+	_player_has_prev_snapshot = true
+	_player_prev_snap_cum_revenue_raw = cur_cum_rev
+	_player_prev_snap_cum_net_profit_raw = cur_cum_net
+	_player_history_ring.record(snap)
+	return snap.duplicate()
+
+
+func query_player_history_series(metric_id: String, period_id: String) -> Dictionary:
+	return _player_history_ring.query_series(metric_id, period_id)
+
+
+func _player_total_bucket_for_period(player_account: Variant, period_id: String) -> PnLBucket:
+	if period_id == PERIOD_ALL_TIME:
+		var p_key: String = _resolve_player_key(null, player_account)
+		if not p_key.is_empty() and _account_buckets.has(p_key):
+			return (_account_buckets[p_key] as PnLBucket).copy_bucket()
+		return PnLBucket.new()
+	var bounds: Array = _period_window_bounds(period_id)
+	return _player_total_rolling.sum_window_bucket(int(bounds[0]), int(bounds[1]))
+
+
+func _player_division_buckets_for_period(period_id: String) -> Dictionary:
+	_ensure_player_div_maps()
+	var out: Dictionary = {}
+	if period_id == PERIOD_ALL_TIME:
+		for div_id in PLAYER_DIVISIONS:
+			out[div_id] = (_player_division_buckets[div_id] as PnLBucket).copy_bucket()
+		return out
+	var bounds: Array = _period_window_bounds(period_id)
+	var sd: int = int(bounds[0])
+	var ed: int = int(bounds[1])
+	for div_id in PLAYER_DIVISIONS:
+		out[div_id] = (_player_division_rolling[div_id] as RollingIntRing).sum_window_bucket(sd, ed)
+	return out
+
+
+func _player_regional_buckets_for_period(period_id: String) -> Dictionary:
+	var ports: Dictionary = {}
+	if period_id == PERIOD_ALL_TIME:
+		for cid_v in _sorted_str_keys(_player_port_pnl):
+			var cid: String = String(cid_v)
+			ports[cid] = (_player_port_pnl[cid] as PnLBucket).copy_bucket()
+		return {"ports": ports, "cross_sea": _player_cross_sea_pnl.copy_bucket()}
+	var bounds: Array = _period_window_bounds(period_id)
+	var sd: int = int(bounds[0])
+	var ed: int = int(bounds[1])
+	var seen: Dictionary = {}
+	for k in _player_port_pnl:
+		seen[String(k)] = true
+	for k in _player_port_rolling:
+		seen[String(k)] = true
+	for cid_v in _sorted_str_keys(seen):
+		var cid2: String = String(cid_v)
+		if _player_port_rolling.has(cid2):
+			ports[cid2] = (_player_port_rolling[cid2] as RollingIntRing).sum_window_bucket(sd, ed)
+		else:
+			ports[cid2] = PnLBucket.new()
+	return {"ports": ports, "cross_sea": _player_cross_sea_rolling.sum_window_bucket(sd, ed)}
+
+
+func query_player_division_pnl(period_id: String = PERIOD_ALL_TIME) -> Dictionary:
+	var divs: Dictionary = _player_division_buckets_for_period(period_id)
+	var div_out: Dictionary = {}
+	var tot := PnLBucket.new()
+	for div_id in PLAYER_DIVISIONS:
+		var db: PnLBucket = divs[div_id]
+		div_out[div_id] = db.to_raw_dict()
+		tot.add_from(db)
+	return {
+		"period_id": period_id,
+		"divisions": div_out,
+		"total": tot.to_raw_dict(),
+	}
+
+
+func query_player_regional_pnl(period_id: String = PERIOD_ALL_TIME) -> Dictionary:
+	var reg: Dictionary = _player_regional_buckets_for_period(period_id)
+	var ports: Dictionary = reg["ports"]
+	var cs: PnLBucket = reg["cross_sea"]
+	var ports_out: Dictionary = {}
+	var tot := PnLBucket.new()
+	for cid_v in _sorted_str_keys(ports):
+		var cid: String = String(cid_v)
+		var pb: PnLBucket = ports[cid]
+		ports_out[cid] = pb.to_raw_dict()
+		tot.add_from(pb)
+	tot.add_from(cs)
+	return {
+		"period_id": period_id,
+		"ports": ports_out,
+		"cross_sea_shared": cs.to_raw_dict(),
+		"total": tot.to_raw_dict(),
+	}
+
+
+func query_player_fleet_performance(period_id: String = PERIOD_ALL_TIME, player_account: Variant = null) -> Array:
+	var p_key: String = _resolve_player_key(null, player_account)
+	if p_key.is_empty():
+		return []
+	var active_fids: Array = []
+	for fid_v in _fleet_owners:
+		if String(_fleet_owners[fid_v]) == p_key:
+			active_fids.append(String(fid_v))
+	active_fids.sort()
+	var rows: Array = []
+	if period_id == PERIOD_ALL_TIME:
+		for fid in active_fids:
+			var fb: PnLBucket = _fleet_buckets.get(fid, PnLBucket.new())
+			var row: Dictionary = {"fleet_id": fid, "is_retired": false}
+			row.merge(fb.to_raw_dict(), true)
+			rows.append(row)
+		if _retired_fleet_buckets.has(p_key):
+			var ret_b: PnLBucket = _retired_fleet_buckets[p_key]
+			if ret_b.has_any_activity():
+				var r_row: Dictionary = {"fleet_id": RETIRED_FLEET_SUMMARY_ID, "is_retired": true}
+				r_row.merge(ret_b.to_raw_dict(), true)
+				rows.append(r_row)
+	else:
+		var bounds: Array = _period_window_bounds(period_id)
+		var sd: int = int(bounds[0])
+		var ed: int = int(bounds[1])
+		for fid in active_fids:
+			var fb2: PnLBucket = (
+				(_player_fleet_rolling[fid] as RollingIntRing).sum_window_bucket(sd, ed)
+				if _player_fleet_rolling.has(fid)
+				else PnLBucket.new()
+			)
+			var row2: Dictionary = {"fleet_id": fid, "is_retired": false}
+			row2.merge(fb2.to_raw_dict(), true)
+			rows.append(row2)
+		var ret_b2: PnLBucket = _player_retired_fleet_rolling.sum_window_bucket(sd, ed)
+		if ret_b2.has_any_activity():
+			var r_row2: Dictionary = {"fleet_id": RETIRED_FLEET_SUMMARY_ID, "is_retired": true}
+			r_row2.merge(ret_b2.to_raw_dict(), true)
+			rows.append(r_row2)
+	return rows
+
+
+func query_player_workshop_groups(period_id: String = PERIOD_ALL_TIME, player_account: Variant = null) -> Array:
+	var p_key: String = _resolve_player_key(null, player_account)
+	if p_key.is_empty():
+		return []
+	var matched: Array = []
+	for gb_v in _workshop_group_buckets.values():
+		var gb: WorkshopGroupPnLBucket = gb_v
+		if gb.owner_key == p_key:
+			matched.append(gb)
+	matched.sort_custom(func(a: Variant, b: Variant) -> bool:
+		var ga: WorkshopGroupPnLBucket = a
+		var gb2: WorkshopGroupPnLBucket = b
+		if ga.city_id != gb2.city_id:
+			return ga.city_id < gb2.city_id
+		return ga.recipe_id < gb2.recipe_id)
+	var rows: Array = []
+	var sd: int = 0
+	var ed: int = 0
+	if period_id != PERIOD_ALL_TIME:
+		var bounds: Array = _period_window_bounds(period_id)
+		sd = int(bounds[0])
+		ed = int(bounds[1])
+	for gb_v in matched:
+		var gb: WorkshopGroupPnLBucket = gb_v
+		var out_val: int = 0
+		var in_cost: int = 0
+		var wages: int = 0
+		var lr: int = 0
+		var mothball: int = 0
+		var out_qty: int = 0
+		var ws_days: int = 0
+		var prod_days: int = 0
+		var locked_wd: int = 0
+		var max_wd: int = 0
+		if period_id == PERIOD_ALL_TIME:
+			out_val = gb.internal_output_value_raw
+			in_cost = gb.internal_input_cost_raw
+			wages = gb.wages_paid_raw
+			lr = gb.land_rent_raw
+			mothball = gb.mothball_maintenance_raw
+			out_qty = gb.output_qty_raw
+			ws_days = gb.workshop_days
+			prod_days = gb.producing_days
+			locked_wd = gb.locked_worker_days
+			max_wd = gb.max_worker_days
+		else:
+			var gkey: String = "%s%s%s" % [gb.city_id, GROUP_SEP, gb.recipe_id]
+			var dm: Dictionary = (
+				(_player_workshop_group_rolling[gkey] as RollingIntRing).sum_window_dict(sd, ed)
+				if _player_workshop_group_rolling.has(gkey)
+				else {}
+			)
+			out_val = int(dm.get("internal_output_value_raw", 0))
+			in_cost = int(dm.get("internal_input_cost_raw", 0))
+			wages = int(dm.get("wages_paid_raw", 0))
+			lr = int(dm.get("land_rent_raw", 0))
+			mothball = int(dm.get("mothball_maintenance_raw", 0))
+			out_qty = int(dm.get("output_qty_raw", 0))
+			ws_days = int(dm.get("workshop_days", 0))
+			prod_days = int(dm.get("producing_days", 0))
+			locked_wd = int(dm.get("locked_worker_days", 0))
+			max_wd = int(dm.get("max_worker_days", 0))
+		var gp: int = out_val - in_cost
+		var np_v: int = gp - wages - lr - mothball
+		rows.append({
+			"owner": gb.owner_key,
+			"city_id": gb.city_id,
+			"recipe_id": gb.recipe_id,
+			"output_good_id": gb.output_good_id,
+			"internal_output_value_raw": out_val,
+			"internal_input_cost_raw": in_cost,
+			"gross_profit_raw": gp,
+			"wages_paid_raw": wages,
+			"land_rent_raw": lr,
+			"mothball_maintenance_raw": mothball,
+			"net_profit_raw": np_v,
+			"output_qty_raw": out_qty,
+			"workshop_days": ws_days,
+			"producing_days": prod_days,
+			"locked_worker_days": locked_wd,
+			"max_worker_days": max_wd,
+		})
+	return rows
+
+
+func _build_reconcile_diffs(sum_b: PnLBucket, total_b: PnLBucket, period_id: String) -> Dictionary:
+	var diffs: Dictionary = {
+		"total_revenue_raw": sum_b.total_revenue_raw() - total_b.total_revenue_raw(),
+		"cogs_raw": sum_b.cogs_raw - total_b.cogs_raw,
+		"total_opex_raw": sum_b.total_opex_raw() - total_b.total_opex_raw(),
+	}
+	for op_f in RECONCILE_OPEX_FIELDS:
+		diffs[op_f] = sum_b.get_field_value(op_f) - total_b.get_field_value(op_f)
+	diffs["operating_net_profit_raw"] = sum_b.operating_net_profit_raw() - total_b.operating_net_profit_raw()
+	diffs["non_operating_net_raw"] = sum_b.non_operating_net_raw - total_b.non_operating_net_raw
+	diffs["non_operating_expense_raw"] = sum_b.non_operating_expense_raw - total_b.non_operating_expense_raw
+	diffs["total_capex_raw"] = sum_b.total_capex_raw() - total_b.total_capex_raw()
+	var max_abs: int = 0
+	for fk in diffs:
+		var av: int = absi(int(diffs[fk]))
+		if av > max_abs:
+			max_abs = av
+	return {
+		"ok": max_abs == 0,
+		"period_id": period_id,
+		"diffs": diffs,
+		"max_abs_diff_raw": max_abs,
+	}
+
+
+func verify_player_division_reconciliation(player_account: Variant, period_id: String = PERIOD_ALL_TIME) -> Dictionary:
+	var total_b: PnLBucket = _player_total_bucket_for_period(player_account, period_id)
+	var divs: Dictionary = _player_division_buckets_for_period(period_id)
+	var sum_b := PnLBucket.new()
+	for div_id in PLAYER_DIVISIONS:
+		sum_b.add_from(divs[div_id] as PnLBucket)
+	return _build_reconcile_diffs(sum_b, total_b, period_id)
+
+
+func verify_player_regional_reconciliation(player_account: Variant, period_id: String = PERIOD_ALL_TIME) -> Dictionary:
+	var total_b: PnLBucket = _player_total_bucket_for_period(player_account, period_id)
+	var reg: Dictionary = _player_regional_buckets_for_period(period_id)
+	var ports: Dictionary = reg["ports"]
+	var cs: PnLBucket = reg["cross_sea"]
+	var sum_b := PnLBucket.new()
+	for cid in ports:
+		sum_b.add_from(ports[cid] as PnLBucket)
+	sum_b.add_from(cs)
+	return _build_reconcile_diffs(sum_b, total_b, period_id)
+
+
+func query_player_housing_summary(
+		world_obj: Variant,
+		player_account: Variant = null,
+		period_id: String = PERIOD_ALL_TIME) -> Array:
+	var p_key: String = _resolve_player_key(world_obj, player_account)
+	if p_key.is_empty():
+		return []
+	var seen_cids: Dictionary = {}
+	for k in _player_housing_port_pnl:
+		seen_cids[String(k)] = true
+	for k in _player_housing_port_rolling:
+		seen_cids[String(k)] = true
+	var bldg_stats: Dictionary = {}
+	if world_obj is Object:
+		var wo: Object = world_obj as Object
+		if wo.has_method("list_city_ids") and wo.has_method("get_city"):
+			for cid_v in wo.call("list_city_ids"):
+				var cid: String = String(cid_v)
+				var city_v: Variant = wo.call("get_city", cid)
+				if not (city_v is Object):
+					continue
+				var city: Object = city_v as Object
+				if not city.has_method("housing_buildings"):
+					continue
+				var bldgs: Array = (city.call("housing_buildings") as Array).duplicate()
+				if bldgs.is_empty():
+					continue
+				bldgs.sort_custom(func(a: Variant, b: Variant) -> bool:
+					var sa: int = int(a.get("location_score") if a is Object else (a as Dictionary).get("location_score", 0))
+					var sb: int = int(b.get("location_score") if b is Object else (b as Dictionary).get("location_score", 0))
+					if sa != sb:
+						return sa > sb
+					var ia: String = String(a.get("building_id") if a is Object else (a as Dictionary).get("building_id", ""))
+					var ib: String = String(b.get("building_id") if b is Object else (b as Dictionary).get("building_id", ""))
+					return ia < ib)
+				var rem_pop: int = 0
+				if city.has_method("total_population"):
+					rem_pop = int(city.call("total_population"))
+				elif city.has_method("populations"):
+					var pm: Dictionary = city.call("populations") as Dictionary
+					for pv in pm.values():
+						rem_pop += int(pv)
+				var cnt: int = 0
+				var beds_sum: int = 0
+				var occ_sum: int = 0
+				for b_v in bldgs:
+					var b_beds: int = int(b_v.get("beds") if b_v is Object else (b_v as Dictionary).get("beds", 0))
+					var occ: int = mini(rem_pop, b_beds)
+					if occ < 0:
+						occ = 0
+					rem_pop -= occ
+					var b_owner: Variant = b_v.get("owner_account") if b_v is Object else (b_v as Dictionary).get("owner_account", null)
+					var bp: Dictionary = _parse_acct_ref(b_owner)
+					if String(bp.get("key", "")) == p_key:
+						cnt += 1
+						beds_sum += b_beds
+						occ_sum += occ
+				if cnt > 0:
+					seen_cids[cid] = true
+					bldg_stats[cid] = [cnt, beds_sum, occ_sum]
+
+	var sd: int = 0
+	var ed: int = 0
+	if period_id != PERIOD_ALL_TIME:
+		var bounds: Array = _period_window_bounds(period_id)
+		sd = int(bounds[0])
+		ed = int(bounds[1])
+
+	var rows: Array = []
+	for cid_v in _sorted_str_keys(seen_cids):
+		var cid2: String = String(cid_v)
+		var bs: Array = bldg_stats.get(cid2, [0, 0, 0])
+		var cnt2: int = int(bs[0])
+		var beds2: int = int(bs[1])
+		var occ2: int = int(bs[2])
+		var rent_raw: int = 0
+		var lr_raw: int = 0
+		if period_id == PERIOD_ALL_TIME:
+			if _player_housing_port_pnl.has(cid2):
+				var hp: HousingPortPnL = _player_housing_port_pnl[cid2]
+				rent_raw = hp.rent_revenue_raw
+				lr_raw = hp.land_rent_raw
+		else:
+			if _player_housing_port_rolling.has(cid2):
+				var dm: Dictionary = (_player_housing_port_rolling[cid2] as RollingIntRing).sum_window_dict(sd, ed)
+				rent_raw = int(dm.get("rent_revenue_raw", 0))
+				lr_raw = int(dm.get("land_rent_raw", 0))
+		var occ_pct: int = _floor_div_int(occ2 * PERCENT_MULTIPLIER, beds2) if beds2 > 0 else 0
+		rows.append({
+			"city_id": cid2,
+			"building_count": cnt2,
+			"total_beds": beds2,
+			"occupied_residents": occ2,
+			"occupancy_pct": occ_pct,
+			"rent_revenue_raw": rent_raw,
+			"land_rent_raw": lr_raw,
+			"net_profit_raw": rent_raw - lr_raw,
+		})
+	return rows
+
+
 func export_save_state() -> Dictionary:
+	_ensure_player_div_maps()
 	var ws_tier_out: Dictionary = {}
 	for t_v in _workshop_tier_stats:
 		ws_tier_out[int(t_v)] = (_workshop_tier_stats[t_v] as WorkshopTierStats).export_save_state()
@@ -3207,6 +4934,25 @@ func export_save_state() -> Dictionary:
 		"workshop_group_buckets": grp_out,
 		"city_default_ws_groups": def_grp_out,
 		"initial_inventory_raw": _initial_inventory_raw.duplicate(true),
+		# 大帳房 2.0 擴充欄位
+		"accounting_day_index": _accounting_day_index,
+		"player_account_key": _player_account_key,
+		"player_has_prev_snapshot": _player_has_prev_snapshot,
+		"player_prev_snapshot_cum_revenue_raw": _player_prev_snap_cum_revenue_raw,
+		"player_prev_snapshot_cum_net_profit_raw": _player_prev_snap_cum_net_profit_raw,
+		"player_history_ring": _player_history_ring.export_save_state(),
+		"player_division_buckets": _export_pnl_map(_player_division_buckets),
+		"player_port_pnl": _export_pnl_map(_player_port_pnl),
+		"player_cross_sea_pnl": _player_cross_sea_pnl.export_save_state(),
+		"player_housing_port_pnl": _export_housing_port_map(_player_housing_port_pnl),
+		"player_total_rolling": _player_total_rolling.export_save_state(),
+		"player_division_rolling": _export_rolling_map(_player_division_rolling),
+		"player_port_rolling": _export_rolling_map(_player_port_rolling),
+		"player_cross_sea_rolling": _player_cross_sea_rolling.export_save_state(),
+		"player_housing_port_rolling": _export_rolling_map(_player_housing_port_rolling),
+		"player_fleet_rolling": _export_rolling_map(_player_fleet_rolling),
+		"player_retired_fleet_rolling": _player_retired_fleet_rolling.export_save_state(),
+		"player_workshop_group_rolling": _export_rolling_map(_player_workshop_group_rolling),
 	}
 
 
@@ -3263,4 +5009,41 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 		_city_default_ws_groups[cid_s] = sub_out
 
 	_initial_inventory_raw = (st["initial_inventory_raw"] as Dictionary).duplicate(true)
+
+	# 大帳房 2.0 擴充欄位（舊存檔缺漏時平滑降級為空環）
+	_accounting_day_index = int(st.get("accounting_day_index", 0))
+	_player_account_key = String(st.get("player_account_key", ""))
+	_player_has_prev_snapshot = bool(st.get("player_has_prev_snapshot", false))
+	_player_prev_snap_cum_revenue_raw = int(st.get("player_prev_snapshot_cum_revenue_raw", 0))
+	_player_prev_snap_cum_net_profit_raw = int(st.get("player_prev_snapshot_cum_net_profit_raw", 0))
+	var hr_in: Variant = st.get("player_history_ring", null)
+	_player_history_ring = PlayerDailyHistoryRing.restore_save_state(hr_in as Dictionary) if hr_in is Dictionary else PlayerDailyHistoryRing.new()
+	var div_in: Variant = st.get("player_division_buckets", {})
+	_player_division_buckets = _restore_pnl_map(div_in as Dictionary) if div_in is Dictionary else {}
+	var port_in: Variant = st.get("player_port_pnl", {})
+	_player_port_pnl = _restore_pnl_map(port_in as Dictionary) if port_in is Dictionary else {}
+	var cs_in: Variant = st.get("player_cross_sea_pnl", null)
+	_player_cross_sea_pnl = PnLBucket.restore_save_state(cs_in as Dictionary) if cs_in is Dictionary else PnLBucket.new()
+	_player_housing_port_pnl = _restore_housing_port_map(st.get("player_housing_port_pnl", {}))
+	var tr_in: Variant = st.get("player_total_rolling", null)
+	_player_total_rolling = RollingIntRing.restore_save_state(tr_in as Dictionary) if tr_in is Dictionary else RollingIntRing.new(HISTORY_LONG_WINDOW_DAYS)
+	_player_division_rolling = _restore_rolling_map(st.get("player_division_rolling", {}))
+	_player_port_rolling = _restore_rolling_map(st.get("player_port_rolling", {}))
+	var csr_in: Variant = st.get("player_cross_sea_rolling", null)
+	_player_cross_sea_rolling = RollingIntRing.restore_save_state(csr_in as Dictionary) if csr_in is Dictionary else RollingIntRing.new(HISTORY_LONG_WINDOW_DAYS)
+	_player_housing_port_rolling = _restore_rolling_map(st.get("player_housing_port_rolling", {}))
+	_player_fleet_rolling = _restore_rolling_map(st.get("player_fleet_rolling", {}))
+	var rfr_in: Variant = st.get("player_retired_fleet_rolling", null)
+	_player_retired_fleet_rolling = RollingIntRing.restore_save_state(rfr_in as Dictionary) if rfr_in is Dictionary else RollingIntRing.new(HISTORY_LONG_WINDOW_DAYS)
+	_player_workshop_group_rolling = _restore_rolling_map(st.get("player_workshop_group_rolling", {}))
+	_ensure_player_div_maps()
 	return {"ok": true}
+
+
+func export_state() -> Dictionary:
+	return export_save_state()
+
+
+func restore_state(st: Dictionary) -> Dictionary:
+	return restore_save_state(st)
+

@@ -8,7 +8,8 @@
   },
   "time": {
     "ticks_per_day": 24,
-    "port_min_stay_ticks": 8,
+    "port_min_stay_ticks": 4,
+    "zero_port_stay_without_cargo": true,
     "min_voyage_ticks": 1
   },
   "tax": {
@@ -441,10 +442,16 @@
       "source": "docs/design/economy_v8.md §3.1"
     },
     "time.port_min_stay_ticks": {
-      "purpose": "船隊靠港後須停留的最少時段數",
+      "purpose": "船隊靠港發生實質貨物流動後須停留的最少時段數（G34A 由 8 改為 4 小時；深吃水船靠淺港仍外加 8 小時駁船；常平官船外加 4 小時）",
       "unit": "tick",
-      "status": "待定",
-      "source": "docs/design/economy_v8.md §3.1"
+      "status": "規格已定",
+      "source": "G34A M1"
+    },
+    "time.zero_port_stay_without_cargo": {
+      "purpose": "是否啟用玩家船隊於城市港未發生任何貨物流動時 0 小時離港（不含駁船／修船鎖定）",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G34A M1"
     },
     "time.min_voyage_ticks": {
       "purpose": "任何跨城航行之最短耗時下限（防止同 tick 瞬間跨海）",
@@ -2378,6 +2385,12 @@
       "status": "規格已定",
       "source": "G26B"
     },
+    "official_staple_service.extra_port_stay_ticks": {
+      "purpose": "常平官船專屬靠港額外整理時數（疊加於 port_min_stay_ticks 4h 上，使官船維持 4+4=8 小時節奏）",
+      "unit": "tick / 小時（>= 0）",
+      "status": "規格已定",
+      "source": "G34A M1"
+    },
     "official_staple_service.min_margin_ratio_bps": {
       "purpose": "平時建材活水扣雙向港稅後所需之最低淨毛利率（0 bps = 嚴格正毛利）",
       "unit": "基點 bps（1/10000）",
@@ -3228,6 +3241,7 @@
     "construction_origin_min_days": "5",
     "idle_recheck_ticks": 6,
     "idle_wait_ticks": 6,
+    "extra_port_stay_ticks": 4,
     "min_margin_ratio_bps": 0,
     "min_cargo_ratio_bps": 500,
     "pure_industrial_goods": [

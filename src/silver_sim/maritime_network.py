@@ -140,14 +140,16 @@ class MaritimeNetwork:
         return total
 
     def rebuild_routing_table(self, blocked_chokepoints: Iterable[str] = ()) -> None:
-        """預計算純整數 O(1) 港口全對全最短航路表；要衝遭海寇封鎖時可重刷安全繞行表。"""
+        """預計算純整數 O(1) 全節點（港口＋海上要衝，31×31）最短航路表；要衝遭封鎖時禁作中轉與終點，但允許已停駐封鎖起點向外撤離。"""
         blocked = frozenset(cp for cp in blocked_chokepoints if cp in self._chokepoint_bucket_ids)
         self._blocked_chokepoints = blocked
         new_routes: dict[tuple[str, str], SeaRoute] = {}
         new_dists: dict[tuple[str, str], int] = {}
 
-        for origin in self._port_ids:
+        for origin in self._all_node_ids:
             # 確定性 Dijkstra（距離為 Fraction，轉存整數格距供快查）
+            # 若 origin 本身位於封鎖要衝，仍從 origin 展開鄰邊允許向外撤離；
+            # nxt in blocked 統一禁止踏入封鎖節點作為中轉或終點。
             best: dict[str, tuple[Fraction, tuple[str, ...]]] = {
                 origin: (Fraction(0, 1), (origin,))
             }
@@ -170,8 +172,8 @@ class MaritimeNetwork:
                         best[nxt] = nxt_key
                         heapq.heappush(heap, (nxt_dist, nxt_path, nxt))
 
-            for dest in self._port_ids:
-                if dest == origin:
+            for dest in self._all_node_ids:
+                if dest == origin or dest in blocked:
                     continue
                 entry = best.get(dest)
                 if entry is None:
@@ -195,25 +197,33 @@ class MaritimeNetwork:
         self._distance_table_int = new_dists
 
     def shortest_route_fast(self, origin_port_id: str, destination_port_id: str) -> SeaRoute:
-        """O(1) 查表取得兩港間最短安全航路。"""
+        """O(1) 查表取得任意兩宏觀節點（港口或要衝，31×31）間最短安全航路。"""
         route = self._route_table.get((origin_port_id, destination_port_id))
         if route is not None:
             return route
+        if origin_port_id == destination_port_id:
+            raise ValueError(
+                f"Origin and destination node must differ: {origin_port_id!r}"
+            )
         if self._blocked_chokepoints:
             raise RouteNotFoundError(
                 f"No unblocked route from {origin_port_id!r} to {destination_port_id!r} "
                 f"(blocked={sorted(self._blocked_chokepoints)})"
             )
+        if not self._sea_chart.is_port(origin_port_id) or not self._sea_chart.is_port(
+            destination_port_id
+        ):
+            return self._shortest_between_any_nodes(origin_port_id, destination_port_id)
         return self._sea_chart.shortest_route(origin_port_id, destination_port_id)
 
     def shortest_distance_cells_int(self, origin_port_id: str, destination_port_id: str) -> int | None:
-        """O(1) 回傳兩港最短水程整數格數（封鎖斷航時回傳 None）。"""
+        """O(1) 回傳任意兩宏觀節點最短水程整數格數（封鎖斷航時回傳 None）。"""
         if origin_port_id == destination_port_id:
             return 0
         return self._distance_table_int.get((origin_port_id, destination_port_id))
 
     def _shortest_between_any_nodes(self, start_id: str, end_id: str) -> SeaRoute:
-        """計算任意兩宏觀節點（港口或要衝）之間的最短路（排除封鎖要衝）。"""
+        """計算任意兩宏觀節點（港口或要衝）之間的最短路（排除封鎖要衝，允許自封鎖起點撤離）。"""
         if start_id == end_id:
             raise ValueError(f"Start and end nodes must differ: {start_id!r}")
         if end_id in self._blocked_chokepoints:
@@ -242,7 +252,7 @@ class MaritimeNetwork:
                 )
             for lane in self._sea_chart.neighbors(curr):
                 nxt = lane.to_node_id
-                if nxt in self._blocked_chokepoints and nxt != start_id:
+                if nxt in self._blocked_chokepoints:
                     continue
                 nxt_dist = dist + lane.distance_cells
                 nxt_path = path + (nxt,)
@@ -258,7 +268,7 @@ class MaritimeNetwork:
         destination_port_id: str,
         waypoints: Iterable[str],
     ) -> SeaRoute:
-        """支援玩家 Shift 點擊中繼要衝指定繞行路線。"""
+        """支援玩家 Shift 點擊中繼要衝指定繞行路線（各段走 O(1) 31×31 查表）。"""
         wp_list = [wp for wp in waypoints if wp and wp != origin_port_id and wp != destination_port_id]
         if not wp_list:
             return self.shortest_route_fast(origin_port_id, destination_port_id)
@@ -267,10 +277,16 @@ class MaritimeNetwork:
         node_path: list[str] = [origin_port_id]
         total_dist = Fraction(0, 1)
         for idx in range(len(chain) - 1):
-            leg = self._shortest_between_any_nodes(chain[idx], chain[idx + 1])
+            if chain[idx] == chain[idx + 1]:
+                continue
+            leg = self.shortest_route_fast(chain[idx], chain[idx + 1])
             all_segs.extend(leg.segments)
             node_path.extend(leg.node_path[1:])
             total_dist += leg.total_distance_cells
+        if not all_segs:
+            raise ValueError(
+                f"Origin and destination node must differ: {origin_port_id!r}"
+            )
         return SeaRoute(
             origin_port_id=origin_port_id,
             destination_port_id=destination_port_id,

@@ -162,6 +162,17 @@ class OfficialStapleConfig:
     mid_corridor_smooth_ratio: Fraction = Fraction(7, 20)
     first_pass_max_cargo_ratio: Fraction = Fraction(7, 20)
     intel_relay_enabled: bool = True
+    extra_port_stay_ticks: int = 0
+
+    def __post_init__(self) -> None:
+        if isinstance(self.extra_port_stay_ticks, bool) or not isinstance(
+            self.extra_port_stay_ticks, int
+        ):
+            raise TypeError("extra_port_stay_ticks must be int")
+        if self.extra_port_stay_ticks < 0:
+            raise ValueError(
+                f"extra_port_stay_ticks must be >= 0, got {self.extra_port_stay_ticks}"
+            )
 
 
 def parse_official_staple_config(raw: Mapping[str, Any] | None) -> OfficialStapleConfig:
@@ -170,6 +181,11 @@ def parse_official_staple_config(raw: Mapping[str, Any] | None) -> OfficialStapl
         return OfficialStapleConfig()
     idle_recheck = max(1, int(raw.get("idle_recheck_ticks", raw.get("idle_wait_ticks", 6))))
     idle_wait = max(1, int(raw.get("idle_wait_ticks", idle_recheck)))
+    extra_port_stay = int(raw.get("extra_port_stay_ticks", 0))
+    if extra_port_stay < 0:
+        raise ValueError(
+            f"extra_port_stay_ticks must be >= 0, got {extra_port_stay}"
+        )
     return OfficialStapleConfig(
         enabled=bool(raw.get("enabled", True)),
         allowed_goods=_parse_goods_tuple(
@@ -250,6 +266,7 @@ def parse_official_staple_config(raw: Mapping[str, Any] | None) -> OfficialStapl
             raw, "first_pass_max_cargo_ratio", "0.35"
         ),
         intel_relay_enabled=bool(raw.get("intel_relay_enabled", True)),
+        extra_port_stay_ticks=extra_port_stay,
     )
 
 
@@ -889,7 +906,9 @@ class OfficialStapleService:
 
         if fleet.is_repairing(tick_idx):
             return True
-        if tick_idx < fleet.earliest_departure_tick(world.config.port_min_stay_ticks):
+        if tick_idx < fleet.earliest_departure_tick(
+            world.config.port_min_stay_ticks + self._config.extra_port_stay_ticks
+        ):
             return True
         if tick_idx < self._next_action_tick.get(fleet.fleet_id, 0):
             return True

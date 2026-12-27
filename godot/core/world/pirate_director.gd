@@ -326,7 +326,14 @@ func advance_and_intercept(world: Object, current_tick: int) -> Array:
 			if not fl_reg.has_fleet(fid):
 				continue
 			var fl: Fleet.FleetInstance = fl_reg.get_fleet(fid)
-			if fl.status != Fleet.STATUS_SAILING or fl.in_combat:
+			if fl.in_combat:
+				continue
+			var is_docked_cp: bool = (
+				fl.status == Fleet.STATUS_DOCKED
+				and fl.current_port_id != null
+				and not sc.is_port(String(fl.current_port_id))
+			)
+			if fl.status != Fleet.STATUS_SAILING and not is_docked_cp:
 				continue
 			if current_tick < fl.pirate_immunity_until_tick:
 				continue

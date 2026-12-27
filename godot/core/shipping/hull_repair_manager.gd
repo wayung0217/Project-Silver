@@ -17,6 +17,8 @@ extends RefCounted
 
 const Int128Math = preload("res://core/num/int128_math.gd")
 const IntFrac = preload("res://core/num/int_frac.gd")
+const BigInt = preload("res://core/num/big_int.gd")
+const BigFrac = preload("res://core/num/big_frac.gd")
 const FixedPoint = preload("res://core/num/fixed_point.gd")
 const Ledger = preload("res://core/economy/ledger.gd")
 const HullRepair = preload("res://core/shipping/hull_repair.gd")
@@ -171,19 +173,31 @@ func apply_arrival_wear(fleet: Dictionary, voyage: Dictionary, current_tick: int
 	var updated: Dictionary = {}
 	var floor_ratio: PackedInt64Array = config["natural_wear_floor_ratio"]
 	var cur_min: PackedInt64Array = telemetry["min_observed_hull_ratio"]
+	var acc_sailed: int = int(voyage.get("accumulated_sailed_cells_raw", 0))
+	var acc_weighted: int = int(voyage.get("accumulated_weighted_wear_raw", 0))
 	for ship in fleet["ships"]:
-		var wear: PackedInt64Array = HullRepair.compute_voyage_hull_wear_ratio(voyage["route"], actual_ticks, ticks_per_day, ship["ship_type"])
-		if not IntFrac.is_valid(wear):
-			return _fail_from_state()
 		var max_raw: int = ship["max_hull_raw"]
 		var old_raw: int = ship["current_hull_raw"]
 		var floor_raw: int = 0
 		if floor_ratio[0] > 0:
 			floor_raw = Int128Math.mul_div_ceil(floor_ratio[0], max_raw, floor_ratio[1])
 		var new_raw: int = old_raw
-		if wear[0] > 0 and old_raw > floor_raw:
-			var wear_raw: int = Int128Math.mul_div_ceil(wear[0], max_raw, wear[1])
-			new_raw = maxi(floor_raw, old_raw - wear_raw)
+		if acc_sailed > 0:
+			var wear_bf: Array = HullRepair.compute_accumulated_voyage_hull_wear_ratio_big(
+				voyage["route"], actual_ticks, ticks_per_day, ship["ship_type"], acc_sailed, acc_weighted
+			)
+			if not BigFrac.is_valid(wear_bf):
+				return _fail_from_state()
+			if BigFrac.sign_of(wear_bf) > 0 and old_raw > floor_raw:
+				var wear_raw_big: int = BigFrac.ceil_int(BigFrac.mul(wear_bf, BigFrac.from_int(max_raw)))
+				new_raw = maxi(floor_raw, old_raw - wear_raw_big)
+		else:
+			var wear: PackedInt64Array = HullRepair.compute_voyage_hull_wear_ratio(voyage["route"], actual_ticks, ticks_per_day, ship["ship_type"])
+			if not IntFrac.is_valid(wear):
+				return _fail_from_state()
+			if wear[0] > 0 and old_raw > floor_raw:
+				var wear_raw: int = Int128Math.mul_div_ceil(wear[0], max_raw, wear[1])
+				new_raw = maxi(floor_raw, old_raw - wear_raw)
 		if Int128Math.last_error != "":
 			return _fail_from_state()
 		if new_raw != old_raw:

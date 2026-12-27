@@ -2591,7 +2591,8 @@ static func execute_player_auto_route_at_port(
 		sell_unified: Callable = Callable(),
 		hull_repair_manager: HullRepairManager = null,
 		world_ref: Object = null,
-		tavern_manager: Object = null) -> Dictionary:
+		tavern_manager: Object = null,
+		zero_stay_if_no_cargo: bool = false) -> Dictionary:
 	Int128Math.clear_error()
 	var player_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
 	var trader_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
@@ -2650,7 +2651,7 @@ static func execute_player_auto_route_at_port(
 			if stage4_active and not fleet.has_min_crew_to_depart:
 				auto_route.pause_with_alert(PAUSE_REASON_STUCK_CREW, port_id, current_tick, round_index)
 				return {"ok": true, "records": [], "next_port_id": null, "accounting_events": all_events}
-		if current_tick >= fleet.earliest_departure_tick(port_min_stay_ticks):
+		if current_tick >= fleet.earliest_departure_tick(port_min_stay_ticks, zero_stay_if_no_cargo):
 			return {"ok": true, "records": [], "next_port_id": target_port, "accounting_events": all_events}
 		return {"ok": true, "records": [], "next_port_id": null, "accounting_events": all_events}
 
@@ -2942,7 +2943,7 @@ static func execute_player_auto_route_at_port(
 	if l4b_active:
 		can_depart_hull = IntFrac.cmp(fleet.min_hull_ratio, hull_repair_manager.config["red_zone_mandatory_ratio"]) > 0
 	if not fleet.is_repairing(current_tick) and can_depart_hull:
-		if current_tick >= fleet.earliest_departure_tick(port_min_stay_ticks):
+		if current_tick >= fleet.earliest_departure_tick(port_min_stay_ticks, zero_stay_if_no_cargo):
 			var is_loop_end: bool = (auto_route.current_stop_index() + 1) % auto_route.stops().size() == 0
 			if is_loop_end and auto_route.last_loop_checked_arrived_tick() != arrived:
 				auto_route.mark_loop_checked_for_arrival(arrived)
@@ -2970,9 +2971,10 @@ static func execute_merchant_auto_route_at_port(
 		sell_unified: Callable = Callable(),
 		hull_repair_manager: HullRepairManager = null,
 		world_ref: Object = null,
-		tavern_manager: Object = null) -> Dictionary:
+		tavern_manager: Object = null,
+		zero_stay_if_no_cargo: bool = false) -> Dictionary:
 	return execute_player_auto_route_at_port(
 		fleet, auto_route, market, merchant_warehouse, ledger, round_index, current_tick,
 		port_min_stay_ticks, per_good_spaces, default_good_cargo_space, sell_unified,
-		hull_repair_manager, world_ref, tavern_manager
+		hull_repair_manager, world_ref, tavern_manager, zero_stay_if_no_cargo
 	)

@@ -43,6 +43,407 @@ LINER_MANDATE_ROLES: frozenset[str] = frozenset(
 )
 ROAMER_MANDATE_ROLE = "opportunist_roamer"
 
+# 大帳房 2.0：玩家四大業務分部、三大查詢期間與跨海共用桶常數（零浮點整數規格）
+DIVISION_FLEET = "fleet"
+DIVISION_WORKSHOP = "workshop"
+DIVISION_HOUSING = "housing"
+DIVISION_WAREHOUSE_OTHER = "warehouse_other"
+PLAYER_DIVISIONS: tuple[str, ...] = (
+    DIVISION_FLEET,
+    DIVISION_WORKSHOP,
+    DIVISION_HOUSING,
+    DIVISION_WAREHOUSE_OTHER,
+)
+
+PERIOD_DAYS_30 = "days_30"
+PERIOD_DAYS_360 = "days_360"
+PERIOD_ALL_TIME = "all_time"
+VALID_PERIOD_IDS: tuple[str, ...] = (
+    PERIOD_DAYS_30,
+    PERIOD_DAYS_360,
+    PERIOD_ALL_TIME,
+)
+
+CROSS_SEA_SHARED_ID = "cross_sea_shared"
+
+HISTORY_SHORT_WINDOW_DAYS = 30
+HISTORY_LONG_WINDOW_DAYS = 360
+HISTORY_ALL_TIME_MAX_POINTS = 360
+RETIRED_FLEET_SUMMARY_ID = "__retired__"
+
+PLAYER_HISTORY_METRICS: tuple[str, ...] = (
+    "day_index",
+    "total_net_worth_raw",
+    "cash_raw",
+    "daily_revenue_raw",
+    "daily_net_profit_raw",
+    "ship_count",
+    "fleet_count",
+    "warehouse_count",
+    "workshop_count",
+    "housing_count",
+)
+_HISTORY_FLOW_METRICS: frozenset[str] = frozenset(
+    {"daily_revenue_raw", "daily_net_profit_raw"}
+)
+
+PNL_FIELD_NAMES: tuple[str, ...] = (
+    "sales_revenue_raw",
+    "repair_income_raw",
+    "shipbuilding_income_raw",
+    "lighterage_income_raw",
+    "rent_income_raw",
+    "city_tax_income_raw",
+    "gov_tax_income_raw",
+    "land_rent_income_raw",
+    "cogs_raw",
+    "trade_tax_raw",
+    "crew_wages_raw",
+    "ship_repair_raw",
+    "lighterage_fee_raw",
+    "workshop_wages_raw",
+    "land_rent_raw",
+    "sailor_recruitment_raw",
+    "armory_supply_raw",
+    "capex_ship_purchase_raw",
+    "capex_construction_cash_raw",
+    "capex_construction_materials_raw",
+    "capex_housing_raw",
+    "capex_workshop_raw",
+    "capex_property_acquisition_raw",
+    "non_operating_net_raw",
+    "non_operating_expense_raw",
+    "pirate_ransom_raw",
+    "combat_cargo_loss_raw",
+    "naval_bounty_income_raw",
+    "property_disposal_income_raw",
+    "governor_dividend_income_raw",
+)
+
+RECONCILE_OPEX_FIELDS: tuple[str, ...] = (
+    "trade_tax_raw",
+    "crew_wages_raw",
+    "ship_repair_raw",
+    "lighterage_fee_raw",
+    "workshop_wages_raw",
+    "land_rent_raw",
+    "sailor_recruitment_raw",
+    "armory_supply_raw",
+)
+
+
+def _floor_div(a: int, b: int) -> int:
+    return a // b
+
+
+def _empty_history_snapshot(day_index: int = 0) -> dict[str, int]:
+    return {
+        "day_index": int(day_index),
+        "total_net_worth_raw": 0,
+        "cash_raw": 0,
+        "daily_revenue_raw": 0,
+        "daily_net_profit_raw": 0,
+        "ship_count": 0,
+        "fleet_count": 0,
+        "warehouse_count": 0,
+        "workshop_count": 0,
+        "housing_count": 0,
+    }
+
+
+def _merge_history_pair(a: dict[str, int], b: dict[str, int]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for k in PLAYER_HISTORY_METRICS:
+        if k in _HISTORY_FLOW_METRICS:
+            out[k] = _floor_div(int(a[k]) + int(b[k]), 2)
+        else:
+            out[k] = int(b[k])
+    return out
+
+
+def _reduce_history_group(items: list[dict[str, int]]) -> dict[str, int]:
+    last = items[-1]
+    count = len(items)
+    out: dict[str, int] = {}
+    for k in PLAYER_HISTORY_METRICS:
+        if k in _HISTORY_FLOW_METRICS:
+            total = 0
+            for it in items:
+                total += int(it[k])
+            out[k] = _floor_div(total, count)
+        else:
+            out[k] = int(last[k])
+    return out
+
+
+class _RollingIntRing:
+    """稀疏日增量滾動環（保留最近 max_days 日，純整數字典，零浮點、O(1) 入帳）。"""
+
+    __slots__ = ("_max_days", "_days")
+
+    def __init__(self, max_days: int = HISTORY_LONG_WINDOW_DAYS) -> None:
+        self._max_days = max_days
+        self._days: dict[int, dict[str, int]] = {}
+
+    def add(self, day_index: int, field_name: str, delta_raw: int) -> None:
+        if delta_raw == 0:
+            return
+        d = int(day_index)
+        slot = self._days.get(d)
+        if slot is None:
+            slot = {}
+            self._days[d] = slot
+        new_val = slot.get(field_name, 0) + int(delta_raw)
+        if new_val == 0:
+            slot.pop(field_name, None)
+            if not slot:
+                self._days.pop(d, None)
+        else:
+            slot[field_name] = new_val
+
+    def merge_from(self, other: _RollingIntRing) -> None:
+        for d, slot in other._days.items():
+            for fname, val in slot.items():
+                self.add(d, fname, val)
+
+    def prune_before(self, min_day: int) -> None:
+        stale = [d for d in self._days if d < min_day]
+        for d in stale:
+            self._days.pop(d, None)
+
+    def sum_window_dict(self, start_day: int, end_day: int) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for d, slot in self._days.items():
+            if start_day <= d <= end_day:
+                for fname, val in slot.items():
+                    out[fname] = out.get(fname, 0) + val
+        return out
+
+    def sum_window_bucket(self, start_day: int, end_day: int) -> PnLBucket:
+        b = PnLBucket()
+        totals = self.sum_window_dict(start_day, end_day)
+        for fname, val in totals.items():
+            if hasattr(b, fname):
+                setattr(b, fname, val)
+        return b
+
+    def is_empty(self) -> bool:
+        return not self._days
+
+    def export_save_state(self) -> dict[str, Any]:
+        return {
+            "max_days": self._max_days,
+            "days": {
+                str(d): {k: int(v) for k, v in slot.items()}
+                for d, slot in sorted(self._days.items())
+            },
+        }
+
+    @classmethod
+    def restore_save_state(cls, st: Mapping[str, Any]) -> _RollingIntRing:
+        ring = cls(int(st.get("max_days", HISTORY_LONG_WINDOW_DAYS)))
+        days_in = st.get("days", {})
+        if isinstance(days_in, Mapping):
+            for dk, slot_in in days_in.items():
+                if not isinstance(slot_in, Mapping):
+                    continue
+                d_int = int(dk)
+                clean: dict[str, int] = {}
+                for fk, fv in slot_in.items():
+                    iv = int(fv)
+                    if iv != 0:
+                        clean[str(fk)] = iv
+                if clean:
+                    ring._days[d_int] = clean
+        return ring
+
+
+class PlayerDailyHistoryRing:
+    """玩家專屬三尺度每日快照環（30 日／360 日／<=360 等距降採樣全期，純整數）。"""
+
+    __slots__ = (
+        "short_window_days",
+        "long_window_days",
+        "all_time_max_points",
+        "daily_30",
+        "daily_360",
+        "all_time_points",
+        "all_time_pending",
+        "all_time_stride",
+        "last_day_index",
+    )
+
+    def __init__(
+        self,
+        short_window_days: int = HISTORY_SHORT_WINDOW_DAYS,
+        long_window_days: int = HISTORY_LONG_WINDOW_DAYS,
+        all_time_max_points: int = HISTORY_ALL_TIME_MAX_POINTS,
+    ) -> None:
+        self.short_window_days = short_window_days
+        self.long_window_days = long_window_days
+        self.all_time_max_points = all_time_max_points
+        self.daily_30: list[dict[str, int]] = []
+        self.daily_360: list[dict[str, int]] = []
+        self.all_time_points: list[dict[str, int]] = []
+        self.all_time_pending: list[dict[str, int]] = []
+        self.all_time_stride: int = 1
+        self.last_day_index: int | None = None
+
+    def _compact_all_time_once(self) -> None:
+        pairs: list[dict[str, int]] = []
+        pts = self.all_time_points
+        n = len(pts)
+        i = 0
+        while i + 1 < n:
+            pairs.append(_merge_history_pair(pts[i], pts[i + 1]))
+            i += 2
+        leftover: list[dict[str, int]] = []
+        if i < n:
+            leftover.append(pts[i])
+        self.all_time_points = pairs
+        if leftover:
+            self.all_time_pending = leftover + self.all_time_pending
+        self.all_time_stride *= 2
+
+    def record(self, snapshot: Mapping[str, int]) -> None:
+        clean: dict[str, int] = {k: int(snapshot.get(k, 0)) for k in PLAYER_HISTORY_METRICS}
+        day_idx = clean["day_index"]
+        if self.last_day_index is not None and day_idx == self.last_day_index:
+            if self.daily_30:
+                self.daily_30[-1] = dict(clean)
+            if self.daily_360:
+                self.daily_360[-1] = dict(clean)
+            if self.all_time_pending:
+                self.all_time_pending[-1] = dict(clean)
+            elif self.all_time_points:
+                if self.all_time_stride == 1:
+                    self.all_time_points[-1] = dict(clean)
+                else:
+                    prev = dict(self.all_time_points[-1])
+                    for k in PLAYER_HISTORY_METRICS:
+                        if k not in _HISTORY_FLOW_METRICS:
+                            prev[k] = clean[k]
+                    self.all_time_points[-1] = prev
+            return
+
+        self.last_day_index = day_idx
+        self.daily_30.append(dict(clean))
+        while len(self.daily_30) > self.short_window_days:
+            self.daily_30.pop(0)
+        self.daily_360.append(dict(clean))
+        while len(self.daily_360) > self.long_window_days:
+            self.daily_360.pop(0)
+
+        self.all_time_pending.append(dict(clean))
+        while len(self.all_time_pending) >= self.all_time_stride:
+            chunk = self.all_time_pending[: self.all_time_stride]
+            del self.all_time_pending[: self.all_time_stride]
+            if len(self.all_time_points) >= self.all_time_max_points:
+                self._compact_all_time_once()
+            self.all_time_points.append(_reduce_history_group(chunk))
+
+        if (
+            self.all_time_pending
+            and len(self.all_time_points) >= self.all_time_max_points
+        ):
+            self._compact_all_time_once()
+
+    def series_entries(self, period_id: str) -> list[dict[str, int]]:
+        if period_id == PERIOD_DAYS_30:
+            return [dict(it) for it in self.daily_30]
+        if period_id == PERIOD_DAYS_360:
+            return [dict(it) for it in self.daily_360]
+        if period_id == PERIOD_ALL_TIME:
+            out = [dict(it) for it in self.all_time_points]
+            if self.all_time_pending:
+                out.append(_reduce_history_group(self.all_time_pending))
+            return out
+        raise ValueError(f"Unsupported period_id: {period_id}")
+
+    def query_series(self, metric_id: str, period_id: str) -> dict[str, Any]:
+        if metric_id not in PLAYER_HISTORY_METRICS:
+            raise ValueError(f"Unsupported metric_id: {metric_id}")
+        entries = self.series_entries(period_id)
+        points = [
+            {"day": int(it["day_index"]), "value": int(it[metric_id])}
+            for it in entries
+        ]
+        start_val = points[0]["value"] if points else 0
+        end_val = points[-1]["value"] if points else 0
+        return {
+            "metric_id": metric_id,
+            "period_id": period_id,
+            "points": points,
+            "start_value": start_val,
+            "end_value": end_val,
+            "delta_value": end_val - start_val,
+        }
+
+    def export_save_state(self) -> dict[str, Any]:
+        return {
+            "short_window_days": self.short_window_days,
+            "long_window_days": self.long_window_days,
+            "all_time_max_points": self.all_time_max_points,
+            "daily_30": [dict(it) for it in self.daily_30],
+            "daily_360": [dict(it) for it in self.daily_360],
+            "all_time_points": [dict(it) for it in self.all_time_points],
+            "all_time_pending": [dict(it) for it in self.all_time_pending],
+            "all_time_stride": self.all_time_stride,
+            "last_day_index": self.last_day_index,
+        }
+
+    @classmethod
+    def restore_save_state(cls, st: Mapping[str, Any]) -> PlayerDailyHistoryRing:
+        ring = cls(
+            short_window_days=int(st.get("short_window_days", HISTORY_SHORT_WINDOW_DAYS)),
+            long_window_days=int(st.get("long_window_days", HISTORY_LONG_WINDOW_DAYS)),
+            all_time_max_points=int(
+                st.get("all_time_max_points", HISTORY_ALL_TIME_MAX_POINTS)
+            ),
+        )
+        ring.daily_30 = [
+            {k: int(it.get(k, 0)) for k in PLAYER_HISTORY_METRICS}
+            for it in st.get("daily_30", [])
+        ]
+        ring.daily_360 = [
+            {k: int(it.get(k, 0)) for k in PLAYER_HISTORY_METRICS}
+            for it in st.get("daily_360", [])
+        ]
+        ring.all_time_points = [
+            {k: int(it.get(k, 0)) for k in PLAYER_HISTORY_METRICS}
+            for it in st.get("all_time_points", [])
+        ]
+        ring.all_time_pending = [
+            {k: int(it.get(k, 0)) for k in PLAYER_HISTORY_METRICS}
+            for it in st.get("all_time_pending", [])
+        ]
+        ring.all_time_stride = max(1, int(st.get("all_time_stride", 1)))
+        ld = st.get("last_day_index", None)
+        ring.last_day_index = int(ld) if ld is not None else None
+        return ring
+
+
+@dataclass(slots=True)
+class _HousingPortPnL:
+    """玩家單城純住宅租金／地租累計器（避免與同城工坊地租混淆）。"""
+
+    rent_revenue_raw: int = 0
+    land_rent_raw: int = 0
+
+    def export_save_state(self) -> dict[str, int]:
+        return {
+            "rent_revenue_raw": self.rent_revenue_raw,
+            "land_rent_raw": self.land_rent_raw,
+        }
+
+    @classmethod
+    def restore_save_state(cls, st: Mapping[str, Any]) -> _HousingPortPnL:
+        return cls(
+            rent_revenue_raw=int(st.get("rent_revenue_raw", 0)),
+            land_rent_raw=int(st.get("land_rent_raw", 0)),
+        )
+
+
 
 @dataclass(slots=True)
 class PnLBucket:
@@ -388,6 +789,56 @@ class PnLBucket:
             )
         return payload
 
+    def to_exact_dict(self) -> dict[str, int]:
+        """回傳 100% 純整數損益字典（零浮點，供大帳房 2.0 查詢與跨語言對帳使用）。"""
+        return {
+            "total_revenue_raw": self.total_revenue_raw,
+            "sales_revenue_raw": self.sales_revenue_raw,
+            "repair_income_raw": self.repair_income_raw,
+            "shipbuilding_income_raw": self.shipbuilding_income_raw,
+            "lighterage_income_raw": self.lighterage_income_raw,
+            "rent_income_raw": self.rent_income_raw,
+            "city_tax_income_raw": self.city_tax_income_raw,
+            "gov_tax_income_raw": self.gov_tax_income_raw,
+            "land_rent_income_raw": self.land_rent_income_raw,
+            "cogs_raw": self.cogs_raw,
+            "gross_profit_raw": self.gross_profit_raw,
+            "total_opex_raw": self.total_opex_raw,
+            "trade_tax_raw": self.trade_tax_raw,
+            "crew_wages_raw": self.crew_wages_raw,
+            "ship_repair_raw": self.ship_repair_raw,
+            "lighterage_fee_raw": self.lighterage_fee_raw,
+            "workshop_wages_raw": self.workshop_wages_raw,
+            "land_rent_raw": self.land_rent_raw,
+            "sailor_recruitment_raw": self.sailor_recruitment_raw,
+            "armory_supply_raw": self.armory_supply_raw,
+            "operating_net_profit_raw": self.operating_net_profit_raw,
+            "total_capex_raw": self.total_capex_raw,
+            "capex_ship_purchase_raw": self.capex_ship_purchase_raw,
+            "capex_construction_cash_raw": self.capex_construction_cash_raw,
+            "capex_construction_materials_raw": self.capex_construction_materials_raw,
+            "capex_housing_raw": self.capex_housing_raw,
+            "capex_workshop_raw": self.capex_workshop_raw,
+            "capex_property_acquisition_raw": self.capex_property_acquisition_raw,
+            "non_operating_net_raw": self.non_operating_net_raw,
+            "non_operating_expense_raw": self.non_operating_expense_raw,
+            "pirate_ransom_raw": self.pirate_ransom_raw,
+            "combat_cargo_loss_raw": self.combat_cargo_loss_raw,
+            "naval_bounty_income_raw": self.naval_bounty_income_raw,
+            "property_disposal_income_raw": self.property_disposal_income_raw,
+            "governor_dividend_income_raw": self.governor_dividend_income_raw,
+        }
+
+    def export_save_state(self) -> dict[str, int]:
+        return {fname: int(getattr(self, fname)) for fname in PNL_FIELD_NAMES}
+
+    @classmethod
+    def restore_save_state(cls, st: Mapping[str, Any]) -> PnLBucket:
+        b = cls()
+        for fname in PNL_FIELD_NAMES:
+            setattr(b, fname, int(st.get(fname, 0)))
+        return b
+
 
 @dataclass(slots=True)
 class WorkshopGroupPnLBucket:
@@ -642,6 +1093,36 @@ class AccountingEngine:
         ] = {}
         self._city_default_ws_groups: dict[str, dict[str, WorkshopGroupPnLBucket]] = {}
         self._initial_inventory_raw: dict[AccountId, int] = {}
+        # 大帳房 2.0：僅為玩家啟用（AI 零額外環狀記憶體開銷）
+        self._accounting_day_index: int = 0
+        self._player_account: AccountId | None = None
+        self._player_has_prev_snapshot: bool = False
+        self._player_prev_snap_cum_revenue_raw: int = 0
+        self._player_prev_snap_cum_net_profit_raw: int = 0
+        self._player_history_ring: PlayerDailyHistoryRing = PlayerDailyHistoryRing()
+        self._player_division_buckets: dict[str, PnLBucket] = {
+            div_id: PnLBucket() for div_id in PLAYER_DIVISIONS
+        }
+        self._player_port_pnl: dict[str, PnLBucket] = {}
+        self._player_cross_sea_pnl: PnLBucket = PnLBucket()
+        self._player_housing_port_pnl: dict[str, _HousingPortPnL] = {}
+        self._player_total_rolling: _RollingIntRing = _RollingIntRing(
+            HISTORY_LONG_WINDOW_DAYS
+        )
+        self._player_division_rolling: dict[str, _RollingIntRing] = {
+            div_id: _RollingIntRing(HISTORY_LONG_WINDOW_DAYS)
+            for div_id in PLAYER_DIVISIONS
+        }
+        self._player_port_rolling: dict[str, _RollingIntRing] = {}
+        self._player_cross_sea_rolling: _RollingIntRing = _RollingIntRing(
+            HISTORY_LONG_WINDOW_DAYS
+        )
+        self._player_housing_port_rolling: dict[str, _RollingIntRing] = {}
+        self._player_fleet_rolling: dict[str, _RollingIntRing] = {}
+        self._player_retired_fleet_rolling: _RollingIntRing = _RollingIntRing(
+            HISTORY_LONG_WINDOW_DAYS
+        )
+        self._player_workshop_group_rolling: dict[str, _RollingIntRing] = {}
 
     @property
     def money_scale(self) -> int:
@@ -650,6 +1131,176 @@ class AccountingEngine:
     @property
     def qty_scale(self) -> int:
         return self._qty_scale
+
+    @property
+    def accounting_day_index(self) -> int:
+        return self._accounting_day_index
+
+    def set_accounting_day(self, day_index: int) -> None:
+        """設定目前入帳日索引（供日增量滾動環精準對齊 30 日／360 日視窗）。"""
+        d = int(day_index)
+        self._accounting_day_index = d
+        self._prune_player_rolling_rings(d - (HISTORY_LONG_WINDOW_DAYS - 1))
+
+    def _prune_player_rolling_rings(self, min_day: int) -> None:
+        self._player_total_rolling.prune_before(min_day)
+        for ring in self._player_division_rolling.values():
+            ring.prune_before(min_day)
+        for ring in self._player_port_rolling.values():
+            ring.prune_before(min_day)
+        self._player_cross_sea_rolling.prune_before(min_day)
+        for ring in self._player_housing_port_rolling.values():
+            ring.prune_before(min_day)
+        for ring in self._player_fleet_rolling.values():
+            ring.prune_before(min_day)
+        self._player_retired_fleet_rolling.prune_before(min_day)
+        for ring in self._player_workshop_group_rolling.values():
+            ring.prune_before(min_day)
+
+    @staticmethod
+    def _city_id_from_account(
+        acct: AccountId | None, override_city_id: str | None = None
+    ) -> str | None:
+        if override_city_id:
+            return override_city_id
+        if acct is not None and acct.account_type in (
+            AccountType.CITY,
+            AccountType.CITY_TREASURY,
+            AccountType.CITY_LORD,
+        ):
+            return acct.entity_id
+        return None
+
+    @staticmethod
+    def _city_id_from_transfers(
+        revenue_transfers: Iterable[tuple[AccountId, Money]],
+        override_city_id: str | None = None,
+    ) -> str | None:
+        if override_city_id:
+            return override_city_id
+        for recipient, _ in revenue_transfers:
+            if recipient.account_type in (AccountType.CITY_TREASURY, AccountType.CITY):
+                return recipient.entity_id
+        return None
+
+    def _route_player_delta(
+        self,
+        account_id: AccountId,
+        field_name: str,
+        delta_raw: int,
+        division_id: str,
+        city_id: str | None = None,
+    ) -> None:
+        if delta_raw == 0 or account_id.account_type is not AccountType.PLAYER:
+            return
+        self._player_account = account_id
+        day = self._accounting_day_index
+        div_b = self._player_division_buckets[division_id]
+        setattr(div_b, field_name, getattr(div_b, field_name) + delta_raw)
+        self._player_division_rolling[division_id].add(day, field_name, delta_raw)
+        if city_id:
+            pb = self._player_port_pnl.get(city_id)
+            if pb is None:
+                pb = PnLBucket()
+                self._player_port_pnl[city_id] = pb
+            setattr(pb, field_name, getattr(pb, field_name) + delta_raw)
+            pr = self._player_port_rolling.get(city_id)
+            if pr is None:
+                pr = _RollingIntRing(HISTORY_LONG_WINDOW_DAYS)
+                self._player_port_rolling[city_id] = pr
+            pr.add(day, field_name, delta_raw)
+        else:
+            cs = self._player_cross_sea_pnl
+            setattr(cs, field_name, getattr(cs, field_name) + delta_raw)
+            self._player_cross_sea_rolling.add(day, field_name, delta_raw)
+        self._player_total_rolling.add(day, field_name, delta_raw)
+
+    def _route_player_fleet_rolling(
+        self,
+        account_id: AccountId,
+        fleet_id: str | None,
+        field_name: str,
+        delta_raw: int,
+    ) -> None:
+        if (
+            delta_raw == 0
+            or not fleet_id
+            or account_id.account_type is not AccountType.PLAYER
+        ):
+            return
+        self._player_account = account_id
+        fr = self._player_fleet_rolling.get(fleet_id)
+        if fr is None:
+            fr = _RollingIntRing(HISTORY_LONG_WINDOW_DAYS)
+            self._player_fleet_rolling[fleet_id] = fr
+        fr.add(self._accounting_day_index, field_name, delta_raw)
+
+    def _route_player_housing_port(
+        self,
+        account_id: AccountId,
+        city_id: str,
+        field_name: str,
+        delta_raw: int,
+    ) -> None:
+        if (
+            delta_raw == 0
+            or not city_id
+            or account_id.account_type is not AccountType.PLAYER
+        ):
+            return
+        self._player_account = account_id
+        hp = self._player_housing_port_pnl.get(city_id)
+        if hp is None:
+            hp = _HousingPortPnL()
+            self._player_housing_port_pnl[city_id] = hp
+        setattr(hp, field_name, getattr(hp, field_name) + delta_raw)
+        hr = self._player_housing_port_rolling.get(city_id)
+        if hr is None:
+            hr = _RollingIntRing(HISTORY_LONG_WINDOW_DAYS)
+            self._player_housing_port_rolling[city_id] = hr
+        hr.add(self._accounting_day_index, field_name, delta_raw)
+
+    def _route_player_ws_group_rolling(
+        self,
+        account_id: AccountId,
+        city_id: str,
+        recipe_id: str,
+        field_name: str,
+        delta_raw: int,
+    ) -> None:
+        if delta_raw == 0 or account_id.account_type is not AccountType.PLAYER:
+            return
+        self._player_account = account_id
+        gkey = f"{city_id}|{recipe_id}"
+        gr = self._player_workshop_group_rolling.get(gkey)
+        if gr is None:
+            gr = _RollingIntRing(HISTORY_LONG_WINDOW_DAYS)
+            self._player_workshop_group_rolling[gkey] = gr
+        gr.add(self._accounting_day_index, field_name, delta_raw)
+
+    def _period_window_bounds(self, period_id: str) -> tuple[int, int]:
+        end_day = self._accounting_day_index
+        if period_id == PERIOD_DAYS_30:
+            return (end_day - (HISTORY_SHORT_WINDOW_DAYS - 1), end_day)
+        if period_id == PERIOD_DAYS_360:
+            return (end_day - (HISTORY_LONG_WINDOW_DAYS - 1), end_day)
+        raise ValueError(f"Unsupported windowed period_id: {period_id}")
+
+    def _resolve_player_account(
+        self, world: Any = None, player_account: AccountId | None = None
+    ) -> AccountId | None:
+        if player_account is not None:
+            self._player_account = player_account
+            return player_account
+        if self._player_account is not None:
+            return self._player_account
+        if world is not None and hasattr(world, "ledger"):
+            for acct in world.ledger.list_accounts():
+                if acct.account_type is AccountType.PLAYER:
+                    self._player_account = acct
+                    return acct
+        return None
+
 
     def set_phase_timings(self, timings: dict[str, float] | None) -> None:
         """掛載或停用效能分階段計時器（僅觀測耗時，不影響任何會計數值）。"""
@@ -773,10 +1424,12 @@ class AccountingEngine:
         gov_tax_raw: int,
         city_cogs_raw: int,
         city_tax_account: AccountId | None = None,
+        city_id: str | None = None,
     ) -> None:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        resolved_cid = self._city_id_from_account(city_account, city_id)
         acct_buckets = self._account_buckets
         city_buckets = self._city_buckets
         gov_buckets = self._gov_buckets
@@ -790,14 +1443,29 @@ class AccountingEngine:
             c_b = self._acct_bucket(city_account)
         c_b.sales_revenue_raw += trade_amount_raw
         c_b.cogs_raw += city_cogs_raw
+        if city_account.account_type is AccountType.PLAYER:
+            self._route_player_delta(
+                city_account, "sales_revenue_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+            )
+            self._route_player_delta(
+                city_account, "cogs_raw", city_cogs_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+            )
         if city_tax_raw > 0:
             if city_tax_account is None or city_tax_account == city_account:
                 c_b.city_tax_income_raw += city_tax_raw
+                if city_account.account_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        city_account, "city_tax_income_raw", city_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
             else:
                 ct_b = acct_buckets.get(city_tax_account)
                 if ct_b is None:
                     ct_b = self._acct_bucket(city_tax_account)
                 ct_b.city_tax_income_raw += city_tax_raw
+                if city_tax_account.account_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        city_tax_account, "city_tax_income_raw", city_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
 
         gov_type = gov_account.account_type
         if gov_tax_raw > 0 and gov_type is not AccountType.MARS_POOL:
@@ -809,6 +1477,10 @@ class AccountingEngine:
             if g_b is None:
                 g_b = self._acct_bucket(gov_account)
             g_b.gov_tax_income_raw += gov_tax_raw
+            if gov_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    gov_account, "gov_tax_income_raw", gov_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
 
         total_tax = city_tax_raw + gov_tax_raw
         buyer_type = buyer_account.account_type
@@ -828,12 +1500,23 @@ class AccountingEngine:
                     self._fleet_buckets[fleet_id] = fb
                     self._fleet_owners[fleet_id] = buyer_account
                 fb.trade_tax_raw += total_tax
+                if buyer_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        buyer_account, "trade_tax_raw", total_tax, DIVISION_FLEET, resolved_cid
+                    )
+                    self._route_player_fleet_rolling(
+                        buyer_account, fleet_id, "trade_tax_raw", total_tax
+                    )
             elif buyer_type is AccountType.TRADER or buyer_type is AccountType.PLAYER:
                 nf = self._owner_non_fleet_buckets.get(buyer_account)
                 if nf is None:
                     nf = PnLBucket()
                     self._owner_non_fleet_buckets[buyer_account] = nf
                 nf.trade_tax_raw += total_tax
+                if buyer_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        buyer_account, "trade_tax_raw", total_tax, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -850,10 +1533,12 @@ class AccountingEngine:
         gov_tax_raw: int,
         seller_cogs_raw: int,
         city_tax_account: AccountId | None = None,
+        city_id: str | None = None,
     ) -> None:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        resolved_cid = self._city_id_from_account(city_account, city_id)
         acct_buckets = self._account_buckets
         city_buckets = self._city_buckets
         gov_buckets = self._gov_buckets
@@ -880,6 +1565,25 @@ class AccountingEngine:
                 fb.sales_revenue_raw += trade_amount_raw
                 fb.cogs_raw += seller_cogs_raw
                 fb.trade_tax_raw += total_tax
+                if seller_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        seller_account, "sales_revenue_raw", trade_amount_raw, DIVISION_FLEET, resolved_cid
+                    )
+                    self._route_player_delta(
+                        seller_account, "cogs_raw", seller_cogs_raw, DIVISION_FLEET, resolved_cid
+                    )
+                    self._route_player_delta(
+                        seller_account, "trade_tax_raw", total_tax, DIVISION_FLEET, resolved_cid
+                    )
+                    self._route_player_fleet_rolling(
+                        seller_account, fleet_id, "sales_revenue_raw", trade_amount_raw
+                    )
+                    self._route_player_fleet_rolling(
+                        seller_account, fleet_id, "cogs_raw", seller_cogs_raw
+                    )
+                    self._route_player_fleet_rolling(
+                        seller_account, fleet_id, "trade_tax_raw", total_tax
+                    )
             elif seller_type is AccountType.TRADER or seller_type is AccountType.PLAYER:
                 nf = self._owner_non_fleet_buckets.get(seller_account)
                 if nf is None:
@@ -888,6 +1592,16 @@ class AccountingEngine:
                 nf.sales_revenue_raw += trade_amount_raw
                 nf.cogs_raw += seller_cogs_raw
                 nf.trade_tax_raw += total_tax
+                if seller_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        seller_account, "sales_revenue_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
+                    self._route_player_delta(
+                        seller_account, "cogs_raw", seller_cogs_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
+                    self._route_player_delta(
+                        seller_account, "trade_tax_raw", total_tax, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
 
         if city_tax_raw > 0:
             target_tax_acct = (
@@ -901,6 +1615,10 @@ class AccountingEngine:
             if c_b is None:
                 c_b = self._acct_bucket(target_tax_acct)
             c_b.city_tax_income_raw += city_tax_raw
+            if target_tax_acct.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    target_tax_acct, "city_tax_income_raw", city_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
         gov_type = gov_account.account_type
         if gov_tax_raw > 0 and gov_type is not AccountType.MARS_POOL:
             g_b = (
@@ -911,6 +1629,10 @@ class AccountingEngine:
             if g_b is None:
                 g_b = self._acct_bucket(gov_account)
             g_b.gov_tax_income_raw += gov_tax_raw
+            if gov_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    gov_account, "gov_tax_income_raw", gov_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -931,10 +1653,12 @@ class AccountingEngine:
         order_purpose_is_shipbuilding: bool = False,
         order_purpose_is_official_procurement: bool = False,
         construction_kind: str | None = None,
+        city_id: str | None = None,
     ) -> None:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        resolved_cid = self._city_id_from_account(city_account, city_id)
         acct_buckets = self._account_buckets
         city_buckets = self._city_buckets
         gov_buckets = self._gov_buckets
@@ -961,6 +1685,25 @@ class AccountingEngine:
                 fb.sales_revenue_raw += gross_amount_raw
                 fb.cogs_raw += seller_cogs_raw
                 fb.trade_tax_raw += total_tax
+                if seller_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        seller_account, "sales_revenue_raw", gross_amount_raw, DIVISION_FLEET, resolved_cid
+                    )
+                    self._route_player_delta(
+                        seller_account, "cogs_raw", seller_cogs_raw, DIVISION_FLEET, resolved_cid
+                    )
+                    self._route_player_delta(
+                        seller_account, "trade_tax_raw", total_tax, DIVISION_FLEET, resolved_cid
+                    )
+                    self._route_player_fleet_rolling(
+                        seller_account, fleet_id, "sales_revenue_raw", gross_amount_raw
+                    )
+                    self._route_player_fleet_rolling(
+                        seller_account, fleet_id, "cogs_raw", seller_cogs_raw
+                    )
+                    self._route_player_fleet_rolling(
+                        seller_account, fleet_id, "trade_tax_raw", total_tax
+                    )
             elif seller_type is AccountType.TRADER or seller_type is AccountType.PLAYER:
                 nf = self._owner_non_fleet_buckets.get(seller_account)
                 if nf is None:
@@ -969,6 +1712,16 @@ class AccountingEngine:
                 nf.sales_revenue_raw += gross_amount_raw
                 nf.cogs_raw += seller_cogs_raw
                 nf.trade_tax_raw += total_tax
+                if seller_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        seller_account, "sales_revenue_raw", gross_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
+                    self._route_player_delta(
+                        seller_account, "cogs_raw", seller_cogs_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
+                    self._route_player_delta(
+                        seller_account, "trade_tax_raw", total_tax, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
 
         buyer_type = buyer_account.account_type
         if (
@@ -1005,6 +1758,19 @@ class AccountingEngine:
                     nf = PnLBucket()
                     self._owner_non_fleet_buckets[buyer_account] = nf
                 nf.capex_construction_materials_raw += gross_amount_raw
+                if buyer_type is AccountType.PLAYER:
+                    div_id = (
+                        DIVISION_HOUSING
+                        if construction_kind == ConstructionKind.HOUSING.value
+                        else DIVISION_WORKSHOP
+                    )
+                    self._route_player_delta(
+                        buyer_account,
+                        "capex_construction_materials_raw",
+                        gross_amount_raw,
+                        div_id,
+                        resolved_cid,
+                    )
         elif (
             order_purpose_is_shipbuilding
             and gross_amount_raw > 0
@@ -1028,6 +1794,14 @@ class AccountingEngine:
                     nf = PnLBucket()
                     self._owner_non_fleet_buckets[buyer_account] = nf
                 nf.cogs_raw += gross_amount_raw
+                if buyer_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        buyer_account,
+                        "cogs_raw",
+                        gross_amount_raw,
+                        DIVISION_WAREHOUSE_OTHER,
+                        resolved_cid,
+                    )
         elif (
             order_purpose_is_official_procurement
             and gross_amount_raw > 0
@@ -1041,6 +1815,14 @@ class AccountingEngine:
             if by_b is None:
                 by_b = self._acct_bucket(buyer_account)
             by_b.non_operating_expense_raw += gross_amount_raw
+            if buyer_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    buyer_account,
+                    "non_operating_expense_raw",
+                    gross_amount_raw,
+                    DIVISION_WAREHOUSE_OTHER,
+                    resolved_cid,
+                )
 
         if city_tax_raw > 0:
             c_b = (
@@ -1051,6 +1833,10 @@ class AccountingEngine:
             if c_b is None:
                 c_b = self._acct_bucket(city_account)
             c_b.city_tax_income_raw += city_tax_raw
+            if city_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    city_account, "city_tax_income_raw", city_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
         gov_type = gov_account.account_type
         if gov_tax_raw > 0 and gov_type is not AccountType.MARS_POOL:
             g_b = (
@@ -1061,9 +1847,14 @@ class AccountingEngine:
             if g_b is None:
                 g_b = self._acct_bucket(gov_account)
             g_b.gov_tax_income_raw += gov_tax_raw
+            if gov_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    gov_account, "gov_tax_income_raw", gov_tax_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
 
     def record_ship_repair(
         self,
@@ -1072,15 +1863,24 @@ class AccountingEngine:
         fleet_id: str,
         net_paid_raw: int,
         revenue_transfers: Iterable[tuple[AccountId, Money]],
+        city_id: str | None = None,
     ) -> None:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        resolved_cid = self._city_id_from_transfers(revenue_transfers, city_id)
         if net_paid_raw > 0 and payer_account.account_type is not AccountType.MARS_POOL:
             self._acct_bucket(payer_account).ship_repair_raw += net_paid_raw
             fb = self._fleet_or_non_fleet_bucket(payer_account, fleet_id)
             if fb is not None:
                 fb.ship_repair_raw += net_paid_raw
+            if payer_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    payer_account, "ship_repair_raw", net_paid_raw, DIVISION_FLEET, resolved_cid
+                )
+                self._route_player_fleet_rolling(
+                    payer_account, fleet_id, "ship_repair_raw", net_paid_raw
+                )
 
         for recipient, amount in revenue_transfers:
             if amount.raw <= 0 or recipient.account_type is AccountType.MARS_POOL:
@@ -1089,6 +1889,10 @@ class AccountingEngine:
             nf = self._fleet_or_non_fleet_bucket(recipient, None)
             if nf is not None:
                 nf.repair_income_raw += amount.raw
+            if recipient.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    recipient, "repair_income_raw", amount.raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1100,15 +1904,24 @@ class AccountingEngine:
         fleet_id: str,
         net_paid_raw: int,
         revenue_transfers: Iterable[tuple[AccountId, Money]],
+        city_id: str | None = None,
     ) -> None:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        resolved_cid = self._city_id_from_transfers(revenue_transfers, city_id)
         if net_paid_raw > 0 and payer_account.account_type is not AccountType.MARS_POOL:
             self._acct_bucket(payer_account).lighterage_fee_raw += net_paid_raw
             fb = self._fleet_or_non_fleet_bucket(payer_account, fleet_id)
             if fb is not None:
                 fb.lighterage_fee_raw += net_paid_raw
+            if payer_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    payer_account, "lighterage_fee_raw", net_paid_raw, DIVISION_FLEET, resolved_cid
+                )
+                self._route_player_fleet_rolling(
+                    payer_account, fleet_id, "lighterage_fee_raw", net_paid_raw
+                )
 
         for recipient, amount in revenue_transfers:
             if amount.raw <= 0 or recipient.account_type is AccountType.MARS_POOL:
@@ -1117,6 +1930,10 @@ class AccountingEngine:
             nf = self._fleet_or_non_fleet_bucket(recipient, None)
             if nf is not None:
                 nf.lighterage_income_raw += amount.raw
+            if recipient.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    recipient, "lighterage_income_raw", amount.raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1127,6 +1944,7 @@ class AccountingEngine:
         owner_account: AccountId,
         fleet_id: str,
         cost_raw: int,
+        city_id: str | None = None,
     ) -> None:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
@@ -1136,6 +1954,13 @@ class AccountingEngine:
             fb = self._fleet_or_non_fleet_bucket(owner_account, fleet_id)
             if fb is not None:
                 fb.capex_ship_purchase_raw += cost_raw
+            if owner_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    owner_account, "capex_ship_purchase_raw", cost_raw, DIVISION_FLEET, city_id
+                )
+                self._route_player_fleet_rolling(
+                    owner_account, fleet_id, "capex_ship_purchase_raw", cost_raw
+                )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1147,22 +1972,35 @@ class AccountingEngine:
         target_fleet_id: str | None,
         dockyard_account: AccountId,
         amount_raw: int,
+        city_id: str | None = None,
     ) -> None:
         """造船下單全額預付：買方計入 CapEx、船塢業主計入造船營業收入。"""
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        resolved_cid = self._city_id_from_account(dockyard_account, city_id)
         if amount_raw > 0:
             if buyer_account.account_type is not AccountType.MARS_POOL:
                 self._acct_bucket(buyer_account).capex_ship_purchase_raw += amount_raw
                 fb = self._fleet_or_non_fleet_bucket(buyer_account, target_fleet_id)
                 if fb is not None:
                     fb.capex_ship_purchase_raw += amount_raw
+                if buyer_account.account_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        buyer_account, "capex_ship_purchase_raw", amount_raw, DIVISION_FLEET, resolved_cid
+                    )
+                    self._route_player_fleet_rolling(
+                        buyer_account, target_fleet_id, "capex_ship_purchase_raw", amount_raw
+                    )
             if dockyard_account.account_type is not AccountType.MARS_POOL:
                 self._acct_bucket(dockyard_account).shipbuilding_income_raw += amount_raw
                 nf = self._fleet_or_non_fleet_bucket(dockyard_account, None)
                 if nf is not None:
                     nf.shipbuilding_income_raw += amount_raw
+                if dockyard_account.account_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        dockyard_account, "shipbuilding_income_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1174,20 +2012,33 @@ class AccountingEngine:
         buyer_account: AccountId,
         trade_amount_raw: int,
         city_cogs_raw: int,
+        city_id: str | None = None,
     ) -> None:
         """船塢向本城倉庫直購安全底倉以上實體建材：城市認列銷貨營收／COGS，船塢認列直接原料 COGS。"""
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        resolved_cid = self._city_id_from_account(city_account, city_id)
         c_b = self._acct_bucket(city_account)
         c_b.sales_revenue_raw += trade_amount_raw
         c_b.cogs_raw += city_cogs_raw
+        if city_account.account_type is AccountType.PLAYER:
+            self._route_player_delta(
+                city_account, "sales_revenue_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+            )
+            self._route_player_delta(
+                city_account, "cogs_raw", city_cogs_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+            )
 
         if buyer_account.account_type is not AccountType.MARS_POOL:
             self._acct_bucket(buyer_account).cogs_raw += trade_amount_raw
             nf = self._fleet_or_non_fleet_bucket(buyer_account, None)
             if nf is not None:
                 nf.cogs_raw += trade_amount_raw
+            if buyer_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    buyer_account, "cogs_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1199,14 +2050,23 @@ class AccountingEngine:
         gov_account: AccountId,
         trade_amount_raw: int,
         city_cogs_raw: int,
+        city_id: str | None = None,
     ) -> None:
         """官府採辦向產地市場直購過剩現貨：城市認列銷貨營收／COGS，GOV 認列非營業支出。"""
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        resolved_cid = self._city_id_from_account(city_account, city_id)
         c_b = self._acct_bucket(city_account)
         c_b.sales_revenue_raw += trade_amount_raw
         c_b.cogs_raw += city_cogs_raw
+        if city_account.account_type is AccountType.PLAYER:
+            self._route_player_delta(
+                city_account, "sales_revenue_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+            )
+            self._route_player_delta(
+                city_account, "cogs_raw", city_cogs_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+            )
 
         if gov_account.account_type is not AccountType.MARS_POOL:
             g_b = (
@@ -1217,6 +2077,10 @@ class AccountingEngine:
             if g_b is None:
                 g_b = self._acct_bucket(gov_account)
             g_b.non_operating_expense_raw += trade_amount_raw
+            if gov_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    gov_account, "non_operating_expense_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1226,16 +2090,22 @@ class AccountingEngine:
         *,
         dockyard_account: AccountId,
         cost_raw: int,
+        city_id: str | None = None,
     ) -> None:
         """未啟用軍械於上船台瞬間外包支付火星池：即時認列船塢造船 COGS。"""
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        resolved_cid = self._city_id_from_account(dockyard_account, city_id)
         if cost_raw > 0 and dockyard_account.account_type is not AccountType.MARS_POOL:
             self._acct_bucket(dockyard_account).cogs_raw += cost_raw
             nf = self._fleet_or_non_fleet_bucket(dockyard_account, None)
             if nf is not None:
                 nf.cogs_raw += cost_raw
+            if dockyard_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    dockyard_account, "cogs_raw", cost_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1246,22 +2116,32 @@ class AccountingEngine:
         dockyard_account: AccountId,
         recipient_account: AccountId,
         amount_raw: int,
+        city_id: str | None = None,
     ) -> None:
         """完工交船後若設有城市／政權／火星池造船淨利分帳，同步移轉造船收入歸屬。"""
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        resolved_cid = self._city_id_from_account(dockyard_account, city_id)
         if amount_raw > 0:
             if dockyard_account.account_type is not AccountType.MARS_POOL:
                 self._acct_bucket(dockyard_account).shipbuilding_income_raw -= amount_raw
                 nf = self._fleet_or_non_fleet_bucket(dockyard_account, None)
                 if nf is not None:
                     nf.shipbuilding_income_raw -= amount_raw
+                if dockyard_account.account_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        dockyard_account, "shipbuilding_income_raw", -amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
             if recipient_account.account_type is not AccountType.MARS_POOL:
                 self._acct_bucket(recipient_account).shipbuilding_income_raw += amount_raw
                 nf = self._fleet_or_non_fleet_bucket(recipient_account, None)
                 if nf is not None:
                     nf.shipbuilding_income_raw += amount_raw
+                if recipient_account.account_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        recipient_account, "shipbuilding_income_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1275,6 +2155,7 @@ class AccountingEngine:
         prepaid_raw: int,
         refund_raw: int,
         sunk_loss_raw: int,
+        city_id: str | None = None,
     ) -> None:
         """開工前退單雙邊會計沖銷：船塢減記造船收入 R；買方沖回全部 CapEx P 並認列業外報廢損失 L。"""
         if prepaid_raw != refund_raw + sunk_loss_raw:
@@ -1285,11 +2166,16 @@ class AccountingEngine:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        resolved_cid = self._city_id_from_account(dockyard_account, city_id)
         if refund_raw > 0 and dockyard_account.account_type is not AccountType.MARS_POOL:
             self._acct_bucket(dockyard_account).shipbuilding_income_raw -= refund_raw
             nf = self._fleet_or_non_fleet_bucket(dockyard_account, None)
             if nf is not None:
                 nf.shipbuilding_income_raw -= refund_raw
+            if dockyard_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    dockyard_account, "shipbuilding_income_raw", -refund_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
 
         if buyer_account.account_type is not AccountType.MARS_POOL:
             bb = self._acct_bucket(buyer_account)
@@ -1308,6 +2194,28 @@ class AccountingEngine:
             if sub_b is not None:
                 sub_b.capex_ship_purchase_raw -= prepaid_raw
                 sub_b.non_operating_expense_raw += sunk_loss_raw
+            if buyer_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    buyer_account, "capex_ship_purchase_raw", -prepaid_raw, DIVISION_FLEET, resolved_cid
+                )
+                self._route_player_delta(
+                    buyer_account, "non_operating_expense_raw", sunk_loss_raw, DIVISION_FLEET, resolved_cid
+                )
+                if capex_fleet_id is not None:
+                    if capex_fleet_id in self._fleet_buckets:
+                        self._route_player_fleet_rolling(
+                            buyer_account, capex_fleet_id, "capex_ship_purchase_raw", -prepaid_raw
+                        )
+                        self._route_player_fleet_rolling(
+                            buyer_account, capex_fleet_id, "non_operating_expense_raw", sunk_loss_raw
+                        )
+                    else:
+                        self._player_retired_fleet_rolling.add(
+                            self._accounting_day_index, "capex_ship_purchase_raw", -prepaid_raw
+                        )
+                        self._player_retired_fleet_rolling.add(
+                            self._accounting_day_index, "non_operating_expense_raw", sunk_loss_raw
+                        )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1328,6 +2236,7 @@ class AccountingEngine:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        from_is_active = from_fleet_id is not None and from_fleet_id in self._fleet_buckets
         if from_fleet_id is not None:
             src_b = self._fleet_buckets.get(from_fleet_id)
             if src_b is None:
@@ -1338,6 +2247,18 @@ class AccountingEngine:
         if src_b is not None and dst_b is not None:
             src_b.capex_ship_purchase_raw -= amount_raw
             dst_b.capex_ship_purchase_raw += amount_raw
+            if owner_account.account_type is AccountType.PLAYER:
+                if from_is_active and from_fleet_id is not None:
+                    self._route_player_fleet_rolling(
+                        owner_account, from_fleet_id, "capex_ship_purchase_raw", -amount_raw
+                    )
+                elif from_fleet_id is not None:
+                    self._player_retired_fleet_rolling.add(
+                        self._accounting_day_index, "capex_ship_purchase_raw", -amount_raw
+                    )
+                self._route_player_fleet_rolling(
+                    owner_account, to_fleet_id, "capex_ship_purchase_raw", amount_raw
+                )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1348,6 +2269,7 @@ class AccountingEngine:
         owner_account: AccountId,
         cash_cost_raw: int,
         is_housing_construction: bool = False,
+        city_id: str | None = None,
     ) -> None:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
@@ -1369,6 +2291,11 @@ class AccountingEngine:
             nf = self._fleet_or_non_fleet_bucket(owner_account, None)
             if nf is not None:
                 nf.capex_construction_cash_raw += cash_cost_raw
+            if owner_account.account_type is AccountType.PLAYER:
+                div_id = DIVISION_HOUSING if is_housing_construction else DIVISION_WORKSHOP
+                self._route_player_delta(
+                    owner_account, "capex_construction_cash_raw", cash_cost_raw, div_id, city_id
+                )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1379,13 +2306,23 @@ class AccountingEngine:
         treasury_account: AccountId,
         gov_account: AccountId,
         amount_raw: int,
+        city_id: str | None = None,
     ) -> None:
         if amount_raw <= 0:
             return
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
+        resolved_cid = self._city_id_from_account(treasury_account, city_id)
         self._acct_bucket(treasury_account).non_operating_expense_raw += amount_raw
         self._acct_bucket(gov_account).non_operating_net_raw += amount_raw
+        if treasury_account.account_type is AccountType.PLAYER:
+            self._route_player_delta(
+                treasury_account, "non_operating_expense_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+            )
+        if gov_account.account_type is AccountType.PLAYER:
+            self._route_player_delta(
+                gov_account, "non_operating_net_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+            )
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
 
@@ -1395,18 +2332,28 @@ class AccountingEngine:
         payer_account: AccountId,
         recipient_account: AccountId,
         amount_raw: int,
+        city_id: str | None = None,
     ) -> None:
         if amount_raw <= 0:
             return
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
+        resolved_cid = self._city_id_from_account(recipient_account, city_id)
         if payer_account.account_type is not AccountType.MARS_POOL:
             self._acct_bucket(payer_account).land_rent_raw += amount_raw
             nf = self._fleet_or_non_fleet_bucket(payer_account, None)
             if nf is not None:
                 nf.land_rent_raw += amount_raw
+            if payer_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    payer_account, "land_rent_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
         if recipient_account.account_type is not AccountType.MARS_POOL:
             self._acct_bucket(recipient_account).land_rent_income_raw += amount_raw
+            if recipient_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    recipient_account, "land_rent_income_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
 
@@ -1416,6 +2363,7 @@ class AccountingEngine:
         buyer_account: AccountId,
         seller_account: AccountId,
         amount_raw: int,
+        city_id: str | None = None,
     ) -> None:
         """記錄建築產權併購價款：買方計入 CapEx、賣方計入業外處分淨收入，不污染營業純利或營收。"""
         if amount_raw <= 0:
@@ -1431,6 +2379,10 @@ class AccountingEngine:
                     b_nf = PnLBucket()
                     self._owner_non_fleet_buckets[buyer_account] = b_nf
                 b_nf.capex_property_acquisition_raw += amount_raw
+                if buyer_account.account_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        buyer_account, "capex_property_acquisition_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, city_id
+                    )
         if seller_account.account_type is not AccountType.MARS_POOL:
             sb = self._acct_bucket(seller_account)
             sb.non_operating_net_raw += amount_raw
@@ -1442,6 +2394,13 @@ class AccountingEngine:
                     self._owner_non_fleet_buckets[seller_account] = s_nf
                 s_nf.non_operating_net_raw += amount_raw
                 s_nf.property_disposal_income_raw += amount_raw
+                if seller_account.account_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        seller_account, "non_operating_net_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, city_id
+                    )
+                    self._route_player_delta(
+                        seller_account, "property_disposal_income_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, city_id
+                    )
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
 
@@ -1451,14 +2410,20 @@ class AccountingEngine:
         treasury_account: AccountId,
         governor_account: AccountId,
         amount_raw: int,
+        city_id: str | None = None,
     ) -> None:
         """記錄商首轄港稅租分紅：公庫計業外支出、商首計業外淨收入，維持三大對帳 0 raw 且不污染營業毛利。"""
         if amount_raw <= 0:
             return
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
+        resolved_cid = self._city_id_from_account(treasury_account, city_id)
         if treasury_account.account_type is not AccountType.MARS_POOL:
             self._acct_bucket(treasury_account).non_operating_expense_raw += amount_raw
+            if treasury_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    treasury_account, "non_operating_expense_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                )
         if governor_account.account_type is not AccountType.MARS_POOL:
             gb = self._acct_bucket(governor_account)
             gb.non_operating_net_raw += amount_raw
@@ -1470,6 +2435,13 @@ class AccountingEngine:
                     self._owner_non_fleet_buckets[governor_account] = g_nf
                 g_nf.non_operating_net_raw += amount_raw
                 g_nf.governor_dividend_income_raw += amount_raw
+                if governor_account.account_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        governor_account, "non_operating_net_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
+                    self._route_player_delta(
+                        governor_account, "governor_dividend_income_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+                    )
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
 
@@ -1487,11 +2459,19 @@ class AccountingEngine:
         owner_account: AccountId,
         fleet_id: str,
         amount_raw: int,
+        city_id: str | None = None,
     ) -> None:
         if amount_raw <= 0 or owner_account.account_type is AccountType.MARS_POOL:
             return
         self._acct_bucket(owner_account).sailor_recruitment_raw += amount_raw
         self._ensure_fleet_bucket(owner_account, fleet_id).sailor_recruitment_raw += amount_raw
+        if owner_account.account_type is AccountType.PLAYER:
+            self._route_player_delta(
+                owner_account, "sailor_recruitment_raw", amount_raw, DIVISION_FLEET, city_id
+            )
+            self._route_player_fleet_rolling(
+                owner_account, fleet_id, "sailor_recruitment_raw", amount_raw
+            )
 
     def record_armory_warehouse_pull(
         self,
@@ -1499,12 +2479,20 @@ class AccountingEngine:
         owner_account: AccountId,
         fleet_id: str,
         ex_tax_cost_raw: int,
+        city_id: str | None = None,
     ) -> None:
         if ex_tax_cost_raw <= 0 or owner_account.account_type is AccountType.MARS_POOL:
             return
         # 商棧轉配發即核銷：庫存減少 ex_tax_cost_raw，OpEx 增加 ex_tax_cost_raw，現金不變 -> cash_delta - expected == 0
         self._acct_bucket(owner_account).armory_supply_raw += ex_tax_cost_raw
         self._ensure_fleet_bucket(owner_account, fleet_id).armory_supply_raw += ex_tax_cost_raw
+        if owner_account.account_type is AccountType.PLAYER:
+            self._route_player_delta(
+                owner_account, "armory_supply_raw", ex_tax_cost_raw, DIVISION_FLEET, city_id
+            )
+            self._route_player_fleet_rolling(
+                owner_account, fleet_id, "armory_supply_raw", ex_tax_cost_raw
+            )
 
     def record_armory_market_buy(
         self,
@@ -1512,6 +2500,7 @@ class AccountingEngine:
         buyer_account: AccountId,
         fleet_id: str,
         trade_amount_raw: int,
+        city_id: str | None = None,
     ) -> None:
         # mkt.buy_from_city 已透過 record_market_buy 記妥買方 trade_tax 與賣方營收／COGS／稅收；
         # 買方購買 weapons 當場配發即核銷（buyer_warehouse=None，inv_delta=0），故僅補記 OpEx.armory_supply_raw
@@ -1519,6 +2508,13 @@ class AccountingEngine:
             return
         self._acct_bucket(buyer_account).armory_supply_raw += trade_amount_raw
         self._ensure_fleet_bucket(buyer_account, fleet_id).armory_supply_raw += trade_amount_raw
+        if buyer_account.account_type is AccountType.PLAYER:
+            self._route_player_delta(
+                buyer_account, "armory_supply_raw", trade_amount_raw, DIVISION_FLEET, city_id
+            )
+            self._route_player_fleet_rolling(
+                buyer_account, fleet_id, "armory_supply_raw", trade_amount_raw
+            )
 
     def record_pirate_ransom(
         self,
@@ -1526,6 +2522,7 @@ class AccountingEngine:
         owner_account: AccountId,
         fleet_id: str,
         ransom_cash_raw: int,
+        city_id: str | None = None,
     ) -> None:
         if ransom_cash_raw <= 0 or owner_account.account_type is AccountType.MARS_POOL:
             return
@@ -1535,6 +2532,19 @@ class AccountingEngine:
         ob.non_operating_expense_raw += ransom_cash_raw
         fb.pirate_ransom_raw += ransom_cash_raw
         fb.non_operating_expense_raw += ransom_cash_raw
+        if owner_account.account_type is AccountType.PLAYER:
+            self._route_player_delta(
+                owner_account, "pirate_ransom_raw", ransom_cash_raw, DIVISION_FLEET, city_id
+            )
+            self._route_player_delta(
+                owner_account, "non_operating_expense_raw", ransom_cash_raw, DIVISION_FLEET, city_id
+            )
+            self._route_player_fleet_rolling(
+                owner_account, fleet_id, "pirate_ransom_raw", ransom_cash_raw
+            )
+            self._route_player_fleet_rolling(
+                owner_account, fleet_id, "non_operating_expense_raw", ransom_cash_raw
+            )
 
     def record_combat_cargo_loss(
         self,
@@ -1542,6 +2552,7 @@ class AccountingEngine:
         owner_account: AccountId,
         fleet_id: str,
         lost_ex_tax_cost_raw: int,
+        city_id: str | None = None,
     ) -> None:
         if lost_ex_tax_cost_raw <= 0 or owner_account.account_type is AccountType.MARS_POOL:
             return
@@ -1552,6 +2563,19 @@ class AccountingEngine:
         ob.non_operating_expense_raw += lost_ex_tax_cost_raw
         fb.combat_cargo_loss_raw += lost_ex_tax_cost_raw
         fb.non_operating_expense_raw += lost_ex_tax_cost_raw
+        if owner_account.account_type is AccountType.PLAYER:
+            self._route_player_delta(
+                owner_account, "combat_cargo_loss_raw", lost_ex_tax_cost_raw, DIVISION_FLEET, city_id
+            )
+            self._route_player_delta(
+                owner_account, "non_operating_expense_raw", lost_ex_tax_cost_raw, DIVISION_FLEET, city_id
+            )
+            self._route_player_fleet_rolling(
+                owner_account, fleet_id, "combat_cargo_loss_raw", lost_ex_tax_cost_raw
+            )
+            self._route_player_fleet_rolling(
+                owner_account, fleet_id, "non_operating_expense_raw", lost_ex_tax_cost_raw
+            )
 
     def record_naval_bounty(
         self,
@@ -1560,11 +2584,16 @@ class AccountingEngine:
         recipient_account: AccountId,
         fleet_id: str,
         amount_raw: int,
+        city_id: str | None = None,
     ) -> None:
         if amount_raw <= 0:
             return
         if gov_account.account_type is not AccountType.MARS_POOL:
             self._acct_bucket(gov_account).non_operating_expense_raw += amount_raw
+            if gov_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    gov_account, "non_operating_expense_raw", amount_raw, DIVISION_WAREHOUSE_OTHER, city_id
+                )
         if recipient_account.account_type is not AccountType.MARS_POOL:
             ob = self._acct_bucket(recipient_account)
             fb = self._ensure_fleet_bucket(recipient_account, fleet_id)
@@ -1572,6 +2601,19 @@ class AccountingEngine:
             ob.non_operating_net_raw += amount_raw
             fb.naval_bounty_income_raw += amount_raw
             fb.non_operating_net_raw += amount_raw
+            if recipient_account.account_type is AccountType.PLAYER:
+                self._route_player_delta(
+                    recipient_account, "naval_bounty_income_raw", amount_raw, DIVISION_FLEET, city_id
+                )
+                self._route_player_delta(
+                    recipient_account, "non_operating_net_raw", amount_raw, DIVISION_FLEET, city_id
+                )
+                self._route_player_fleet_rolling(
+                    recipient_account, fleet_id, "naval_bounty_income_raw", amount_raw
+                )
+                self._route_player_fleet_rolling(
+                    recipient_account, fleet_id, "non_operating_net_raw", amount_raw
+                )
 
     def retire_fleet_bucket(self, *, owner_account: AccountId, fleet_id: str) -> None:
         fb = self._fleet_buckets.pop(fleet_id, None)
@@ -1582,6 +2624,10 @@ class AccountingEngine:
                 ret = PnLBucket()
                 self._retired_fleet_buckets[owner_account] = ret
             ret.add_from(fb)
+        if owner_account.account_type is AccountType.PLAYER:
+            fr = self._player_fleet_rolling.pop(fleet_id, None)
+            if fr is not None:
+                self._player_retired_fleet_rolling.merge_from(fr)
 
     def record_construction_material_pull(
         self,
@@ -1589,6 +2635,7 @@ class AccountingEngine:
         owner_account: AccountId,
         material_cost_raw: int,
         is_housing_construction: bool = False,
+        city_id: str | None = None,
     ) -> None:
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
@@ -1613,6 +2660,11 @@ class AccountingEngine:
             nf = self._fleet_or_non_fleet_bucket(owner_account, None)
             if nf is not None:
                 nf.capex_construction_materials_raw += material_cost_raw
+            if owner_account.account_type is AccountType.PLAYER:
+                div_id = DIVISION_HOUSING if is_housing_construction else DIVISION_WORKSHOP
+                self._route_player_delta(
+                    owner_account, "capex_construction_materials_raw", material_cost_raw, div_id, city_id
+                )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1625,14 +2677,23 @@ class AccountingEngine:
         trade_amount_raw: int,
         city_cogs_raw: int,
         is_housing_construction: bool,
+        city_id: str | None = None,
     ) -> None:
         """城主／市政向本城倉庫直購安全底倉以上之城建建材：市場認列銷貨／COGS，買方認列城建 CapEx。"""
         timings = self._phase_timings
         t0 = _perf_counter() if timings is not None else 0.0
 
+        resolved_cid = self._city_id_from_account(city_account, city_id)
         c_b = self._acct_bucket(city_account)
         c_b.sales_revenue_raw += trade_amount_raw
         c_b.cogs_raw += city_cogs_raw
+        if city_account.account_type is AccountType.PLAYER:
+            self._route_player_delta(
+                city_account, "sales_revenue_raw", trade_amount_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+            )
+            self._route_player_delta(
+                city_account, "cogs_raw", city_cogs_raw, DIVISION_WAREHOUSE_OTHER, resolved_cid
+            )
 
         if (
             trade_amount_raw > 0
@@ -1654,6 +2715,11 @@ class AccountingEngine:
             nf = self._fleet_or_non_fleet_bucket(buyer_account, None)
             if nf is not None:
                 nf.capex_construction_materials_raw += trade_amount_raw
+            if buyer_account.account_type is AccountType.PLAYER:
+                div_id = DIVISION_HOUSING if is_housing_construction else DIVISION_WORKSHOP
+                self._route_player_delta(
+                    buyer_account, "capex_construction_materials_raw", trade_amount_raw, div_id, resolved_cid
+                )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -1676,14 +2742,20 @@ class AccountingEngine:
             retired = PnLBucket()
             self._retired_fleet_buckets[owner_account] = retired
 
+        is_player = owner_account.account_type is AccountType.PLAYER
         for fid in fleet_ids:
             fb = self._fleet_buckets.pop(fid, None)
             self._fleet_owners.pop(fid, None)
             if fb is not None:
                 retired.add_from(fb)
+            if is_player:
+                fr = self._player_fleet_rolling.pop(fid, None)
+                if fr is not None:
+                    self._player_retired_fleet_rolling.merge_from(fr)
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
+
 
     def record_city_daily_settlement(
         self,
@@ -1720,6 +2792,13 @@ class AccountingEngine:
             c_b = self._acct_bucket(city_account)
         c_b.sales_revenue_raw += res_rev_raw
         c_b.cogs_raw += res_cogs_raw
+        if city_type is AccountType.PLAYER:
+            self._route_player_delta(
+                city_account, "sales_revenue_raw", res_rev_raw, DIVISION_WAREHOUSE_OTHER, city_id
+            )
+            self._route_player_delta(
+                city_account, "cogs_raw", res_cogs_raw, DIVISION_WAREHOUSE_OTHER, city_id
+            )
 
         # 2. 住宅租金收入
         city_is_non_trader = city_type is not AccountType.TRADER and city_type is not AccountType.PLAYER
@@ -1751,6 +2830,13 @@ class AccountingEngine:
                                 nf = PnLBucket()
                                 non_fleet_buckets[rent_acct] = nf
                             nf.rent_income_raw += r_raw
+                            if r_at is AccountType.PLAYER:
+                                self._route_player_delta(
+                                    rent_acct, "rent_income_raw", r_raw, DIVISION_HOUSING, city_id
+                                )
+                                self._route_player_housing_port(
+                                    rent_acct, city_id, "rent_revenue_raw", r_raw
+                                )
 
         # 2b. 三圈住宅租金與床日統計（CITY_LORD 收租分部與地段 ROI）
         counted_owner_zones: set[tuple[AccountId, str]] = set()
@@ -1796,6 +2882,10 @@ class AccountingEngine:
                         if recp_b is None:
                             recp_b = self._acct_bucket(recp)
                         recp_b.land_rent_income_raw += tot_lr
+                        if recp.account_type is AccountType.PLAYER:
+                            self._route_player_delta(
+                                recp, "land_rent_income_raw", tot_lr, DIVISION_WAREHOUSE_OTHER, city_id
+                            )
                     lr_owner = lr_rec.owner_account
                     lr_ot = lr_owner.account_type
                     if lr_ot is not AccountType.MARS_POOL:
@@ -1813,6 +2903,18 @@ class AccountingEngine:
                                 nf = PnLBucket()
                                 non_fleet_buckets[lr_owner] = nf
                             nf.land_rent_raw += tot_lr
+                            if lr_ot is AccountType.PLAYER:
+                                if h_tot != 0:
+                                    self._route_player_delta(
+                                        lr_owner, "land_rent_raw", h_tot, DIVISION_HOUSING, city_id
+                                    )
+                                    self._route_player_housing_port(
+                                        lr_owner, city_id, "land_rent_raw", h_tot
+                                    )
+                                if w_tot != 0:
+                                    self._route_player_delta(
+                                        lr_owner, "land_rent_raw", w_tot, DIVISION_WORKSHOP, city_id
+                                    )
                 if lr_rec.owner_account.account_type is AccountType.CITY_LORD:
                     if h_tot > 0:
                         self._lord_housing_bucket(lr_rec.owner_account).land_rent_raw += h_tot
@@ -1930,6 +3032,17 @@ class AccountingEngine:
                         gb.output_qty_raw += out_raw
                     gb.locked_worker_days += gs.locked_worker_days
                     gb.max_worker_days += gs.max_worker_days
+                    if ws_owner.account_type is AccountType.PLAYER:
+                        self._route_player_ws_group_rolling(ws_owner, city_id, recipe_id, "wages_paid_raw", w_paid)
+                        if gs.workshop_land_rent_raw > 0:
+                            self._route_player_ws_group_rolling(ws_owner, city_id, recipe_id, "land_rent_raw", gs.workshop_land_rent_raw)
+                        self._route_player_ws_group_rolling(ws_owner, city_id, recipe_id, "workshop_days", gs.workshop_days)
+                        if gs.producing_days > 0:
+                            self._route_player_ws_group_rolling(ws_owner, city_id, recipe_id, "producing_days", gs.producing_days)
+                        if out_raw > 0:
+                            self._route_player_ws_group_rolling(ws_owner, city_id, recipe_id, "output_qty_raw", out_raw)
+                        self._route_player_ws_group_rolling(ws_owner, city_id, recipe_id, "locked_worker_days", gs.locked_worker_days)
+                        self._route_player_ws_group_rolling(ws_owner, city_id, recipe_id, "max_worker_days", gs.max_worker_days)
 
                     if gs.market_settled:
                         mkt_in = gs.market_input_cost_raw
@@ -1937,8 +3050,16 @@ class AccountingEngine:
                         city_cogs = gs.city_warehouse_input_cogs_raw
                         if mkt_in > 0:
                             c_b.sales_revenue_raw += mkt_in
+                            if city_type is AccountType.PLAYER:
+                                self._route_player_delta(
+                                    city_account, "sales_revenue_raw", mkt_in, DIVISION_WAREHOUSE_OTHER, city_id
+                                )
                         if city_cogs > 0:
                             c_b.cogs_raw += city_cogs
+                            if city_type is AccountType.PLAYER:
+                                self._route_player_delta(
+                                    city_account, "cogs_raw", city_cogs, DIVISION_WAREHOUSE_OTHER, city_id
+                                )
                         if (mkt_out > 0 or mkt_in > 0) and ws_owner.account_type is not AccountType.MARS_POOL:
                             ws_b = (
                                 trader_buckets.get(ws_owner.entity_id)
@@ -1959,8 +3080,18 @@ class AccountingEngine:
                                     non_fleet_buckets[ws_owner] = nf
                                 nf.sales_revenue_raw += mkt_out
                                 nf.cogs_raw += mkt_in
+                                if ws_owner.account_type is AccountType.PLAYER:
+                                    self._route_player_delta(
+                                        ws_owner, "sales_revenue_raw", mkt_out, DIVISION_WORKSHOP, city_id
+                                    )
+                                    self._route_player_delta(
+                                        ws_owner, "cogs_raw", mkt_in, DIVISION_WORKSHOP, city_id
+                                    )
                         gb.internal_output_value_raw += mkt_out
                         gb.internal_input_cost_raw += mkt_in
+                        if ws_owner.account_type is AccountType.PLAYER:
+                            self._route_player_ws_group_rolling(ws_owner, city_id, recipe_id, "internal_output_value_raw", mkt_out)
+                            self._route_player_ws_group_rolling(ws_owner, city_id, recipe_id, "internal_input_cost_raw", mkt_in)
                     else:
                         if out_raw > 0:
                             gb._day_out_raw += out_raw
@@ -2067,6 +3198,16 @@ class AccountingEngine:
                         gb.output_qty_raw += out_raw
                     gb.locked_worker_days += ws_rec.locked_workers
                     gb.max_worker_days += ws_rec.max_workers
+                    if eff_owner.account_type is AccountType.PLAYER:
+                        self._route_player_ws_group_rolling(eff_owner, city_id, recipe_id, "wages_paid_raw", w_paid)
+                        if ws_rec.workshop_land_rent_raw > 0:
+                            self._route_player_ws_group_rolling(eff_owner, city_id, recipe_id, "land_rent_raw", ws_rec.workshop_land_rent_raw)
+                        self._route_player_ws_group_rolling(eff_owner, city_id, recipe_id, "workshop_days", 1)
+                        if out_raw > 0:
+                            self._route_player_ws_group_rolling(eff_owner, city_id, recipe_id, "producing_days", 1)
+                            self._route_player_ws_group_rolling(eff_owner, city_id, recipe_id, "output_qty_raw", out_raw)
+                        self._route_player_ws_group_rolling(eff_owner, city_id, recipe_id, "locked_worker_days", ws_rec.locked_workers)
+                        self._route_player_ws_group_rolling(eff_owner, city_id, recipe_id, "max_worker_days", ws_rec.max_workers)
 
                     if ws_rec.market_settled:
                         mkt_in = ws_rec.market_input_cost_raw
@@ -2074,8 +3215,16 @@ class AccountingEngine:
                         city_cogs = ws_rec.city_warehouse_input_cogs_raw
                         if mkt_in > 0:
                             c_b.sales_revenue_raw += mkt_in
+                            if city_type is AccountType.PLAYER:
+                                self._route_player_delta(
+                                    city_account, "sales_revenue_raw", mkt_in, DIVISION_WAREHOUSE_OTHER, city_id
+                                )
                         if city_cogs > 0:
                             c_b.cogs_raw += city_cogs
+                            if city_type is AccountType.PLAYER:
+                                self._route_player_delta(
+                                    city_account, "cogs_raw", city_cogs, DIVISION_WAREHOUSE_OTHER, city_id
+                                )
                         if (mkt_out > 0 or mkt_in > 0) and eff_owner.account_type is not AccountType.MARS_POOL:
                             ws_b = (
                                 trader_buckets.get(eff_owner.entity_id)
@@ -2096,8 +3245,18 @@ class AccountingEngine:
                                     non_fleet_buckets[eff_owner] = nf
                                 nf.sales_revenue_raw += mkt_out
                                 nf.cogs_raw += mkt_in
+                                if eff_owner.account_type is AccountType.PLAYER:
+                                    self._route_player_delta(
+                                        eff_owner, "sales_revenue_raw", mkt_out, DIVISION_WORKSHOP, city_id
+                                    )
+                                    self._route_player_delta(
+                                        eff_owner, "cogs_raw", mkt_in, DIVISION_WORKSHOP, city_id
+                                    )
                         gb.internal_output_value_raw += mkt_out
                         gb.internal_input_cost_raw += mkt_in
+                        if eff_owner.account_type is AccountType.PLAYER:
+                            self._route_player_ws_group_rolling(eff_owner, city_id, recipe_id, "internal_output_value_raw", mkt_out)
+                            self._route_player_ws_group_rolling(eff_owner, city_id, recipe_id, "internal_input_cost_raw", mkt_in)
                     else:
                         if out_raw > 0:
                             gb._day_out_raw += out_raw
@@ -2130,6 +3289,10 @@ class AccountingEngine:
 
             if city_wages_raw != 0:
                 c_b.workshop_wages_raw += city_wages_raw
+                if city_type is AccountType.PLAYER:
+                    self._route_player_delta(
+                        city_account, "workshop_wages_raw", city_wages_raw, DIVISION_WORKSHOP, city_id
+                    )
             if other_wages is not None:
                 for ws_owner, w_raw in other_wages.items():
                     w_at = ws_owner.account_type
@@ -2148,6 +3311,10 @@ class AccountingEngine:
                                 nf = PnLBucket()
                                 non_fleet_buckets[ws_owner] = nf
                             nf.workshop_wages_raw += w_raw
+                            if w_at is AccountType.PLAYER:
+                                self._route_player_delta(
+                                    ws_owner, "workshop_wages_raw", w_raw, DIVISION_WORKSHOP, city_id
+                                )
             if other_cap_lr is not None:
                 for ws_owner, cap_lr_raw in other_cap_lr.items():
                     lr_at = ws_owner.account_type
@@ -2166,6 +3333,10 @@ class AccountingEngine:
                                 nf = PnLBucket()
                                 non_fleet_buckets[ws_owner] = nf
                             nf.land_rent_raw -= cap_lr_raw
+                            if lr_at is AccountType.PLAYER:
+                                self._route_player_delta(
+                                    ws_owner, "land_rent_raw", -cap_lr_raw, DIVISION_WORKSHOP, city_id
+                                )
 
             # 僅針對今日實際有營運／用料的少量群組做一次當日鎖定市價整數轉移評價
             m_scale = self._money_scale
@@ -2175,18 +3346,20 @@ class AccountingEngine:
                 if d_out > 0:
                     px = locked_market_prices.get(gb.output_good_id)
                     if px is not None:
-                        gb.internal_output_value_raw += (
-                            d_out * px.numerator * m_scale
-                        ) // (px.denominator * q_scale)
+                        val_delta = (d_out * px.numerator * m_scale) // (px.denominator * q_scale)
+                        gb.internal_output_value_raw += val_delta
+                        if gb.owner_account.account_type is AccountType.PLAYER:
+                            self._route_player_ws_group_rolling(gb.owner_account, gb.city_id, gb.recipe_id, "internal_output_value_raw", val_delta)
                     gb._day_out_raw = 0
                 day_in = gb._day_in_raw
                 if day_in:
                     for inp_gid, inp_qty_raw in day_in.items():
                         px = locked_market_prices.get(inp_gid)
                         if px is not None:
-                            gb.internal_input_cost_raw += (
-                                inp_qty_raw * px.numerator * m_scale
-                            ) // (px.denominator * q_scale)
+                            cost_delta = (inp_qty_raw * px.numerator * m_scale) // (px.denominator * q_scale)
+                            gb.internal_input_cost_raw += cost_delta
+                            if gb.owner_account.account_type is AccountType.PLAYER:
+                                self._route_player_ws_group_rolling(gb.owner_account, gb.city_id, gb.recipe_id, "internal_input_cost_raw", cost_delta)
                     day_in.clear()
             if other_groups is not None:
                 for gb in other_groups.values():
@@ -2194,18 +3367,20 @@ class AccountingEngine:
                     if d_out > 0:
                         px = locked_market_prices.get(gb.output_good_id)
                         if px is not None:
-                            gb.internal_output_value_raw += (
-                                d_out * px.numerator * m_scale
-                            ) // (px.denominator * q_scale)
+                            val_delta = (d_out * px.numerator * m_scale) // (px.denominator * q_scale)
+                            gb.internal_output_value_raw += val_delta
+                            if gb.owner_account.account_type is AccountType.PLAYER:
+                                self._route_player_ws_group_rolling(gb.owner_account, gb.city_id, gb.recipe_id, "internal_output_value_raw", val_delta)
                         gb._day_out_raw = 0
                     day_in = gb._day_in_raw
                     if day_in:
                         for inp_gid, inp_qty_raw in day_in.items():
                             px = locked_market_prices.get(inp_gid)
                             if px is not None:
-                                gb.internal_input_cost_raw += (
-                                    inp_qty_raw * px.numerator * m_scale
-                                ) // (px.denominator * q_scale)
+                                cost_delta = (inp_qty_raw * px.numerator * m_scale) // (px.denominator * q_scale)
+                                gb.internal_input_cost_raw += cost_delta
+                                if gb.owner_account.account_type is AccountType.PLAYER:
+                                    self._route_player_ws_group_rolling(gb.owner_account, gb.city_id, gb.recipe_id, "internal_input_cost_raw", cost_delta)
                         day_in.clear()
 
         if timings is not None:
@@ -2243,6 +3418,14 @@ class AccountingEngine:
                     fleet_buckets[fid] = fb
                     self._fleet_owners[fid] = owner
                 fb.crew_wages_raw += amt_raw
+                if owner_type is AccountType.PLAYER:
+                    rec_cid = getattr(rec, "city_id", None) or None
+                    self._route_player_delta(
+                        owner, "crew_wages_raw", amt_raw, DIVISION_FLEET, rec_cid
+                    )
+                    self._route_player_fleet_rolling(
+                        owner, fid, "crew_wages_raw", amt_raw
+                    )
 
         if timings is not None:
             timings["accounting_pnl_aggregation"] += _perf_counter() - t0
@@ -3303,3 +4486,1089 @@ class AccountingEngine:
             "housing": h_tracks,
         }
         return summary_payload
+
+    # ---------------------------------------------------------------- 大帳房 2.0 玩家歷史環／四分部／分港／對帳／序列化
+
+    @staticmethod
+    def _acct_key_str(acct: AccountId) -> str:
+        return f"{acct.account_type.value}:{acct.entity_id}"
+
+    @staticmethod
+    def _parse_acct_key_str(key_str: str) -> AccountId:
+        t_str, e_str = key_str.split(":", 1)
+        return AccountId(AccountType(t_str), e_str)
+
+    @staticmethod
+    def _calc_materials_base_value_raw(
+        materials: Any,
+        base_prices: Mapping[str, Any],
+        money_scale: int,
+        qty_scale: int,
+    ) -> int:
+        if not materials or not base_prices:
+            return 0
+        total = 0
+        items: Iterable[tuple[str, int]] = ()
+        if isinstance(materials, Mapping):
+            items = [(str(k), int(v)) for k, v in materials.items()]
+        elif isinstance(materials, (list, tuple)):
+            parsed: list[tuple[str, int]] = []
+            for row in materials:
+                if isinstance(row, (list, tuple)) and len(row) >= 2:
+                    parsed.append((str(row[0]), int(row[1])))
+                elif isinstance(row, Mapping):
+                    gid = str(row.get("good_id", ""))
+                    qty = int(row.get("qty_raw", row.get("quantity_raw", 0)))
+                    if gid:
+                        parsed.append((gid, qty))
+            items = parsed
+        for gid, qty_raw in items:
+            if qty_raw <= 0:
+                continue
+            bp = base_prices.get(gid)
+            if bp is None:
+                continue
+            if isinstance(bp, Fraction):
+                num = qty_raw * bp.numerator * money_scale
+                den = bp.denominator * qty_scale
+                total += num // den
+            elif isinstance(bp, int):
+                total += (qty_raw * bp * money_scale) // qty_scale
+            else:
+                try:
+                    bp_f = Fraction(str(bp))
+                    total += (qty_raw * bp_f.numerator * money_scale) // (
+                        bp_f.denominator * qty_scale
+                    )
+                except (ValueError, ZeroDivisionError):
+                    continue
+        return total
+
+    def _compute_player_snapshot_from_world(
+        self,
+        world: MultiCityWorld | None,
+        day_index: int,
+        player_account: AccountId | None,
+    ) -> dict[str, int]:
+        snap = _empty_history_snapshot(day_index)
+        if world is None or player_account is None:
+            return snap
+        m_scale = self._money_scale
+        q_scale = self._qty_scale
+
+        # 1. 現金
+        cash_raw = 0
+        if hasattr(world, "ledger"):
+            try:
+                cash_raw = int(world.ledger.balance_of(player_account).raw)
+            except Exception:
+                cash_raw = 0
+
+        # 2. 艦隊、船數、船貨存貨、船艦基準造價
+        fleet_count = 0
+        ship_count = 0
+        cargo_inv_raw = 0
+        ship_val_raw = 0
+        fleet_reg = getattr(world, "fleet_registry", None)
+        if fleet_reg is not None and hasattr(fleet_reg, "list_fleets"):
+            for fl in fleet_reg.list_fleets():
+                if fl.owner_account != player_account:
+                    continue
+                fleet_count += 1
+                ships = getattr(fl, "ships", ())
+                ship_count += len(ships)
+                hold = getattr(fl, "cargo_hold", None)
+                if hold is not None and hasattr(hold, "total_ex_tax_inventory_value_raw"):
+                    cargo_inv_raw += int(hold.total_ex_tax_inventory_value_raw())
+                for sh in ships:
+                    st = getattr(sh, "ship_type", None)
+                    eff_ref = getattr(st, "effective_reference_price", None)
+                    if eff_ref is not None:
+                        if isinstance(eff_ref, Fraction):
+                            ship_val_raw += int(round(eff_ref * m_scale))
+                        elif isinstance(eff_ref, int):
+                            ship_val_raw += eff_ref * m_scale
+
+        # 3. 商棧與商棧不含稅存貨
+        warehouse_count = 0
+        wh_inv_raw = 0
+        if hasattr(world, "all_warehouses"):
+            for wh in world.all_warehouses():
+                wid = wh.warehouse_id
+                if (
+                    wid.owner_type is WarehouseOwnerType.PLAYER
+                    and wid.owner_id == player_account.entity_id
+                ):
+                    warehouse_count += 1
+                    wh_inv_raw += int(wh.total_accounting_inventory_value_raw())
+
+        # 4. 未結案造船預付訂金
+        sb_prepaid_raw = 0
+        active_sb_statuses = {
+            "pending",
+            "gathering_materials",
+            "waiting_slipway",
+            "building",
+            "ready_for_pickup",
+        }
+        if hasattr(world, "list_shipbuilding_orders"):
+            try:
+                sb_orders = world.list_shipbuilding_orders()
+            except Exception:
+                sb_orders = ()
+            for od in sb_orders:
+                st_val = getattr(od, "status", None)
+                st_str = st_val.value if isinstance(st_val, Enum) else str(st_val or "")
+                if st_str not in active_sb_statuses:
+                    continue
+                if getattr(od, "buyer_account", None) == player_account:
+                    sb_prepaid_raw += int(getattr(od, "prepaid_price_raw", 0))
+
+        # 5. 基準建材價／住宅工坊標準造價／外港開棧費
+        base_prices: dict[str, Any] = {}
+        h_std_cost_raw = self._housing_standard_capex_raw
+        ws_std_cost_by_tier = dict(self._workshop_standard_capex_by_tier_raw)
+        wh_est_fee_raw = 0
+        cfg = getattr(world, "config", None)
+        if cfg is not None:
+            gp = getattr(cfg, "goods_base_prices", None) or getattr(cfg, "base_prices", None)
+            if isinstance(gp, Mapping):
+                base_prices = dict(gp)
+            raw_fee = getattr(cfg, "outport_warehouse_establish_fee_raw", None)
+            if isinstance(raw_fee, int):
+                wh_est_fee_raw = raw_fee
+            else:
+                fee_t = getattr(cfg, "outport_warehouse_establish_fee_taels", None)
+                if isinstance(fee_t, int):
+                    wh_est_fee_raw = fee_t * m_scale
+        if hasattr(world, "player_build_catalog"):
+            try:
+                cat = world.player_build_catalog()
+                if isinstance(cat, Mapping):
+                    bp_cat = cat.get("base_prices")
+                    if isinstance(bp_cat, Mapping):
+                        base_prices = dict(bp_cat)
+                    if h_std_cost_raw == 0:
+                        h_std_cost_raw = int(
+                            cat.get("housing_cash_cost_raw", 0)
+                        ) + self._calc_materials_base_value_raw(
+                            cat.get("housing_required_materials_raw", {}),
+                            base_prices,
+                            m_scale,
+                            q_scale,
+                        )
+                    ws_cash_map = cat.get("workshop_cash_cost_by_tier_raw", {})
+                    ws_mat_map = cat.get("workshop_required_materials_by_tier_raw", {})
+                    if isinstance(ws_cash_map, Mapping):
+                        for tk, tv in ws_cash_map.items():
+                            ti = int(tk)
+                            if ti not in ws_std_cost_by_tier:
+                                mats = (
+                                    ws_mat_map.get(ti, ws_mat_map.get(str(ti), {}))
+                                    if isinstance(ws_mat_map, Mapping)
+                                    else {}
+                                )
+                                ws_std_cost_by_tier[ti] = int(tv) + (
+                                    self._calc_materials_base_value_raw(
+                                        mats, base_prices, m_scale, q_scale
+                                    )
+                                )
+            except Exception:
+                pass
+        if wh_est_fee_raw == 0 and hasattr(world, "player_industry_rules"):
+            try:
+                ir = world.player_industry_rules()
+                if isinstance(ir, Mapping):
+                    wh_est_fee_raw = (
+                        int(ir.get("outport_warehouse_establish_fee_taels", 0)) * m_scale
+                    )
+            except Exception:
+                pass
+
+        # 6. 玩家擁有之住宅、工坊與在建工程（CIP）
+        housing_count = 0
+        workshop_count = 0
+        prop_fixed_raw = 0
+        constr_cip_raw = 0
+        if hasattr(world, "list_city_ids") and hasattr(world, "get_city"):
+            for cid in world.list_city_ids():
+                city = world.get_city(cid)
+                for hb in getattr(city, "housing_buildings", ()):
+                    if getattr(hb, "owner_account", None) == player_account:
+                        housing_count += 1
+                        prop_fixed_raw += h_std_cost_raw
+                for ws in getattr(city, "workshops", ()):
+                    if getattr(ws, "owner_account", None) == player_account:
+                        workshop_count += 1
+                        t_lvl = int(getattr(ws, "tier", 1))
+                        prop_fixed_raw += int(
+                            ws_std_cost_by_tier.get(
+                                t_lvl, ws_std_cost_by_tier.get(1, 0)
+                            )
+                        )
+                cm = getattr(city, "construction_manager", None)
+                if cm is not None and hasattr(cm, "list_projects"):
+                    for proj in cm.list_projects():
+                        pst = getattr(proj, "status", None)
+                        pst_s = pst.value if isinstance(pst, Enum) else str(pst or "")
+                        if pst_s == "completed":
+                            continue
+                        if getattr(proj, "owner_account", None) == player_account:
+                            p_cash = int(getattr(proj, "cash_cost_raw", 0))
+                            p_deliv = getattr(proj, "delivered_materials", ())
+                            p_mat = self._calc_materials_base_value_raw(
+                                p_deliv, base_prices, m_scale, q_scale
+                            )
+                            constr_cip_raw += p_cash + p_mat
+
+        outport_wh_cap_raw = max(0, warehouse_count - 1) * wh_est_fee_raw
+        total_net_worth_raw = (
+            cash_raw
+            + cargo_inv_raw
+            + wh_inv_raw
+            + sb_prepaid_raw
+            + constr_cip_raw
+            + ship_val_raw
+            + outport_wh_cap_raw
+            + prop_fixed_raw
+        )
+        snap["total_net_worth_raw"] = int(total_net_worth_raw)
+        snap["cash_raw"] = int(cash_raw)
+        snap["ship_count"] = int(ship_count)
+        snap["fleet_count"] = int(fleet_count)
+        snap["warehouse_count"] = int(warehouse_count)
+        snap["workshop_count"] = int(workshop_count)
+        snap["housing_count"] = int(housing_count)
+        return snap
+
+    def record_player_daily_snapshot(
+        self,
+        world: MultiCityWorld | None,
+        day_index: int,
+        *,
+        player_account: AccountId | None = None,
+        snapshot_override: Mapping[str, int] | None = None,
+    ) -> dict[str, int]:
+        """Step 11 日終記錄玩家單日快照至三尺度歷史環，並推進日增量滾動環邊界。"""
+        d = int(day_index)
+        if d > self._accounting_day_index:
+            self._accounting_day_index = d
+        self._prune_player_rolling_rings(
+            self._accounting_day_index - (HISTORY_LONG_WINDOW_DAYS - 1)
+        )
+
+        p_acct = self._resolve_player_account(world, player_account)
+        if snapshot_override is not None:
+            snap = _empty_history_snapshot(d)
+            for k in PLAYER_HISTORY_METRICS:
+                if k in snapshot_override:
+                    snap[k] = int(snapshot_override[k])
+            snap["day_index"] = d
+        else:
+            snap = self._compute_player_snapshot_from_world(world, d, p_acct)
+
+        cum_b = (
+            self._account_buckets.get(p_acct)
+            if p_acct is not None
+            else None
+        )
+        cur_cum_rev = cum_b.total_revenue_raw if cum_b is not None else 0
+        cur_cum_net = cum_b.operating_net_profit_raw if cum_b is not None else 0
+        if (
+            snapshot_override is None
+            or "daily_revenue_raw" not in snapshot_override
+        ):
+            if self._player_has_prev_snapshot:
+                snap["daily_revenue_raw"] = (
+                    cur_cum_rev - self._player_prev_snap_cum_revenue_raw
+                )
+            else:
+                snap["daily_revenue_raw"] = cur_cum_rev
+        if (
+            snapshot_override is None
+            or "daily_net_profit_raw" not in snapshot_override
+        ):
+            if self._player_has_prev_snapshot:
+                snap["daily_net_profit_raw"] = (
+                    cur_cum_net - self._player_prev_snap_cum_net_profit_raw
+                )
+            else:
+                snap["daily_net_profit_raw"] = cur_cum_net
+
+        self._player_has_prev_snapshot = True
+        self._player_prev_snap_cum_revenue_raw = cur_cum_rev
+        self._player_prev_snap_cum_net_profit_raw = cur_cum_net
+        self._player_history_ring.record(snap)
+        return dict(snap)
+
+    def query_player_history_series(
+        self, metric_id: str, period_id: str
+    ) -> dict[str, Any]:
+        """查詢玩家單一指標之 30 日／360 日／全期歷史折線序列（純整數）。"""
+        return self._player_history_ring.query_series(metric_id, period_id)
+
+    def _player_total_bucket_for_period(
+        self, player_account: AccountId | None, period_id: str
+    ) -> PnLBucket:
+        if period_id == PERIOD_ALL_TIME:
+            b = self._account_buckets.get(player_account) if player_account is not None else None
+            return b.copy() if b is not None else PnLBucket()
+        start_day, end_day = self._period_window_bounds(period_id)
+        return self._player_total_rolling.sum_window_bucket(start_day, end_day)
+
+    def _player_division_buckets_for_period(
+        self, period_id: str
+    ) -> dict[str, PnLBucket]:
+        if period_id == PERIOD_ALL_TIME:
+            return {
+                div_id: self._player_division_buckets[div_id].copy()
+                for div_id in PLAYER_DIVISIONS
+            }
+        start_day, end_day = self._period_window_bounds(period_id)
+        return {
+            div_id: self._player_division_rolling[div_id].sum_window_bucket(
+                start_day, end_day
+            )
+            for div_id in PLAYER_DIVISIONS
+        }
+
+    def _player_regional_buckets_for_period(
+        self, period_id: str
+    ) -> tuple[dict[str, PnLBucket], PnLBucket]:
+        if period_id == PERIOD_ALL_TIME:
+            ports = {
+                cid: b.copy() for cid, b in sorted(self._player_port_pnl.items())
+            }
+            return (ports, self._player_cross_sea_pnl.copy())
+        start_day, end_day = self._period_window_bounds(period_id)
+        all_cids = sorted(
+            set(self._player_port_pnl.keys()) | set(self._player_port_rolling.keys())
+        )
+        ports = {}
+        for cid in all_cids:
+            pr = self._player_port_rolling.get(cid)
+            ports[cid] = (
+                pr.sum_window_bucket(start_day, end_day)
+                if pr is not None
+                else PnLBucket()
+            )
+        return (ports, self._player_cross_sea_rolling.sum_window_bucket(start_day, end_day))
+
+    def query_player_division_pnl(
+        self, period_id: str = PERIOD_ALL_TIME
+    ) -> dict[str, Any]:
+        """查詢玩家四大業務分部（fleet/workshop/housing/warehouse_other）三尺度純整數損益。"""
+        if period_id not in VALID_PERIOD_IDS:
+            raise ValueError(f"Unsupported period_id: {period_id}")
+        divs = self._player_division_buckets_for_period(period_id)
+        tot = PnLBucket()
+        for div_id in PLAYER_DIVISIONS:
+            tot.add_from(divs[div_id])
+        return {
+            "period_id": period_id,
+            "divisions": {
+                div_id: divs[div_id].to_exact_dict() for div_id in PLAYER_DIVISIONS
+            },
+            "total": tot.to_exact_dict(),
+        }
+
+    def query_player_regional_pnl(
+        self, period_id: str = PERIOD_ALL_TIME
+    ) -> dict[str, Any]:
+        """查詢玩家分港損益與跨海共用桶三尺度純整數損益。"""
+        if period_id not in VALID_PERIOD_IDS:
+            raise ValueError(f"Unsupported period_id: {period_id}")
+        ports, cross_sea = self._player_regional_buckets_for_period(period_id)
+        tot = PnLBucket()
+        for cid in sorted(ports.keys()):
+            tot.add_from(ports[cid])
+        tot.add_from(cross_sea)
+        return {
+            "period_id": period_id,
+            "ports": {cid: ports[cid].to_exact_dict() for cid in sorted(ports.keys())},
+            "cross_sea_shared": cross_sea.to_exact_dict(),
+            "total": tot.to_exact_dict(),
+        }
+
+    def query_player_fleet_performance(
+        self,
+        period_id: str = PERIOD_ALL_TIME,
+        player_account: AccountId | None = None,
+    ) -> list[dict[str, Any]]:
+        """查詢玩家現役船隊與已結清歸檔桶三尺度純整數損益績效。"""
+        if period_id not in VALID_PERIOD_IDS:
+            raise ValueError(f"Unsupported period_id: {period_id}")
+        p_acct = self._resolve_player_account(None, player_account)
+        if p_acct is None:
+            return []
+        active_fids = sorted(
+            fid
+            for fid, owner in self._fleet_owners.items()
+            if owner == p_acct
+        )
+        rows: list[dict[str, Any]] = []
+        if period_id == PERIOD_ALL_TIME:
+            for fid in active_fids:
+                fb = self._fleet_buckets.get(fid, PnLBucket())
+                row: dict[str, Any] = {"fleet_id": fid, "is_retired": False}
+                row.update(fb.to_exact_dict())
+                rows.append(row)
+            ret = self._retired_fleet_buckets.get(p_acct)
+            if ret is not None and ret.has_any_activity():
+                ret_row: dict[str, Any] = {
+                    "fleet_id": RETIRED_FLEET_SUMMARY_ID,
+                    "is_retired": True,
+                }
+                ret_row.update(ret.to_exact_dict())
+                rows.append(ret_row)
+        else:
+            start_day, end_day = self._period_window_bounds(period_id)
+            for fid in active_fids:
+                fr = self._player_fleet_rolling.get(fid)
+                fb = (
+                    fr.sum_window_bucket(start_day, end_day)
+                    if fr is not None
+                    else PnLBucket()
+                )
+                row = {"fleet_id": fid, "is_retired": False}
+                row.update(fb.to_exact_dict())
+                rows.append(row)
+            ret_b = self._player_retired_fleet_rolling.sum_window_bucket(
+                start_day, end_day
+            )
+            if ret_b.has_any_activity():
+                ret_row = {
+                    "fleet_id": RETIRED_FLEET_SUMMARY_ID,
+                    "is_retired": True,
+                }
+                ret_row.update(ret_b.to_exact_dict())
+                rows.append(ret_row)
+        return rows
+
+    def query_player_workshop_groups(
+        self,
+        period_id: str = PERIOD_ALL_TIME,
+        player_account: AccountId | None = None,
+    ) -> list[dict[str, Any]]:
+        """查詢玩家工坊群組（城市 × 配方）三尺度純整數管理損益。"""
+        if period_id not in VALID_PERIOD_IDS:
+            raise ValueError(f"Unsupported period_id: {period_id}")
+        p_acct = self._resolve_player_account(None, player_account)
+        if p_acct is None:
+            return []
+        matched = [
+            gb
+            for gb in self._workshop_group_buckets.values()
+            if gb.owner_account == p_acct
+        ]
+        matched.sort(key=lambda item: (item.city_id, item.recipe_id))
+        rows: list[dict[str, Any]] = []
+        start_day = 0
+        end_day = 0
+        if period_id != PERIOD_ALL_TIME:
+            start_day, end_day = self._period_window_bounds(period_id)
+        for gb in matched:
+            if period_id == PERIOD_ALL_TIME:
+                out_val = gb.internal_output_value_raw
+                in_cost = gb.internal_input_cost_raw
+                wages = gb.wages_paid_raw
+                lr = gb.land_rent_raw
+                mothball = gb.mothball_maintenance_raw
+                out_qty = gb.output_qty_raw
+                ws_days = gb.workshop_days
+                prod_days = gb.producing_days
+                locked_wd = gb.locked_worker_days
+                max_wd = gb.max_worker_days
+            else:
+                gr = self._player_workshop_group_rolling.get(
+                    f"{gb.city_id}|{gb.recipe_id}"
+                )
+                d_map = gr.sum_window_dict(start_day, end_day) if gr is not None else {}
+                out_val = int(d_map.get("internal_output_value_raw", 0))
+                in_cost = int(d_map.get("internal_input_cost_raw", 0))
+                wages = int(d_map.get("wages_paid_raw", 0))
+                lr = int(d_map.get("land_rent_raw", 0))
+                mothball = int(d_map.get("mothball_maintenance_raw", 0))
+                out_qty = int(d_map.get("output_qty_raw", 0))
+                ws_days = int(d_map.get("workshop_days", 0))
+                prod_days = int(d_map.get("producing_days", 0))
+                locked_wd = int(d_map.get("locked_worker_days", 0))
+                max_wd = int(d_map.get("max_worker_days", 0))
+            gp = out_val - in_cost
+            np_v = gp - wages - lr - mothball
+            rows.append(
+                {
+                    "owner": self._acct_key_str(gb.owner_account),
+                    "city_id": gb.city_id,
+                    "recipe_id": gb.recipe_id,
+                    "output_good_id": gb.output_good_id,
+                    "internal_output_value_raw": out_val,
+                    "internal_input_cost_raw": in_cost,
+                    "gross_profit_raw": gp,
+                    "wages_paid_raw": wages,
+                    "land_rent_raw": lr,
+                    "mothball_maintenance_raw": mothball,
+                    "net_profit_raw": np_v,
+                    "output_qty_raw": out_qty,
+                    "workshop_days": ws_days,
+                    "producing_days": prod_days,
+                    "locked_worker_days": locked_wd,
+                    "max_worker_days": max_wd,
+                }
+            )
+        return rows
+
+    def _build_reconcile_diffs(
+        self, sum_b: PnLBucket, total_b: PnLBucket, period_id: str
+    ) -> dict[str, Any]:
+        diffs: dict[str, int] = {
+            "total_revenue_raw": sum_b.total_revenue_raw - total_b.total_revenue_raw,
+            "cogs_raw": sum_b.cogs_raw - total_b.cogs_raw,
+            "total_opex_raw": sum_b.total_opex_raw - total_b.total_opex_raw,
+        }
+        for op_f in RECONCILE_OPEX_FIELDS:
+            diffs[op_f] = int(getattr(sum_b, op_f)) - int(getattr(total_b, op_f))
+        diffs["operating_net_profit_raw"] = (
+            sum_b.operating_net_profit_raw - total_b.operating_net_profit_raw
+        )
+        diffs["non_operating_net_raw"] = (
+            sum_b.non_operating_net_raw - total_b.non_operating_net_raw
+        )
+        diffs["non_operating_expense_raw"] = (
+            sum_b.non_operating_expense_raw - total_b.non_operating_expense_raw
+        )
+        diffs["total_capex_raw"] = sum_b.total_capex_raw - total_b.total_capex_raw
+        max_abs = max((abs(v) for v in diffs.values()), default=0)
+        return {
+            "ok": max_abs == 0,
+            "period_id": period_id,
+            "diffs": diffs,
+            "max_abs_diff_raw": max_abs,
+        }
+
+    def verify_player_division_reconciliation(
+        self,
+        player_account: AccountId,
+        period_id: str = PERIOD_ALL_TIME,
+    ) -> dict[str, Any]:
+        """驗證玩家四大分部合計 === 玩家總帳（誤差必須嚴格為 0 raw）。"""
+        if period_id not in VALID_PERIOD_IDS:
+            raise ValueError(f"Unsupported period_id: {period_id}")
+        total_b = self._player_total_bucket_for_period(player_account, period_id)
+        divs = self._player_division_buckets_for_period(period_id)
+        sum_b = PnLBucket()
+        for div_id in PLAYER_DIVISIONS:
+            sum_b.add_from(divs[div_id])
+        return self._build_reconcile_diffs(sum_b, total_b, period_id)
+
+    def verify_player_regional_reconciliation(
+        self,
+        player_account: AccountId,
+        period_id: str = PERIOD_ALL_TIME,
+    ) -> dict[str, Any]:
+        """驗證玩家分港合計＋跨海共用桶 === 玩家總帳（誤差必須嚴格為 0 raw）。"""
+        if period_id not in VALID_PERIOD_IDS:
+            raise ValueError(f"Unsupported period_id: {period_id}")
+        total_b = self._player_total_bucket_for_period(player_account, period_id)
+        ports, cross_sea = self._player_regional_buckets_for_period(period_id)
+        sum_b = PnLBucket()
+        for pb in ports.values():
+            sum_b.add_from(pb)
+        sum_b.add_from(cross_sea)
+        return self._build_reconcile_diffs(sum_b, total_b, period_id)
+
+    def query_player_housing_summary(
+        self,
+        world: MultiCityWorld | None,
+        player_account: AccountId | None = None,
+        period_id: str = PERIOD_ALL_TIME,
+    ) -> list[dict[str, Any]]:
+        """查詢玩家各地住宅棟數、床位、入住人數、入住率(%)、租金、地租與純淨利（純整數）。"""
+        if period_id not in VALID_PERIOD_IDS:
+            raise ValueError(f"Unsupported period_id: {period_id}")
+        p_acct = self._resolve_player_account(world, player_account)
+        if p_acct is None:
+            return []
+
+        city_ids: set[str] = set(self._player_housing_port_pnl.keys())
+        city_ids.update(self._player_housing_port_rolling.keys())
+        bldg_stats: dict[str, tuple[int, int, int]] = {}
+        if world is not None and hasattr(world, "list_city_ids") and hasattr(world, "get_city"):
+            for cid in world.list_city_ids():
+                city = world.get_city(cid)
+                buildings = list(getattr(city, "housing_buildings", ()))
+                if not buildings:
+                    continue
+                ordered = sorted(
+                    buildings,
+                    key=lambda b: (
+                        -int(getattr(b, "location_score", 0)),
+                        str(getattr(b, "building_id", "")),
+                    ),
+                )
+                pops = getattr(city, "populations", None)
+                if isinstance(pops, Mapping):
+                    rem_pop = sum(int(v) for v in pops.values())
+                else:
+                    rem_pop = int(getattr(city, "total_population", 0))
+                cnt = 0
+                beds_sum = 0
+                occ_sum = 0
+                for b in ordered:
+                    b_beds = int(getattr(b, "beds", 0))
+                    occ = rem_pop if rem_pop < b_beds else b_beds
+                    if occ < 0:
+                        occ = 0
+                    rem_pop -= occ
+                    if getattr(b, "owner_account", None) == p_acct:
+                        cnt += 1
+                        beds_sum += b_beds
+                        occ_sum += occ
+                if cnt > 0:
+                    city_ids.add(cid)
+                    bldg_stats[cid] = (cnt, beds_sum, occ_sum)
+
+        start_day = 0
+        end_day = 0
+        if period_id != PERIOD_ALL_TIME:
+            start_day, end_day = self._period_window_bounds(period_id)
+
+        rows: list[dict[str, Any]] = []
+        for cid in sorted(city_ids):
+            cnt, beds_sum, occ_sum = bldg_stats.get(cid, (0, 0, 0))
+            if period_id == PERIOD_ALL_TIME:
+                hp = self._player_housing_port_pnl.get(cid)
+                rent_raw = hp.rent_revenue_raw if hp is not None else 0
+                lr_raw = hp.land_rent_raw if hp is not None else 0
+            else:
+                hr = self._player_housing_port_rolling.get(cid)
+                d_map = hr.sum_window_dict(start_day, end_day) if hr is not None else {}
+                rent_raw = int(d_map.get("rent_revenue_raw", 0))
+                lr_raw = int(d_map.get("land_rent_raw", 0))
+            occ_pct = (occ_sum * PERCENT_MULTIPLIER) // beds_sum if beds_sum > 0 else 0
+            rows.append(
+                {
+                    "city_id": cid,
+                    "building_count": cnt,
+                    "total_beds": beds_sum,
+                    "occupied_residents": occ_sum,
+                    "occupancy_pct": occ_pct,
+                    "rent_revenue_raw": rent_raw,
+                    "land_rent_raw": lr_raw,
+                    "net_profit_raw": rent_raw - lr_raw,
+                }
+            )
+        return rows
+
+    def export_save_state(self) -> dict[str, Any]:
+        """匯出完整會計引擎純整數存檔狀態（相容 accounting.gd 與大帳房 2.0 擴充欄位）。"""
+        acct_refs: dict[str, list[str]] = {}
+        acct_buckets_out: dict[str, dict[str, int]] = {}
+        for acct, bucket in self._account_buckets.items():
+            k = self._acct_key_str(acct)
+            acct_refs[k] = [acct.account_type.value, acct.entity_id]
+            acct_buckets_out[k] = bucket.export_save_state()
+
+        retired_out = {
+            self._acct_key_str(a): b.export_save_state()
+            for a, b in self._retired_fleet_buckets.items()
+        }
+        non_fleet_out = {
+            self._acct_key_str(a): b.export_save_state()
+            for a, b in self._owner_non_fleet_buckets.items()
+        }
+        lord_ws_out = {
+            self._acct_key_str(a): b.export_save_state()
+            for a, b in self._city_lord_workshop_buckets.items()
+        }
+        lord_h_out = {
+            self._acct_key_str(a): b.export_save_state()
+            for a, b in self._city_lord_housing_buckets.items()
+        }
+        ws_tier_out = {
+            str(t): {
+                "bucket": ts.bucket.export_save_state(),
+                "workshop_days": ts.workshop_days,
+            }
+            for t, ts in self._workshop_tier_stats.items()
+        }
+        hz_out = {
+            z: {
+                "rent_raw": hz.rent_raw,
+                "land_rent_raw": hz.land_rent_raw,
+                "building_days": hz.building_days,
+                "bed_days": hz.bed_days,
+            }
+            for z, hz in self._housing_zone_stats.items()
+        }
+        chz_out = {
+            cid: {
+                "rent_raw": hz.rent_raw,
+                "land_rent_raw": hz.land_rent_raw,
+                "building_days": hz.building_days,
+                "bed_days": hz.bed_days,
+            }
+            for cid, hz in self._city_housing_stats.items()
+        }
+        grp_out: dict[str, dict[str, Any]] = {}
+        for (owner, cid, rec_id), gb in self._workshop_group_buckets.items():
+            ok = self._acct_key_str(owner)
+            gk = f"{ok}|{cid}|{rec_id}"
+            grp_out[gk] = {
+                "owner_account_ref": [owner.account_type.value, owner.entity_id],
+                "owner_key": ok,
+                "city_id": gb.city_id,
+                "recipe_id": gb.recipe_id,
+                "output_good_id": gb.output_good_id,
+                "internal_output_value_raw": gb.internal_output_value_raw,
+                "internal_input_cost_raw": gb.internal_input_cost_raw,
+                "wages_paid_raw": gb.wages_paid_raw,
+                "land_rent_raw": gb.land_rent_raw,
+                "mothball_maintenance_raw": gb.mothball_maintenance_raw,
+                "output_qty_raw": gb.output_qty_raw,
+                "workshop_days": gb.workshop_days,
+                "producing_days": gb.producing_days,
+                "locked_worker_days": gb.locked_worker_days,
+                "max_worker_days": gb.max_worker_days,
+                "day_out_raw": gb._day_out_raw,
+                "day_in_raw": dict(gb._day_in_raw) if gb._day_in_raw else {},
+            }
+        def_grp_out: dict[str, dict[str, str]] = {}
+        for cid, sub_map in self._city_default_ws_groups.items():
+            def_grp_out[cid] = {
+                rec_id: f"{self._acct_key_str(gb.owner_account)}|{gb.city_id}|{gb.recipe_id}"
+                for rec_id, gb in sub_map.items()
+            }
+        return {
+            "money_scale": self._money_scale,
+            "qty_scale": self._qty_scale,
+            "acct_refs": acct_refs,
+            "account_buckets": acct_buckets_out,
+            "city_bucket_ids": sorted(self._city_buckets.keys()),
+            "city_lord_bucket_ids": sorted(self._city_lord_buckets.keys()),
+            "city_treasury_bucket_ids": sorted(self._city_treasury_buckets.keys()),
+            "gov_bucket_ids": sorted(self._gov_buckets.keys()),
+            "trader_bucket_ids": sorted(self._trader_buckets.keys()),
+            "fleet_buckets": {
+                fid: b.export_save_state() for fid, b in self._fleet_buckets.items()
+            },
+            "fleet_owners": {
+                fid: self._acct_key_str(owner)
+                for fid, owner in self._fleet_owners.items()
+            },
+            "retired_fleet_buckets": retired_out,
+            "owner_non_fleet_buckets": non_fleet_out,
+            "city_lord_workshop_buckets": lord_ws_out,
+            "city_lord_housing_buckets": lord_h_out,
+            "workshop_tier_stats": ws_tier_out,
+            "housing_zone_stats": hz_out,
+            "city_housing_stats": chz_out,
+            "trader_fleet_cap_days_raw": self._trader_fleet_cap_days_raw,
+            "sim_days_recorded": self._sim_days_recorded,
+            "workshop_group_buckets": grp_out,
+            "city_default_ws_groups": def_grp_out,
+            "initial_inventory_raw": {
+                self._acct_key_str(a): int(v)
+                for a, v in self._initial_inventory_raw.items()
+            },
+            # 大帳房 2.0 擴充欄位
+            "accounting_day_index": self._accounting_day_index,
+            "player_account_key": (
+                self._acct_key_str(self._player_account)
+                if self._player_account is not None
+                else ""
+            ),
+            "player_has_prev_snapshot": self._player_has_prev_snapshot,
+            "player_prev_snapshot_cum_revenue_raw": self._player_prev_snap_cum_revenue_raw,
+            "player_prev_snapshot_cum_net_profit_raw": self._player_prev_snap_cum_net_profit_raw,
+            "player_history_ring": self._player_history_ring.export_save_state(),
+            "player_division_buckets": {
+                div_id: self._player_division_buckets[div_id].export_save_state()
+                for div_id in PLAYER_DIVISIONS
+            },
+            "player_port_pnl": {
+                cid: b.export_save_state()
+                for cid, b in sorted(self._player_port_pnl.items())
+            },
+            "player_cross_sea_pnl": self._player_cross_sea_pnl.export_save_state(),
+            "player_housing_port_pnl": {
+                cid: hp.export_save_state()
+                for cid, hp in sorted(self._player_housing_port_pnl.items())
+            },
+            "player_total_rolling": self._player_total_rolling.export_save_state(),
+            "player_division_rolling": {
+                div_id: self._player_division_rolling[div_id].export_save_state()
+                for div_id in PLAYER_DIVISIONS
+            },
+            "player_port_rolling": {
+                cid: r.export_save_state()
+                for cid, r in sorted(self._player_port_rolling.items())
+            },
+            "player_cross_sea_rolling": self._player_cross_sea_rolling.export_save_state(),
+            "player_housing_port_rolling": {
+                cid: r.export_save_state()
+                for cid, r in sorted(self._player_housing_port_rolling.items())
+            },
+            "player_fleet_rolling": {
+                fid: r.export_save_state()
+                for fid, r in sorted(self._player_fleet_rolling.items())
+            },
+            "player_retired_fleet_rolling": self._player_retired_fleet_rolling.export_save_state(),
+            "player_workshop_group_rolling": {
+                gk: r.export_save_state()
+                for gk, r in sorted(self._player_workshop_group_rolling.items())
+            },
+        }
+
+    def restore_save_state(self, st: Mapping[str, Any]) -> dict[str, Any]:
+        """還原會計引擎純整數存檔狀態（舊存檔缺新鍵時自動以空環平滑降級）。"""
+        if (
+            int(st.get("money_scale", -1)) != self._money_scale
+            or int(st.get("qty_scale", -1)) != self._qty_scale
+        ):
+            return {"ok": False, "error": "Accounting scale 不符"}
+
+        self._account_buckets = {
+            self._parse_acct_key_str(str(k)): PnLBucket.restore_save_state(v)
+            for k, v in st.get("account_buckets", {}).items()
+        }
+        self._city_buckets = {}
+        for cid in st.get("city_bucket_ids", ()):
+            a = AccountId(AccountType.CITY, str(cid))
+            if a in self._account_buckets:
+                self._city_buckets[str(cid)] = self._account_buckets[a]
+        self._city_lord_buckets = {}
+        for cid in st.get("city_lord_bucket_ids", ()):
+            a = AccountId(AccountType.CITY_LORD, str(cid))
+            if a in self._account_buckets:
+                self._city_lord_buckets[str(cid)] = self._account_buckets[a]
+        self._city_treasury_buckets = {}
+        for cid in st.get("city_treasury_bucket_ids", ()):
+            a = AccountId(AccountType.CITY_TREASURY, str(cid))
+            if a in self._account_buckets:
+                self._city_treasury_buckets[str(cid)] = self._account_buckets[a]
+        self._gov_buckets = {}
+        for gid in st.get("gov_bucket_ids", ()):
+            a = AccountId(AccountType.GOV, str(gid))
+            if a in self._account_buckets:
+                self._gov_buckets[str(gid)] = self._account_buckets[a]
+        self._trader_buckets = {}
+        for tid in st.get("trader_bucket_ids", ()):
+            a = AccountId(AccountType.TRADER, str(tid))
+            if a in self._account_buckets:
+                self._trader_buckets[str(tid)] = self._account_buckets[a]
+
+        self._fleet_buckets = {
+            str(fid): PnLBucket.restore_save_state(v)
+            for fid, v in st.get("fleet_buckets", {}).items()
+        }
+        self._fleet_owners = {
+            str(fid): self._parse_acct_key_str(str(ok))
+            for fid, ok in st.get("fleet_owners", {}).items()
+        }
+        self._retired_fleet_buckets = {
+            self._parse_acct_key_str(str(k)): PnLBucket.restore_save_state(v)
+            for k, v in st.get("retired_fleet_buckets", {}).items()
+        }
+        self._owner_non_fleet_buckets = {
+            self._parse_acct_key_str(str(k)): PnLBucket.restore_save_state(v)
+            for k, v in st.get("owner_non_fleet_buckets", {}).items()
+        }
+        self._city_lord_workshop_buckets = {
+            self._parse_acct_key_str(str(k)): PnLBucket.restore_save_state(v)
+            for k, v in st.get("city_lord_workshop_buckets", {}).items()
+        }
+        self._city_lord_housing_buckets = {
+            self._parse_acct_key_str(str(k)): PnLBucket.restore_save_state(v)
+            for k, v in st.get("city_lord_housing_buckets", {}).items()
+        }
+        self._workshop_tier_stats = {
+            int(t): _WorkshopTierStats(
+                bucket=PnLBucket.restore_save_state(v["bucket"]),
+                workshop_days=int(v["workshop_days"]),
+            )
+            for t, v in st.get("workshop_tier_stats", {}).items()
+        }
+        self._housing_zone_stats = {
+            str(z): _HousingZoneStats(
+                rent_raw=int(v["rent_raw"]),
+                land_rent_raw=int(v["land_rent_raw"]),
+                building_days=int(v["building_days"]),
+                bed_days=int(v["bed_days"]),
+            )
+            for z, v in st.get("housing_zone_stats", {}).items()
+        }
+        self._city_housing_stats = {
+            str(cid): _HousingZoneStats(
+                rent_raw=int(v["rent_raw"]),
+                land_rent_raw=int(v["land_rent_raw"]),
+                building_days=int(v["building_days"]),
+                bed_days=int(v["bed_days"]),
+            )
+            for cid, v in st.get("city_housing_stats", {}).items()
+        }
+        self._trader_fleet_cap_days_raw = int(st.get("trader_fleet_cap_days_raw", 0))
+        self._sim_days_recorded = int(st.get("sim_days_recorded", 0))
+
+        self._workshop_group_buckets = {}
+        key_lookup: dict[str, WorkshopGroupPnLBucket] = {}
+        for gk, v in st.get("workshop_group_buckets", {}).items():
+            owner = self._parse_acct_key_str(str(v["owner_key"]))
+            gb = WorkshopGroupPnLBucket(
+                owner_account=owner,
+                city_id=str(v["city_id"]),
+                recipe_id=str(v["recipe_id"]),
+                output_good_id=str(v["output_good_id"]),
+                internal_output_value_raw=int(v.get("internal_output_value_raw", 0)),
+                internal_input_cost_raw=int(v.get("internal_input_cost_raw", 0)),
+                wages_paid_raw=int(v.get("wages_paid_raw", 0)),
+                land_rent_raw=int(v.get("land_rent_raw", 0)),
+                mothball_maintenance_raw=int(v.get("mothball_maintenance_raw", 0)),
+                output_qty_raw=int(v.get("output_qty_raw", 0)),
+                workshop_days=int(v.get("workshop_days", 0)),
+                producing_days=int(v.get("producing_days", 0)),
+                locked_worker_days=int(v.get("locked_worker_days", 0)),
+                max_worker_days=int(v.get("max_worker_days", 0)),
+                _day_out_raw=int(v.get("day_out_raw", 0)),
+                _day_in_raw={
+                    str(ig): int(iq) for ig, iq in v.get("day_in_raw", {}).items()
+                }
+                or None,
+            )
+            self._workshop_group_buckets[(owner, gb.city_id, gb.recipe_id)] = gb
+            key_lookup[str(gk)] = gb
+
+        self._city_default_ws_groups = {}
+        for cid, sub_in in st.get("city_default_ws_groups", {}).items():
+            sub_out: dict[str, WorkshopGroupPnLBucket] = {}
+            for rec_id, gkey in sub_in.items():
+                if str(gkey) in key_lookup:
+                    sub_out[str(rec_id)] = key_lookup[str(gkey)]
+            self._city_default_ws_groups[str(cid)] = sub_out
+
+        self._initial_inventory_raw = {
+            self._parse_acct_key_str(str(k)): int(v)
+            for k, v in st.get("initial_inventory_raw", {}).items()
+        }
+
+        # 大帳房 2.0 擴充欄位（舊存檔缺漏時平滑降級為空環）
+        self._accounting_day_index = int(st.get("accounting_day_index", 0))
+        p_key = str(st.get("player_account_key", "") or "")
+        self._player_account = self._parse_acct_key_str(p_key) if ":" in p_key else None
+        self._player_has_prev_snapshot = bool(st.get("player_has_prev_snapshot", False))
+        self._player_prev_snap_cum_revenue_raw = int(
+            st.get("player_prev_snapshot_cum_revenue_raw", 0)
+        )
+        self._player_prev_snap_cum_net_profit_raw = int(
+            st.get("player_prev_snapshot_cum_net_profit_raw", 0)
+        )
+        hr_in = st.get("player_history_ring")
+        self._player_history_ring = (
+            PlayerDailyHistoryRing.restore_save_state(hr_in)
+            if isinstance(hr_in, Mapping)
+            else PlayerDailyHistoryRing()
+        )
+        div_in = st.get("player_division_buckets", {})
+        self._player_division_buckets = {
+            div_id: (
+                PnLBucket.restore_save_state(div_in[div_id])
+                if isinstance(div_in, Mapping) and div_id in div_in
+                else PnLBucket()
+            )
+            for div_id in PLAYER_DIVISIONS
+        }
+        port_in = st.get("player_port_pnl", {})
+        self._player_port_pnl = (
+            {
+                str(cid): PnLBucket.restore_save_state(v)
+                for cid, v in port_in.items()
+            }
+            if isinstance(port_in, Mapping)
+            else {}
+        )
+        cs_in = st.get("player_cross_sea_pnl")
+        self._player_cross_sea_pnl = (
+            PnLBucket.restore_save_state(cs_in)
+            if isinstance(cs_in, Mapping)
+            else PnLBucket()
+        )
+        hp_in = st.get("player_housing_port_pnl", {})
+        self._player_housing_port_pnl = (
+            {
+                str(cid): _HousingPortPnL.restore_save_state(v)
+                for cid, v in hp_in.items()
+            }
+            if isinstance(hp_in, Mapping)
+            else {}
+        )
+        tr_in = st.get("player_total_rolling")
+        self._player_total_rolling = (
+            _RollingIntRing.restore_save_state(tr_in)
+            if isinstance(tr_in, Mapping)
+            else _RollingIntRing(HISTORY_LONG_WINDOW_DAYS)
+        )
+        dr_in = st.get("player_division_rolling", {})
+        self._player_division_rolling = {
+            div_id: (
+                _RollingIntRing.restore_save_state(dr_in[div_id])
+                if isinstance(dr_in, Mapping) and div_id in dr_in
+                else _RollingIntRing(HISTORY_LONG_WINDOW_DAYS)
+            )
+            for div_id in PLAYER_DIVISIONS
+        }
+        pr_in = st.get("player_port_rolling", {})
+        self._player_port_rolling = (
+            {
+                str(cid): _RollingIntRing.restore_save_state(v)
+                for cid, v in pr_in.items()
+            }
+            if isinstance(pr_in, Mapping)
+            else {}
+        )
+        csr_in = st.get("player_cross_sea_rolling")
+        self._player_cross_sea_rolling = (
+            _RollingIntRing.restore_save_state(csr_in)
+            if isinstance(csr_in, Mapping)
+            else _RollingIntRing(HISTORY_LONG_WINDOW_DAYS)
+        )
+        hpr_in = st.get("player_housing_port_rolling", {})
+        self._player_housing_port_rolling = (
+            {
+                str(cid): _RollingIntRing.restore_save_state(v)
+                for cid, v in hpr_in.items()
+            }
+            if isinstance(hpr_in, Mapping)
+            else {}
+        )
+        fr_in = st.get("player_fleet_rolling", {})
+        self._player_fleet_rolling = (
+            {
+                str(fid): _RollingIntRing.restore_save_state(v)
+                for fid, v in fr_in.items()
+            }
+            if isinstance(fr_in, Mapping)
+            else {}
+        )
+        rfr_in = st.get("player_retired_fleet_rolling")
+        self._player_retired_fleet_rolling = (
+            _RollingIntRing.restore_save_state(rfr_in)
+            if isinstance(rfr_in, Mapping)
+            else _RollingIntRing(HISTORY_LONG_WINDOW_DAYS)
+        )
+        wgr_in = st.get("player_workshop_group_rolling", {})
+        self._player_workshop_group_rolling = (
+            {
+                str(gk): _RollingIntRing.restore_save_state(v)
+                for gk, v in wgr_in.items()
+            }
+            if isinstance(wgr_in, Mapping)
+            else {}
+        )
+        return {"ok": True}
+
+    def export_state(self) -> dict[str, Any]:
+        return self.export_save_state()
+
+    def restore_state(self, st: Mapping[str, Any]) -> dict[str, Any]:
+        return self.restore_save_state(st)
+

@@ -216,6 +216,11 @@ static func make_config(raw: Dictionary) -> Dictionary:
 				return _fail_res(ERR_VALUE)
 			spaces_out[gid] = sp
 
+	var zero_stay_v: Variant = raw.get("zero_port_stay_without_cargo", false)
+	if typeof(zero_stay_v) != TYPE_BOOL:
+		return _fail_res(ERR_TYPE)
+	var zero_port_stay_without_cargo: bool = bool(zero_stay_v)
+
 	return {
 		"ok": true,
 		"config": {
@@ -223,6 +228,7 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			"qty_scale": qty_scale,
 			"ticks_per_day": ticks_per_day,
 			"port_min_stay_ticks": port_min_stay_ticks,
+			"zero_port_stay_without_cargo": zero_port_stay_without_cargo,
 			"min_voyage_ticks": min_voyage_ticks,
 			"default_good_cargo_space": def_space,
 			"per_good_cargo_spaces": spaces_out,
@@ -1860,7 +1866,10 @@ func set_player_auto_route(fleet_id: String, auto_route: AutoRoute.RouteControll
 	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
 	if fl.owner_account_ref[ACCT_TYPE_POS] != player_type:
 		return _fail_res(ERR_OWNERSHIP)
-	return set_merchant_auto_route(fleet_id, auto_route, preserve_pnl)
+	var res: Dictionary = set_merchant_auto_route(fleet_id, auto_route, preserve_pnl)
+	if bool(res.get("ok", false)) and auto_route.enabled():
+		fl.clear_queued_departure()
+	return res
 
 
 func get_player_auto_route(fleet_id: String) -> Variant:
@@ -1891,6 +1900,9 @@ func resume_player_auto_route(fleet_id: String) -> Dictionary:
 	ctrl.resume()
 	if ctrl.activated_day() == AutoRoute.UNSET_ACTIVATED_DAY:
 		ctrl.set_activated_day(active_round_index())
+	var fl_r: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl_r != null:
+		fl_r.clear_queued_departure()
 	return {"ok": true}
 
 
@@ -2343,7 +2355,14 @@ func deliver_fleet_to_port_buy_orders(fleet_id: String, good_id: String, max_qua
 	var city: SingleCitySimulation = get_city(String(fl.current_port_id))
 	if city == null:
 		return _fail_from_state()
-	return city.deliver_fleet_to_buy_orders(fl, good_id, max_quantity_raw, active_round_index())
+	var res_bos: Dictionary = city.deliver_fleet_to_buy_orders(fl, good_id, max_quantity_raw, active_round_index())
+	if bool(res_bos.get("ok", false)):
+		for r_v in (res_bos.get("receipts", []) as Array):
+			var q_d: Dictionary = (r_v as Dictionary).get("quote", {}) as Dictionary
+			if int(q_d.get("qty_raw", 0)) > 0:
+				fl.mark_cargo_activity_at_port()
+				break
+	return res_bos
 
 
 func deliver_fleet_to_port_buy_order(fleet_id: String, order_id: String, quantity_raw: int) -> Dictionary:
@@ -2356,7 +2375,12 @@ func deliver_fleet_to_port_buy_order(fleet_id: String, order_id: String, quantit
 	var city: SingleCitySimulation = get_city(String(fl.current_port_id))
 	if city == null:
 		return _fail_from_state()
-	return city.deliver_fleet_to_buy_order(fl, order_id, quantity_raw, active_round_index())
+	var res_bo: Dictionary = city.deliver_fleet_to_buy_order(fl, order_id, quantity_raw, active_round_index())
+	if bool(res_bo.get("ok", false)):
+		var q_bo: Dictionary = res_bo.get("quote", {}) as Dictionary
+		if int(q_bo.get("qty_raw", 0)) > 0:
+			fl.mark_cargo_activity_at_port()
+	return res_bo
 
 
 func get_port_market_sell_display(city_id: String, good_id: String, exclude_owner: Variant = null) -> Dictionary:
@@ -2528,6 +2552,8 @@ func sell_fleet_cargo_at_port(
 		total_net_raw += int(q_info["seller_net_cash_delta_raw"])
 		remaining_raw -= deliv_raw
 
+	if total_sold_raw > 0:
+		fl.mark_cargo_activity_at_port()
 	return {
 		"ok": true,
 		"city_id": port_id,
@@ -2564,13 +2590,18 @@ func depart_fleet_with_hooks(
 		if not bool(r_res.get("ok", false)):
 			return r_res
 		route_ovr = r_res["route"]
+	var is_cp_origin: bool = origin_port_id != null and not _sea_chart.is_port(String(origin_port_id))
+	var eff_min_stay: int = 0 if is_cp_origin else int(_config["port_min_stay_ticks"])
+	var is_player_fl: bool = fl.owner_account_ref.size() >= 1 and String(fl.owner_account_ref[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var eff_zero_stay: bool = is_cp_origin or (bool(_config.get("zero_port_stay_without_cargo", false)) and is_player_fl)
 	var dep_res: Dictionary = _fleet_registry.depart_fleet(
 		fleet_id, destination_port_id, _sea_chart, tick,
-		int(_config["port_min_stay_ticks"]), int(_config["min_voyage_ticks"]), hull_cfg, route_ovr,
-		_undercrew_speed_floor_if()
+		eff_min_stay, int(_config["min_voyage_ticks"]), hull_cfg, route_ovr,
+		_undercrew_speed_floor_if(), eff_zero_stay
 	)
 	if not dep_res.get("ok", false):
 		return dep_res
+	fl.clear_queued_departure()
 	set_fleet_dwell_until_tick(fleet_id, 0)
 	if _maritime_network != null and dep_res.has("voyage"):
 		var voy_d: Dictionary = dep_res["voyage"]
@@ -2589,9 +2620,212 @@ func depart_fleet_with_hooks(
 		if dep_hook_res is Dictionary and not bool((dep_hook_res as Dictionary).get("ok", true)):
 			return dep_hook_res as Dictionary
 	if _broker_macro_stats != null and origin_port_id != null and _cities.has(String(origin_port_id)):
-		if fl.owner_account_ref.size() >= 1 and String(fl.owner_account_ref[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+		if is_player_fl:
 			_broker_macro_stats.record_player_visit(self, String(origin_port_id), tick)
 	return dep_res
+
+
+func _sync_chokepoint_docked_buckets() -> void:
+	if _maritime_network == null:
+		return
+	for fl_v in _fleet_registry.list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null and not _sea_chart.is_port(String(fl.current_port_id)):
+			var cp_b: int = _maritime_network.chokepoint_bucket_id(String(fl.current_port_id))
+			if cp_b > 0:
+				_maritime_network.register_fleet_bucket(fl.fleet_id, cp_b)
+
+
+func _fleet_effective_zero_stay_and_min_stay(fl: Fleet.FleetInstance) -> Array:
+	if fl.current_port_id != null and not _sea_chart.is_port(String(fl.current_port_id)):
+		return [0, true]
+	var is_player_fl: bool = fl.owner_account_ref.size() >= 1 and String(fl.owner_account_ref[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var zero_stay: bool = bool(_config.get("zero_port_stay_without_cargo", false)) and is_player_fl
+	return [int(_config["port_min_stay_ticks"]), zero_stay]
+
+
+func queue_fleet_departure(
+		fleet_id: String,
+		destination_id: String,
+		waypoints: Array = [],
+		tick_override: Variant = null) -> Dictionary:
+	Int128Math.clear_error()
+	var tick: int = _current_tick if tick_override == null else int(tick_override)
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return _fail_res(ERR_NOT_DOCKED)
+	var origin_id: String = String(fl.current_port_id)
+	if destination_id == origin_id:
+		return _fail_res(ERR_VALUE)
+	var wp_arr: Array[String] = []
+	for w_v in waypoints:
+		var ws: String = String(w_v)
+		if not ws.is_empty():
+			wp_arr.append(ws)
+	var r_res: Dictionary
+	if _maritime_network != null:
+		if not wp_arr.is_empty():
+			r_res = _maritime_network.route_via_waypoints(origin_id, destination_id, wp_arr)
+		else:
+			r_res = _maritime_network.shortest_route_fast(origin_id, destination_id)
+	else:
+		if not wp_arr.is_empty():
+			r_res = _sea_chart.route_via_waypoints(origin_id, destination_id, wp_arr)
+		else:
+			r_res = _sea_chart.shortest_route_any_node(origin_id, destination_id)
+	if not bool(r_res.get("ok", false)):
+		return r_res
+	if _hull_repair_manager != null and not fl.is_repairing(tick):
+		var red_ratio: PackedInt64Array = _hull_repair_manager.config["red_zone_mandatory_ratio"]
+		if IntFrac.cmp(fl.min_hull_ratio, red_ratio) <= 0:
+			return _fail_res(Fleet.ERR_HULL_TOO_DAMAGED)
+	fl.set_queued_departure(destination_id, wp_arr)
+	return {"ok": true, "destination_id": destination_id, "waypoints": wp_arr}
+
+
+func clear_queued_fleet_departure(fleet_id: String) -> Dictionary:
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	fl.clear_queued_departure()
+	return {"ok": true}
+
+
+func _execute_queued_departures(tick_idx: int, departed_ids: Array) -> void:
+	for fl_v in _fleet_registry.list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if fl.status != Fleet.STATUS_DOCKED or fl.queued_destination_id.is_empty():
+			continue
+		if fl.in_combat or fl.is_repairing(tick_idx):
+			continue
+		var st_pair: Array = _fleet_effective_zero_stay_and_min_stay(fl)
+		if tick_idx < fl.earliest_departure_tick(int(st_pair[0]), bool(st_pair[1])):
+			continue
+		var dest_id: String = fl.queued_destination_id
+		var wps: Array = []
+		for w_s in fl.queued_waypoints:
+			wps.append(String(w_s))
+		fl.clear_queued_departure()
+		if _hull_repair_manager != null and IntFrac.cmp(fl.min_hull_ratio, _hull_repair_manager.config["red_zone_mandatory_ratio"]) <= 0:
+			_last_tick_warnings.append("fleet=%s: queued departure to %s cancelled (hull red zone)" % [fl.fleet_id, dest_id])
+			continue
+		if not fl.has_min_crew_to_depart:
+			_last_tick_warnings.append("fleet=%s: queued departure to %s cancelled (insufficient crew)" % [fl.fleet_id, dest_id])
+			continue
+		var dep_r: Dictionary = depart_fleet_with_hooks(fl.fleet_id, dest_id, tick_idx, wps)
+		if bool(dep_r.get("ok", false)):
+			departed_ids.append(fl.fleet_id)
+		else:
+			_last_tick_warnings.append("fleet=%s: queued departure to %s cancelled (%s)" % [fl.fleet_id, dest_id, String(dep_r.get("error", ""))])
+
+
+func _reroute_finder_cb(start_id: String, target_id: String, waypoints: Array) -> Dictionary:
+	if _maritime_network != null:
+		if not waypoints.is_empty():
+			return _maritime_network.route_via_waypoints(start_id, target_id, waypoints)
+		return _maritime_network.shortest_route_fast(start_id, target_id)
+	if not waypoints.is_empty():
+		return _sea_chart.route_via_waypoints(start_id, target_id, waypoints)
+	return _sea_chart.shortest_route_any_node(start_id, target_id)
+
+
+func preview_mid_voyage_reroute(
+		fleet_id: String,
+		target_node_id: String,
+		waypoints: Array = []) -> Dictionary:
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "fleet_not_found"}
+	if fl.status != Fleet.STATUS_SAILING or not (fl.voyage is Dictionary):
+		return {"ok": false, "error": "fleet_not_sailing"}
+	if fl.in_combat:
+		return {"ok": false, "error": "fleet_in_combat"}
+	var wp_arr: Array[String] = []
+	for w_v in waypoints:
+		var ws: String = String(w_v)
+		if not ws.is_empty():
+			wp_arr.append(ws)
+	var blocked: Array = _maritime_network.blocked_chokepoints() if _maritime_network != null else []
+	var plan: Dictionary = SeaChart.compute_mid_voyage_reroute_plan(
+		fl.voyage as Dictionary,
+		target_node_id,
+		int(_config["min_voyage_ticks"]),
+		wp_arr,
+		Callable(self, "_reroute_finder_cb"),
+		_sea_chart,
+		blocked
+	)
+	if not bool(plan.get("ok", false)):
+		return plan
+	var new_voy: Dictionary = plan["new_voyage"] as Dictionary
+	var rem_f: PackedInt64Array = new_voy["remaining_total"] as PackedInt64Array
+	var rem_raw: int = (int(rem_f[0]) * SeaChart.CELL_PROGRESS_SCALE) / int(rem_f[1])
+	var old_voy: Dictionary = fl.voyage as Dictionary
+	var old_segs: Array = (old_voy["route"] as Dictionary)["segments"] as Array
+	var cur_seg: Dictionary = old_segs[int(old_voy["seg_idx"])] as Dictionary
+	var branch: String = String(plan["branch"])
+	var pivot_node: String = String(cur_seg["from"]) if branch == SeaChart.REROUTE_BRANCH_TURNAROUND else String(cur_seg["to"])
+	var is_player_fl: bool = fl.owner_account_ref.size() >= 1 and String(fl.owner_account_ref[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var ar_v: Variant = _auto_routes.get(fleet_id, null)
+	var pauses_auto: bool = is_player_fl and ar_v != null and bool((ar_v as AutoRoute.RouteController).enabled())
+	return {
+		"ok": true,
+		"chosen_branch": branch,
+		"pivot_node_id": pivot_node,
+		"target_node_id": target_node_id,
+		"remaining_cells_raw": rem_raw,
+		"eta_ticks": int(new_voy.get("eta", 1)),
+		"pauses_auto_route": pauses_auto,
+	}
+
+
+func reroute_sailing_fleet(
+		fleet_id: String,
+		target_node_id: String,
+		waypoints: Array = []) -> Dictionary:
+	Int128Math.clear_error()
+	var fl: Fleet.FleetInstance = _fleet_registry.get_fleet(fleet_id)
+	if fl == null:
+		return _fail_from_state()
+	if fl.status != Fleet.STATUS_SAILING or not (fl.voyage is Dictionary):
+		return _fail_res(ERR_NOT_DOCKED)
+	if fl.in_combat:
+		return _fail_res("fleet_in_combat")
+	var wp_arr: Array[String] = []
+	for w_v in waypoints:
+		var ws: String = String(w_v)
+		if not ws.is_empty():
+			wp_arr.append(ws)
+	var blocked: Array = _maritime_network.blocked_chokepoints() if _maritime_network != null else []
+	var plan: Dictionary = SeaChart.compute_mid_voyage_reroute_plan(
+		fl.voyage as Dictionary,
+		target_node_id,
+		int(_config["min_voyage_ticks"]),
+		wp_arr,
+		Callable(self, "_reroute_finder_cb"),
+		_sea_chart,
+		blocked
+	)
+	if not bool(plan.get("ok", false)):
+		return plan
+	var new_voy: Dictionary = plan["new_voyage"] as Dictionary
+	if not fl.replace_voyage(new_voy):
+		return _fail_res(ERR_RUNTIME)
+	if _maritime_network != null:
+		var segs_n: Array = (new_voy["route"] as Dictionary)["segments"] as Array
+		var si_n: int = int(new_voy.get("seg_idx", 0))
+		if si_n >= 0 and si_n < segs_n.size():
+			var b_id: int = _maritime_network.bucket_id_for_lane_dot(segs_n[si_n] as Dictionary, int(new_voy.get("dot_idx", 0)))
+			fl.set_voyage_bucket_id(b_id)
+			_maritime_network.register_fleet_bucket(fleet_id, b_id)
+	var is_player_fl: bool = fl.owner_account_ref.size() >= 1 and String(fl.owner_account_ref[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	if is_player_fl and _auto_routes.has(fleet_id):
+		var ctrl_p: AutoRoute.RouteController = _auto_routes[fleet_id] as AutoRoute.RouteController
+		if ctrl_p.enabled():
+			pause_player_auto_route(fleet_id)
+	return {"ok": true, "branch": String(plan["branch"]), "voyage": new_voy}
 
 
 func fleet_effective_speed(fleet: Fleet.FleetInstance) -> PackedInt64Array:
@@ -3209,6 +3443,8 @@ func player_supply_construction_site_material(
 			return _fail_res(Warehouse.ERR_INSUFFICIENT_STOCK)
 		var eff_fl_q: int = mini(max_qty_raw, mini(shortfall, avail_fl))
 		res = sim.supply_construction_project_from_fleet(project_id, fl, good_id, eff_fl_q, _current_tick)
+		if bool(res.get("ok", false)) and eff_fl_q > 0:
+			fl.mark_cargo_activity_at_port()
 	else:
 		return _fail_res(ERR_VALUE)
 
@@ -3669,6 +3905,9 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		if track_time:
 			_add_phase_usec("day_municipal_governance", Time.get_ticks_usec() - t_mg)
 
+	if _accounting_engine != null and _accounting_engine.has_method("record_player_daily_snapshot"):
+		_accounting_engine.record_player_daily_snapshot(self, day_index)
+
 	# Step 11c：全圖金錢與全世界貨物雙重守恆強制核對
 	var t_cons: int = Time.get_ticks_usec() if track_time else 0
 	if not _ledger.assert_conservation(day_index):
@@ -3724,6 +3963,9 @@ func advance_tick() -> Dictionary:
 	var tick_in_day: int = ((tick_idx - TICK_IN_DAY_OFFSET) % ticks_per_day) + TICK_IN_DAY_OFFSET
 	_sync_world_ctx_clock()
 
+	if _accounting_engine != null and _accounting_engine.has_method("set_accounting_day"):
+		_accounting_engine.set_accounting_day(day_index)
+
 	# Step 0：啟動於上一時刻下單的 PENDING 造船單（保護同 tick 暫停手滑無損退單窗口）
 	if _shipbuilding_manager != null and _shipbuilding_manager.enabled() and _shipbuilding_manager.has_pending_orders():
 		var t_sb_act: int = Time.get_ticks_usec() if track_time else 0
@@ -3763,25 +4005,31 @@ func advance_tick() -> Dictionary:
 		var completed_voyage: Variant = fl.voyage
 		var arrived: bool = fl.advance_voyage_tick(tick_idx, min_voyage_ticks)
 		if arrived:
+			var is_city_port: bool = fl.current_port_id != null and _cities.has(String(fl.current_port_id))
 			if _maritime_network != null:
-				_maritime_network.register_fleet_bucket(fl.fleet_id, 0)
-			fl.cargo_hold.increment_all_hops()
+				if is_city_port:
+					_maritime_network.register_fleet_bucket(fl.fleet_id, 0)
+				elif fl.current_port_id != null:
+					var cp_b: int = _maritime_network.chokepoint_bucket_id(String(fl.current_port_id))
+					_maritime_network.register_fleet_bucket(fl.fleet_id, cp_b)
 			arrived_ids.append(fl.fleet_id)
 			if completed_voyage != null:
 				arrived_voyages.append([fl, completed_voyage])
-			_assign_trader_arrival_dwell(fl, tick_idx)
-			if _intel_sync_hook != null and fl.current_port_id != null and _cities.has(String(fl.current_port_id)):
-				var arr_hook_res: Variant = (_intel_sync_hook as Object).call(
-					"on_fleet_arrival", _world_ctx, fl, String(fl.current_port_id), tick_idx
-				)
-				if arr_hook_res is Dictionary and not bool((arr_hook_res as Dictionary).get("ok", true)):
-					_rollback_tick_clock(prev_tick)
-					return arr_hook_res as Dictionary
-			if _broker_macro_stats != null and fl.current_port_id != null and _cities.has(String(fl.current_port_id)):
-				if fl.owner_account_ref.size() >= 1 and String(fl.owner_account_ref[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
-					_broker_macro_stats.record_player_visit(self, String(fl.current_port_id), tick_idx)
-			if _tavern_manager != null and _tavern_manager.enabled() and fl.current_port_id != null and _cities.has(String(fl.current_port_id)) and not _has_active_player_auto_route(fl):
-				_tavern_manager.auto_resupply_docked_fleet(self, fl, String(fl.current_port_id), day_index)
+			if is_city_port and fl.current_port_id != null:
+				fl.cargo_hold.increment_all_hops()
+				_assign_trader_arrival_dwell(fl, tick_idx)
+				if _intel_sync_hook != null:
+					var arr_hook_res: Variant = (_intel_sync_hook as Object).call(
+						"on_fleet_arrival", _world_ctx, fl, String(fl.current_port_id), tick_idx
+					)
+					if arr_hook_res is Dictionary and not bool((arr_hook_res as Dictionary).get("ok", true)):
+						_rollback_tick_clock(prev_tick)
+						return arr_hook_res as Dictionary
+				if _broker_macro_stats != null:
+					if fl.owner_account_ref.size() >= 1 and String(fl.owner_account_ref[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+						_broker_macro_stats.record_player_visit(self, String(fl.current_port_id), tick_idx)
+				if _tavern_manager != null and _tavern_manager.enabled() and not _has_active_player_auto_route(fl):
+					_tavern_manager.auto_resupply_docked_fleet(self, fl, String(fl.current_port_id), day_index)
 		elif _maritime_network != null and fl.voyage != null:
 			var voy_s: Dictionary = fl.voyage
 			var segs_s: Array = (voy_s.get("route", {}) as Dictionary).get("segments", [])
@@ -3889,7 +4137,8 @@ func advance_tick() -> Dictionary:
 						sell_unified_cb,
 						_hull_repair_manager,
 						self,
-						_tavern_manager
+						_tavern_manager,
+						bool(_config.get("zero_port_stay_without_cargo", false)) and owner_type_str == player_type
 					)
 					if not auto_res.get("ok", false):
 						_halt_fleet_to_standby(fl, "auto_route error: %s" % String(auto_res.get("error", "")), port_id, tick_idx, day_index)
@@ -4004,6 +4253,9 @@ func advance_tick() -> Dictionary:
 			"tick_port_scan_overhead",
 			maxi(0, port_total - player_elapsed - hull_player_elapsed - trader_elapsed - port_acct)
 		)
+
+	# Step 2b：預約自動啟航執行（同時涵蓋城市港與海上要衝駐泊船隊）
+	_execute_queued_departures(tick_idx, departed_ids)
 
 	# Step 3：當日最後一個 tick 觸發全城同步日結算
 	var daily_settlement: Variant = null
@@ -4255,6 +4507,7 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 
 	_init_reusable_world_ctx()
 	_sync_world_ctx_clock()
+	_sync_chokepoint_docked_buckets()
 	_phase_timings_usec = null
 	return {"ok": true}
 

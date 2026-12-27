@@ -681,6 +681,7 @@ def _build_section1_advisor_bridge(
         tmpl.advisor_config,
         enabled=True,
         review_interval_days=7,
+        port_min_stay_ticks=PORT_MIN_STAY_TICKS,
         per_good_cargo_spaces={
             gid: tmpl.cargo_spaces.get(gid, Fraction(1, 1)) for gid in tracked
         },

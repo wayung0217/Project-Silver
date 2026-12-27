@@ -228,7 +228,14 @@ class PirateDirector:
                 continue
             for fid in fids:
                 fl: Fleet = world.fleet_registry.get_fleet(fid)
-                if fl.status is not FleetStatus.SAILING or fl.in_combat:
+                if fl.in_combat:
+                    continue
+                is_docked_chokepoint = (
+                    fl.status is FleetStatus.DOCKED
+                    and fl.current_port_id is not None
+                    and not world.sea_chart.is_port(fl.current_port_id)
+                )
+                if fl.status is not FleetStatus.SAILING and not is_docked_chokepoint:
                     continue
                 if current_tick < fl.pirate_immunity_until_tick:
                     continue

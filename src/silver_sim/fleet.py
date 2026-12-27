@@ -668,6 +668,9 @@ class Fleet:
         home_port_id: str | None = None,
         repair_complete_tick: int = 0,
         min_depart_tick_floor: int = 0,
+        has_cargo_activity_at_port: bool = False,
+        queued_destination_id: str = "",
+        queued_waypoints: Iterable[str] = (),
     ) -> None:
         if not fleet_id:
             raise ValueError("fleet_id must be non-empty")
@@ -719,6 +722,11 @@ class Fleet:
         self._cargo_hold = CargoHold(qty_scale=qty_scale, money_scale=money_scale)
         self._repair_complete_tick: int = repair_complete_tick
         self._min_depart_tick_floor: int = min_depart_tick_floor
+        self._has_cargo_activity_at_port: bool = bool(has_cargo_activity_at_port)
+        self._queued_destination_id: str = str(queued_destination_id)
+        self._queued_waypoints: tuple[str, ...] = tuple(
+            str(wp) for wp in queued_waypoints if str(wp)
+        )
 
     @property
     def fleet_id(self) -> str:
@@ -756,6 +764,38 @@ class Fleet:
     def min_depart_tick_floor(self) -> int:
         return self._min_depart_tick_floor
 
+    @property
+    def has_cargo_activity_at_port(self) -> bool:
+        return self._has_cargo_activity_at_port
+
+    @property
+    def queued_destination_id(self) -> str:
+        return self._queued_destination_id
+
+    @property
+    def queued_waypoints(self) -> tuple[str, ...]:
+        return self._queued_waypoints
+
+    def mark_cargo_activity_at_port(self) -> None:
+        """標記本船隊於本次靠港停留期間已發生實際買賣或倉船裝卸。"""
+        self._has_cargo_activity_at_port = True
+
+    def clear_cargo_activity_at_port(self) -> None:
+        """清除本港貨務活動旗標（抵港或離港重置）。"""
+        self._has_cargo_activity_at_port = False
+
+    def set_queued_departure(
+        self, destination_id: str, waypoints: Iterable[str] = ()
+    ) -> None:
+        """設定維修／停泊期滿後之預約自動出航目的地與中繼節點。"""
+        self._queued_destination_id = str(destination_id)
+        self._queued_waypoints = tuple(str(wp) for wp in waypoints if str(wp))
+
+    def clear_queued_departure(self) -> None:
+        """清除預約出航指令。"""
+        self._queued_destination_id = ""
+        self._queued_waypoints = ()
+
     def is_repairing(self, current_tick: int) -> bool:
         """回傳船隊是否仍於船塢施工期間（嚴禁逐小時掃描，僅比對完成時刻）。"""
         return (
@@ -763,10 +803,17 @@ class Fleet:
             and current_tick < self._repair_complete_tick
         )
 
-    def earliest_departure_tick(self, port_min_stay_ticks: int) -> int:
-        """實際可離港時刻 = max(抵港 + 最低停泊, 維修完成時刻, 併隊保留下限)。"""
+    def earliest_departure_tick(
+        self, port_min_stay_ticks: int, *, zero_stay_if_no_cargo: bool = False
+    ) -> int:
+        """實際可離港時刻 = max(基準停留門檻, 維修完成時刻, 併隊保留下限)。"""
+        base_threshold = (
+            self._arrived_tick
+            if (zero_stay_if_no_cargo and not self._has_cargo_activity_at_port)
+            else self._arrived_tick + port_min_stay_ticks
+        )
         return max(
-            self._arrived_tick + port_min_stay_ticks,
+            base_threshold,
             self._repair_complete_tick,
             self._min_depart_tick_floor,
         )
@@ -1076,6 +1123,8 @@ class Fleet:
         self._current_port_id = None
         self._repair_complete_tick = 0
         self._min_depart_tick_floor = 0
+        self._has_cargo_activity_at_port = False
+        self.clear_queued_departure()
         self._voyage = voyage
 
     def advance_voyage_tick(
@@ -1092,6 +1141,7 @@ class Fleet:
             self._status = FleetStatus.DOCKED
             self._current_port_id = dest_port
             self._arrived_tick = current_tick
+            self._has_cargo_activity_at_port = False
             self._voyage = None
             return True
         self._voyage = next_voyage
@@ -1101,6 +1151,63 @@ class Fleet:
         """更新航行中船隊之空間碰撞桶槽 ID（零配置 O(1) 原地更新）。"""
         if self._voyage is not None and self._voyage.current_bucket_id != bucket_id:
             object.__setattr__(self._voyage, "current_bucket_id", bucket_id)
+
+    def replace_voyage(self, new_voyage: VoyageState) -> None:
+        """航行中途改道：原地置換 VoyageState（維持 STATUS_SAILING 與原 departed_tick）。"""
+        if self._status is not FleetStatus.SAILING or self._voyage is None:
+            raise FleetNotDockedError(
+                f"Fleet {self._fleet_id!r} is not sailing and cannot replace voyage"
+            )
+        if self.in_combat:
+            raise FleetInCombatError(
+                f"Fleet {self._fleet_id!r} is in combat and cannot replace voyage"
+            )
+        self._voyage = new_voyage
+
+    def to_dict(self) -> dict[str, Any]:
+        """匯出船隊機動與狀態字典（零浮點；供存檔與跨層檢查使用）。"""
+        return {
+            "fleet_id": self._fleet_id,
+            "owner_account": [
+                self._owner_account.account_type.value,
+                self._owner_account.entity_id,
+            ],
+            "status": self._status.value,
+            "current_port_id": self._current_port_id,
+            "arrived_tick": self._arrived_tick,
+            "home_port_id": self._home_port_id,
+            "repair_complete_tick": self._repair_complete_tick,
+            "min_depart_tick_floor": self._min_depart_tick_floor,
+            "has_cargo_activity_at_port": self._has_cargo_activity_at_port,
+            "queued_destination_id": self._queued_destination_id,
+            "queued_waypoints": list(self._queued_waypoints),
+            "voyage": self._voyage.to_dict() if self._voyage is not None else None,
+            "armory_pts": self._armory_pts,
+            "auto_recruit_mode": self._auto_recruit_mode,
+            "auto_armory_enabled": self._auto_armory_enabled,
+            "auto_armory_max_unit_price_raw": self._auto_armory_max_unit_price_raw,
+            "active_battle_id": self._active_battle_id,
+            "pirate_immunity_until_tick": self._pirate_immunity_until_tick,
+        }
+
+    def export_save_state(self) -> dict[str, Any]:
+        """匯出船隊存檔狀態字典（對齊 GDScript FleetInstance.export_save_state）。"""
+        return self.to_dict()
+
+    def apply_mobility_state(self, data: Mapping[str, Any] | None) -> None:
+        """從舊／新存檔字典安全還原貨務活動與預約出航欄位（缺漏時退回預設值）。"""
+        if not data:
+            return
+        self._has_cargo_activity_at_port = bool(
+            data.get("has_cargo_activity_at_port", False)
+        )
+        raw_dest = data.get("queued_destination_id", "")
+        self._queued_destination_id = str(raw_dest) if raw_dest is not None else ""
+        raw_wps = data.get("queued_waypoints", ())
+        if isinstance(raw_wps, (list, tuple)):
+            self._queued_waypoints = tuple(str(wp) for wp in raw_wps if str(wp))
+        else:
+            self._queued_waypoints = ()
 
 
 def _ensure_docked_at_port(fleet: Fleet, port_id: str) -> None:
@@ -1172,6 +1279,8 @@ def fleet_buy_from_market(
         loaded_tick=current_tick,
         ex_tax_cost_raw=receipt.quote.trade_amount.raw,
     )
+    if effective_qty.raw > 0:
+        fleet.mark_cargo_activity_at_port()
     return receipt
 
 
@@ -1222,6 +1331,8 @@ def fleet_sell_to_market(
     _, seller_ex_tax_cogs_raw = fleet.cargo_hold.withdraw_with_ex_tax(
         good_id, effective_qty
     )
+    if effective_qty.raw > 0:
+        fleet.mark_cargo_activity_at_port()
     market.record_fleet_sell_accounting(
         receipt=receipt,
         fleet_id=fleet.fleet_id,
@@ -1319,6 +1430,8 @@ def transfer_warehouse_to_fleet(
         loaded_tick=current_tick,
         ex_tax_cost_raw=moved_acct_raw,
     )
+    if effective_qty.raw > 0:
+        fleet.mark_cargo_activity_at_port()
     return moved_cost
 
 
@@ -1366,6 +1479,8 @@ def transfer_fleet_to_warehouse(
         moved_cost,
         accounting_cost_raw=moved_ex_tax_raw,
     )
+    if effective_qty.raw > 0:
+        fleet.mark_cargo_activity_at_port()
     return moved_cost
 
 
@@ -1556,6 +1671,8 @@ class FleetRegistry:
             repair_complete_tick=merged_repair,
             min_depart_tick_floor=merged_floor,
         )
+        target.clear_queued_departure()
+        source.clear_queued_departure()
         for gid in source.cargo_hold.list_active_goods():
             qty = source.cargo_hold.quantity_of(gid)
             lot_age = source.cargo_hold.lot_age_of(gid)
@@ -1703,6 +1820,7 @@ class FleetRegistry:
             min_depart_tick_floor=source.min_depart_tick_floor,
         )
         source.replace_ships(kept_ships)
+        source.clear_queued_departure()
         for gid, move_qty in transfers_clean:
             orig_age = source.cargo_hold.lot_age_of(gid)
             moved_cost, moved_ex_tax_raw = source.cargo_hold.withdraw_with_ex_tax(
@@ -1737,6 +1855,7 @@ class FleetRegistry:
         hull_config: HullRepairConfig | None = None,
         route_override=None,
         undercrew_floor_ratio: Fraction = Fraction(1, 2),
+        zero_stay_if_no_cargo: bool = False,
     ) -> VoyageState:
         """檢驗停泊與出塢約束、紅線禁航與最短航路後，下令船隊以鎖定有效航速起航。"""
         if port_min_stay_ticks < 0:
@@ -1761,7 +1880,9 @@ class FleetRegistry:
                 f"Fleet {fleet_id!r} is repairing at {fleet.current_port_id!r} until tick "
                 f"{fleet.repair_complete_tick} (current_tick={current_tick})"
             )
-        earliest = fleet.earliest_departure_tick(port_min_stay_ticks)
+        earliest = fleet.earliest_departure_tick(
+            port_min_stay_ticks, zero_stay_if_no_cargo=zero_stay_if_no_cargo
+        )
         if current_tick < earliest:
             stay_elapsed = current_tick - fleet.arrived_tick
             raise PortStayNotMetError(
