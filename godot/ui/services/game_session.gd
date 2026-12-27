@@ -12808,6 +12808,8 @@ func _notice_restore_state(st_v: Variant) -> void:
 			"target_id": String(nt.get("target_id", "")),
 			"repeat_count": maxi(1, int(nt.get("repeat_count", 1))),
 			"read": bool(nt.get("read", false)),
+			"pinned": bool(nt.get("pinned", false)),
+			"urgent_red_ring": bool(nt.get("urgent_red_ring", false)),
 		})
 	_notice_seq = int(st.get("notice_seq", _notices.size()))
 	for k in (st.get("seen_battle_end", []) as Array):

@@ -93,6 +93,7 @@ var _merchant_sort_bar: UITabBar = null
 var _merchant_period_id: String = GameSession.MERCHANT_PERIOD_YEAR
 var _merchant_sort_key: String = GameSession.MERCHANT_SORT_WEALTH
 var _merchant_rows: Array = []
+var _merchant_kpi_cards: Array = []
 var _gazette_sort_bar: UITabBar = null
 var _gazette_sort_key: String = GameSession.GAZETTE_SORT_POP
 var _gazette_rows: Array = []
@@ -1343,6 +1344,43 @@ func _build_page_merchants(parent: Control) -> void:
 		panel.visible = false
 		_merchant_rows.append({"panel": panel, "cells": cells, "kind": "row"})
 
+	var kpi_grid := GridContainer.new()
+	kpi_grid.name = "MerchantSummaryStrip"
+	kpi_grid.columns = 4
+	kpi_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	kpi_grid.add_theme_constant_override("h_separation", 12)
+	kpi_grid.add_theme_constant_override("v_separation", 8)
+	_page_merchants.add_child(kpi_grid)
+	var kpi_titles: PackedStringArray = ["榜首商號", "與榜首身家差", "本號對比同業淨利", "群雄平均規模"]
+	for kt in kpi_titles:
+		var k_card := PanelContainer.new()
+		k_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		k_card.custom_minimum_size = Vector2(0.0, 68.0)
+		k_card.add_theme_stylebox_override("panel", _themes.make_recessed_card_stylebox(12, 8, Color(0.92, 0.88, 0.81, 1.0)))
+		kpi_grid.add_child(k_card)
+		var k_vb := VBoxContainer.new()
+		k_vb.add_theme_constant_override("separation", 2)
+		k_card.add_child(k_vb)
+		var k_cap := Label.new()
+		k_cap.text = kt
+		k_cap.add_theme_font_size_override("font_size", 12)
+		k_cap.add_theme_color_override("font_color", INK_SUB)
+		k_vb.add_child(k_cap)
+		var k_val := Label.new()
+		k_val.text = GameSession.NO_VALUE_DASH
+		k_val.add_theme_font_override("font", _themes.bold_font())
+		k_val.add_theme_font_size_override("font_size", 16)
+		k_val.add_theme_color_override("font_color", INK_DARK)
+		_themes.apply_bold_numeric_font(k_val)
+		k_vb.add_child(k_val)
+		var k_sub := Label.new()
+		k_sub.text = ""
+		k_sub.add_theme_font_size_override("font_size", 12)
+		k_sub.add_theme_color_override("font_color", INK_SUB)
+		_themes.apply_numeric_font(k_sub)
+		k_vb.add_child(k_sub)
+		_merchant_kpi_cards.append({"val": k_val, "sub": k_sub})
+
 	var wealth_basis_lbl := Label.new()
 	wealth_basis_lbl.name = "MerchantWealthBasisNote"
 	wealth_basis_lbl.custom_minimum_size = Vector2(0.0, 18.0)
@@ -1446,6 +1484,67 @@ func _render_merchants_page() -> void:
 		(cells[12] as Label).text = String(rd["title_text"])
 		(panel as Control).tooltip_text = "%s　母港 %s" % [String(rd["name_zh"]), String(rd.get("home_port_zh", GameSession.NO_VALUE_DASH))]
 	_rendered_counts["merchant_rows"] = rows.size()
+	if _merchant_kpi_cards.size() >= 4:
+		var leader_rd: Dictionary = {}
+		var player_rd: Dictionary = {}
+		var total_net_raw: int = 0
+		var peer_cnt: int = 0
+		var peer_ships: int = 0
+		var peer_cap: int = 0
+		var peer_props: int = 0
+		for rv in rows:
+			var r_d: Dictionary = rv as Dictionary
+			if leader_rd.is_empty() or int(r_d.get("wealth_raw", 0)) > int(leader_rd.get("wealth_raw", 0)):
+				leader_rd = r_d
+			if bool(r_d.get("is_player", false)):
+				player_rd = r_d
+			else:
+				peer_cnt += 1
+				total_net_raw += int(r_d.get("net_raw", 0))
+				peer_ships += int(r_d.get("ships", 0))
+				peer_cap += int(r_d.get("capacity", 0))
+				peer_props += int(r_d.get("warehouses", 0)) + int(r_d.get("workshops", 0)) + int(r_d.get("housings", 0))
+		var c0: Dictionary = _merchant_kpi_cards[0] as Dictionary
+		if not leader_rd.is_empty():
+			(c0["val"] as Label).text = String(leader_rd.get("name_zh", GameSession.NO_VALUE_DASH))
+			(c0["sub"] as Label).text = "總身家 %s 兩" % _session.format_money_raw(int(leader_rd.get("wealth_raw", 0)), MONEY_DECIMALS)
+		else:
+			(c0["val"] as Label).text = GameSession.NO_VALUE_DASH
+			(c0["sub"] as Label).text = ""
+		var c1: Dictionary = _merchant_kpi_cards[1] as Dictionary
+		if not leader_rd.is_empty() and not player_rd.is_empty():
+			var gap_raw: int = int(player_rd.get("wealth_raw", 0)) - int(leader_rd.get("wealth_raw", 0))
+			if bool(player_rd.get("is_player", false)) and String(player_rd.get("name_zh", "")) == String(leader_rd.get("name_zh", "")) and gap_raw == 0:
+				(c1["val"] as Label).text = "本號暫居榜首"
+				(c1["val"] as Label).add_theme_color_override("font_color", INK_PROFIT)
+				(c1["sub"] as Label).text = "共 %d 家同業競逐" % rows.size()
+			else:
+				(c1["val"] as Label).text = "%s 兩" % _session.format_signed_money_raw(gap_raw, MONEY_DECIMALS)
+				(c1["val"] as Label).add_theme_color_override("font_color", INK_LOSS if gap_raw < 0 else INK_PROFIT)
+				(c1["sub"] as Label).text = "本號現居第 %d 名" % int(player_rd.get("rank", 0))
+		else:
+			(c1["val"] as Label).text = GameSession.NO_VALUE_DASH
+			(c1["sub"] as Label).text = ""
+		var c2: Dictionary = _merchant_kpi_cards[2] as Dictionary
+		if peer_cnt > 0 and not player_rd.is_empty():
+			var p_net_raw: int = int(player_rd.get("net_raw", 0))
+			var avg_net_raw: int = total_net_raw / peer_cnt
+			(c2["val"] as Label).text = "%s 兩" % _session.format_signed_money_raw(p_net_raw, MONEY_DECIMALS)
+			(c2["val"] as Label).add_theme_color_override("font_color", INK_PROFIT if p_net_raw > 0 else (INK_LOSS if p_net_raw < 0 else INK_DARK))
+			(c2["sub"] as Label).text = "同業均值 %s 兩" % _session.format_signed_money_raw(avg_net_raw, MONEY_DECIMALS)
+		else:
+			(c2["val"] as Label).text = GameSession.NO_VALUE_DASH
+			(c2["sub"] as Label).text = ""
+		var c3: Dictionary = _merchant_kpi_cards[3] as Dictionary
+		if peer_cnt > 0:
+			var avg_sh: int = peer_ships / peer_cnt
+			var avg_cap: int = peer_cap / peer_cnt
+			var avg_pr: int = peer_props / peer_cnt
+			(c3["val"] as Label).text = "%d 艘、%d 格" % [avg_sh, avg_cap]
+			(c3["sub"] as Label).text = "同業平均實業 %d 處" % avg_pr
+		else:
+			(c3["val"] as Label).text = GameSession.NO_VALUE_DASH
+			(c3["sub"] as Label).text = ""
 
 
 func get_merchant_page() -> VBoxContainer:

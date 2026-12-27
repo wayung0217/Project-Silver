@@ -2216,3 +2216,7 @@
   - `12:42`（`521.85s`）：五大守恆 `money=0 goods=0 cash=0 fleet=0 lord_div=0`、官督 `13` 隊 `bankrupt=0`、`M&A total=0`、地租 `3.00x=0`、人口 `10,598→9,538 (90.0%)`、工坊 `474→504`、**`zombies_60d=2`**（`batavia` 86d、`ningbo` 65d）。
   - **後續建議**：1,080 天壓測未於 `trader_ai.py` 賣出取整最終補丁後重跑，且 `ningbo` 等港仍有 60 天閒置船隊殘留，建議另案追蹤或在 G32B 接續收斂。
 - **交雲端 CI 補驗**：未改動場景之全庫 22 場景 132 張視覺大滿貫與完整 Godot 無頭回歸由本次單次 `git push` 觸發之 GitHub Actions 自動把關。
+- **雲端 CI `52058085693` 失敗修補（3 項全清）**：
+  - `godot/ui/services/game_session.gd`：`_notice_restore_state` 補回 `pinned` 與 `urgent_red_ring` 兩欄位還原（舊存檔預設 `false`）；本地實跑 `g6b_batch1_saveload_parity.gd` **`PASS`**（盤中／日結／封存續跑 10 天 `0 raw`）。
+  - `godot/assets/art/City/City_Anim_Ov_Waterwheel.png`：僅將 `0.68%`（7,133 px）半透明亮邊（原 `#E9EDEB`，luma `235.68`）柔化調暗為青灰水墨泡沫（luma `176.83`）；重跑 `ui_asset_and_code_audit.py` 達成 **`387 / 387 PNG`、`white_fringe_warnings: []`**（未放寬審計閾值）。
+  - `godot/ui/world_map/accounting_modal.gd`：於「天下商號榜」底部新增四張精簡同業對標摘要卡（榜首商號、與榜首身家差、本號對比同業淨利、群雄平均規模，純整數運算）；複驗 `g12_trade_map_and_ledger_ux_smoke.gd` **`161/161 PASS`**，`accounting_merchants` 雙解析度三態視覺閘門 **`6/6 PASS (6/6)`**（留白率 `54.5%–61.3%`、對比度 `5.13–5.36:1`、`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`），已以 `view_file` 目檢原圖與 `_xray.png`。
