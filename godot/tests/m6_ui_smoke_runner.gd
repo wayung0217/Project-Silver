@@ -1008,7 +1008,7 @@ func _phase_c_accounting_and_open_g7a() -> void:
 		_assert_eq_int(int(dev_panel_ci.call("get_telemetry_counts").get("city_rows", 0)), EXPECTED_CITIES_COUNT, "DevConsole 十六港四帳明細應正好呈現 16 城")
 		dev_panel_ci.call("set_active_tab", 2)
 		_assert_eq_int(int(dev_panel_ci.call("get_telemetry_counts").get("macro_track_rows", 0)), EXPECTED_TRACKS_COUNT, "DevConsole 三大賽道對標應呈現 9 列")
-		_assert_eq_int(int(dev_panel_ci.call("get_telemetry_counts").get("trader_rows", 0)), 13 + session.rival_count(), "DevConsole 商號遙測排行應呈現 13 官督＋%d 宿敵" % session.rival_count())
+		_assert_eq_int(int(dev_panel_ci.call("get_telemetry_counts").get("trader_rows", 0)), 21 + session.rival_count(), "DevConsole 商號遙測排行應呈現 21 官督＋%d 宿敵" % session.rival_count())
 		dev_panel_ci.call("set_active_tab", 0)
 	_assert_no_emojis_or_dev_tags(_map_screen, "WorldMapScreen-AllModalsPopulated")
 	_map_screen.call("close_active_modal")

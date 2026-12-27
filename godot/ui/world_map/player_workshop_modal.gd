@@ -329,7 +329,7 @@ func _build_tab_single() -> void:
 	_empty_plaque_lbl = Label.new()
 	_empty_plaque_lbl.text = "本號於本港尚無已落成工坊，可前往同業群組分頁立項建廠或併購"
 	_empty_plaque_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_empty_plaque_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_empty_plaque_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_empty_plaque_lbl.add_theme_font_size_override("font_size", 15)
 	_empty_plaque_lbl.add_theme_color_override("font_color", INK_SUB)
 	eq_vb.add_child(_empty_plaque_lbl)
@@ -421,7 +421,7 @@ func _build_tab_single() -> void:
 	_btn_ws_prev.name = "BtnWsPrev"
 	_btn_ws_prev.text = "上一棟"
 	_btn_ws_prev.custom_minimum_size = Vector2(74.0, 34.0)
-	_btn_ws_prev.add_theme_font_size_override("font_size", 13)
+	_btn_ws_prev.add_theme_font_size_override("font_size", 14)
 	_tb.style_compact_secondary_button(_btn_ws_prev, [10, 4])
 	UIMotion.attach_button_feedback(_btn_ws_prev)
 	_btn_ws_prev.pressed.connect(func() -> void: _step_workshop(-1))
@@ -438,7 +438,7 @@ func _build_tab_single() -> void:
 	_btn_ws_next.name = "BtnWsNext"
 	_btn_ws_next.text = "下一棟"
 	_btn_ws_next.custom_minimum_size = Vector2(74.0, 34.0)
-	_btn_ws_next.add_theme_font_size_override("font_size", 13)
+	_btn_ws_next.add_theme_font_size_override("font_size", 14)
 	_tb.style_compact_secondary_button(_btn_ws_next, [10, 4])
 	UIMotion.attach_button_feedback(_btn_ws_next)
 	_btn_ws_next.pressed.connect(func() -> void: _step_workshop(1))

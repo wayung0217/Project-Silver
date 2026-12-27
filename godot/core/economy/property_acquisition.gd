@@ -191,7 +191,9 @@ static func _compute_effective_materials_raw_frac(
 			continue
 		var q_bf: Array = BigFrac.make_ints(q_raw, qty_scale)
 		var base_px: Array = _to_bf(base_prices[gid])
-		var live_px: Array = _to_bf(mkt.current_price(gid))
+		var live_px: Array = mkt.price_model.price_at_big(gid, mkt.city_warehouse.quantity_of(gid), mkt._ref_of(gid), mkt.is_specialty(gid))
+		if live_px.is_empty():
+			live_px = base_px
 		base_total = BigFrac.add(base_total, BigFrac.mul(q_bf, base_px))
 		live_total = BigFrac.add(live_total, BigFrac.mul(q_bf, live_px))
 	var eff: Array = base_total if BigFrac.cmp(base_total, live_total) >= 0 else live_total

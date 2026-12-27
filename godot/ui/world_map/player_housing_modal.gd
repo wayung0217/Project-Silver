@@ -318,7 +318,7 @@ func _build_tab_single() -> void:
 	_empty_plaque_lbl = Label.new()
 	_empty_plaque_lbl.text = "本號於本港尚無已落成自有民居，可前往「全城物業」立項興建或併購"
 	_empty_plaque_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_empty_plaque_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_empty_plaque_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_empty_plaque_lbl.add_theme_font_size_override("font_size", 15)
 	_empty_plaque_lbl.add_theme_color_override("font_color", INK_SUB)
 	eq_vb.add_child(_empty_plaque_lbl)
@@ -366,7 +366,7 @@ func _build_tab_single() -> void:
 		g_vb.add_child(g_t)
 		var g_d := Label.new()
 		g_d.text = String(g_pair[1])
-		g_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		g_d.autowrap_mode = TextServer.AUTOWRAP_OFF
 		g_d.add_theme_font_size_override("font_size", 13)
 		g_d.add_theme_color_override("font_color", INK_SUB)
 		g_vb.add_child(g_d)
@@ -431,7 +431,7 @@ func _build_tab_single() -> void:
 	_btn_hs_prev.name = "BtnHsPrev"
 	_btn_hs_prev.text = "上一棟"
 	_btn_hs_prev.custom_minimum_size = Vector2(74.0, 34.0)
-	_btn_hs_prev.add_theme_font_size_override("font_size", 13)
+	_btn_hs_prev.add_theme_font_size_override("font_size", 14)
 	_tb.style_compact_secondary_button(_btn_hs_prev, [10, 4])
 	UIMotion.attach_button_feedback(_btn_hs_prev)
 	_btn_hs_prev.pressed.connect(func() -> void: _step_building(-1))
@@ -448,7 +448,7 @@ func _build_tab_single() -> void:
 	_btn_hs_next.name = "BtnHsNext"
 	_btn_hs_next.text = "下一棟"
 	_btn_hs_next.custom_minimum_size = Vector2(74.0, 34.0)
-	_btn_hs_next.add_theme_font_size_override("font_size", 13)
+	_btn_hs_next.add_theme_font_size_override("font_size", 14)
 	_tb.style_compact_secondary_button(_btn_hs_next, [10, 4])
 	UIMotion.attach_button_feedback(_btn_hs_next)
 	_btn_hs_next.pressed.connect(func() -> void: _step_building(1))
@@ -575,7 +575,7 @@ func _build_tab_single() -> void:
 	btn_go_cw.name = "BtnSingleHsGoCitywide"
 	btn_go_cw.text = "查看全城物業與建房併購"
 	btn_go_cw.custom_minimum_size = Vector2(210.0, 34.0)
-	btn_go_cw.add_theme_font_size_override("font_size", 13)
+	btn_go_cw.add_theme_font_size_override("font_size", 14)
 	_tb.style_compact_primary_button(btn_go_cw, [12, 4])
 	UIMotion.attach_button_feedback(btn_go_cw)
 	btn_go_cw.pressed.connect(func() -> void: switch_tab(TAB_CITYWIDE))
@@ -1419,6 +1419,10 @@ func _render_class_table(box: VBoxContainer, rows: Array, bar_den: int) -> void:
 		_clear_children(box)
 		cached_rows = []
 		for _i in range(rows.size()):
+			if _i == 2:
+				var mid_div := UIInkDivider.new()
+				mid_div.setup(_assets, 4, 1)
+				box.add_child(mid_div)
 			var rp := PanelContainer.new()
 			rp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			rp.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 6, CARD_INNER_TINT))
