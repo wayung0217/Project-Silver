@@ -10,7 +10,7 @@ const UIMotion = preload("res://ui/services/ui_motion.gd")
 const Kit = preload("res://ui/world_map/stage2_ui_kit.gd")
 
 const TAG_ICON_PX: int = 22
-const TAG_MIN_W_PX: int = 320
+const TAG_MIN_W_PX: int = 348
 const TAG_MIN_H_PX: int = 44
 
 var _session: GameSession = null
@@ -52,9 +52,10 @@ func refresh(modal_open: bool) -> void:
 		visible = false
 		return
 	var near: int = int(v["nearest_distance"])
-	var txt: String = "交戰中　我方（%d）海寇（%d）距離 %s" % [(v["player_ships"] as Array).size(), (v["enemy_ships"] as Array).size(), (str(near) if near >= 0 else "—")]
+	var dist_txt: String = ("%d 海丈" % near) if near >= 0 else "—"
+	var txt: String = "交戰中　我方 %d 艘　海寇 %d 艘　相距 %s" % [(v["player_ships"] as Array).size(), (v["enemy_ships"] as Array).size(), dist_txt]
 	if ids.size() > 1:
-		txt += "　另有（%d）場" % (ids.size() - 1)
+		txt += "　另 %d 場" % (ids.size() - 1)
 	if _btn.text != txt:
 		_btn.text = txt
 	if not visible:

@@ -79,7 +79,7 @@ func _build_ui() -> void:
 	_frame_panel.add_child(root_vb)
 
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "功能視窗", "港務與商會卷宗", true, false)
+	_plaque.setup(_assets, _tb, "功能視窗", "", true, false)
 	_plaque.close_requested.connect(close_modal)
 	root_vb.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -149,7 +149,7 @@ func open_modal(modal_id: String, subtitle: String = "") -> void:
 		_seal_badge.set_seal_text(seal_txt)
 	var title_txt: String = String(UNOPENED_TITLES.get(modal_id, "功能視窗"))
 	if _plaque != null:
-		_plaque.set_title(title_txt, subtitle if not subtitle.is_empty() else "港務與商會卷宗")
+		_plaque.set_title(title_txt, subtitle)
 	var base_desc: String = String(UNOPENED_DESCRIPTIONS.get(modal_id, "此功能模組將於後續批次開放。"))
 	_body_lbl.text = base_desc if subtitle.is_empty() else ("%s\n（%s）" % [base_desc, subtitle])
 	visible = true

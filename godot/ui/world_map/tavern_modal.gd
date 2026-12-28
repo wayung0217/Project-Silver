@@ -54,6 +54,7 @@ var _btn_cap_plus: Button = null
 var _cap_lbl: Label = null
 var _rumor_vbox: VBoxContainer = null
 var _rumor_rows: Dictionary = {}
+var _rumor_empty_box: VBoxContainer = null
 var _rumor_empty_lbl: Label = null
 var _status_lbl: Label = null
 var _no_fleet_lbl: Label = null
@@ -128,9 +129,28 @@ func _build_ui() -> void:
 	_rumor_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rumor_vbox.add_theme_constant_override("separation", SPACE_INTRA_PX)
 	_tb.wrap_scroll_content(rscroll, _rumor_vbox, SCROLL_GUTTER_PX)
+	_rumor_empty_box = VBoxContainer.new()
+	_rumor_empty_box.name = "TavernRumorEmptyBox"
+	_rumor_empty_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rumor_empty_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_rumor_empty_box.add_theme_constant_override("separation", 8)
+	_rumor_vbox.add_child(_rumor_empty_box)
+
+	var rumor_empty_tex := TextureRect.new()
+	rumor_empty_tex.name = "TavernRumorEmptyVignette"
+	rumor_empty_tex.texture = _assets.get_texture("UI_Empty_Vignette_RolledScroll")
+	rumor_empty_tex.custom_minimum_size = Vector2(148.0, 148.0)
+	rumor_empty_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rumor_empty_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rumor_empty_tex.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	rumor_empty_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rumor_empty_tex.add_to_group("ui_decorative")
+	_rumor_empty_box.add_child(rumor_empty_tex)
+
 	_rumor_empty_lbl = Kit.make_label("近日無海寇風聲。", 14, Kit.INK_SUB, _tb)
 	_rumor_empty_lbl.name = "TavernRumorEmpty"
-	_rumor_vbox.add_child(_rumor_empty_lbl)
+	_rumor_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rumor_empty_box.add_child(_rumor_empty_lbl)
 
 	_status_lbl = Kit.make_label("", 14, Kit.INK_SUB, _tb)
 	_status_lbl.name = "TavernStatusLabel"
@@ -446,6 +466,8 @@ func _sync_rumors(rumors: Array) -> void:
 		if not live.has(bid_v):
 			((_rumor_rows[bid_v] as Dictionary)["root"] as Node).queue_free()
 			_rumor_rows.erase(bid_v)
+	if _rumor_empty_box != null:
+		_rumor_empty_box.visible = live.is_empty()
 	_rumor_empty_lbl.visible = live.is_empty()
 
 

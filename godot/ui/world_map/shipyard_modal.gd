@@ -472,31 +472,27 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	_fleet_ops_empty_box.visible = false
 	_fleet_ops_empty_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_fleet_ops_empty_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_fleet_ops_empty_box.add_theme_constant_override("separation", 10)
 	_page_fleet_ops.add_child(_fleet_ops_empty_box)
 
-	var empty_plaque := PanelContainer.new()
-	empty_plaque.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	empty_plaque.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(32, 24, CARD_BAMBOO_TINT))
-	_fleet_ops_empty_box.add_child(empty_plaque)
-
-	var empty_vb := VBoxContainer.new()
-	empty_vb.add_theme_constant_override("separation", 8)
-	empty_plaque.add_child(empty_vb)
+	var empty_tex := TextureRect.new()
+	empty_tex.name = "FleetOpsEmptyVignette"
+	empty_tex.texture = _assets.get_texture("UI_Empty_Vignette_CargoDeck")
+	empty_tex.custom_minimum_size = Vector2(156.0, 156.0)
+	empty_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	empty_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	empty_tex.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	empty_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	empty_tex.add_to_group("ui_decorative")
+	_fleet_ops_empty_box.add_child(empty_tex)
 
 	var empty_ttl := Label.new()
-	empty_ttl.text = "本港暫無本號泊船"
+	empty_ttl.name = "FleetOpsEmptyLabel"
+	empty_ttl.text = "本港暫無本號泊船，請先派船隊駛入本港進塢。"
 	empty_ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	empty_ttl.add_theme_font_override("font", _tb.bold_font())
-	empty_ttl.add_theme_font_size_override("font_size", 18)
-	empty_ttl.add_theme_color_override("font_color", INK_DARK)
-	empty_vb.add_child(empty_ttl)
-
-	var empty_sub := Label.new()
-	empty_sub.text = "請先將在航或泊於外港之船隊駛入本港，方可進塢檢修、拆隊或調撥。"
-	empty_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	empty_sub.add_theme_font_size_override("font_size", 14)
-	empty_sub.add_theme_color_override("font_color", INK_SUB)
-	empty_vb.add_child(empty_sub)
+	empty_ttl.add_theme_font_size_override("font_size", 14)
+	empty_ttl.add_theme_color_override("font_color", INK_SUB)
+	_fleet_ops_empty_box.add_child(empty_ttl)
 
 	_fleet_ops_body = HBoxContainer.new()
 	_fleet_ops_body.name = "FleetOpsBody"

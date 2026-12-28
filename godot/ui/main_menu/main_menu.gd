@@ -20,7 +20,7 @@ const UIAudioSettingsGrid = preload("res://ui/components/ui_audio_settings_grid.
 const WORLD_MAP_SCENE_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const CRUISE_SPEED_X_FALLBACK: float = 22.0
 const CRUISE_SPEED_Y_FALLBACK: float = 10.0
-const MENU_CARD_MIN_WIDTH: float = 520.0
+const MENU_CARD_MIN_WIDTH: float = 544.0
 const BUTTON_WIDTH: float = 344.0
 const BUTTON_HEIGHT: float = 56.0
 const BTN_FONT_SIZE: int = 20
@@ -137,17 +137,15 @@ func _build_ui(_pre_stats: Dictionary) -> void:
 	vbox.add_theme_constant_override("separation", 12)
 	card.add_child(vbox)
 
-	var plaque := UIPlaqueHeader.new()
-	plaque.setup(_assets, _tb, "白銀世紀", "大明嘉靖 · 東亞南洋海貿模擬", false, false)
-	plaque.set_title_alignment(HORIZONTAL_ALIGNMENT_CENTER)
-	var title_lbl: Label = plaque.get_title_label()
-	if title_lbl != null:
-		title_lbl.name = "GameTitleLabel"
-		title_lbl.add_theme_font_size_override("font_size", 42)
-	var sub_lbl: Label = plaque.get_subtitle_label()
-	if sub_lbl != null:
-		sub_lbl.add_theme_font_size_override("font_size", 15)
-	vbox.add_child(plaque)
+	var hero_plaque := TextureRect.new()
+	hero_plaque.name = "HeroTitlePlaque"
+	hero_plaque.texture = _assets.get_texture("UI_Plaque_MainMenu_HeroTitle")
+	hero_plaque.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	hero_plaque.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	hero_plaque.custom_minimum_size = Vector2(456.0, 173.0)
+	hero_plaque.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	hero_plaque.add_to_group("ui_decorative")
+	vbox.add_child(hero_plaque)
 
 	var top_div := UIInkDivider.new()
 	top_div.setup(_assets, 10, 4)
@@ -262,7 +260,7 @@ func _build_audio_modal() -> void:
 	_audio_card.add_child(vb)
 
 	var plaque := UIPlaqueHeader.new()
-	plaque.setup(_assets, _tb, "音訊設定", "絲竹配樂 · 器物音效", true, true)
+	plaque.setup(_assets, _tb, "音訊設定", "", true, true)
 	plaque.close_requested.connect(close_audio_modal)
 	vb.add_child(plaque)
 

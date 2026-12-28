@@ -1292,6 +1292,82 @@
       ],
       "scale_rule": "海圖器物城名牌選中 926x230，保護左右耳飾與上下銅框",
       "label": "海圖城名牌選中"
+    },
+    "UI_Card_Naval_Ship_Player": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Card_Naval_Ship_Player.png",
+      "slice_mode": "9-slice",
+      "source_size": [
+        942,
+        326
+      ],
+      "prescale_size": [
+        168,
+        58
+      ],
+      "prescale_texture_margin": [
+        24,
+        19,
+        24,
+        19
+      ],
+      "texture_margin": [
+        135,
+        107,
+        135,
+        107
+      ],
+      "safe_inset": [
+        11,
+        8,
+        11,
+        8
+      ],
+      "display_height_range": [
+        48,
+        72
+      ],
+      "scale_rule": "海戰我方隨船青銅銘牌 942x326，預縮 168x58 後以 24/19 切片保護青銅角飾與捲邊",
+      "label": "海戰我方隨船青銅銘牌"
+    },
+    "UI_Card_Naval_Ship_Enemy": {
+      "pending_import": false,
+      "optional": false,
+      "resource_path": "res://assets/art/UI/UI_Card_Naval_Ship_Enemy.png",
+      "slice_mode": "9-slice",
+      "source_size": [
+        1012,
+        294
+      ],
+      "prescale_size": [
+        200,
+        58
+      ],
+      "prescale_texture_margin": [
+        24,
+        20,
+        24,
+        20
+      ],
+      "texture_margin": [
+        122,
+        102,
+        122,
+        102
+      ],
+      "safe_inset": [
+        12,
+        9,
+        12,
+        9
+      ],
+      "display_height_range": [
+        48,
+        72
+      ],
+      "scale_rule": "海戰敵方隨船黑鐵戰牌 1012x294，預縮 200x58 後以 24/20 切片保護黑鐵角飾與鉚釘",
+      "label": "海戰敵方隨船黑鐵戰牌"
     }
   }
 }

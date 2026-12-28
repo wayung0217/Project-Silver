@@ -327,11 +327,11 @@ func _build_tab_single() -> void:
 	e_icon_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	empty_wrap.add_child(e_icon_hb)
 	var e_icon := TextureRect.new()
-	e_icon.texture = _assets.get_scaled_icon_texture("UI_Icon_City_Warehouse", 108)
+	e_icon.name = "HousingEmptyVignette"
+	e_icon.texture = _assets.get_texture("UI_Empty_Vignette_DeedBox")
 	e_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	e_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	e_icon.custom_minimum_size = Vector2(108.0, 108.0)
-	e_icon.modulate = Color(1.0, 1.0, 1.0, 0.9)
+	e_icon.custom_minimum_size = Vector2(152.0, 152.0)
 	e_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	e_icon.add_to_group("ui_decorative")
 	e_icon_hb.add_child(e_icon)
@@ -1021,8 +1021,8 @@ func _clean_unit_text(raw: String) -> String:
 	s = s.replace("／", "　")
 	s = s.replace("/", "　")
 	s = s.replace("•", "　")
-	s = s.replace("（本港無停泊船隊）", "暫無停泊船隊")
-	s = s.replace("無停泊船隊", "暫無停泊船隊")
+	s = s.replace("（本港無停泊船隊）", "無可調用船隻")
+	s = s.replace("無停泊船隊", "無可調用船隻")
 	return s.strip_edges()
 
 
@@ -1611,7 +1611,7 @@ func _render_construction_sites() -> void:
 	var docked: Array = d.get("docked_fleets", []) as Array
 	var active_fl: Dictionary = {}
 	if docked.is_empty():
-		ThemeBuilder.sync_option_button_items(_opt_supply_fleet, [], "", "暫無停泊船隊")
+		ThemeBuilder.sync_option_button_items(_opt_supply_fleet, [], "", "無可調用船隻")
 		_selected_fleet_id = ""
 		_fleet_hint_lbl.visible = false
 	else:
@@ -1625,7 +1625,7 @@ func _render_construction_sites() -> void:
 		if active_fl.is_empty():
 			active_fl = docked[0]
 			_selected_fleet_id = String(active_fl["fleet_id"])
-		ThemeBuilder.sync_option_button_items(_opt_supply_fleet, fleet_entries, _selected_fleet_id, "暫無停泊船隊")
+		ThemeBuilder.sync_option_button_items(_opt_supply_fleet, fleet_entries, _selected_fleet_id, "無可調用船隻")
 		if bool(active_fl.get("is_repairing", false)):
 			_fleet_hint_lbl.visible = true
 			_fleet_hint_lbl.text = "%s 正在船塢維修中（剩 %d 小時），暫不可投料" % [

@@ -47,6 +47,9 @@ var _battle_id: String = ""
 var _backdrop: ColorRect = null
 var _frame_panel: PanelContainer = null
 var _plaque: UIPlaqueHeader = null
+var _hero_row: HBoxContainer = null
+var _report_scroll: ScrollContainer = null
+var _empty_box: VBoxContainer = null
 var _outcome_lbl: Label = null
 var _outcome_seal: TextureRect = null
 var _outcome_sub_lbl: Label = null
@@ -185,11 +188,37 @@ func _build_ui() -> void:
 	doc_vb.add_theme_constant_override("separation", SPACE_INTRA_PX)
 	doc_pad.add_child(doc_vb)
 
+	# ── 空態：素宣中央定海羅盤水墨小景＋單行短題（跨刷常駐池化） ──
+	_empty_box = VBoxContainer.new()
+	_empty_box.name = "BattleEmptyStateBox"
+	_empty_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_empty_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_empty_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_empty_box.add_theme_constant_override("separation", 14)
+	_empty_box.visible = false
+	doc_vb.add_child(_empty_box)
+	var empty_ico := TextureRect.new()
+	empty_ico.name = "BattleEmptyCompassVignette"
+	empty_ico.texture = _assets.get_texture("UI_Empty_Vignette_CalmCompass") if _assets != null else null
+	empty_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	empty_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	empty_ico.custom_minimum_size = Vector2(248.0, 248.0)
+	empty_ico.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	empty_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	empty_ico.add_to_group("ui_decorative")
+	_empty_box.add_child(empty_ico)
+	var empty_lbl := Kit.make_label("海域靜平，尚無可查閱之海戰軍報", 16, Kit.INK_DARK, _tb, true)
+	empty_lbl.name = "BattleEmptyLabel"
+	empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	empty_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_empty_box.add_child(empty_lbl)
+
 	# ── 上段：捷報題頭與右側朱紅勝敗圓印（直接落墨於宣紙，零灰框套娃） ──
 	var hero_row := HBoxContainer.new()
 	hero_row.name = "BattleHeroRow"
 	hero_row.add_theme_constant_override("separation", SPACE_INTRA_PX)
 	doc_vb.add_child(hero_row)
+	_hero_row = hero_row
 
 	var hero_vb := VBoxContainer.new()
 	hero_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -248,6 +277,7 @@ func _build_ui() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	doc_vb.add_child(scroll)
+	_report_scroll = scroll
 
 	var inner := VBoxContainer.new()
 	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -351,37 +381,62 @@ func refresh() -> void:
 	if _plaque != null:
 		_plaque.set_title("海戰軍報", "")
 	if _session == null or _battle_id.is_empty():
+		if _empty_box != null:
+			_empty_box.visible = true
+		if _hero_row != null:
+			_hero_row.visible = false
 		if _outcome_seal != null:
 			_outcome_seal.visible = false
 		if _outcome_lbl != null:
-			_outcome_lbl.text = "尚無戰報"
+			_outcome_lbl.text = ""
 		if _outcome_sub_lbl != null:
-			_outcome_sub_lbl.text = "本號艦隊出航後，歷次海戰勝負、折損與賞銀皆歸檔於此。"
+			_outcome_sub_lbl.text = ""
 		if _count_row != null:
 			_count_row.visible = false
+		if _upper_divider != null:
+			_upper_divider.visible = false
+		if _report_scroll != null:
+			_report_scroll.visible = false
 		if _columns_row != null:
 			_columns_row.visible = false
 		if _loot_section != null:
 			_loot_section.visible = false
 		if _summary_lbl != null:
-			_summary_lbl.text = "目前尚無可查閱之海戰軍報紀錄。\n\n凡我方船隊於海上與海寇交鋒後，勝負印鑑、水手折損、軍械消耗、貨損明細與贖金賞銀，皆會按軍報體例自動錄存於此，供東家事後查驗與調度參考。"
+			_summary_lbl.text = ""
 			_summary_lbl.custom_minimum_size.y = SUMMARY_SPARSE_MIN_H_PX
 		return
 
 	var v: Dictionary = _session.battle_report_view(_battle_id)
 	if not bool(v.get("ok", false)):
-		_outcome_lbl.text = "查無此軍報"
+		if _empty_box != null:
+			_empty_box.visible = true
+		if _hero_row != null:
+			_hero_row.visible = false
+		_outcome_lbl.text = ""
 		if _outcome_sub_lbl != null:
 			_outcome_sub_lbl.text = ""
 		if _outcome_seal != null:
 			_outcome_seal.visible = false
 		_count_row.visible = false
+		if _upper_divider != null:
+			_upper_divider.visible = false
+		if _report_scroll != null:
+			_report_scroll.visible = false
 		_columns_row.visible = false
 		if _loot_section != null:
 			_loot_section.visible = false
-		_summary_lbl.text = "目前尚無可查閱之海戰軍報紀錄。"
+		_summary_lbl.text = ""
 		_summary_lbl.custom_minimum_size.y = SUMMARY_SPARSE_MIN_H_PX
 		return
+
+	if _empty_box != null:
+		_empty_box.visible = false
+	if _hero_row != null:
+		_hero_row.visible = true
+	if _upper_divider != null:
+		_upper_divider.visible = true
+	if _report_scroll != null:
+		_report_scroll.visible = true
 
 	var out_zh: String = _sanitize_text(String(v["outcome_zh"]))
 	var out_code: String = String(v.get("outcome_code", ""))

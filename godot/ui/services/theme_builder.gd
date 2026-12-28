@@ -793,11 +793,19 @@ func _build_theme() -> void:
 	th.set_font_size("font_size", "OptionButton", 15)
 	th.set_constant("arrow_margin", "OptionButton", 10)
 
-	# PopupMenu：溫潤舊竹紙底 + 青銅高光選中列 + 烏絲分隔線
+	# PopupMenu：溫潤舊竹紙底 + 青銅高光選中列 + 烏絲分隔線 + 硃砂毛筆勾記
 	th.set_stylebox("panel", "PopupMenu", make_popup_panel_stylebox())
 	th.set_stylebox("hover", "PopupMenu", make_popup_hover_stylebox())
 	var pop_sep: StyleBoxTexture = _assets.build_configured_stylebox("UI_Divider_InkRule_Brush", [12, 12, 4, 4])
 	th.set_stylebox("separator", "PopupMenu", pop_sep)
+	th.set_icon("checked", "PopupMenu", _assets.get_checkbox_texture(true, false))
+	th.set_icon("radio_checked", "PopupMenu", _assets.get_checkbox_texture(true, false))
+	th.set_icon("unchecked", "PopupMenu", _assets.get_checkbox_texture(false, false))
+	th.set_icon("radio_unchecked", "PopupMenu", _assets.get_checkbox_texture(false, false))
+	th.set_icon("checked_disabled", "PopupMenu", _assets.get_checkbox_texture(true, true))
+	th.set_icon("radio_checked_disabled", "PopupMenu", _assets.get_checkbox_texture(true, true))
+	th.set_icon("unchecked_disabled", "PopupMenu", _assets.get_checkbox_texture(false, true))
+	th.set_icon("radio_unchecked_disabled", "PopupMenu", _assets.get_checkbox_texture(false, true))
 	th.set_color("font_color", "PopupMenu", body_ink)
 	th.set_color("font_hover_color", "PopupMenu", ivory)
 	th.set_color("font_disabled_color", "PopupMenu", ph_ink)

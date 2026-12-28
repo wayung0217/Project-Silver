@@ -26,17 +26,17 @@ const CMD_ICON_PX: int = 24
 const STAT_ICON_PX: int = 15
 const LOG_W_PX: int = 418
 const LOG_H_PX: int = 162
-const CARD_W_PX: int = 160
-const CARD_H_PX: int = 54
+const CARD_W_PX: int = 204
+const CARD_H_PX: int = 58
 const TOOLBAR_BTN_PX: int = 40
 const SPEED_BTN_W_PX: int = 56
 const SPEED_BTN_H_PX: int = 36
 const SPEED_BTN_FS_PX: int = 14
 const WHITE_FLAG_PX: int = 52
-const MINI_BAR_W_PX: int = 28
-const MINI_BAR_H_PX: int = 6
-const EMPTY_CARD_W_PX: int = 380
-const EMPTY_CARD_H_PX: int = 84
+const MINI_BAR_W_PX: int = 44
+const MINI_BAR_H_PX: int = 7
+const EMPTY_CARD_W_PX: int = 360
+const EMPTY_CARD_H_PX: int = 216
 
 const PLAYER_BORDER_COL: Color = Color("#C7A366")
 const ENEMY_BORDER_COL: Color = Color("#9A2B22")
@@ -388,13 +388,29 @@ func _build_ui() -> void:
 	_empty_placard = PanelContainer.new()
 	_empty_placard.name = "EmptySeaPlacard"
 	_empty_placard.custom_minimum_size = Vector2(float(EMPTY_CARD_W_PX), float(EMPTY_CARD_H_PX))
-	_empty_placard.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(20, 14, CARD_PARCHMENT_TINT))
+	_tb.style_parchment_panel(_empty_placard)
 	_empty_placard.visible = false
 	_sea_stage.add_child(_empty_placard)
-	var empty_lbl: Label = Kit.make_label("海域靜平，目前無進行中之海戰", 16, Kit.INK_DARK, _tb, true)
+	var empty_vb := VBoxContainer.new()
+	empty_vb.name = "EmptySeaVBox"
+	empty_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	empty_vb.add_theme_constant_override("separation", 10)
+	empty_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_empty_placard.add_child(empty_vb)
+	var empty_ico := TextureRect.new()
+	empty_ico.name = "EmptySeaCompassVignette"
+	empty_ico.texture = _assets.get_texture("UI_Empty_Vignette_CalmCompass")
+	empty_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	empty_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	empty_ico.custom_minimum_size = Vector2(136.0, 136.0)
+	empty_ico.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	empty_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	empty_ico.add_to_group("ui_decorative")
+	empty_vb.add_child(empty_ico)
+	var empty_lbl: Label = Kit.make_label("海域靜平，尚無進行中之海戰", 16, Kit.INK_DARK, _tb, true)
 	empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	empty_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_empty_placard.add_child(empty_lbl)
+	empty_vb.add_child(empty_lbl)
 
 	_build_top_left_toolbar()
 	_build_bottom_left_escaped_badge()
@@ -871,9 +887,9 @@ func refresh() -> void:
 
 	var cur_round: int = int(v["rounds"])
 	var max_rounds: int = int(v.get("max_rounds", 96))
-	_plaque.set_title("海戰實景", "%s · 第 %d 刻（限 %d）" % [String(v["location_label"]), cur_round, max_rounds])
+	_plaque.set_title("海戰實景", "%s　第 %d 刻（限 %d）" % [String(v["location_label"]), cur_round, max_rounds])
 	var dist: int = int(v["nearest_distance"])
-	_info_lbl.text = "第 %d 刻 · 最近海距 %d 海丈" % [cur_round, maxi(0, dist)]
+	_info_lbl.text = "第 %d 刻　最近海距 %d 海丈" % [cur_round, maxi(0, dist)]
 	_armory_lbl.text = "%d（%d）" % [int(v["armory_pts"]), int(v["armory_cap"])]
 	_btn_auto.set_pressed_no_signal(bool(v["auto_delegate"]))
 	Kit.set_btn_enabled(_btn_ransom, not bool(v["ransom_pending"]), "已提出議和")
@@ -975,18 +991,9 @@ func _build_param_card_nodes(sid: String, is_player: bool) -> Dictionary:
 	root.custom_minimum_size = Vector2(float(CARD_W_PX), float(CARD_H_PX))
 	root.size = Vector2(float(CARD_W_PX), float(CARD_H_PX))
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
-	var sb: StyleBoxTexture = _tb.make_recessed_card_stylebox(8, 4, CARD_PARCHMENT_TINT)
+	var plate_key: String = "UI_Card_Naval_Ship_Player" if is_player else "UI_Card_Naval_Ship_Enemy"
+	var sb: StyleBoxTexture = _assets.build_configured_stylebox(plate_key, [11, 11, 7, 7])
 	root.add_theme_stylebox_override("panel", sb)
-
-	# 精細陣營邊框線條裝飾
-	var border := ReferenceRect.new()
-	border.editor_only = false
-	border.border_color = PLAYER_BORDER_COL if is_player else ENEMY_BORDER_COL
-	border.border_width = 2.0
-	border.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	border.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	border.add_to_group("ui_decorative")
-	root.add_child(border)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 2)
@@ -1244,7 +1251,7 @@ func _update_ship_card(cd: Dictionary, s: Dictionary, is_player: bool) -> void:
 			sprite_n.modulate = Color.WHITE
 		card_root.modulate = Color.WHITE
 
-	var tip_core: String = "%s　船體 %d（滿 %d） · 帆 %d（滿 %d） · 水手 %d（滿 %d） · 火炮 %d（滿 %d）" % [
+	var tip_core: String = "%s　船體 %d（滿 %d）　帆 %d（滿 %d）　水手 %d（滿 %d）　火炮 %d（滿 %d）" % [
 		String(s.get("name_zh", "")), hull_cur, hull_max, sail_cur, sail_max, crew_cur, crew_max, can_cur, can_max
 	]
 	var tip_line: String = "%s\n%s" % [status_tip, tip_core] if not status_tip.is_empty() else tip_core
@@ -1315,10 +1322,105 @@ func _layout_ships_and_cards(v: Dictionary) -> void:
 	var centers: Dictionary = {}
 	_place_side_ships(ps, true, w, h, ship_px, lo, span, centers)
 	_place_side_ships(es, false, w, h, ship_px, lo, span, centers)
+	_resolve_card_overlaps(w, h)
 
 	_sea_overlay.view = v
 	_sea_overlay.ship_centers = centers
 	_sync_overlay_focus()
+
+
+func _resolve_card_overlaps(w: float, h: float) -> void:
+	var gap: float = 6.0
+	var cw: float = float(CARD_W_PX)
+	var ch: float = float(CARD_H_PX)
+	var y_min: float = 72.0
+	var y_max: float = maxf(y_min, h - ch - 10.0)
+	var tb_rect := Rect2(0.0, 0.0, 0.0, 0.0)
+	if _toolbar_panel != null and _toolbar_panel.visible:
+		var tb_w: float = maxf(340.0, _toolbar_panel.size.x)
+		var tb_h: float = maxf(54.0, _toolbar_panel.size.y)
+		tb_rect = Rect2(_toolbar_panel.position, Vector2(tb_w, tb_h)).grow(gap)
+	var log_rect := Rect2(0.0, 0.0, 0.0, 0.0)
+	if _log_panel != null and _log_panel.visible:
+		log_rect = Rect2(_log_panel.position, _log_panel.size).grow(gap)
+
+	var entries: Array = []
+	for sid_v in _cards.keys():
+		var cd: Dictionary = _cards[sid_v] as Dictionary
+		var r: Control = cd.get("root", null) as Control
+		if r != null and is_instance_valid(r) and r.visible:
+			entries.append({"id": String(sid_v), "ctrl": r, "x": r.position.x, "y": r.position.y})
+	for esid_v in _enemy_rows.keys():
+		var ed: Dictionary = _enemy_rows[esid_v] as Dictionary
+		var r2: Control = ed.get("root", null) as Control
+		if r2 != null and is_instance_valid(r2) and r2.visible:
+			entries.append({"id": String(esid_v), "ctrl": r2, "x": r2.position.x, "y": r2.position.y})
+	if entries.size() < 2 and tb_rect.size.x <= 0.0 and log_rect.size.x <= 0.0:
+		return
+
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ay: float = float(a["y"])
+		var by: float = float(b["y"])
+		if not is_equal_approx(ay, by):
+			return ay < by
+		var ax: float = float(a["x"])
+		var bx: float = float(b["x"])
+		if not is_equal_approx(ax, bx):
+			return ax < bx
+		return String(a["id"]) < String(b["id"])
+	)
+
+	for _pass_idx in range(3):
+		for i in range(entries.size()):
+			var a: Dictionary = entries[i] as Dictionary
+			var ax: float = float(a["x"])
+			var ay: float = float(a["y"])
+			for j in range(i + 1, entries.size()):
+				var b: Dictionary = entries[j] as Dictionary
+				var bx: float = float(b["x"])
+				var by: float = float(b["y"])
+				if ax < bx + cw + gap and bx < ax + cw + gap:
+					var cy_a: float = ay + ch * 0.5
+					var cy_b: float = by + ch * 0.5
+					if cy_a <= cy_b:
+						var ov: float = (ay + ch + gap) - by
+						if ov > 0.0:
+							ay = clampf(ay - ov * 0.5, y_min, y_max)
+							by = clampf(by + ov * 0.5, y_min, y_max)
+							# If top/bottom clamp prevented full separation, push remaining slack to the free side
+							var rem: float = (ay + ch + gap) - by
+							if rem > 0.0:
+								if by + rem <= y_max:
+									by += rem
+								elif ay - rem >= y_min:
+									ay -= rem
+							b["y"] = by
+					else:
+						var ov2: float = (by + ch + gap) - ay
+						if ov2 > 0.0:
+							by = clampf(by - ov2 * 0.5, y_min, y_max)
+							ay = clampf(ay + ov2 * 0.5, y_min, y_max)
+							var rem2: float = (by + ch + gap) - ay
+							if rem2 > 0.0:
+								if ay + rem2 <= y_max:
+									ay += rem2
+								elif by - rem2 >= y_min:
+									by -= rem2
+							b["y"] = by
+			if tb_rect.size.x > 0.0:
+				var ra := Rect2(ax, ay, cw, ch)
+				if ra.intersects(tb_rect):
+					ay = maxf(ay, tb_rect.end.y)
+			if log_rect.size.x > 0.0:
+				var ra2 := Rect2(ax, ay, cw, ch)
+				if ra2.intersects(log_rect):
+					ay = minf(ay, log_rect.position.y - ch)
+			a["y"] = clampf(ay, y_min, y_max)
+
+	for e_v in entries:
+		var e: Dictionary = e_v as Dictionary
+		var ctrl: Control = e["ctrl"] as Control
+		ctrl.position = Vector2(roundf(clampf(float(e["x"]), 10.0, w - cw - 10.0)), roundf(float(e["y"])))
 
 
 func _place_side_ships(
@@ -1400,6 +1502,9 @@ func _sync_palettes_and_highlights() -> void:
 		pal.visible = is_sel
 		var sp: LayeredShipSprite = cd["sprite"] as LayeredShipSprite
 		sp.set_target_highlight(is_sel, SELECT_RING_COL)
+		var card_root: Control = cd.get("root", null) as Control
+		if card_root != null and not is_derelict:
+			card_root.modulate = Color(1.06, 1.02, 0.90, 1.0) if is_sel else Color.WHITE
 
 	var es: Array = _last_view.get("enemy_ships", []) as Array
 	var tgt_map: Dictionary = {}

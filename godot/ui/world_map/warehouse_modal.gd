@@ -112,6 +112,7 @@ var _local_summary_lbl: Label = null
 var _btn_filter_toggle: Button = null
 var _local_rows_scroll: ScrollContainer = null
 var _local_rows_vbox: VBoxContainer = null
+var _local_empty_box: VBoxContainer = null
 var _local_good_keys: Array = []
 var _local_good_rows: Dictionary = {}
 var _opt_docked_fleet: OptionButton = null
@@ -327,7 +328,18 @@ func _build_page_local(parent: Control) -> void:
 	_unestablished_box.add_child(est_grid)
 
 	var cvb: VBoxContainer = est_grid.body_container()
-	cvb.add_theme_constant_override("separation", 14)
+	cvb.add_theme_constant_override("separation", 12)
+
+	var est_vignette := TextureRect.new()
+	est_vignette.name = "WarehouseUnestablishedVignette"
+	est_vignette.texture = _assets.get_texture("UI_Empty_Vignette_DeedBox")
+	est_vignette.custom_minimum_size = Vector2(144.0, 144.0)
+	est_vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	est_vignette.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	est_vignette.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	est_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	est_vignette.add_to_group("ui_decorative")
+	cvb.add_child(est_vignette)
 
 	_est_card_title_lbl = Label.new()
 	_est_card_title_lbl.text = "設立本號商棧分號"
@@ -551,11 +563,44 @@ func _build_page_local(parent: Control) -> void:
 	_local_rows_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	left_col.add_child(_local_rows_scroll)
 
+	var local_rows_host := VBoxContainer.new()
+	local_rows_host.name = "WarehouseGoodsHost"
+	local_rows_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	local_rows_host.add_theme_constant_override("separation", 6)
+	_tb.wrap_scroll_content(_local_rows_scroll, local_rows_host, 14)
+
+	_local_empty_box = VBoxContainer.new()
+	_local_empty_box.name = "WarehouseGoodsEmptyBox"
+	_local_empty_box.visible = false
+	_local_empty_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_local_empty_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_local_empty_box.add_theme_constant_override("separation", 8)
+	local_rows_host.add_child(_local_empty_box)
+
+	var local_empty_tex := TextureRect.new()
+	local_empty_tex.name = "WarehouseGoodsEmptyVignette"
+	local_empty_tex.texture = _assets.get_texture("UI_Empty_Vignette_CargoDeck")
+	local_empty_tex.custom_minimum_size = Vector2(148.0, 148.0)
+	local_empty_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	local_empty_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	local_empty_tex.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	local_empty_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	local_empty_tex.add_to_group("ui_decorative")
+	_local_empty_box.add_child(local_empty_tex)
+
+	var local_empty_lbl := Label.new()
+	local_empty_lbl.name = "WarehouseGoodsEmptyLabel"
+	local_empty_lbl.text = "本港商棧目前尚無存貨，亦無運轉中之自有工坊日流"
+	local_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	local_empty_lbl.add_theme_font_size_override("font_size", 14)
+	local_empty_lbl.add_theme_color_override("font_color", INK_SUB)
+	_local_empty_box.add_child(local_empty_lbl)
+
 	_local_rows_vbox = VBoxContainer.new()
 	_local_rows_vbox.name = "WarehouseGoodsVBox"
 	_local_rows_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_local_rows_vbox.add_theme_constant_override("separation", GOOD_ROW_SEP)
-	_tb.wrap_scroll_content(_local_rows_scroll, _local_rows_vbox, 14)
+	local_rows_host.add_child(_local_rows_vbox)
 
 	# 右欄：停泊船隊免稅裝卸台（繼承全域胡桃木 OptionButton）
 	var right_grid := UIPaperGridFrame.new()
@@ -1323,17 +1368,17 @@ func _render_local_page() -> void:
 		new_g_keys.append(gid)
 
 	if new_g_keys.is_empty():
-		if not _local_good_keys.is_empty() or _local_rows_vbox.get_child_count() == 0:
+		if _local_empty_box != null:
+			_local_empty_box.visible = true
+		_local_rows_vbox.visible = false
+		if not _local_good_keys.is_empty():
 			_clear_children(_local_rows_vbox)
 			_local_good_rows.clear()
 			_local_good_keys = []
-			var empty_l := Label.new()
-			empty_l.text = "本港商棧目前尚無存貨，亦無運轉中之自有工坊日流"
-			empty_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			empty_l.add_theme_font_size_override("font_size", 13)
-			empty_l.add_theme_color_override("font_color", INK_SUB)
-			_local_rows_vbox.add_child(empty_l)
 	else:
+		if _local_empty_box != null:
+			_local_empty_box.visible = false
+		_local_rows_vbox.visible = true
 		if new_g_keys != _local_good_keys or _local_good_rows.is_empty():
 			_clear_children(_local_rows_vbox)
 			_local_good_rows.clear()

@@ -173,6 +173,7 @@ var _edit_cash_floor: LineEdit = null
 var _opt_doctrine: OptionButton = null
 var _chk_empty_pause: CheckBox = null
 var _logs_vbox: VBoxContainer = null
+var _log_empty_box: VBoxContainer = null
 var _log_empty_lbl: Label = null
 var _log_rows_pool: Array = []
 var _income_stmt: UIIncomeStatement = null
@@ -1153,8 +1154,28 @@ func _build_tab_logistics(host: Control) -> void:
 	log_wrap.add_theme_constant_override("separation", 6)
 	log_frame.body_container().add_child(log_wrap)
 	log_wrap.add_child(_make_label("近期靠港成交簡誌", 15, INK_DARK, true))
-	_log_empty_lbl = _make_label("尚無航線靠港成交紀錄", 13, INK_SUB)
-	log_wrap.add_child(_log_empty_lbl)
+	_log_empty_box = VBoxContainer.new()
+	_log_empty_box.name = "RouteLogEmptyBox"
+	_log_empty_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_log_empty_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_log_empty_box.add_theme_constant_override("separation", 6)
+	log_wrap.add_child(_log_empty_box)
+
+	var log_empty_tex := TextureRect.new()
+	log_empty_tex.name = "RouteLogEmptyVignette"
+	log_empty_tex.texture = _assets.get_texture("UI_Empty_Vignette_RolledScroll")
+	log_empty_tex.custom_minimum_size = Vector2(144.0, 144.0)
+	log_empty_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	log_empty_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	log_empty_tex.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	log_empty_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	log_empty_tex.add_to_group("ui_decorative")
+	_log_empty_box.add_child(log_empty_tex)
+
+	_log_empty_lbl = _make_label("尚無航線靠港成交紀錄", 14, INK_SUB)
+	_log_empty_lbl.name = "RouteLogEmptyLabel"
+	_log_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_log_empty_box.add_child(_log_empty_lbl)
 	_logs_vbox = _make_gutter_scroll(log_wrap, "RecentRouteLogsVBox", true)
 
 	var pnl_frame := UIPaperGridFrame.new()
@@ -2442,6 +2463,8 @@ func _render_logs_and_pnl(data: Dictionary) -> void:
 	if _logs_vbox == null or _income_stmt == null:
 		return
 	var logs: Array = data.get("recent_logs", []) as Array
+	if _log_empty_box != null:
+		_log_empty_box.visible = logs.is_empty()
 	_log_empty_lbl.visible = logs.is_empty()
 	while _log_rows_pool.size() < logs.size():
 		var rl := _make_label("", 12, INK_DARK)

@@ -95,6 +95,7 @@ var _tribute_hdr_lbl: Label = null
 var _tribute_cap_lbl: Label = null
 var _tribute_summary_lbl: Label = null
 var _tribute_days_lbl: Label = null
+var _tribute_empty_box: VBoxContainer = null
 var _tribute_empty_lbl: Label = null
 var _tribute_log_rows: Array = []
 
@@ -113,6 +114,7 @@ var _lb_col_hdr_lbls: Array = []
 var _leaderboard_empty_lbl: Label = null
 var _leaderboard_rows: Array = []
 var _el_hdr_lbl: Label = null
+var _elec_logs_empty_box: VBoxContainer = null
 var _elec_logs_empty_lbl: Label = null
 var _elec_log_rows: Array = []
 
@@ -633,12 +635,31 @@ func _build_page_treasury(parent: Control) -> void:
 	var trib_hdr := _make_dual_ink_header(["上貢日期", "受貢商圈", "上貢前公庫", "上貢銀額", "餘留公庫"], [120, 96, 100, 92, 100], [], 16)
 	trib_lvb.add_child(trib_hdr)
 
+	_tribute_empty_box = VBoxContainer.new()
+	_tribute_empty_box.name = "TributeEmptyBox"
+	_tribute_empty_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tribute_empty_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_tribute_empty_box.add_theme_constant_override("separation", 6)
+	trib_lvb.add_child(_tribute_empty_box)
+
+	var trib_empty_tex := TextureRect.new()
+	trib_empty_tex.name = "TributeEmptyVignette"
+	trib_empty_tex.texture = _assets.get_texture("UI_Empty_Vignette_RolledScroll")
+	trib_empty_tex.custom_minimum_size = Vector2(144.0, 144.0)
+	trib_empty_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	trib_empty_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	trib_empty_tex.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	trib_empty_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	trib_empty_tex.add_to_group("ui_decorative")
+	_tribute_empty_box.add_child(trib_empty_tex)
+
 	_tribute_empty_lbl = Label.new()
-	_tribute_empty_lbl.text = "本港尚無盈餘上貢紀錄（結算時公庫高於保留底線始自動上貢）。"
-	_tribute_empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tribute_empty_lbl.add_theme_font_size_override("font_size", 12)
+	_tribute_empty_lbl.name = "TributeEmptyLabel"
+	_tribute_empty_lbl.text = "本港尚無盈餘上貢紀錄。"
+	_tribute_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tribute_empty_lbl.add_theme_font_size_override("font_size", 14)
 	_tribute_empty_lbl.add_theme_color_override("font_color", INK_SUB)
-	trib_lvb.add_child(_tribute_empty_lbl)
+	_tribute_empty_box.add_child(_tribute_empty_lbl)
 
 	var trib_scroll := ScrollContainer.new()
 	trib_scroll.name = "YamenTributeLogsScroll"
@@ -838,11 +859,31 @@ func _build_page_election(parent: Control) -> void:
 	_el_hdr_lbl.add_theme_color_override("font_color", INK_DARK)
 	el_vb.add_child(_el_hdr_lbl)
 
+	_elec_logs_empty_box = VBoxContainer.new()
+	_elec_logs_empty_box.name = "ElecLogsEmptyBox"
+	_elec_logs_empty_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_elec_logs_empty_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_elec_logs_empty_box.add_theme_constant_override("separation", 6)
+	el_vb.add_child(_elec_logs_empty_box)
+
+	var el_empty_tex := TextureRect.new()
+	el_empty_tex.name = "ElecLogsEmptyVignette"
+	el_empty_tex.texture = _assets.get_texture("UI_Empty_Vignette_RolledScroll")
+	el_empty_tex.custom_minimum_size = Vector2(144.0, 144.0)
+	el_empty_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	el_empty_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	el_empty_tex.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	el_empty_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	el_empty_tex.add_to_group("ui_decorative")
+	_elec_logs_empty_box.add_child(el_empty_tex)
+
 	_elec_logs_empty_lbl = Label.new()
+	_elec_logs_empty_lbl.name = "ElecLogsEmptyLabel"
 	_elec_logs_empty_lbl.text = "本港尚無商首委任揭曉紀錄。"
-	_elec_logs_empty_lbl.add_theme_font_size_override("font_size", 12)
+	_elec_logs_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_elec_logs_empty_lbl.add_theme_font_size_override("font_size", 14)
 	_elec_logs_empty_lbl.add_theme_color_override("font_color", INK_SUB)
-	el_vb.add_child(_elec_logs_empty_lbl)
+	_elec_logs_empty_box.add_child(_elec_logs_empty_lbl)
 
 	var el_scroll := ScrollContainer.new()
 	el_scroll.name = "YamenElectionLogsScroll"
@@ -1309,6 +1350,8 @@ func _render_page_treasury(yd: Dictionary, is_polity: bool = false) -> void:
 	]
 
 	var t_logs: Array = yd.get("recent_tribute_logs", []) as Array
+	if _tribute_empty_box != null:
+		_tribute_empty_box.visible = t_logs.is_empty()
 	_tribute_empty_lbl.visible = t_logs.is_empty()
 	for i in range(POOL_TRIBUTE_LOGS):
 		var rr: Dictionary = _tribute_log_rows[i]
@@ -1551,6 +1594,8 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 			(lbls[5] as Label).text = "%s 點" % _session.format_int_comma(int(item.get("total_points", 0)))
 
 	var e_logs: Array = yd.get("recent_election_logs", []) as Array
+	if _elec_logs_empty_box != null:
+		_elec_logs_empty_box.visible = e_logs.is_empty()
 	_elec_logs_empty_lbl.visible = e_logs.is_empty()
 	for j in range(POOL_ELECTION_LOGS):
 		var er: Dictionary = _elec_log_rows[j]

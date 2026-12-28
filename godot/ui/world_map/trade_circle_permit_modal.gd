@@ -16,21 +16,33 @@ const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
-const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 
 const FRAME_MARGIN_PX: int = 36
 const SCROLL_GUTTER_PX: int = 16
 const CIRCLE_POOL: int = 5
 const PORT_BTN_POOL: int = 8
-const SEAL_SIZE_PX: int = 38
+const CREST_SIZE_PX: int = 44
+const SEAL_SIZE_PX: int = 40
+
+const CIRCLE_CREST_KEYS: Dictionary = {
+	"circle_ming": "UI_Crest_Circle_Ming",
+	"circle_japan": "UI_Crest_Circle_Japan",
+	"circle_east_sea": "UI_Crest_Circle_EastSea",
+	"circle_nanyang": "UI_Crest_Circle_Nanyang",
+	"circle_western": "UI_Crest_Circle_Western",
+}
+const STANDING_SEAL_KEYS: Dictionary = {
+	0: "UI_Seal_Standing_T0_None",
+	1: "UI_Seal_Standing_T1_Trader",
+	2: "UI_Seal_Standing_T2_Broker",
+	3: "UI_Seal_Standing_T3_Chief",
+}
 
 const INK_DARK := Color("#2B2623")
 const INK_SUB := Color("#5C4938")
 const INK_POS := Color("#1F5E46")
 const INK_NEG := Color("#8E261E")
 const INK_BRONZE := Color("#6E5229")
-
-const FALLBACK_TIER_SEALS: PackedStringArray = ["無階", "商旅", "牙商", "商首"]
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -192,10 +204,24 @@ func _build_ui() -> void:
 		top_hb.add_theme_constant_override("separation", 12)
 		row_vb.add_child(top_hb)
 
-		var seal := UISealBadge.new()
+		var crest := TextureRect.new()
+		crest.name = "CircleCrest_%d" % i
+		crest.custom_minimum_size = Vector2(float(CREST_SIZE_PX), float(CREST_SIZE_PX))
+		crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		crest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		crest.add_to_group("ui_decorative")
+		top_hb.add_child(crest)
+
+		var seal := TextureRect.new()
 		seal.name = "CircleTierSeal_%d" % i
-		seal.setup(_assets, _tb, "無階", SEAL_SIZE_PX)
+		seal.custom_minimum_size = Vector2(float(SEAL_SIZE_PX), float(SEAL_SIZE_PX))
+		seal.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		seal.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		seal.add_to_group("ui_decorative")
 		top_hb.add_child(seal)
 
 		var head_vb := VBoxContainer.new()
@@ -280,7 +306,10 @@ func _build_ui() -> void:
 		_circle_cards.append({
 			"divider": div_before,
 			"row": row_vb,
+			"crest": crest,
+			"crest_key": "",
 			"seal": seal,
+			"seal_key": "",
 			"name": nm_l,
 			"focus_tag": focus_l,
 			"meta": meta_l,
@@ -393,8 +422,14 @@ func refresh() -> void:
 				else "現有 %s 點　晉階 %s 點" % [_session.format_int_comma(pts), _session.format_int_comma(next_pts)]
 			)
 
-		var seal_txt: String = _short_tier_seal(tier, tier_name_zh)
-		(c["seal"] as UISealBadge).set_seal_text(seal_txt)
+		var crest_key: String = String(CIRCLE_CREST_KEYS.get(cid, "UI_Crest_Circle_Ming"))
+		if String(c.get("crest_key", "")) != crest_key:
+			(c["crest"] as TextureRect).texture = _assets.get_texture(crest_key)
+			c["crest_key"] = crest_key
+		var seal_key: String = String(STANDING_SEAL_KEYS.get(tier, "UI_Seal_Standing_T0_None"))
+		if String(c.get("seal_key", "")) != seal_key:
+			(c["seal"] as TextureRect).texture = _assets.get_texture(seal_key)
+			c["seal_key"] = seal_key
 
 		var nm_l: Label = c["name"] as Label
 		nm_l.text = String(d.get("name_zh", cid))
@@ -477,15 +512,6 @@ func _refresh_rules_summary() -> void:
 		]
 		if not full_tip.is_empty():
 			_rule_tier_body.tooltip_text = full_tip
-
-
-func _short_tier_seal(tier: int, tier_name_zh: String) -> String:
-	var s: String = tier_name_zh.strip_edges()
-	if s.length() == 2:
-		return s
-	if s.length() >= 4:
-		return s.substr(0, 2)
-	return FALLBACK_TIER_SEALS[clampi(tier, 0, FALLBACK_TIER_SEALS.size() - 1)]
 
 
 func get_frame_panel() -> PanelContainer:

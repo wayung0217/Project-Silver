@@ -123,7 +123,7 @@ func _build_ui() -> void:
 	_frame_panel.add_child(_root_vbox)
 
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "讀取存檔進度", "本號航海帳冊存錄與載入", true, false)
+	_plaque.setup(_assets, _tb, "讀取存檔進度", "", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -132,7 +132,7 @@ func _build_ui() -> void:
 	var btn_close: Button = _plaque.get_close_button()
 	if btn_close != null:
 		btn_close.name = "BtnCloseSaveLoad"
-		btn_close.tooltip_text = "關閉（Esc）"
+		btn_close.tooltip_text = "關閉（Esc 或右鍵）"
 
 	var div_top := UIInkDivider.new()
 	div_top.setup(_assets, 8, 1)
@@ -351,7 +351,7 @@ func _render_tabs_and_rows() -> void:
 	if _plaque != null:
 		_plaque.set_title(
 			"儲存帳冊進度" if _mode == MODE_SAVE else "讀取存檔進度",
-			"選定槽位存錄本號帳冊" if _mode == MODE_SAVE else "選定卷宗載入過往進度"
+			""
 		)
 	if _tab_bar != null:
 		var interval_d: int = _save_mgr.autosave_interval_days() if _save_mgr != null else 30
@@ -419,7 +419,7 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 	_tb.apply_numeric_font(sub_lbl)
 
 	if not exists:
-		top_lbl.text = "%s · 尚無存檔紀錄" % slot_title
+		top_lbl.text = "%s　尚無存檔紀錄" % slot_title
 		top_lbl.add_theme_color_override("font_color", INK_SUB)
 		sub_lbl.text = "自動存檔槽位僅由系統每滿期自動寫入" if is_auto else "可於此手動槽位寫入當前商號進度"
 		sub_lbl.add_theme_color_override("font_color", INK_SUB)

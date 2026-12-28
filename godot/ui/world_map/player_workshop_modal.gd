@@ -124,6 +124,7 @@ var _single_btn_group: Button = null
 var _group_panel: Control = null
 var _populated_scroll: ScrollContainer = null
 var _group_outer_vbox: VBoxContainer = null
+var _group_empty_box: HBoxContainer = null
 var _group_empty_lbl: Label = null
 var _cards_vbox: VBoxContainer = null
 var _capacity_buttons: Dictionary = {}
@@ -342,11 +343,11 @@ func _build_tab_single() -> void:
 	e_icon_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	empty_wrap.add_child(e_icon_hb)
 	var e_icon := TextureRect.new()
-	e_icon.texture = _assets.get_scaled_icon_texture("UI_Icon_Stat_Build", 120)
+	e_icon.name = "WorkshopEmptyVignette"
+	e_icon.texture = _assets.get_texture("UI_Empty_Vignette_DeedBox")
 	e_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	e_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	e_icon.custom_minimum_size = Vector2(120.0, 120.0)
-	e_icon.modulate = Color(1.0, 1.0, 1.0, 0.9)
+	e_icon.custom_minimum_size = Vector2(192.0, 192.0)
 	e_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	e_icon.add_to_group("ui_decorative")
 	e_icon_hb.add_child(e_icon)
@@ -802,12 +803,34 @@ func _build_tab_group() -> void:
 	r_div.setup(_assets, 8, 1)
 	grp_vb.add_child(r_div)
 
+	_group_empty_box = HBoxContainer.new()
+	_group_empty_box.name = "WorkshopGroupEmptyBox"
+	_group_empty_box.visible = false
+	_group_empty_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_group_empty_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_group_empty_box.add_theme_constant_override("separation", 12)
+	grp_vb.add_child(_group_empty_box)
+
+	var grp_empty_tex := TextureRect.new()
+	grp_empty_tex.name = "WorkshopGroupEmptyVignette"
+	grp_empty_tex.texture = _assets.get_texture("UI_Empty_Vignette_DeedBox")
+	grp_empty_tex.custom_minimum_size = Vector2(56.0, 56.0)
+	grp_empty_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	grp_empty_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	grp_empty_tex.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	grp_empty_tex.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	grp_empty_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grp_empty_tex.add_to_group("ui_decorative")
+	_group_empty_box.add_child(grp_empty_tex)
+
 	_group_empty_lbl = Label.new()
+	_group_empty_lbl.name = "WorkshopGroupEmptyLabel"
 	_group_empty_lbl.text = "本港尚無本號已落成工坊，可於下方立項建廠或併購現有工坊。"
+	_group_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_group_empty_lbl.visible = false
-	_group_empty_lbl.add_theme_font_size_override("font_size", 13)
+	_group_empty_lbl.add_theme_font_size_override("font_size", 14)
 	_group_empty_lbl.add_theme_color_override("font_color", INK_SUB)
-	grp_vb.add_child(_group_empty_lbl)
+	_group_empty_box.add_child(_group_empty_lbl)
 
 	_cards_vbox = VBoxContainer.new()
 	_cards_vbox.name = "WorkshopCardsVBox"
@@ -1052,8 +1075,8 @@ func _clean_unit_text(raw: String) -> String:
 	s = s.replace("／", "　")
 	s = s.replace("/", "　")
 	s = s.replace("•", "　")
-	s = s.replace("（本港無停泊船隊）", "暫無停泊船隊")
-	s = s.replace("無停泊船隊", "暫無停泊船隊")
+	s = s.replace("（本港無停泊船隊）", "無可調用船隻")
+	s = s.replace("無停泊船隊", "無可調用船隻")
 	return s.strip_edges()
 
 
@@ -1253,6 +1276,8 @@ func refresh() -> void:
 	_render_buildable_workshops()
 	_render_construction_sites()
 	if cnt == 0:
+		if _group_empty_box != null:
+			_group_empty_box.visible = true
 		_group_empty_lbl.visible = true
 		_clear_children(_cards_vbox)
 		_capacity_buttons.clear()
@@ -1260,6 +1285,8 @@ func refresh() -> void:
 		_group_keys.clear()
 		_group_cards.clear()
 	else:
+		if _group_empty_box != null:
+			_group_empty_box.visible = false
 		_group_empty_lbl.visible = false
 		_render_populated_state()
 	_render_acquisition_tab()
@@ -1852,7 +1879,7 @@ func _render_construction_sites() -> void:
 	var docked: Array = d.get("docked_fleets", []) as Array
 	var active_fl: Dictionary = {}
 	if docked.is_empty():
-		ThemeBuilder.sync_option_button_items(_opt_supply_fleet, [], "", "暫無停泊船隊")
+		ThemeBuilder.sync_option_button_items(_opt_supply_fleet, [], "", "無可調用船隻")
 		_selected_fleet_id = ""
 		_fleet_hint_lbl.visible = false
 	else:
@@ -1866,7 +1893,7 @@ func _render_construction_sites() -> void:
 		if active_fl.is_empty():
 			active_fl = docked[0]
 			_selected_fleet_id = String(active_fl["fleet_id"])
-		ThemeBuilder.sync_option_button_items(_opt_supply_fleet, fleet_entries, _selected_fleet_id, "暫無停泊船隊")
+		ThemeBuilder.sync_option_button_items(_opt_supply_fleet, fleet_entries, _selected_fleet_id, "無可調用船隻")
 		if bool(active_fl.get("is_repairing", false)):
 			_fleet_hint_lbl.visible = true
 			_fleet_hint_lbl.text = "%s 正在船塢維修中（剩 %d 小時），暫不可投料" % [

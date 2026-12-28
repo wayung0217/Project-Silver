@@ -66,6 +66,25 @@ const REGION_FILTER_SPECS: Array = [
 	{"id": "circle_nanyang", "label": "南洋諸邦"},
 	{"id": "circle_western", "label": "泰西商館"},
 ]
+const CIRCLE_CREST_KEYS: Dictionary = {
+	"circle_ming": "UI_Crest_Circle_Ming",
+	"circle_japan": "UI_Crest_Circle_Japan",
+	"circle_east_sea": "UI_Crest_Circle_EastSea",
+	"circle_nanyang": "UI_Crest_Circle_Nanyang",
+	"circle_western": "UI_Crest_Circle_Western",
+}
+const START_PRESET_EMBLEM_KEYS: Dictionary = {
+	"steady": "UI_Emblem_Start_Steady",
+	"humble": "UI_Emblem_Start_Explorer",
+	"explorer": "UI_Emblem_Start_Explorer",
+	"wealthy": "UI_Emblem_Start_Magnate",
+	"magnate": "UI_Emblem_Start_Magnate",
+}
+const START_PRESET_EMBLEM_FALLBACK_ORDER: Array = [
+	"UI_Emblem_Start_Steady",
+	"UI_Emblem_Start_Explorer",
+	"UI_Emblem_Start_Magnate",
+]
 const DIFFICULTY_PRESET_MAP: Dictionary = {
 	"relaxed": {
 		"trade_fleet": "relaxed",
@@ -141,6 +160,7 @@ var _port_map_canvas: AutoRouteMapCanvas = null
 var _port_buttons: Dictionary = {}
 var _port_preview_icon: TextureRect = null
 var _port_preview_title: Label = null
+var _port_circle_crest: TextureRect = null
 var _port_circle_lbl: Label = null
 var _port_preview_sub: Label = null
 var _port_depth_lbl: Label = null
@@ -344,7 +364,7 @@ func _build_ui() -> void:
 	_frame_panel.add_child(_root_vbox)
 
 	var plaque := UIPlaqueHeader.new()
-	plaque.setup(_assets, _tb, "開局籌備・商號立冊", "先擇開局母港，再定本號旗艦與同行商戰格局", true, false)
+	plaque.setup(_assets, _tb, "開局籌備　商號立冊", "", true, false)
 	plaque.close_requested.connect(_on_cancel_pressed)
 	_root_vbox.add_child(plaque)
 	var title_lbl: Label = plaque.get_title_label()
@@ -486,6 +506,9 @@ func _build_tab_port_page() -> HBoxContainer:
 		rbtn.add_theme_font_size_override("font_size", 13)
 		rbtn.clip_text = true
 		rbtn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		if CIRCLE_CREST_KEYS.has(rid):
+			rbtn.icon = _assets.get_scaled_icon_texture(String(CIRCLE_CREST_KEYS[rid]), 18)
+			rbtn.expand_icon = false
 		UIMotion.attach_button_feedback(rbtn)
 		rbtn.pressed.connect(select_region_filter.bind(rid))
 		region_row.add_child(rbtn)
@@ -560,7 +583,7 @@ func _build_tab_port_page() -> HBoxContainer:
 
 	var p_slot := PanelContainer.new()
 	p_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	p_slot.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(4, 4, Color(0.89, 0.84, 0.74, 0.85)))
+	p_slot.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	pv_top.add_child(p_slot)
 
 	_port_preview_icon = TextureRect.new()
@@ -583,11 +606,26 @@ func _build_tab_port_page() -> HBoxContainer:
 	_port_preview_title.add_theme_color_override("font_color", INK_DARK)
 	pv_hdr_col.add_child(_port_preview_title)
 
+	var circle_hb := HBoxContainer.new()
+	circle_hb.name = "PortCircleCrestRow"
+	circle_hb.add_theme_constant_override("separation", 6)
+	pv_hdr_col.add_child(circle_hb)
+
+	_port_circle_crest = TextureRect.new()
+	_port_circle_crest.name = "PortCircleCrestIcon"
+	_port_circle_crest.custom_minimum_size = Vector2(28.0, 28.0)
+	_port_circle_crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_port_circle_crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_port_circle_crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_port_circle_crest.add_to_group("ui_decorative")
+	circle_hb.add_child(_port_circle_crest)
+
 	_port_circle_lbl = Label.new()
 	_port_circle_lbl.name = "PortSpecCircleVal"
+	_port_circle_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_port_circle_lbl.add_theme_font_size_override("font_size", 13)
 	_port_circle_lbl.add_theme_color_override("font_color", INK_SUB)
-	pv_hdr_col.add_child(_port_circle_lbl)
+	circle_hb.add_child(_port_circle_lbl)
 
 	var d_div := UIInkDivider.new()
 	d_div.setup(_assets, 8, 1)
@@ -608,10 +646,14 @@ func _build_tab_port_page() -> HBoxContainer:
 	_port_preview_metrics = _make_port_spec_value(pv_grid, "開局人口")
 	_port_preview_metrics.name = "HomePortPopLabel"
 
+	var tax_div := UIInkDivider.new()
+	tax_div.setup(_assets, 6, 1)
+	pv_vb.add_child(tax_div)
+
 	var tax_tile := PanelContainer.new()
 	tax_tile.name = "PortTaxPermitNoteCard"
 	tax_tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tax_tile.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, Color(0.91, 0.86, 0.77, 0.88)))
+	tax_tile.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	pv_vb.add_child(tax_tile)
 
 	_port_tax_note_lbl = Label.new()
@@ -622,10 +664,14 @@ func _build_tab_port_page() -> HBoxContainer:
 	_tb.apply_numeric_font(_port_tax_note_lbl)
 	tax_tile.add_child(_port_tax_note_lbl)
 
+	var sp_div := UIInkDivider.new()
+	sp_div.setup(_assets, 6, 1)
+	pv_vb.add_child(sp_div)
+
 	var sp_tile := PanelContainer.new()
 	sp_tile.name = "PortSpecialtyCard"
 	sp_tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sp_tile.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, Color(0.89, 0.84, 0.74, 0.78)))
+	sp_tile.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	pv_vb.add_child(sp_tile)
 
 	var sp_vb := VBoxContainer.new()
@@ -646,6 +692,10 @@ func _build_tab_port_page() -> HBoxContainer:
 	_port_specs_flow.add_theme_constant_override("h_separation", 8)
 	_port_specs_flow.add_theme_constant_override("v_separation", 6)
 	sp_vb.add_child(_port_specs_flow)
+
+	var wh_div := UIInkDivider.new()
+	wh_div.setup(_assets, 6, 1)
+	pv_vb.add_child(wh_div)
 
 	var wh_note := Label.new()
 	wh_note.text = "開局將於選定母港免費設立本號初始商棧"
@@ -734,6 +784,7 @@ func _build_tab_firm_page() -> HBoxContainer:
 	preset_hb.add_theme_constant_override("separation", 8)
 	l_vb.add_child(preset_hb)
 
+	var p_idx: int = 0
 	for pr_v in _presets:
 		var pr: Dictionary = pr_v as Dictionary
 		var pid: String = String(pr["id"])
@@ -743,14 +794,21 @@ func _build_tab_firm_page() -> HBoxContainer:
 		var btn_p := Button.new()
 		btn_p.name = "BtnPreset_%s" % pid
 		btn_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn_p.custom_minimum_size = Vector2(0.0, 48.0)
+		btn_p.custom_minimum_size = Vector2(0.0, 52.0)
 		btn_p.text = "%s\n%s 兩　%s" % [String(pr["name_zh"]), pr_silver_txt, s_short]
 		btn_p.add_theme_font_size_override("font_size", 14)
+		var emblem_key: String = String(START_PRESET_EMBLEM_KEYS.get(pid, ""))
+		if emblem_key.is_empty() and p_idx < START_PRESET_EMBLEM_FALLBACK_ORDER.size():
+			emblem_key = String(START_PRESET_EMBLEM_FALLBACK_ORDER[p_idx])
+		if not emblem_key.is_empty():
+			btn_p.icon = _assets.get_scaled_icon_texture(emblem_key, 32)
+			btn_p.expand_icon = false
 		_tb.apply_numeric_font(btn_p)
 		UIMotion.attach_button_feedback(btn_p)
 		btn_p.pressed.connect(apply_preset.bind(pid))
 		preset_hb.add_child(btn_p)
 		_preset_buttons[pid] = btn_p
+		p_idx += 1
 
 	_add_section_header(l_vb, "起始庫銀")
 	var silver_row := HBoxContainer.new()
@@ -1048,6 +1106,9 @@ func _build_tab_firm_page() -> HBoxContainer:
 		b_rd.add_theme_font_size_override("font_size", 14)
 		b_rd.clip_text = true
 		b_rd.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		if did == "cutthroat":
+			b_rd.icon = _assets.get_scaled_icon_texture("UI_Emblem_Rival_Cutthroat", 24)
+			b_rd.expand_icon = false
 		UIMotion.attach_button_feedback(b_rd)
 		b_rd.pressed.connect(select_rival_difficulty.bind(did))
 		rd_row.add_child(b_rd)
@@ -1730,6 +1791,15 @@ func _refresh_port_preview() -> void:
 	_port_preview_icon.texture = _assets.get_port_texture(tier)
 	var local_polity: String = String(pd.get("local_polity_label", pd.get("gov_name_zh", "")))
 	_port_preview_title.text = String(pd["name_zh"])
+	if _port_circle_crest != null:
+		var cid_crest: String = String(pd.get("trade_circle_id", ""))
+		var crest_key: String = String(CIRCLE_CREST_KEYS.get(cid_crest, ""))
+		if not crest_key.is_empty():
+			_port_circle_crest.texture = _assets.get_texture(crest_key)
+			_port_circle_crest.visible = true
+		else:
+			_port_circle_crest.texture = null
+			_port_circle_crest.visible = false
 	if _port_circle_lbl != null:
 		_port_circle_lbl.text = String(pd.get("trade_circle_name_zh", ""))
 	_port_preview_metrics.text = "%s 人" % GameSession._insert_commas(str(int(pd["initial_population"])))

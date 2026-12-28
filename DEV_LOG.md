@@ -2505,3 +2505,34 @@
 - **7 支城景與 UI 無頭煙霧測試全綠**：`g23`（481/481，零腳本錯誤）、`g25`（285/285）、`g17a`（PASS）、`g17b`（PASS）、`g22`（668/668）、`g27b`（49/49）、`m6_ui_smoke_runner.gd`（`day=29 redlines=0`）。
 - **視覺 X 光與審美體檢**：`city_interior` 於 `1920×1080`、`2560×1440` × `empty/normal/stress` **6/6 PASS（6/6）**（留白 `43.2%～49.4%`、`min_contrast=5.18:1`、`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`），已以 `view_file` 親眼檢視截圖與 `_xray.png`；`1280×800` 三態幾何 `0/0/0/0`、黑名單 `0`，僅 `Q3` 受 `project.godot` 16:9 `keep` 縮放取樣偏移影響（實圖清晰）。
 - **未完成／交雲端把關**：全庫 36 場景 216 張視覺大滿貫、全部其餘無頭回歸與 `405,696` 項 `golden_runner.gd` 黃金對照，於本次單次 `git push` 交由 GitHub Actions 雲端自動把關。
+
+---
+
+## Stage G35B — 全遊戲古籍器物換裝、海戰隨船銘牌擴寬防疊、以圖代字水墨空態小景與去 AI 感收官（`G35B-UIOverhaul-HeirloomArtifacts-And-DeAI`）
+
+### 變更摘要
+- **貼圖總帳、九宮格與下拉選單主題（Lead）**：
+  - 生成預推 20 張新圖 `.import`，並於 `godot/ui/config/ui_theme_palette.json`（雙向精確對齊 `569/569`、零浮點）與 `godot/ui/config/ui_frame_specs.json`（補入 `UI_Card_Naval_Ship_Player`、`UI_Card_Naval_Ship_Enemy` 純整數九宮格）完成註冊。
+  - 升級 `godot/ui/services/theme_builder.gd` 之 `PopupMenu` 勾選／單選圖示為 `_assets.get_checkbox_texture(...)`，徹底拔除原生灰白單選圓點。
+- **主選單書法大匾、開局籌備圓徽與烏木標題匾副標清零（S1）**：
+  - `main_menu.gd` 換裝 `456×173` `UI_Plaque_MainMenu_HeroTitle`（`MenuCard` 放寬至 `544px`），清空音訊設定副標。
+  - `new_game_setup_modal.gd` 標題改全形空格並清空副標、拆除右欄素宣內 3 處灰底凹盒改用 `UIInkDivider`、鑲嵌通商圈漆印徽章（預覽 `28×28`、快篩鈕 `18×18`）與起步規模／群雄逐鹿明代版畫圓徽。
+  - `save_load_modal.gd`、`system_menu_modal.gd`、`placeholder_modal.gd` 清空標題匾副標，`save_load_modal.gd` 關閉提示統一改為「關閉（Esc 或右鍵）」。
+- **海戰隨船銘牌擴寬防疊與海靜羅盤空態（S2）**：
+  - `naval_combat_modal.gd` 隨船卡擴寬至 `204×58`、血帆條加長至 `44×7`、換裝敵我九宮格戰牌底板、加入 3 輪確定性 Y 軸防重疊演算法、升級海靜 `UI_Empty_Vignette_CalmCompass` 空態小景並清除 `·`。
+  - `combat_status_tag.gd` 擴寬至 `348px` 並強化兵力對比文案；`battle_report_modal.gd` 移除空態規則文字牆，換裝池化常駐 `248×248` 水墨旱羅盤小景與單行短句。
+- **五大通商圈徽章、商引四階真篆刻印鑑與四大水墨空態小景（S3）**：
+  - `trade_circle_permit_modal.gd` 取代通用 `UISealBadge`，每列掛載 `44×44` 通商圈漆印徽章＋`40×40` 商引四階真篆刻印鑑（M7-3 原地切換貼圖）。
+  - 於 `broker_guild_modal.gd`、`warehouse_modal.gd`、`shipyard_modal.gd`、`yamen_treasury_modal.gd`、`tavern_modal.gd`、`player_workshop_modal.gd`、`player_housing_modal.gd`、`auto_route_modal.gd` 全面嵌入池化常駐 `DeedBox` / `CargoDeck` / `RolledScroll` 水墨空態小景。
+- **目視深審後微調（Lead）**：
+  - `battle_report_modal.gd` 空態旱羅盤調至 `248×248`（確保 `2560×1440 empty` 留白穩落 `74.6% <= 75%`）。
+  - `player_workshop_modal.gd` 全頁空態地契匣調至 `192×192`（`empty` 留白 `74.7%～74.8%`），常態分頁內 `WorkshopGroupEmptyBox` 改為橫向緊湊排版（`56×56`）根治捲軸底緣半切。
+  - `player_workshop_modal.gd` 與 `player_housing_modal.gd` 將「暫無停泊船隊」改為「無可調用船隻」，清零運行期黑名單。
+
+### 已執行並通過的驗證
+- **凍結區檢查**：`src/silver_sim/**`、`godot/core/**`、`data/**`、`godot/tests/golden/**`、`docs/reports/**`、`.github/**` 為 **0 檔案修改**。
+- **零浮點 JSON**：`check_strict_json.gd` **PASS（`125/125` 檔）**。
+- **貼圖與靜態審計**：`ui_asset_and_code_audit.py` 確認 `total_png_count=569`、`missing_import_count=0`、`white_fringe_warnings=[]`。
+- **6 支 Godot 無頭煙霧測試全綠**：`m6_ui_smoke_runner.gd`（`redlines=0`）、`g7c_batch1`、`g7c_batch3`、`g24_naval_combat`（`88/88`）、`g34c_trade_circle`（`27/27`）、`g32b_setup`（`40/40`）。
+- **改動 16 場景雙解析度視覺 X 光與審美閘門**：全數改動場景於 `1920×1080` 與 `2560×1440` × `empty/normal/stress` 達 **`breaches=0 overlaps=0 clips=0 vp_overflows=0 flat=0 blacklist=0 kv_gt3=0`（全數 `PASS (6/6)`）**；最後 3 修正場景複驗 `12/12 PASS (6/6)`（`battle_report`、`naval_combat`、`player_workshop`）。已親眼檢視關鍵截圖。
+- **未完成／交雲端把關**：全庫 36 場景 216 張視覺大滿貫、全部其餘無頭回歸與 `405,696` 項 `golden_runner.gd` 黃金對照，於本次單次 `git push` 交由 GitHub Actions 雲端自動把關。

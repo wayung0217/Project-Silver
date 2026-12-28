@@ -6323,6 +6323,238 @@
       "width": 341,
       "height": 512,
       "label": "夯土碎石路磚 road_dirt_06"
+    },
+    {
+      "key": "UI_Card_Naval_Ship_Player",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Card_Naval_Ship_Player.png",
+      "aliases": [],
+      "width": 942,
+      "height": 326,
+      "prescale_width": 168,
+      "prescale_height": 58,
+      "slice_margin": 19,
+      "slice_margins": [
+        24,
+        24,
+        19,
+        19
+      ],
+      "content_margins": [
+        11,
+        11,
+        8,
+        8
+      ],
+      "opaque_backing_color": "#F1E9D7",
+      "label": "海戰我方隨船青銅銘牌"
+    },
+    {
+      "key": "UI_Card_Naval_Ship_Enemy",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Card_Naval_Ship_Enemy.png",
+      "aliases": [],
+      "width": 1012,
+      "height": 294,
+      "prescale_width": 200,
+      "prescale_height": 58,
+      "slice_margin": 20,
+      "slice_margins": [
+        24,
+        24,
+        20,
+        20
+      ],
+      "content_margins": [
+        12,
+        12,
+        9,
+        9
+      ],
+      "opaque_backing_color": "#ECE4D2",
+      "label": "海戰敵方隨船黑鐵戰牌"
+    },
+    {
+      "key": "UI_Plaque_MainMenu_HeroTitle",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Plaque_MainMenu_HeroTitle.png",
+      "aliases": [],
+      "width": 1114,
+      "height": 422,
+      "label": "主選單白銀世紀書法大匾"
+    },
+    {
+      "key": "UI_Crest_Circle_Ming",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Crest_Circle_Ming.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "大明市舶圈徽章"
+    },
+    {
+      "key": "UI_Crest_Circle_Japan",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Crest_Circle_Japan.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "日本朱印圈徽章"
+    },
+    {
+      "key": "UI_Crest_Circle_EastSea",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Crest_Circle_EastSea.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "東海諸邦圈徽章"
+    },
+    {
+      "key": "UI_Crest_Circle_Nanyang",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Crest_Circle_Nanyang.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "南洋諸邦圈徽章"
+    },
+    {
+      "key": "UI_Crest_Circle_Western",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Crest_Circle_Western.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "泰西商館圈徽章"
+    },
+    {
+      "key": "UI_Seal_Standing_T0_None",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Standing_T0_None.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "無階木腰牌印"
+    },
+    {
+      "key": "UI_Seal_Standing_T1_Trader",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Standing_T1_Trader.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "一階商旅陰刻朱印"
+    },
+    {
+      "key": "UI_Seal_Standing_T2_Broker",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Standing_T2_Broker.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "二階牙商陽刻大印"
+    },
+    {
+      "key": "UI_Seal_Standing_T3_Chief",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Standing_T3_Chief.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "三階商首泥金官印"
+    },
+    {
+      "key": "UI_Empty_Vignette_DeedBox",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Empty_Vignette_DeedBox.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "紫檀地契木匣空態小景"
+    },
+    {
+      "key": "UI_Empty_Vignette_CargoDeck",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Empty_Vignette_CargoDeck.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "空樟木箱盤繩空態小景"
+    },
+    {
+      "key": "UI_Empty_Vignette_RolledScroll",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Empty_Vignette_RolledScroll.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "竹簡青銅鎮紙空態小景"
+    },
+    {
+      "key": "UI_Empty_Vignette_CalmCompass",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Empty_Vignette_CalmCompass.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "古海圖旱羅盤空態小景"
+    },
+    {
+      "key": "UI_Emblem_Start_Steady",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Emblem_Start_Steady.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "穩健行商圓徽"
+    },
+    {
+      "key": "UI_Emblem_Start_Explorer",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Emblem_Start_Explorer.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "遠洋拓荒圓徽"
+    },
+    {
+      "key": "UI_Emblem_Start_Magnate",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Emblem_Start_Magnate.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "實業巨賈圓徽"
+    },
+    {
+      "key": "UI_Emblem_Rival_Cutthroat",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Emblem_Rival_Cutthroat.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "群雄逐鹿圓徽"
     }
   ],
   "steward_frame_icon_key": "UI_Frame_Steward_Medallion",

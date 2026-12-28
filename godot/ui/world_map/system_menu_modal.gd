@@ -81,7 +81,7 @@ func _build_ui() -> void:
 	_frame_panel.add_child(_root_vbox)
 
 	var plaque := UIPlaqueHeader.new()
-	plaque.setup(_assets, _tb, "系統選單", "時辰暫歇 · 帳冊留存", true, true)
+	plaque.setup(_assets, _tb, "系統選單", "", true, true)
 	plaque.close_requested.connect(func() -> void: resume_requested.emit())
 	_root_vbox.add_child(plaque)
 	var title_lbl: Label = plaque.get_title_label()

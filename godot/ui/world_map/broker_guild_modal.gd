@@ -122,6 +122,7 @@ var _acq_protection_lbl: Label = null
 var _acq_kind_chips: Dictionary = {}
 var _acq_port_chips: Dictionary = {}
 var _acq_count_lbl: Label = null
+var _acq_empty_box: VBoxContainer = null
 var _acq_empty_lbl: Label = null
 var _acq_status_lbl: Label = null
 var _acq_rows_vbox: VBoxContainer = null
@@ -933,13 +934,31 @@ func _build_tab_property_acq(host: Control) -> void:
 	])
 
 	_acq_rows_vbox = _make_gutter_scroll(vb, "PropertyAcqScroll")
+	_acq_empty_box = VBoxContainer.new()
+	_acq_empty_box.name = "PropertyAcqEmptyBox"
+	_acq_empty_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_acq_empty_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_acq_empty_box.add_theme_constant_override("separation", 8)
+	_acq_rows_vbox.add_child(_acq_empty_box)
+
+	var acq_empty_tex := TextureRect.new()
+	acq_empty_tex.name = "PropertyAcqEmptyVignette"
+	acq_empty_tex.texture = _assets.get_texture("UI_Empty_Vignette_DeedBox")
+	acq_empty_tex.custom_minimum_size = Vector2(148.0, 148.0)
+	acq_empty_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	acq_empty_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	acq_empty_tex.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	acq_empty_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	acq_empty_tex.add_to_group("ui_decorative")
+	_acq_empty_box.add_child(acq_empty_tex)
+
 	_acq_empty_lbl = Label.new()
 	_acq_empty_lbl.name = "PropertyAcqEmptyLabel"
 	_acq_empty_lbl.text = "本港暫無符合條件之可洽購同行或公產物業"
 	_acq_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_acq_empty_lbl.add_theme_font_size_override("font_size", 14)
 	_acq_empty_lbl.add_theme_color_override("font_color", INK_SUB)
-	_acq_rows_vbox.add_child(_acq_empty_lbl)
+	_acq_empty_box.add_child(_acq_empty_lbl)
 
 	_acq_rows.clear()
 	_acq_row_targets.clear()
@@ -1370,6 +1389,8 @@ func _refresh_tab_property_acq() -> void:
 	var port_zh: String = _session.node_name_zh(_acq_port_id) if not _acq_port_id.is_empty() else "無駐留港"
 	if _acq_count_lbl != null:
 		_acq_count_lbl.text = "%s可洽購產業（%d）" % [port_zh, combined_rows.size()]
+	if _acq_empty_box != null:
+		_acq_empty_box.visible = combined_rows.is_empty()
 	if _acq_empty_lbl != null:
 		_acq_empty_lbl.visible = combined_rows.is_empty()
 		if _acq_port_id.is_empty():
