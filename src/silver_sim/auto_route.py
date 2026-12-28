@@ -2702,7 +2702,7 @@ def execute_player_auto_route_at_port(
                         min_marginal_price=eff_price_limit,
                         max_qty=cap_qty,
                     )
-                if cap_qty.raw > 0 and cap_qty.raw < in_hold_raw:
+                if cap_qty.raw > 0 and cap_qty.raw < in_hold.raw:
                     cap_qty = Quantity(raw=(cap_qty.raw // qty_scale) * qty_scale, scale=qty_scale)
                 if cap_qty.raw > 0:
                     rcpt = fleet_sell_to_market(
