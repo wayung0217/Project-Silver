@@ -10488,7 +10488,7 @@ func _build_polity_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 	for wi in range(ws_opts_raw.size()):
 		var wbf: Array = ws_opts_raw[wi] as Array
 		var w_pct: int = int(BigFrac.floor_int(BigFrac.mul(wbf, BigFrac.from_int(100))))
-		var w_mult_s: String = "%d.%dx" % [int(w_pct / 100), int((w_pct % 100) / 10)]
+		var w_mult_s: String = ("%d 倍" % int(w_pct / 100)) if (w_pct % 100 == 0) else ("%d.%d 倍" % [int(w_pct / 100), int((w_pct % 100) / 10)])
 		var w_lbl: String = ("寬政 %s" if wi == 0 else ("重課 %s" if wi == ws_opts_raw.size() - 1 else "平徵 %s")) % w_mult_s
 		var is_cur_w: bool = (w_pct == cur_ws_mult_pct)
 		var can_app_w: bool = is_p_gov and (pol_cd_rem <= 0) and (not is_cur_w)
@@ -10506,7 +10506,7 @@ func _build_polity_yamen_treasury_ui_data(city_id: String) -> Dictionary:
 			"disabled_reason": dis_w,
 		})
 
-	var cur_ws_mult_txt: String = "%d.%dx" % [int(cur_ws_mult_pct / 100), int((cur_ws_mult_pct % 100) / 10)]
+	var cur_ws_mult_txt: String = ("%d 倍" % int(cur_ws_mult_pct / 100)) if (cur_ws_mult_pct % 100 == 0) else ("%d.%d 倍" % [int(cur_ws_mult_pct / 100), int((cur_ws_mult_pct % 100) / 10)])
 	var is_hostile_policy: bool = (not is_p_gov) and (gov_holder != null) and (cur_ws_mult_pct > 100 or cur_tax_bp > 200)
 	return {
 		"ok": true,
@@ -14223,10 +14223,33 @@ func build_broker_guild_trade_circles() -> Array:
 		var next_pts: int = int(thresh.get(next_t, thresh.get(str(next_t), 1200)))
 		var cur_floor: int = int(thresh.get(tier, thresh.get(str(tier), 0)))
 		var pct: int = 100 if tier >= 3 else clampi(((pts - cur_floor) * 100) / maxi(1, next_pts - cur_floor), 0, 100)
+		var is_max_t: bool = (tier >= 3)
 		var tax_mult_txt: String = "1.00 倍"
+		var tax_disc_zh: String = "原稅"
 		if pg != null and not first_city.is_empty():
 			var tm_bf: Array = pg.call("tax_multiplier", first_city, _player_account_ref) as Array
 			tax_mult_txt = "%s 倍" % format_frac_decimal(tm_bf, 2)
+			var mult_pct: int = BigFrac.floor_int(BigFrac.mul(tm_bf, BigFrac.from_int(100)))
+			if mult_pct <= 10:
+				tax_disc_zh = "一折"
+			elif mult_pct <= 30:
+				tax_disc_zh = "三折"
+			elif mult_pct <= 50:
+				tax_disc_zh = "五折"
+			elif mult_pct <= 80:
+				tax_disc_zh = "八折"
+		var min_wh_t: int = int((pg.call("config") as Dictionary).get("min_tier_for_warehouse", 1)) if pg != null else 1
+		var min_prop_t: int = int((pg.call("config") as Dictionary).get("min_tier_for_property", 2)) if pg != null else 2
+		var min_gov_t: int = int((pg.call("config") as Dictionary).get("min_tier_for_governor", 3)) if pg != null else 3
+		var priv_parts: PackedStringArray = PackedStringArray()
+		if tier >= min_wh_t:
+			priv_parts.append("可設商棧")
+		if tier >= min_prop_t:
+			priv_parts.append("可置產與造艦")
+		if tier >= min_gov_t:
+			priv_parts.append("可競特許商首")
+		var priv_txt: String = "、".join(priv_parts) if not priv_parts.is_empty() else "基礎通商"
+		var next_thr_txt: String = ("現有 %s 點　已臻頂階" % format_int_comma(pts)) if is_max_t else ("現有 %s 點　晉階 %s 點" % [format_int_comma(pts), format_int_comma(next_pts)])
 		out.append({
 			"circle_id": cid_c,
 			"name_zh": String(TRADE_CIRCLE_NAMES_ZH.get(cid_c, cid_c)),
@@ -14234,13 +14257,61 @@ func build_broker_guild_trade_circles() -> Array:
 			"tier_name_zh": G9C_REPUTATION_TIERS_ZH[clampi(tier, 0, G9C_REPUTATION_TIERS_ZH.size() - 1)],
 			"points": pts,
 			"next_points": next_pts,
+			"is_max_tier": is_max_t,
 			"progress_pct": pct,
 			"tax_multiplier_text": tax_mult_txt,
+			"tax_discount_zh": tax_disc_zh,
+			"privileges_text": priv_txt,
+			"next_threshold_text": next_thr_txt,
 			"warehouse_count": wh_count,
 			"warehouse_count_text": "已設棧（%d）" % wh_count,
+			"port_count_text": "轄港（%d）" % members.size(),
 			"members": members,
 		})
 	return out
+
+
+func build_trade_circle_rules_summary() -> Dictionary:
+	var cfg: Dictionary = {}
+	var pg: RefCounted = _world.polity_governance() if (_world != null and is_polity_governance_active()) else null
+	if pg != null:
+		cfg = pg.call("config") as Dictionary
+	var thresh: Dictionary = cfg.get("tier_thresholds_points", {"0": 0, "1": 50, "2": 350, "3": 1200}) as Dictionary
+	var t0_pts: int = int(thresh.get(0, thresh.get("0", 0)))
+	var t1_pts: int = int(thresh.get(1, thresh.get("1", 50)))
+	var t2_pts: int = int(thresh.get(2, thresh.get("2", 350)))
+	var t3_pts: int = int(thresh.get(3, thresh.get("3", 1200)))
+	var div_bf: Array = cfg.get("standing_points_divisor_taels", []) as Array
+	if div_bf.is_empty() and pg != null:
+		div_bf = BigFrac.make_ints(int(pg.call("divisor_raw")), maxi(1, money_scale()))
+	var div_txt: String = _format_trimmed_big_frac(div_bf, 2) if not div_bf.is_empty() else "300"
+	var cw_cfg: Dictionary = cfg.get("contribution_weights", {}) as Dictionary
+	var w_cs_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_city_or_ship", null), "1.5")
+	var w_or_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_routine", null), "2.0")
+	var w_oe_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_emergency", null), "4.0")
+	var min_wh: int = int(cfg.get("min_tier_for_warehouse", 1))
+	var min_prop: int = int(cfg.get("min_tier_for_property", 2))
+	var min_gov: int = int(cfg.get("min_tier_for_governor", 3))
+	var tip_lines: PackedStringArray = PackedStringArray()
+	tip_lines.append("基礎換算：每繳交貿易港稅滿 %s 兩，積 1 點所屬商圈聲望" % div_txt)
+	tip_lines.append("急單加成：城建與船塢急單 %s 倍、官府常規採辦 %s 倍、官府救荒急單 %s 倍" % [w_cs_txt, w_or_txt, w_oe_txt])
+	tip_lines.append("晉階門檻：一階 %s 點　二階 %s 點　三階 %s 點" % [format_int_comma(t1_pts), format_int_comma(t2_pts), format_int_comma(t3_pts)])
+	tip_lines.append("特權解鎖：%s階可設商棧　%s階可購地建業、產權收購與訂造戰艦　%s階可競逐特許商首" % [
+		_int_tier_to_zh(min_wh),
+		_int_tier_to_zh(min_prop),
+		_int_tier_to_zh(min_gov),
+	])
+	return {
+		"divisor_taels_text": div_txt,
+		"w_city_ship_text": w_cs_txt,
+		"w_official_routine_text": w_or_txt,
+		"w_official_emergency_text": w_oe_txt,
+		"tier_thresholds_points": {"0": t0_pts, "1": t1_pts, "2": t2_pts, "3": t3_pts},
+		"min_tier_for_warehouse": min_wh,
+		"min_tier_for_property": min_prop,
+		"min_tier_for_governor": min_gov,
+		"full_tooltip": "\n".join(tip_lines),
+	}
 
 
 # ================================================================ G17A 實體棋盤與三階段築城 UI 查詢門面

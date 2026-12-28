@@ -167,11 +167,11 @@ func set_value(pct_int: int, value_text: String, tip_text: String = "") -> void:
 
 func set_cargo_ints(used_int: int, cap_int: int, exact_used_text: String = "") -> void:
 	var pct: int = clampi(int(used_int * 100 / maxi(1, cap_int)), 0, 100)
-	var disp: String = "%d / %d 格" % [used_int, cap_int]
+	var disp: String = "%d 格（限 %d）" % [used_int, cap_int]
 	var tip: String = (
-		"已用艙容：%s 格（顯示取整為 %d / %d 格）" % [exact_used_text, used_int, cap_int]
+		"已用艙容：%s 格（顯示取整為 %d 格，總容 %d 格）" % [exact_used_text, used_int, cap_int]
 		if not exact_used_text.is_empty()
-		else "已用艙容：%d / %d 格" % [used_int, cap_int]
+		else "已用艙容：%d 格（總容 %d 格）" % [used_int, cap_int]
 	)
 	set_value(pct, disp, tip)
 
@@ -231,7 +231,7 @@ static func build_slipway_slots(assets: AssetProvider, total_slots: int, busy_sl
 	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var safe_total: int = maxi(0, total_slots)
 	var safe_busy: int = clampi(busy_slots, 0, safe_total)
-	row.tooltip_text = "船台占用：%d / %d" % [safe_busy, safe_total]
+	row.tooltip_text = "船台占用：%d 座（共 %d 座）" % [safe_busy, safe_total]
 	for i in range(safe_total):
 		var is_busy: bool = (i < safe_busy)
 		var icon := TextureRect.new()

@@ -212,7 +212,7 @@ func _build_ui() -> void:
 
 	# 置頂烏木嵌銅標題木匾（零跨窗跳轉大按鈕，僅留古銅關閉方扣）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "本號商棧貨倉", "跨港倉儲 · 免稅調撥", true, false)
+	_plaque.setup(_assets, _tb, "本號商棧貨倉", "", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -220,7 +220,7 @@ func _build_ui() -> void:
 	_btn_close = _plaque.get_close_button()
 	if _btn_close != null:
 		_btn_close.name = "BtnCloseWarehouseModal"
-		_btn_close.tooltip_text = "關閉（Esc）"
+		_btn_close.tooltip_text = "關閉（Esc 或右鍵）"
 
 	# 三分頁青銅凸牌／胡桃木凹槽 ＋ 精簡商棧狀態條（零圓珠量表、零重複庫銀）
 	var nav_row := HBoxContainer.new()
@@ -249,7 +249,7 @@ func _build_ui() -> void:
 	var st_card := _make_kpi_chip(nav_row, "分號狀態", "尚未設棧", INK_SUB)
 	_status_badge_lbl = st_card["val"] as Label
 
-	var ports_card := _make_kpi_chip(nav_row, "已設分號", "0 / 18", INK_BRONZE)
+	var ports_card := _make_kpi_chip(nav_row, "已設分號", "0（共 18）", INK_BRONZE)
 	_ports_count_lbl = ports_card["val"] as Label
 
 	var top_div := UIInkDivider.new()
@@ -519,7 +519,7 @@ func _build_page_local(parent: Control) -> void:
 
 	_btn_filter_toggle = Button.new()
 	_btn_filter_toggle.name = "BtnToggleWhFilter"
-	_btn_filter_toggle.text = "只看有貨/工坊"
+	_btn_filter_toggle.text = "只看有貨或工坊"
 	_btn_filter_toggle.custom_minimum_size = Vector2(138.0, 32.0)
 	_btn_filter_toggle.add_theme_font_size_override("font_size", 14)
 	_tb.style_compact_secondary_button(_btn_filter_toggle, [10, 2])
@@ -601,7 +601,7 @@ func _build_page_local(parent: Control) -> void:
 
 	_fleet_cargo_bar = UIPhysicalBar.new()
 	_fleet_cargo_bar.name = "WarehouseFleetCargoBar"
-	_fleet_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "停泊船隊貨艙載量", 18, true, 76)
+	_fleet_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 格", "停泊船隊貨艙載量", 18, true, 76)
 	right_vb.add_child(_fleet_cargo_bar)
 
 	_fleet_info_lbl = Label.new()
@@ -866,7 +866,7 @@ func _build_page_keeper(parent: Control) -> void:
 
 	_keeper_summary_lbl = Label.new()
 	_keeper_summary_lbl.name = "KeeperSummaryLabel"
-	_keeper_summary_lbl.text = "本港在職工坊 0 座・在建工地／船單缺料 0 項"
+	_keeper_summary_lbl.text = "本港在職工坊 0 座　工地與船單缺料 0 項"
 	_keeper_summary_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_keeper_summary_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_keeper_summary_lbl.add_theme_font_size_override("font_size", 14)
@@ -1033,7 +1033,7 @@ func _build_page_overview(parent: Control) -> void:
 	ov_vb.add_theme_constant_override("separation", 6)
 
 	_overview_summary_lbl = Label.new()
-	_overview_summary_lbl.text = "已設分號 0 / 18 港"
+	_overview_summary_lbl.text = "已設分號 0 港（共 18 港）"
 	_overview_summary_lbl.add_theme_font_size_override("font_size", 14)
 	_overview_summary_lbl.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_bold_numeric_font(_overview_summary_lbl)
@@ -1051,8 +1051,8 @@ func _build_page_overview(parent: Control) -> void:
 	ohb.add_child(_make_hdr_lbl("掌櫃託管", 0.70, HORIZONTAL_ALIGNMENT_CENTER))
 	ohb.add_child(_make_hdr_lbl("庫存總件數", 0.84, HORIZONTAL_ALIGNMENT_RIGHT))
 	ohb.add_child(_make_hdr_lbl("商棧會計估值", 1.10, HORIZONTAL_ALIGNMENT_RIGHT))
-	ohb.add_child(_make_hdr_lbl("本號住宅（成／建）", 0.92, HORIZONTAL_ALIGNMENT_RIGHT))
-	ohb.add_child(_make_hdr_lbl("本號工坊（成／建）", 0.92, HORIZONTAL_ALIGNMENT_RIGHT))
+	ohb.add_child(_make_hdr_lbl("本號住宅（成與建）", 0.92, HORIZONTAL_ALIGNMENT_RIGHT))
+	ohb.add_child(_make_hdr_lbl("本號工坊（成與建）", 0.92, HORIZONTAL_ALIGNMENT_RIGHT))
 	ohb.add_child(_make_hdr_lbl("操作", OV_ACT_COL_RATIO, HORIZONTAL_ALIGNMENT_CENTER))
 
 	var ov_div_b := UIInkDivider.new()
@@ -1172,7 +1172,7 @@ func _on_dispatch_fleet_pressed(port_id: String = "") -> void:
 
 func execute_establish_warehouse() -> Dictionary:
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
-		return {"ok": false, "error": "尚未就緒"}
+		return {"ok": false, "error": "尚未開啟"}
 	var res: Dictionary = _session.execute_establish_player_warehouse(_city_id)
 	_confirming_establish = false
 	if bool(res.get("ok", false)):
@@ -1190,7 +1190,7 @@ func execute_establish_warehouse() -> Dictionary:
 
 func execute_transfer(qty: int, to_fleet: bool) -> Dictionary:
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
-		return {"ok": false, "error": "尚未就緒"}
+		return {"ok": false, "error": "尚未開啟"}
 	if _selected_fleet_id.is_empty():
 		var no_f_msg: String = "本港暫無停泊我方船隊"
 		_set_status(no_f_msg, false)
@@ -1234,7 +1234,7 @@ func _set_status(msg: String, ok_tone: bool) -> void:
 
 
 func _sanitize_copy(raw: String) -> String:
-	return raw.replace(" ｜ ", " · ").replace(" | ", " · ").replace("• ", "").replace("•", "").replace("就緒", "完備").replace("缺貨", "緊俏")
+	return raw.replace(" ｜ ", "　").replace("｜", "　").replace(" | ", "　").replace("|", "　").replace(" ／ ", "、").replace("／", "、").replace(" / ", "、").replace(" · ", "　").replace("• ", "").replace("•", "").replace("就緒", "完備").replace("缺貨", "緊俏")
 
 
 func refresh() -> void:
@@ -1252,18 +1252,13 @@ func refresh() -> void:
 
 	var city_zh: String = String(d.get("name_zh", _city_id))
 	var has_wh: bool = bool(d.get("has_warehouse", false))
-	var sub_txt: String = "跨港倉儲・倉船調撥"
-	if _active_tab == TAB_KEEPER:
-		sub_txt = "掌櫃託管・保本自動買賣"
-	elif _active_tab == TAB_OVERVIEW:
-		sub_txt = "十八港分號・託管總覽"
-	_plaque.set_title("%s・本號商棧貨倉" % city_zh, sub_txt)
+	_plaque.set_title("%s本號商棧貨倉" % city_zh, "")
 	_status_badge_lbl.text = String(d.get("status_label", "尚未設棧"))
 	_status_badge_lbl.add_theme_color_override("font_color", INK_PROFIT if has_wh else INK_SUB)
 
 	var est_cnt: int = int(d.get("established_count", 0))
 	var tot_ports: int = maxi(1, int(d.get("total_ports", 18)))
-	_ports_count_lbl.text = "%d ／ %d" % [est_cnt, tot_ports]
+	_ports_count_lbl.text = "%d（共 %d）" % [est_cnt, tot_ports]
 
 	_tab_bar.set_active_index(_active_tab, false)
 	_page_local.visible = (_active_tab == TAB_LOCAL)
@@ -1306,12 +1301,12 @@ func _render_local_page() -> void:
 				_set_status(est_reason, false)
 		return
 
-	_local_summary_lbl.text = "總件 %s · 成本 %s · 估值 %s" % [
+	_local_summary_lbl.text = "總件 %s　成本 %s　估值 %s" % [
 		String(d.get("local_total_qty_text", "0 件")),
 		String(d.get("local_total_book_text", "0.00 兩")),
 		String(d.get("local_total_acct_text", "0.00 兩")),
 	]
-	_btn_filter_toggle.text = "顯示全部 20 貨" if _filter_relevant_only else "只看有貨/工坊"
+	_btn_filter_toggle.text = "顯示全部 20 貨" if _filter_relevant_only else "只看有貨或工坊"
 
 	var rows: Array = d.get("good_rows", []) as Array
 	var selected_row: Dictionary = {}
@@ -1465,7 +1460,7 @@ func _render_local_page() -> void:
 	var active_fl: Dictionary = {}
 	if docked_fleets.is_empty():
 		ThemeBuilder.sync_option_button_items(_opt_docked_fleet, [], "", "（本港無停泊我方船隊）")
-		_fleet_cargo_bar.set_value(0, "0 / 0 格", "本港無停泊我方船隊")
+		_fleet_cargo_bar.set_value(0, "0 格", "本港無停泊我方船隊")
 		_fleet_info_lbl.text = "請先派遣我方船隊靠港"
 		_fleet_info_lbl.add_theme_color_override("font_color", INK_SUB)
 	else:
@@ -1488,7 +1483,7 @@ func _render_local_page() -> void:
 		_fleet_cargo_bar.set_cargo_ints(used_i, cap_i, used_s)
 
 		var rem_i: int = maxi(0, cap_i - used_i)
-		var fl_info_txt: String = "%s · 剩餘艙位 %d 格" % [
+		var fl_info_txt: String = "%s　剩餘艙位 %d 格" % [
 			String(active_fl["ships_short"]),
 			rem_i,
 		]
@@ -1549,9 +1544,9 @@ func _render_local_page() -> void:
 		if selected_row.is_empty():
 			_load_space_lbl.text = ""
 		else:
-			var unit_sp_txt: String = _session.format_cargo_space_per_unit_text(_selected_good_id)
+			var unit_sp_txt: String = _session.format_cargo_space_per_unit_text(_selected_good_id).replace(" 格/件", " 格").replace("格/件", "格").replace("/", "、").replace("／", "、")
 			if can_fl and max_load_u > 0:
-				_load_space_lbl.text = "單件 %s · 全裝 %d 件將佔 %d 格" % [
+				_load_space_lbl.text = "單件 %s　全裝 %d 件將佔 %d 格" % [
 					unit_sp_txt, max_load_u, _session.cargo_stack_cells_units(_selected_good_id, max_load_u)]
 			else:
 				_load_space_lbl.text = "單件 %s" % unit_sp_txt
@@ -2458,9 +2453,9 @@ func _render_keeper_page() -> void:
 	var sf_cnt: int = int(kd.get("shortfall_good_count", 0))
 	var buf_days: int = int(kd.get("buffer_days", 0))
 	if buf_days > 0:
-		_keeper_summary_lbl.text = "本港在職工坊 %d 座・在建工地／船單缺料 %d 項・緩衝 %d 日" % [ws_cnt, sf_cnt, buf_days]
+		_keeper_summary_lbl.text = "本港在職工坊 %d 座　工地與船單缺料 %d 項　緩衝 %d 日" % [ws_cnt, sf_cnt, buf_days]
 	else:
-		_keeper_summary_lbl.text = "本港在職工坊 %d 座・在建工地／船單缺料 %d 項" % [ws_cnt, sf_cnt]
+		_keeper_summary_lbl.text = "本港在職工坊 %d 座　工地與船單缺料 %d 項" % [ws_cnt, sf_cnt]
 	_btn_keeper_filter_toggle.text = "顯示全部貨品" if _keeper_only_relevant else "僅顯示相關貨品"
 
 	var floor_raw_txt: String = _clean_numeric_text(String(kd.get("cash_reserve_floor_text", "0.00")))
@@ -2544,13 +2539,13 @@ func _render_keeper_page() -> void:
 
 		var in_txt: String = String(r.get("daily_input_text", "0"))
 		var out_txt: String = String(r.get("daily_output_text", "0"))
-		(row_d["flow_lbl"] as Label).text = "日耗 %s ／ 日產 %s" % [in_txt, out_txt]
+		(row_d["flow_lbl"] as Label).text = "日耗 %s　日產 %s" % [in_txt, out_txt]
 
 		var mkt_txt: String = _ensure_tael_unit(String(r.get("market_price_text", "0.00")))
 		var auto_buy_p: String = _strip_tael_unit(String(r.get("auto_max_buy_price_text", "0.00")))
 		var auto_sell_p: String = _strip_tael_unit(String(r.get("auto_min_sell_price_text", "0.00")))
 		(row_d["mkt_lbl"] as Label).text = "市價 %s" % mkt_txt
-		(row_d["be_lbl"] as Label).text = "買≤%s ／ 賣≥%s" % [auto_buy_p, auto_sell_p]
+		(row_d["be_lbl"] as Label).text = "買≤%s　賣≥%s" % [auto_buy_p, auto_sell_p]
 
 		var buy_qty_mode: String = String(r.get("buy_qty_mode", "auto"))
 		var auto_buy_u: int = int(r.get("auto_target_buy_units", 0))
@@ -2697,7 +2692,7 @@ func _render_keeper_page() -> void:
 
 func _render_overview_page() -> void:
 	var d: Dictionary = _last_data
-	_overview_summary_lbl.text = "已設分號 %d ／ %d 港・全圖商棧會計估值合計 %s" % [
+	_overview_summary_lbl.text = "已設分號 %d 港（共 %d 港）　全圖商棧會計估值合計 %s" % [
 		int(d.get("established_count", 0)),
 		int(d.get("total_ports", 18)),
 		String(d.get("total_all_ports_value_text", "0.00 兩")),

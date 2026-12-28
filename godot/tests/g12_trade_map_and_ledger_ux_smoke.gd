@@ -88,7 +88,8 @@ func _run() -> void:
 	var mc: Dictionary = mkt.get_controls()
 	var rw: Dictionary = mc["row_widgets"] as Dictionary
 	var w: Dictionary = rw[SPACE_TEST_GOOD] as Dictionary
-	_assert_true((w["vol_lbl"] as Label).text.ends_with("格/件"), "商品列應顯示單件體積")
+	var v_txt_g12: String = (w["vol_lbl"] as Label).text
+	_assert_true(("格" in v_txt_g12) and not ("/" in v_txt_g12) and not v_txt_g12.contains(".0"), "商品列應顯示無斜線單件體積: %s" % v_txt_g12)
 	_assert_true((w["left_spot_lbl"] as Label).text.begins_with("單件"), "買入按鈕下應顯示單件現價: %s" % (w["left_spot_lbl"] as Label).text)
 	_assert_true(not (w["right_avg_lbl"] as Label).visible, "空倉時持倉均價第二行應隱藏")
 	var plain_grid: Node = mkt.find_child("TrendPaperGrid", true, false)

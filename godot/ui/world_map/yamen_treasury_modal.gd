@@ -187,7 +187,7 @@ func _build_ui() -> void:
 	_frame_panel.offset_top = fy
 	_frame_panel.offset_right = fx + fw
 	_frame_panel.offset_bottom = fy + fh
-	_frame_panel.clip_contents = false
+	_frame_panel.clip_contents = true
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_frame_panel.add_theme_stylebox_override(
 		"panel",
@@ -204,7 +204,7 @@ func _build_ui() -> void:
 
 	# 置頂烏木嵌銅標題木匾（含古銅關閉方扣，零括號熱鍵）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "市舶司與市政公庫", "公庫四帳 · 商圈商引 · 商首委任與公建", true, false)
+	_plaque.setup(_assets, _tb, "市舶司與市政公庫", "", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -212,7 +212,7 @@ func _build_ui() -> void:
 	_btn_close = _plaque.get_close_button()
 	if _btn_close != null:
 		_btn_close.name = "BtnCloseYamenModal"
-		_btn_close.tooltip_text = "關閉（Esc）"
+		_btn_close.tooltip_text = "關閉（Esc 或右鍵）"
 
 	# 三大分頁（青銅凸牌 vs 胡桃木凹槽）＋ 精簡微凹徽章列
 	var nav_row := HBoxContainer.new()
@@ -256,6 +256,7 @@ func _build_ui() -> void:
 
 	var body_stack := Control.new()
 	body_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_stack.clip_contents = true
 	_root_vbox.add_child(body_stack)
 
 	_build_page_treasury(body_stack)
@@ -338,38 +339,64 @@ const ROW_ODD_TINT: Color = Color(0.95, 0.92, 0.85, 1.0)
 const ROW_EVEN_TINT: Color = Color(0.99, 0.97, 0.92, 1.0)
 
 
-func _make_dual_ink_header(cols: Array, widths: Array, out_labels: Array = []) -> PanelContainer:
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 5, HDR_BAND_TINT))
+func _make_dual_ink_header(cols: Array, widths: Array, out_labels: Array = [], right_pad_px: int = 0) -> VBoxContainer:
+	var wrap := VBoxContainer.new()
+	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wrap.add_theme_constant_override("separation", 2)
+
+	var top_d := UIInkDivider.new()
+	top_d.setup(_assets, 8, 0)
+	wrap.add_child(top_d)
+
+	var hm := MarginContainer.new()
+	hm.add_theme_constant_override("margin_left", 8)
+	hm.add_theme_constant_override("margin_right", 8 + right_pad_px)
+	wrap.add_child(hm)
+
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 6)
-	p.add_child(hb)
+	hm.add_child(hb)
 	for i in range(cols.size()):
 		var lbl := Label.new()
 		lbl.text = String(cols[i])
-		var w_px: int = int(widths[i]) if i < widths.size() else 90
-		if i == 1 and widths.size() >= 5:
-			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		else:
-			lbl.custom_minimum_size = Vector2(float(w_px), 0.0)
+		var w_px: float = maxf(24.0, float(widths[i])) if i < widths.size() else 90.0
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.size_flags_stretch_ratio = w_px
+		lbl.clip_text = true
+		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if i >= 2 else HORIZONTAL_ALIGNMENT_LEFT
 		lbl.add_theme_font_override("font", _tb.bold_font())
 		lbl.add_theme_font_size_override("font_size", 12)
 		lbl.add_theme_color_override("font_color", INK_DARK)
 		hb.add_child(lbl)
 		out_labels.append(lbl)
-	return p
+
+	var bot_d := UIInkDivider.new()
+	bot_d.setup(_assets, 8, 0)
+	wrap.add_child(bot_d)
+	return wrap
 
 
-func _make_row_style(row_idx: int, highlight: bool = false, pad_h: int = 8, pad_v: int = 5) -> StyleBoxTexture:
-	var tint: Color = ROW_HI_TINT if highlight else (ROW_ODD_TINT if (row_idx % 2) == 1 else ROW_EVEN_TINT)
-	return _tb.make_recessed_card_stylebox(pad_h, pad_v, tint)
+func _make_row_style(_row_idx: int, _highlight: bool = false, pad_h: int = 8, pad_v: int = 4) -> StyleBoxEmpty:
+	var sb := StyleBoxEmpty.new()
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	return sb
 
 
-func _make_pooled_row(parent: Node, row_idx: int, widths: Array, right_aligns: Array) -> Dictionary:
+func _make_pooled_row(parent: Node, row_idx: int, widths: Array, right_aligns: Array, with_divider: bool = false) -> Dictionary:
+	var div_node: UIInkDivider = null
+	if with_divider and row_idx > 0:
+		div_node = UIInkDivider.new()
+		div_node.visible = false
+		div_node.setup(_assets, 8, 0)
+		parent.add_child(div_node)
 	var p := PanelContainer.new()
 	p.visible = false
-	p.add_theme_stylebox_override("panel", _make_row_style(row_idx, false, 8, 5))
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_theme_stylebox_override("panel", _make_row_style(row_idx, false, 8, 4))
 	parent.add_child(p)
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 6)
@@ -377,20 +404,19 @@ func _make_pooled_row(parent: Node, row_idx: int, widths: Array, right_aligns: A
 	var lbls: Array = []
 	for i in range(widths.size()):
 		var lbl := Label.new()
-		var w_px: int = int(widths[i])
+		var w_px: float = maxf(24.0, float(widths[i]))
 		var ra: bool = bool(right_aligns[i])
-		if i == 1 and widths.size() >= 5:
-			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		else:
-			lbl.custom_minimum_size = Vector2(float(w_px), 0.0)
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.size_flags_stretch_ratio = w_px
 		lbl.clip_text = true
+		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if ra else HORIZONTAL_ALIGNMENT_LEFT
 		lbl.add_theme_font_size_override("font_size", 12)
 		lbl.add_theme_color_override("font_color", INK_DARK)
 		_tb.apply_numeric_font(lbl)
 		hb.add_child(lbl)
 		lbls.append(lbl)
-	return {"panel": p, "labels": lbls, "row_idx": row_idx, "last_hi": false}
+	return {"panel": p, "divider": div_node, "labels": lbls, "row_idx": row_idx, "last_hi": false}
 
 
 func _build_page_treasury(parent: Control) -> void:
@@ -411,7 +437,7 @@ func _build_page_treasury(parent: Control) -> void:
 	_acct_city_lbl = c1["value"] as Label
 	var c2: Dictionary = _make_acct_card(acct_row, "民間坊廂產籍", "本地庶民農坊與民居結餘")
 	_acct_lord_lbl = c2["value"] as Label
-	var c3: Dictionary = _make_acct_card(acct_row, "市政公庫", "收受港稅・地租・捐輸並支應公建", "公庫")
+	var c3: Dictionary = _make_acct_card(acct_row, "市政公庫", "收受港稅、地租與捐輸並支應公建", "公庫")
 	_acct_treasury_lbl = c3["value"] as Label
 	_acct_treasury_detail_lbl = c3["sub"] as Label
 	var c4: Dictionary = _make_acct_card(acct_row, "轄區政權庫", "接收各港月度盈餘上貢")
@@ -443,7 +469,7 @@ func _build_page_treasury(parent: Control) -> void:
 	_btn_go_wh.pressed.connect(_on_go_warehouse_pressed)
 	nw_hb.add_child(_btn_go_wh)
 
-	# 3. 下段左右雙聯朱絲欄宣紙內框：左「捐輸 / 稅源說明」｜右「盈餘上貢政權」
+	# 3. 下段左右雙聯朱絲欄宣紙內框：直接落墨素宣紙，以 UIInkDivider 分區（零套娃灰框）
 	var split := HBoxContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_theme_constant_override("separation", 12)
@@ -453,6 +479,7 @@ func _build_page_treasury(parent: Control) -> void:
 	left_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_frame.size_flags_stretch_ratio = 0.86
+	left_frame.clip_contents = true
 	left_frame.setup(_assets, _tb, [])
 	split.add_child(left_frame)
 	var left_vb: VBoxContainer = left_frame.body_container()
@@ -469,12 +496,9 @@ func _build_page_treasury(parent: Control) -> void:
 	dl_div.setup(_assets, 8, 1)
 	left_vb.add_child(dl_div)
 
-	var donate_card := PanelContainer.new()
-	donate_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 14, CARD_BAMBOO_TINT))
-	left_vb.add_child(donate_card)
 	var donate_vb := VBoxContainer.new()
 	donate_vb.add_theme_constant_override("separation", 10)
-	donate_card.add_child(donate_vb)
+	left_vb.add_child(donate_vb)
 
 	_donate_rule_lbl = Label.new()
 	_donate_rule_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -532,13 +556,13 @@ func _build_page_treasury(parent: Control) -> void:
 	_tb.apply_numeric_font(_donate_hint_lbl)
 	donate_vb.add_child(_donate_hint_lbl)
 
-	var donate_note_card := PanelContainer.new()
-	donate_note_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	donate_note_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 14, CARD_BAMBOO_TINT))
-	left_vb.add_child(donate_note_card)
+	var dn_div := UIInkDivider.new()
+	dn_div.setup(_assets, 8, 2)
+	left_vb.add_child(dn_div)
+
 	var dn_vb := VBoxContainer.new()
 	dn_vb.add_theme_constant_override("separation", 6)
-	donate_note_card.add_child(dn_vb)
+	left_vb.add_child(dn_vb)
 	var dn_hdr := Label.new()
 	dn_hdr.text = "四帳分立與公私原則"
 	dn_hdr.add_theme_font_override("font", _tb.bold_font())
@@ -552,11 +576,12 @@ func _build_page_treasury(parent: Control) -> void:
 	_donate_note_txt.add_theme_color_override("font_color", INK_SUB)
 	dn_vb.add_child(_donate_note_txt)
 
-	# 右欄：季度盈餘上貢政權（保留「公私分離」公告）
+	# 右欄：季度盈餘上貢政權（保留「公私分離」公告，明細包入 16px 安全軌道 ScrollContainer）
 	var right_frame := UIPaperGridFrame.new()
 	right_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_frame.size_flags_stretch_ratio = 1.14
+	right_frame.clip_contents = true
 	right_frame.setup(_assets, _tb, [])
 	split.add_child(right_frame)
 	var right_vb: VBoxContainer = right_frame.body_container()
@@ -573,12 +598,9 @@ func _build_page_treasury(parent: Control) -> void:
 	tr_div.setup(_assets, 8, 1)
 	right_vb.add_child(tr_div)
 
-	var trib_tile := PanelContainer.new()
-	trib_tile.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 10, CARD_BAMBOO_TINT))
-	right_vb.add_child(trib_tile)
 	var trib_tvb := VBoxContainer.new()
 	trib_tvb.add_theme_constant_override("separation", 6)
-	trib_tile.add_child(trib_tvb)
+	right_vb.add_child(trib_tvb)
 	var trib_hb := HBoxContainer.new()
 	trib_hb.add_theme_constant_override("separation", 8)
 	trib_tvb.add_child(trib_hb)
@@ -603,26 +625,36 @@ func _build_page_treasury(parent: Control) -> void:
 	_tb.apply_numeric_font(_tribute_summary_lbl)
 	trib_tvb.add_child(_tribute_summary_lbl)
 
-	var trib_ledger_card := PanelContainer.new()
-	trib_ledger_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	trib_ledger_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 10, CARD_BAMBOO_TINT))
-	right_vb.add_child(trib_ledger_card)
 	var trib_lvb := VBoxContainer.new()
+	trib_lvb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	trib_lvb.add_theme_constant_override("separation", 6)
-	trib_ledger_card.add_child(trib_lvb)
+	right_vb.add_child(trib_lvb)
 
-	var trib_hdr := _make_dual_ink_header(["上貢日期", "受貢商圈", "上貢前公庫", "上貢銀額", "餘留公庫"], [150, 110, 110, 100, 110])
+	var trib_hdr := _make_dual_ink_header(["上貢日期", "受貢商圈", "上貢前公庫", "上貢銀額", "餘留公庫"], [120, 96, 100, 92, 100], [], 16)
 	trib_lvb.add_child(trib_hdr)
 
 	_tribute_empty_lbl = Label.new()
 	_tribute_empty_lbl.text = "本港尚無盈餘上貢紀錄（結算時公庫高於保留底線始自動上貢）。"
+	_tribute_empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tribute_empty_lbl.add_theme_font_size_override("font_size", 12)
 	_tribute_empty_lbl.add_theme_color_override("font_color", INK_SUB)
 	trib_lvb.add_child(_tribute_empty_lbl)
 
+	var trib_scroll := ScrollContainer.new()
+	trib_scroll.name = "YamenTributeLogsScroll"
+	trib_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trib_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	trib_scroll.clip_contents = true
+	trib_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	trib_lvb.add_child(trib_scroll)
+	var trib_rows_box := VBoxContainer.new()
+	trib_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trib_rows_box.add_theme_constant_override("separation", 2)
+	_tb.wrap_scroll_content(trib_scroll, trib_rows_box, 16)
+
 	_tribute_log_rows.clear()
 	for i in range(POOL_TRIBUTE_LOGS):
-		var row_r: Dictionary = _make_pooled_row(trib_lvb, i, [150, 110, 110, 100, 110], [false, false, true, true, true])
+		var row_r: Dictionary = _make_pooled_row(trib_rows_box, i, [120, 96, 100, 92, 100], [false, false, true, true, true], true)
 		_tribute_log_rows.append(row_r)
 
 
@@ -668,37 +700,36 @@ func _build_page_election(parent: Control) -> void:
 	_btn_register_mayor.pressed.connect(_on_register_mayor_pressed)
 	top_hb.add_child(_btn_register_mayor)
 
-	# 2. 下段雙聯朱絲欄宣紙內框：左「商引與本港貢獻」｜右「候選商號排行與公報」
+	# 2. 下段雙聯朱絲欄宣紙內框：左「本港資格與考核」 右「候選商號排行與公報」（零套娃灰框）
 	var split := HBoxContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_theme_constant_override("separation", 12)
 	_page_election.add_child(split)
 
 	var left_frame := UIPaperGridFrame.new()
-	left_frame.custom_minimum_size = Vector2(490.0, 0.0)
+	left_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_frame.size_flags_stretch_ratio = 0.85
+	left_frame.clip_contents = true
 	left_frame.setup(_assets, _tb, [])
 	split.add_child(left_frame)
 	var left_vb: VBoxContainer = left_frame.body_container()
 	left_vb.add_theme_constant_override("separation", 8)
 
 	_contrib_hdr_lbl = Label.new()
-	_contrib_hdr_lbl.text = "本號商圈商引與本港考核"
+	_contrib_hdr_lbl.text = "本號本港資格與考核"
 	_contrib_hdr_lbl.add_theme_font_override("font", _tb.bold_font())
 	_contrib_hdr_lbl.add_theme_font_size_override("font_size", 14)
 	_contrib_hdr_lbl.add_theme_color_override("font_color", INK_DARK)
 	left_vb.add_child(_contrib_hdr_lbl)
 
-	var contrib_card := PanelContainer.new()
-	contrib_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	contrib_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 10, CARD_BAMBOO_TINT))
-	left_vb.add_child(contrib_card)
 	var contrib_vb := VBoxContainer.new()
-	contrib_vb.add_theme_constant_override("separation", 6)
-	contrib_card.add_child(contrib_vb)
+	contrib_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	contrib_vb.add_theme_constant_override("separation", 4)
+	left_vb.add_child(contrib_vb)
 
 	_contrib_col_hdr_lbls.clear()
-	contrib_vb.add_child(_make_dual_ink_header(["考核項目", "目前狀態", "折合指標"], [130, 155, 95], _contrib_col_hdr_lbls))
+	contrib_vb.add_child(_make_dual_ink_header(["考核項目", "目前狀態", "折合指標"], [110, 140, 88], _contrib_col_hdr_lbls))
 
 	_contrib_rows.clear()
 	var contrib_items: Array = [
@@ -711,7 +742,7 @@ func _build_page_election(parent: Control) -> void:
 	for idx in range(contrib_items.size()):
 		var pair: Array = contrib_items[idx] as Array
 		var key_s: String = String(pair[0])
-		var row_c: Dictionary = _make_pooled_row(contrib_vb, idx, [130, 155, 95], [false, true, true])
+		var row_c: Dictionary = _make_pooled_row(contrib_vb, idx, [110, 140, 88], [false, true, true], true)
 		((row_c["labels"] as Array)[0] as Label).text = String(pair[1])
 		_contrib_rows[key_s] = row_c
 
@@ -733,9 +764,19 @@ func _build_page_election(parent: Control) -> void:
 	_tb.apply_numeric_font(_contrib_hint_lbl)
 	contrib_vb.add_child(_contrib_hint_lbl)
 
+	var permit_guide_lbl := Label.new()
+	permit_guide_lbl.name = "YamenTradeCircleGuideLabel"
+	permit_guide_lbl.text = "查閱五大商圈商引，請點擊頂欄商引按鈕。"
+	permit_guide_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	permit_guide_lbl.add_theme_font_size_override("font_size", 12)
+	permit_guide_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	contrib_vb.add_child(permit_guide_lbl)
+
 	var right_frame := UIPaperGridFrame.new()
 	right_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_frame.size_flags_stretch_ratio = 1.15
+	right_frame.clip_contents = true
 	right_frame.setup(_assets, _tb, [])
 	split.add_child(right_frame)
 	var right_vb: VBoxContainer = right_frame.body_container()
@@ -750,11 +791,12 @@ func _build_page_election(parent: Control) -> void:
 
 	var lb_cvb := VBoxContainer.new()
 	lb_cvb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	lb_cvb.add_theme_constant_override("separation", 6)
+	lb_cvb.size_flags_stretch_ratio = 1.3
+	lb_cvb.add_theme_constant_override("separation", 4)
 	right_vb.add_child(lb_cvb)
 
 	_lb_col_hdr_lbls.clear()
-	lb_cvb.add_child(_make_dual_ink_header(["名次", "商號 / 身分", "商引", "稅貢", "實業", "總考核"], [52, 230, 72, 72, 72, 96], _lb_col_hdr_lbls))
+	lb_cvb.add_child(_make_dual_ink_header(["名次", "商號與身分", "商引", "稅貢", "實業", "總考核"], [50, 180, 68, 68, 64, 86], _lb_col_hdr_lbls, 16))
 
 	_leaderboard_empty_lbl = Label.new()
 	_leaderboard_empty_lbl.text = "尚無商號留存本港商貿貢獻紀錄。"
@@ -763,6 +805,8 @@ func _build_page_election(parent: Control) -> void:
 	lb_cvb.add_child(_leaderboard_empty_lbl)
 
 	var lb_scroll := ScrollContainer.new()
+	lb_scroll.name = "YamenLeaderboardScroll"
+	lb_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lb_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	lb_scroll.clip_contents = true
 	lb_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -770,20 +814,22 @@ func _build_page_election(parent: Control) -> void:
 	var lb_box := VBoxContainer.new()
 	lb_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lb_box.add_theme_constant_override("separation", 2)
-	_tb.wrap_scroll_content(lb_scroll, lb_box, 14)
+	_tb.wrap_scroll_content(lb_scroll, lb_box, 16)
 
 	_leaderboard_rows.clear()
 	for i in range(POOL_LEADERBOARD_ROWS):
-		var lr: Dictionary = _make_pooled_row(lb_box, i, [52, 230, 72, 72, 72, 96], [false, false, true, true, true, true])
+		var lr: Dictionary = _make_pooled_row(lb_box, i, [50, 180, 68, 68, 64, 86], [false, false, true, true, true, true], true)
 		_leaderboard_rows.append(lr)
 
-	var el_card := PanelContainer.new()
-	el_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	el_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 10, CARD_BAMBOO_TINT))
-	right_vb.add_child(el_card)
+	var el_div := UIInkDivider.new()
+	el_div.setup(_assets, 8, 2)
+	right_vb.add_child(el_div)
+
 	var el_vb := VBoxContainer.new()
-	el_vb.add_theme_constant_override("separation", 6)
-	el_card.add_child(el_vb)
+	el_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	el_vb.size_flags_stretch_ratio = 0.7
+	el_vb.add_theme_constant_override("separation", 4)
+	right_vb.add_child(el_vb)
 
 	_el_hdr_lbl = Label.new()
 	_el_hdr_lbl.text = "歷屆商首委任公報"
@@ -798,9 +844,21 @@ func _build_page_election(parent: Control) -> void:
 	_elec_logs_empty_lbl.add_theme_color_override("font_color", INK_SUB)
 	el_vb.add_child(_elec_logs_empty_lbl)
 
+	var el_scroll := ScrollContainer.new()
+	el_scroll.name = "YamenElectionLogsScroll"
+	el_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	el_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	el_scroll.clip_contents = true
+	el_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	el_vb.add_child(el_scroll)
+	var el_box := VBoxContainer.new()
+	el_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	el_box.add_theme_constant_override("separation", 2)
+	_tb.wrap_scroll_content(el_scroll, el_box, 16)
+
 	_elec_log_rows.clear()
 	for i in range(POOL_ELECTION_LOGS):
-		var er: Dictionary = _make_pooled_row(el_vb, i, [160, 220, 96, 110], [false, false, true, true])
+		var er: Dictionary = _make_pooled_row(el_box, i, [130, 180, 88, 100], [false, false, true, true], true)
 		_elec_log_rows.append(er)
 
 
@@ -938,6 +996,7 @@ func _build_page_governance(parent: Control) -> void:
 	# 3. 公庫撥款發起港務大工程朱絲框
 	var proj_frame := UIPaperGridFrame.new()
 	proj_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	proj_frame.clip_contents = true
 	proj_frame.setup(_assets, _tb, [])
 	_page_governance.add_child(proj_frame)
 	var proj_vb: VBoxContainer = proj_frame.body_container()
@@ -1099,10 +1158,7 @@ func refresh() -> void:
 
 	var is_polity: bool = (String(yd.get("governance_mode", "")) == "polity_governance")
 	var gov_title: String = String(yd.get("governor_title_zh", "商首"))
-	_title_lbl.text = "%s · 市舶司與市政公庫（%s）" % [
-		String(yd.get("name_zh", _city_id)),
-		String(yd.get("gov_name_zh", "")),
-	]
+	_plaque.set_title("市舶司與市政公庫", String(yd.get("name_zh", _city_id)))
 	var is_p_gov: bool = bool(yd.get("is_player_governor", yd.get("is_player_mayor", false)))
 	_mayor_badge_lbl.text = "%s：%s" % [gov_title, String(yd.get("governor_display_name", "懸缺"))]
 	_mayor_badge_lbl.add_theme_color_override("font_color", INK_PROFIT if is_p_gov else INK_DARK)
@@ -1126,7 +1182,7 @@ func _render_page_treasury(yd: Dictionary, is_polity: bool = false) -> void:
 	_acct_city_lbl.text = String(yd.get("city_balance_text", "0.00 兩"))
 	_acct_lord_lbl.text = String(yd.get("city_lord_balance_text", "0.00 兩"))
 	_acct_treasury_lbl.text = String(yd.get("treasury_balance_text", "0.00 兩"))
-	_acct_treasury_detail_lbl.text = "港稅 %s · 地租 %s\n公建 %s · 捐貢 %s" % [
+	_acct_treasury_detail_lbl.text = "港稅 %s　地租 %s\n公建 %s　捐貢 %s" % [
 		String(yd.get("treasury_tax_income_text", "0.00 兩")),
 		String(yd.get("treasury_land_rent_income_text", "0.00 兩")),
 		String(yd.get("treasury_capex_text", "0.00 兩")),
@@ -1154,7 +1210,7 @@ func _render_page_treasury(yd: Dictionary, is_polity: bool = false) -> void:
 		_donate_rule_lbl.text = "本港公庫專收貿易港稅與定額地租，供港務疏浚與官辦採購支用；商號須憑商圈商引與實際貿易貢獻取得資格，不得以私銀捐輸買位。"
 		_donate_confirm_row.visible = false
 		_pending_donate_taels = 0
-		_donate_hint_lbl.text = "所屬商圈：%s · 地方政權：%s" % [
+		_donate_hint_lbl.text = "所屬商圈：%s　地方政權：%s" % [
 			String(yd.get("trade_circle_name_zh", "")),
 			String(yd.get("local_polity_label", yd.get("gov_name_zh", ""))),
 		]
@@ -1241,8 +1297,8 @@ func _render_page_treasury(yd: Dictionary, is_polity: bool = false) -> void:
 	_tribute_days_lbl.text = "%d 日" % trib_rem
 
 	_tribute_summary_lbl.text = (
-		"週期每 %d 日結算 · 保留底線 %s · 超額上貢率 %d%%\n"
-		+ "本期預估上貢 %s · 本港累計上貢 %s\n"
+		"週期每 %d 日結算　保留底線 %s　超額上貢率 %d%%\n"
+		+ "本期預估上貢 %s　本港累計上貢 %s\n"
 		+ "公私分離原則：公庫依制自動上貢政權，嚴禁以公庫公帑為本號刷取私人聲望。"
 	) % [
 		trib_intv,
@@ -1257,10 +1313,15 @@ func _render_page_treasury(yd: Dictionary, is_polity: bool = false) -> void:
 	for i in range(POOL_TRIBUTE_LOGS):
 		var rr: Dictionary = _tribute_log_rows[i]
 		var p: PanelContainer = rr["panel"] as PanelContainer
+		var d_node: UIInkDivider = rr.get("divider", null) as UIInkDivider
 		if i >= t_logs.size():
 			p.visible = false
+			if d_node != null:
+				d_node.visible = false
 			continue
 		p.visible = true
+		if d_node != null:
+			d_node.visible = true
 		var tl: Dictionary = t_logs[i] as Dictionary
 		var lbls: Array = rr["labels"] as Array
 		(lbls[0] as Label).text = String(tl.get("date_text", ""))
@@ -1290,7 +1351,7 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 			rev_rem,
 			_session.format_int_comma(min_pts),
 		]
-		var st_prog: String = String(st_info.get("progress_text", "%s（%s 點）" % [String(st_info.get("tier_name_zh", "商旅")), _session.format_int_comma(int(st_info.get("reputation_points", 0)))]))
+		var st_prog: String = String(st_info.get("progress_text", "%s（%s 點）" % [String(st_info.get("tier_name_zh", "商旅")), _session.format_int_comma(int(st_info.get("reputation_points", 0)))])).replace("／", " 晉階 ")
 		var st_next_pts: int = int(st_info.get("next_tier_points", -1))
 		var st_need_pts: int = int(st_info.get("points_to_next", 0))
 		var st_need_suffix: String = ("（距下一階尚差 %s 點）" % _session.format_int_comma(st_need_pts)) if st_next_pts >= 0 else "（已達最高階）"
@@ -1299,7 +1360,7 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 		var w_cs_t: String = String(cw_txt_d.get("buy_order_city_or_ship", "1.5"))
 		var w_or_t: String = String(cw_txt_d.get("buy_order_official_routine", "2.0"))
 		var w_oe_t: String = String(cw_txt_d.get("buy_order_official_emergency", "4.0"))
-		_prestige_summary_lbl.text = "本號商引階級：%s%s\n減稅優惠：%s · 本港實質港稅：%s\n現任商首港口：%s" % [
+		_prestige_summary_lbl.text = "本號商引階級：%s%s\n減稅優惠：%s　本港實質港稅：%s\n現任商首港口：%s" % [
 			st_prog,
 			st_need_suffix,
 			String(st_info.get("discount_pct_text", "0%")),
@@ -1307,7 +1368,7 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 			"、".join(m_cities) if not m_cities.is_empty() else "尚無",
 		]
 		_btn_register_mayor.visible = false
-		_contrib_hdr_lbl.text = "本號商圈商引與本港考核"
+		_contrib_hdr_lbl.text = "本號本港資格與考核"
 		if _contrib_col_hdr_lbls.size() >= 3:
 			(_contrib_col_hdr_lbls[0] as Label).text = "考核項目"
 			(_contrib_col_hdr_lbls[1] as Label).text = "目前狀態"
@@ -1326,31 +1387,31 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 		((r_don["labels"] as Array)[0] as Label).text = "商圈商引階級"
 		((r_don["labels"] as Array)[1] as Label).text = st_prog
 		((r_don["labels"] as Array)[2] as Label).text = ("尚差 %s 點" % _session.format_int_comma(st_need_pts)) if st_next_pts >= 0 else "已滿階"
-		(r_don["panel"] as PanelContainer).visible = true
+		_set_pooled_row_visible(r_don, true)
 
 		var r_tax: Dictionary = _contrib_rows["tax"]
 		((r_tax["labels"] as Array)[0] as Label).text = "本港累計貢獻"
 		((r_tax["labels"] as Array)[1] as Label).text = "%s 點" % _session.format_int_comma(int(st_info.get("port_contribution_points", 0)))
 		((r_tax["labels"] as Array)[2] as Label).text = "居首優選"
-		(r_tax["panel"] as PanelContainer).visible = true
+		_set_pooled_row_visible(r_tax, true)
 
 		var r_rent: Dictionary = _contrib_rows["rent"]
 		((r_rent["labels"] as Array)[0] as Label).text = "商圈稅率減免"
 		((r_rent["labels"] as Array)[1] as Label).text = "基礎 %s" % String(st_info.get("base_tax_pct_text", "2%"))
 		((r_rent["labels"] as Array)[2] as Label).text = "實質 %s" % String(st_info.get("effective_tax_pct_text", "2%"))
-		(r_rent["panel"] as PanelContainer).visible = true
+		_set_pooled_row_visible(r_rent, true)
 
 		var r_bldg: Dictionary = _contrib_rows["bldg"]
 		((r_bldg["labels"] as Array)[0] as Label).text = "本港商棧資格"
 		((r_bldg["labels"] as Array)[1] as Label).text = "已設商棧" if has_wh else "未設商棧"
 		((r_bldg["labels"] as Array)[2] as Label).text = "合規" if has_wh else "待立"
-		(r_bldg["panel"] as PanelContainer).visible = true
+		_set_pooled_row_visible(r_bldg, true)
 
 		var r_proj: Dictionary = _contrib_rows["proj"]
 		((r_proj["labels"] as Array)[0] as Label).text = "評議週期"
 		((r_proj["labels"] as Array)[1] as Label).text = "每 %d 日" % rev_intv
 		((r_proj["labels"] as Array)[2] as Label).text = "餘 %d 日" % rev_rem
-		(r_proj["panel"] as PanelContainer).visible = true
+		_set_pooled_row_visible(r_proj, true)
 
 		_contrib_total_lbl.text = "本港商首考核點數：%s 點" % _session.format_int_comma(int(st_info.get("port_contribution_points", 0)))
 		var earn_guide: String = (
@@ -1367,7 +1428,7 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 		var elec: Dictionary = yd.get("election", {}) as Dictionary
 		var term_txt: String = "尚無現任%s（空缺登記後 %d 日評選揭曉）" % [gov_title, int(yd.get("vacant_election_days", 7))]
 		if not term.is_empty():
-			term_txt = "任期至 %s（尚餘 %d 日 · 任內公建竣工 %d 項）" % [
+			term_txt = "任期至 %s（尚餘 %d 日　任內公建竣工 %d 項）" % [
 				String(term.get("term_end_date_text", "")),
 				int(term.get("remaining_days", 0)),
 				int(term.get("projects_completed", 0)),
@@ -1389,7 +1450,7 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 			"距下一階差 %s 點" % _session.format_int_comma(int(pr.get("points_to_next", 0)))
 			if next_pts >= 0 else "已達最高階位"
 		)
-		_prestige_summary_lbl.text = "本號總聲望：%s（%s 點 · %s）\n現任商首港口：%s" % [
+		_prestige_summary_lbl.text = "本號總聲望：%s（%s 點　%s）\n現任商首港口：%s" % [
 			String(pr.get("display_label", "商引一階")),
 			_session.format_int_comma(int(pr.get("total_points", 0))),
 			next_s,
@@ -1419,31 +1480,31 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 		((don_row["labels"] as Array)[0] as Label).text = "公庫私人捐輸"
 		((don_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("donations_raw", 0)), dec)
 		((don_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("donation_points", 0)))
-		(don_row["panel"] as PanelContainer).visible = true
+		_set_pooled_row_visible(don_row, true)
 
 		var tax_row: Dictionary = _contrib_rows["tax"]
 		((tax_row["labels"] as Array)[0] as Label).text = "在港實繳港稅"
 		((tax_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("trade_tax_raw", 0)), dec)
 		((tax_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("tax_points", 0)))
-		(tax_row["panel"] as PanelContainer).visible = true
+		_set_pooled_row_visible(tax_row, true)
 
 		var rent_row: Dictionary = _contrib_rows["rent"]
 		((rent_row["labels"] as Array)[0] as Label).text = "定額地租"
 		((rent_row["labels"] as Array)[1] as Label).text = "%s 兩" % _session.format_money_raw(int(pc.get("land_rent_raw", 0)), dec)
 		((rent_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("land_rent_points", 0)))
-		(rent_row["panel"] as PanelContainer).visible = true
+		_set_pooled_row_visible(rent_row, true)
 
 		var bldg_row: Dictionary = _contrib_rows["bldg"]
 		((bldg_row["labels"] as Array)[0] as Label).text = "本港自有實業"
-		((bldg_row["labels"] as Array)[1] as Label).text = "%d 宅 / %d 坊" % [int(pc.get("owned_houses", 0)), int(pc.get("owned_workshops", 0))]
+		((bldg_row["labels"] as Array)[1] as Label).text = "%d 宅　%d 坊" % [int(pc.get("owned_houses", 0)), int(pc.get("owned_workshops", 0))]
 		((bldg_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("building_points", 0)))
-		(bldg_row["panel"] as PanelContainer).visible = true
+		_set_pooled_row_visible(bldg_row, true)
 
 		var proj_row: Dictionary = _contrib_rows["proj"]
 		((proj_row["labels"] as Array)[0] as Label).text = "公建督造"
 		((proj_row["labels"] as Array)[1] as Label).text = "任內竣工"
 		((proj_row["labels"] as Array)[2] as Label).text = "%s 點" % _session.format_int_comma(int(pc.get("project_points", 0)))
-		(proj_row["panel"] as PanelContainer).visible = true
+		_set_pooled_row_visible(proj_row, true)
 
 		_contrib_total_lbl.text = "本港貢獻合計：%s 點" % _session.format_int_comma(int(pc.get("total_points", 0)))
 		var reg_dis: String = String(yd.get("register_disabled_reason", ""))
@@ -1453,20 +1514,26 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 	_leaderboard_empty_lbl.visible = lb.is_empty()
 	for i in range(POOL_LEADERBOARD_ROWS):
 		var lr: Dictionary = _leaderboard_rows[i]
-		var p: PanelContainer = lr["panel"] as PanelContainer
 		if i >= lb.size():
-			p.visible = false
+			_set_pooled_row_visible(lr, false)
 			continue
-		p.visible = true
+		_set_pooled_row_visible(lr, true)
 		var item: Dictionary = lb[i] as Dictionary
 		var want_hi: bool = bool(item.get("is_player", false))
+		var lbls: Array = lr["labels"] as Array
 		if bool(lr["last_hi"]) != want_hi:
 			lr["last_hi"] = want_hi
-			p.add_theme_stylebox_override("panel", _make_row_style(int(lr["row_idx"]), want_hi, 8, 5))
+			var row_col: Color = INK_PROFIT if want_hi else INK_DARK
+			for l_v in lbls:
+				var rl: Label = l_v as Label
+				rl.add_theme_color_override("font_color", row_col)
+				if want_hi:
+					_tb.apply_bold_numeric_font(rl)
+				else:
+					_tb.apply_numeric_font(rl)
 		var nm_txt: String = String(item.get("display_name", ""))
 		if bool(item.get("is_incumbent", false)):
 			nm_txt += "（現任）"
-		var lbls: Array = lr["labels"] as Array
 		(lbls[0] as Label).text = "第%d" % int(item.get("rank", i + 1))
 		(lbls[1] as Label).text = nm_txt
 		if is_polity:
@@ -1487,11 +1554,10 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 	_elec_logs_empty_lbl.visible = e_logs.is_empty()
 	for j in range(POOL_ELECTION_LOGS):
 		var er: Dictionary = _elec_log_rows[j]
-		var ep: PanelContainer = er["panel"] as PanelContainer
 		if j >= e_logs.size():
-			ep.visible = false
+			_set_pooled_row_visible(er, false)
 			continue
-		ep.visible = true
+		_set_pooled_row_visible(er, true)
 		var el: Dictionary = e_logs[j] as Dictionary
 		var elbls: Array = er["labels"] as Array
 		(elbls[0] as Label).text = String(el.get("date_text", ""))
@@ -1501,6 +1567,15 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 		]
 		(elbls[2] as Label).text = "%d 方入選" % int(el.get("candidate_count", 0))
 		(elbls[3] as Label).text = "%s 點委任" % _session.format_int_comma(int(el.get("winner_points", 0)))
+
+
+func _set_pooled_row_visible(row: Dictionary, is_vis: bool) -> void:
+	var rp: PanelContainer = row.get("panel", null) as PanelContainer
+	if rp != null:
+		rp.visible = is_vis
+	var dv: UIInkDivider = row.get("divider", null) as UIInkDivider
+	if dv != null:
+		dv.visible = is_vis
 
 
 func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
@@ -1532,7 +1607,7 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 			]
 			_gov_auth_lbl.add_theme_color_override("font_color", INK_PROFIT)
 			if _gov_priv_summary_lbl != null:
-				_gov_priv_summary_lbl.text = "本港免商稅 0%% ・ 本號地租 %d 折 ・ 船塢優先插隊與工料 %d 折 ・ 每日稅租 %d%% 分紅（本任期 %s ・ 累計 %s）" % [
+				_gov_priv_summary_lbl.text = "本港免商稅 0%%　本號地租 %d 折　船塢優先插隊與工料 %d 折　每日稅租 %d%% 分紅（本任期 %s　累計 %s）" % [
 					self_lr_zhe,
 					sy_disc_pct,
 					div_pct,
@@ -1541,7 +1616,7 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 				]
 				_gov_priv_summary_lbl.add_theme_color_override("font_color", INK_PROFIT)
 		else:
-			_gov_auth_lbl.text = "現任%s：%s ・ 下次評議尚餘 %d 日 ・ 累計已發稅租分紅 %s" % [
+			_gov_auth_lbl.text = "現任%s：%s　下次評議尚餘 %d 日　累計已發稅租分紅 %s" % [
 				gov_title,
 				String(yd.get("governor_display_name", "懸缺")),
 				days_rev,
@@ -1550,15 +1625,15 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 			_gov_auth_lbl.add_theme_color_override("font_color", INK_SUB)
 			if _gov_priv_summary_lbl != null:
 				if is_hostile:
-					_gov_priv_summary_lbl.text = "警示：現任%s正實施高壓稅租（關稅 %s ・ 外商工坊地租 %s），可衝高本港貢獻奪回%s反制。" % [
+					_gov_priv_summary_lbl.text = "警示：現任%s正實施高壓稅租（關稅 %s　外商工坊地租 %s），可衝高本港貢獻奪回%s反制。" % [
 						gov_title,
 						String(yd.get("current_tariff_pct_text", "2%")),
-						String(yd.get("current_non_gov_ws_mult_text", "1.0x")),
+						String(yd.get("current_non_gov_ws_mult_text", "1.00 倍")),
 						gov_title,
 					]
 					_gov_priv_summary_lbl.add_theme_color_override("font_color", INK_LOSS)
 				else:
-					_gov_priv_summary_lbl.text = "主政特權：本港免商稅 0%% ・ 本號地租 %d 折 ・ 船塢優先插隊與工料 %d 折 ・ 每日稅租 %d%% 分紅" % [
+					_gov_priv_summary_lbl.text = "主政特權：本港免商稅 0%%　本號地租 %d 折　船塢優先插隊與工料 %d 折　每日稅租 %d%% 分紅" % [
 						self_lr_zhe,
 						sy_disc_pct,
 						div_pct,
@@ -1602,7 +1677,7 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 			_lr_card.visible = not w_opts_p.is_empty()
 
 		if not t_opts_p.is_empty():
-			_tax_status_lbl.text = "現行 %s ・ %s" % [
+			_tax_status_lbl.text = "現行 %s　%s" % [
 				String(yd.get("current_tariff_pct_text", "2%")),
 				("冷卻尚餘 %d 日" % pol_cd_rem) if pol_cd_rem > 0 else "可調整",
 			]
@@ -1661,8 +1736,8 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 
 		if not w_opts_p.is_empty():
 			var ws_cnt_p: int = int(yd.get("non_gov_workshop_count", 0))
-			_lr_status_lbl.text = "現行 %s ・ 外商工坊（%d）預估日租 %s" % [
-				String(yd.get("current_non_gov_ws_mult_text", "1.0x")),
+			_lr_status_lbl.text = "現行 %s　外商工坊（%d）預估日租 %s" % [
+				String(yd.get("current_non_gov_ws_mult_text", "1.00 倍")),
 				ws_cnt_p,
 				String(yd.get("est_daily_non_gov_ws_rent_text", "0.00 兩")),
 			]
@@ -1730,7 +1805,7 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 			_tax_hdr_lbl.text = "核定本港貿易港稅（0%–5%）"
 
 		if not tax_opts.is_empty():
-			_tax_status_lbl.text = "現行貿易港稅 %s ・ %s" % [
+			_tax_status_lbl.text = "現行貿易港稅 %s　%s" % [
 				String(yd.get("trade_tax_text", "2%")),
 				("冷卻尚餘 %d 日" % tax_cd_rem) if tax_cd_rem > 0 else "可調整稅率",
 			]
@@ -1792,7 +1867,7 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 
 	var head_s: String = String(yd.get("treasury_spendable_headroom_text", "0.00 兩"))
 	var floor_s: String = String(yd.get("project_reserve_floor_text", "20,000.00 兩"))
-	_proj_floor_lbl.text = "公庫結餘 %s · 保留底線 %s · 本次可動支餘裕 %s" % [
+	_proj_floor_lbl.text = "公庫結餘 %s　保留底線 %s　本次可動支餘裕 %s" % [
 		String(yd.get("treasury_balance_text", "0.00 兩")),
 		floor_s,
 		head_s,
@@ -2096,7 +2171,7 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 			tot_req += req_f
 			var m_pct: int = clampi(int(round(rec_f * 100.0 / req_f)), 0, 100)
 			var ql: Label = ms["qty"] as Label
-			ql.text = "%s/%s" % [rec_s, req_s]
+			ql.text = "已備 %s　需 %s" % [rec_s, req_s]
 			ql.add_theme_color_override("font_color", INK_PROFIT if m_pct >= 100 else INK_LOSS)
 			(ms["bar"] as UIPhysicalBar).set_value(m_pct, "", "備料 %d%%" % m_pct)
 
@@ -2144,13 +2219,13 @@ func _render_page_governance(yd: Dictionary, is_polity: bool = false) -> void:
 				ol.text = String(pr2.get("locked_reason", "前置條件未滿"))
 				ol.add_theme_color_override("font_color", INK_LOSS)
 			elif st_s == PortProjects.STATUS_GATHERING_MATERIALS:
-				ol.text = "正在籌集建材（%s）· %s" % [
+				ol.text = "正在籌集建材（%s）　%s" % [
 					"公開採購中，禁私人免稅直投" if bool(pr2.get("is_treasury_funded", false)) else "私人捐資工地",
 					spon_s,
 				]
 				ol.add_theme_color_override("font_color", INK_BRONZE)
 			elif st_s == PortProjects.STATUS_BUILDING:
-				ol.text = "工地施工倒數：尚餘 %d / %d 天竣工" % [
+				ol.text = "工地施工倒數：尚餘 %d 天竣工（總工期 %d 天）" % [
 					int(pr2.get("remaining_build_days", 0)),
 					int(pr2.get("build_days", 1)),
 				]

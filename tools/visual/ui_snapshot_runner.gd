@@ -60,6 +60,7 @@ const ALL_SCENES: Array[String] = [
 	"broker_guild",
 	"broker_guild_prices",
 	"broker_guild_circles",
+	"trade_circle_permit",
 	"system_menu",
 	"save_load",
 	"naval_combat",
@@ -807,8 +808,14 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 			ws.call("open_warehouse_modal", home_port, fleet_id, 2)
 		"player_housing", "residence":
 			ws.call("open_exclusive_modal", "city_housing", {"city_id": home_port})
+			var hm_snap: Control = ws.get("_player_housing_modal") as Control
+			if hm_snap != null and state_tag == "normal" and hm_snap.has_method("switch_tab"):
+				hm_snap.call("switch_tab", 1)
 		"player_workshop", "workshop":
 			ws.call("open_exclusive_modal", "city_workshop", {"city_id": home_port})
+			var wm_snap: Control = ws.get("_player_workshop_modal") as Control
+			if wm_snap != null and state_tag == "normal" and wm_snap.has_method("switch_tab"):
+				wm_snap.call("switch_tab", 1)
 		"auto_route", "autoroute":
 			ws.call("open_auto_route_modal", fleet_id)
 			var ar_m0: Control = ws.call("get_auto_route_modal") as Control
@@ -864,6 +871,8 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 			ws.call("open_broker_guild_modal", "", 1)
 		"broker_guild_circles", "broker_guild_overview":
 			ws.call("open_broker_guild_modal", "", 2)
+		"trade_circle_permit":
+			ws.call("open_trade_circle_permit_modal", "")
 		"system_menu":
 			ws.call("open_system_menu")
 		"save_load":

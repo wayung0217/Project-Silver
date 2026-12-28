@@ -91,13 +91,13 @@ func style_primary_button(btn: Button, content_override: Variant = null, variant
 	btn.add_theme_stylebox_override("normal", norm_sb)
 	btn.add_theme_stylebox_override("hover", hov_sb)
 	btn.add_theme_stylebox_override("pressed", _apply_pressed_sink(prs_base))
-	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.84, 0.82, 0.78, 0.92), variant))
+	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(0.86, 0.82, 0.76, 0.92), variant))
 	var dark_ink: Color = _assets.color_of("bronze_primary_ink", Color("#1C1613"))
 	btn.add_theme_font_override("font", _bold_font)
 	btn.add_theme_color_override("font_color", dark_ink)
 	btn.add_theme_color_override("font_hover_color", Color("#14100C"))
 	btn.add_theme_color_override("font_pressed_color", dark_ink)
-	btn.add_theme_color_override("font_disabled_color", Color("#DCD2C2"))
+	btn.add_theme_color_override("font_disabled_color", Color("#3B312A"))
 	btn.add_theme_constant_override("outline_size", 0)
 
 

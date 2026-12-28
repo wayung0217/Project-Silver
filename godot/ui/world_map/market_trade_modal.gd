@@ -215,7 +215,7 @@ func _build_ui() -> void:
 
 	var close_btn: Button = _plaque.get_close_button()
 	if close_btn != null:
-		close_btn.tooltip_text = "關閉（Esc）"
+		close_btn.tooltip_text = "關閉（Esc 或右鍵）"
 
 	var hdr_row: HBoxContainer = _plaque.get_header_row()
 	var btn_guild := Button.new()
@@ -427,7 +427,7 @@ func _build_left_counter_pane(parent: Control) -> void:
 
 	_cargo_bar = UIPhysicalBar.new()
 	_cargo_bar.name = "MarketCargoPhysicalBar"
-	_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "", 18, true, 88)
+	_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 格", "", 18, true, 88)
 	cap_strip.add_child(_cargo_bar)
 
 	_wh_cap_lbl = Label.new()
@@ -1308,7 +1308,7 @@ func execute_row_action(good_id: String, is_left_action: bool) -> Dictionary:
 
 
 func _sanitize_copy(raw: String) -> String:
-	return raw.replace(" ｜ ", "　").replace(" | ", "　").replace("• ", "").replace("•", "").replace("缺貨", "緊俏")
+	return raw.replace(" ｜ ", "　").replace("｜", "　").replace(" | ", "　").replace("|", "　").replace(" ／ ", "、").replace("／", "、").replace(" / ", "、").replace("兩/件", "兩（每件）").replace("格/件", "格（每件）").replace(" • ", " ").replace("• ", "").replace("•", "").replace("缺貨", "緊俏")
 
 
 func _format_coin_text(is_left: bool, _q: Dictionary, eff_units: int, total_raw: int) -> String:
@@ -1391,7 +1391,7 @@ func refresh() -> void:
 	var tax_tip: String = String(tax_info.get("tooltip_text", _session.city_trade_tax_tooltip(_port_id)))
 	var subtitle_txt: String = tax_short_txt if tax_short_txt.begins_with("港稅") else ("港稅：%s" % tax_short_txt)
 	_plaque.set_title(
-		"%s · 港口雙價市場" % String(psum.get("name_zh", _port_id)),
+		"%s港口雙價市場" % String(psum.get("name_zh", _port_id)),
 		subtitle_txt
 	)
 	var sub_lbl: Label = _plaque.get_subtitle_label()
@@ -1517,7 +1517,7 @@ func refresh() -> void:
 		r_avg_lbl.tooltip_text = String(r["right_avg_cost_text"])
 
 		# G12：單件體積、買賣單件現價（批量衝擊 >= 5% 時標硃砂；零日耗底價標註原因）
-		(w["vol_lbl"] as Label).text = String(r.get("unit_space_text", ""))
+		(w["vol_lbl"] as Label).text = _sanitize_copy(String(r.get("unit_space_text", ""))).replace("格（每件）", "格").replace(" 格/件", " 格").replace("格/件", "格")
 		var ls_lbl: Label = w["left_spot_lbl"] as Label
 		var rs_lbl: Label = w["right_spot_lbl"] as Label
 		var right_spot_raw_txt: String = String(r.get("right_spot_text", ""))
@@ -1576,7 +1576,7 @@ func _refresh_capacity_gauge(fl: Fleet.FleetInstance) -> void:
 	var cap_int: int = maxi(1, BigFrac.floor_int(cap_bf))
 	var used_exact: String = _session.format_frac_decimal(used_bf, 2)
 	_left_cap_lbl.text = "左側容量：充裕"
-	_right_cap_lbl.text = "船艙 %d／%d 格" % [used_int, cap_int]
+	_right_cap_lbl.text = "船艙 %d 格（上限 %d 格）" % [used_int, cap_int]
 	if _cargo_bar != null:
 		_cargo_bar.set_cargo_ints(used_int, cap_int, used_exact)
 
@@ -1609,7 +1609,7 @@ func _refresh_intel_panel() -> void:
 	_intel_icon.texture = _assets.get_good_texture(_selected_good_id)
 	_intel_title_lbl.text = String(intel.get("name_zh", _selected_good_id))
 	_intel_spec_lbl.visible = bool(intel.get("is_specialty", false))
-	_intel_space_lbl.text = "單件體積：%s" % String(intel.get("unit_space_text", "1 格/件"))
+	_intel_space_lbl.text = "單件體積：%s" % String(intel.get("unit_space_text", "每件 1 格")).replace(" 格/件", " 格").replace("格/件", "格")
 	var role_txt: String = String(intel.get("industry_role_text", "—"))
 	var origin_txt: String = String(intel.get("specialty_origin_text", "無特產港"))
 	_intel_role_lbl.text = "產業定位：%s" % role_txt
@@ -1687,7 +1687,7 @@ func _refresh_intel_panel() -> void:
 	if space_ln.is_empty():
 		space_ln = String(prev.get("sell_space_text", ""))
 	_preview_space_lbl.visible = true
-	_preview_space_lbl.text = ("%s　%s" % [String(prev.get("unit_space_text", "")), space_ln]) if not space_ln.is_empty() else ""
+	_preview_space_lbl.text = _sanitize_copy("%s　%s" % [String(prev.get("unit_space_text", "")).replace(" 格/件", " 格").replace("格/件", "格"), space_ln.replace(" · ", "　").replace("·", " ")]).replace("格（每件）", "格") if not space_ln.is_empty() else ""
 	_preview_buy_row.visible = not is_tr
 	_preview_sell_row.visible = not is_tr
 	_preview_transfer_lbl.visible = is_tr
@@ -1722,7 +1722,7 @@ func _refresh_intel_panel() -> void:
 
 		if b_eff > 0:
 			_preview_buy_lbl.text = "含稅總支出：%s 兩" % _session.format_money_raw(b_cost_raw, QUOTE_DISPLAY_DECIMALS)
-			_preview_buy_sub_lbl.text = "折合含稅單價：%s 兩/件（較基準價 %s，買入後持倉均價 %s 兩）" % [
+			_preview_buy_sub_lbl.text = "折合含稅單價：每件 %s 兩（較基準價 %s，買入後持倉均價 %s 兩）" % [
 				String(pnl.get("buy_unit_text", "0.00")),
 				String(pnl.get("buy_vs_base_pct_text", "0%")),
 				String(pnl.get("post_buy_avg_text", "0.00")),
@@ -1760,7 +1760,7 @@ func _refresh_intel_panel() -> void:
 				_session.format_money_raw(s_acct_cogs_raw, QUOTE_DISPLAY_DECIMALS),
 			]
 			if s_tot_cogs_raw != s_acct_cogs_raw:
-				sell_tip += "\n含買稅／工資業務總成本：%s 兩" % _session.format_money_raw(s_tot_cogs_raw, QUOTE_DISPLAY_DECIMALS)
+				sell_tip += "\n含買稅與工資業務總成本：%s 兩" % _session.format_money_raw(s_tot_cogs_raw, QUOTE_DISPLAY_DECIMALS)
 			sell_tip += "\n%s" % INTEGRAL_PRICING_TOOLTIP
 			_preview_sell_lbl.tooltip_text = sell_tip
 			_preview_sell_sub_lbl.tooltip_text = sell_tip

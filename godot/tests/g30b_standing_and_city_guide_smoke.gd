@@ -165,7 +165,13 @@ func _run() -> void:
 	ci_modal.open_modal("hongkong")
 	await process_frame
 	var gg_lbl: Label = ci_modal.find_child("CityGrowthGuideLabel", true, false) as Label
-	_assert_true(gg_lbl != null and gg_lbl.visible and "民生緊缺" in gg_lbl.text, "CityInfoModal 應顯示養城指引條")
+	_assert_true(gg_lbl == null or not gg_lbl.visible, "CityInfoModal 應已移除底部可見養城說教橫幅")
+	var ci_ctrls: Dictionary = ci_modal.get_controls()
+	var pt_seal: Control = ci_ctrls.get("port_tier_seal", null) as Control
+	var pt_tip: String = pt_seal.tooltip_text if pt_seal != null else ""
+	if pt_seal != null and pt_seal.get_parent() is Control and not ("民生緊缺" in pt_tip):
+		pt_tip = (pt_seal.get_parent() as Control).tooltip_text
+	_assert_true("民生緊缺" in pt_tip, "五級港階印章 Tooltip 應承載養城緊缺診斷: %s" % pt_tip)
 	ci_modal.close_modal()
 
 	# 驗證在建民居床位提示

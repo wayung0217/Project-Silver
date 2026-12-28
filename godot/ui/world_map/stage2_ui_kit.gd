@@ -74,7 +74,7 @@ static func build_modal_shell(host: Control, assets: AssetProvider, tb: ThemeBui
 	var btn_close: Button = plaque.get_close_button()
 	if btn_close != null:
 		btn_close.name = "BtnClose%s" % node_prefix
-		btn_close.tooltip_text = "關閉（Esc）"
+		btn_close.tooltip_text = "關閉（Esc 或右鍵）"
 
 	var div_top := UIInkDivider.new()
 	div_top.setup(assets, 8, 2)

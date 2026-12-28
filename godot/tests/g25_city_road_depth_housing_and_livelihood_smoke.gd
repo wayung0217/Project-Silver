@@ -202,7 +202,9 @@ func _test_449_housing_intel_saveload_and_four_panels() -> void:
 	if ci_modal != null:
 		var ctrls: Dictionary = ci_modal.get_controls()
 		_assert_true(ctrls.has("beds_badge_label") and ctrls["beds_badge_label"] != null, "CityInfoModal 應含第 5 格住宅床位 KPI")
-		_assert_true("／" in (ctrls["beds_badge_label"] as Label).text and "床" in (ctrls["beds_badge_label"] as Label).text, "住宅床位 KPI 應顯示 人／床 格式")
+		var pop_lbl_g25: Label = ci_modal.get("_pop_badge_lbl") as Label
+		var beds_lbl_g25: Label = ctrls["beds_badge_label"] as Label
+		_assert_true(pop_lbl_g25 != null and "常住" in pop_lbl_g25.text and "床位" in beds_lbl_g25.text and not ("／" in beds_lbl_g25.text), "住宅床位概況應顯示無斜線之 常住／床位 格式: %s | %s" % [pop_lbl_g25.text if pop_lbl_g25 != null else "null", beds_lbl_g25.text])
 		var pcg: GridContainer = ctrls["pop_cards_grid"] as GridContainer
 		_assert_eq_int(pcg.get_child_count(), 4, "左欄應渲染 4 張階層民心卡")
 		ci_modal.close_modal()

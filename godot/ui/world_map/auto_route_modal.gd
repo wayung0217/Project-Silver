@@ -195,6 +195,19 @@ func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) 
 	_build_ui()
 
 
+static func _clean_sep(raw: String) -> String:
+	return raw.replace(" ／ ", "、").replace("／", "、").replace(" / ", "、").replace("/", "、").replace(" ｜ ", "　").replace("｜", "　").replace(" | ", "　").replace("|", "　").replace(" · ", "　").replace("• ", "").replace("•", "")
+
+
+static func _make_empty_pad_style(h: int = 4, v: int = 4) -> StyleBoxEmpty:
+	var sb := StyleBoxEmpty.new()
+	sb.content_margin_left = float(h)
+	sb.content_margin_right = float(h)
+	sb.content_margin_top = float(v)
+	sb.content_margin_bottom = float(v)
+	return sb
+
+
 func _make_gutter_scroll(parent: Control, inner_name: String, expand_v: bool = true) -> VBoxContainer:
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -304,7 +317,7 @@ func _build_ui() -> void:
 	_frame_panel.add_child(_root_vbox)
 
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "自動循環航線", "商船循環配載與自動靠港調度", true, false)
+	_plaque.setup(_assets, _tb, "自動循環航線", "", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
@@ -312,7 +325,7 @@ func _build_ui() -> void:
 	_btn_close = _plaque.get_close_button()
 	if _btn_close != null:
 		_btn_close.name = "BtnCloseAutoRouteModal"
-		_btn_close.tooltip_text = "關閉此視窗"
+		_btn_close.tooltip_text = "關閉（Esc 或右鍵）"
 
 	var hdr_row: HBoxContainer = _plaque.get_header_row()
 	_opt_fleet = OptionButton.new()
@@ -464,6 +477,8 @@ func _build_unsaved_dialog() -> void:
 	var u_plaque := UIPlaqueHeader.new()
 	u_plaque.setup(_assets, _tb, "尚有未儲存變更", "", true, true)
 	u_plaque.close_requested.connect(func() -> void: _unsaved_overlay.visible = false)
+	if u_plaque.get_close_button() != null:
+		u_plaque.get_close_button().tooltip_text = "關閉（Esc 或右鍵）"
 	uvb.add_child(u_plaque)
 
 	var u_msg := _make_label("此航線草稿尚有修改未儲存，確定要直接關閉視窗嗎？", 14, INK_DARK)
@@ -501,35 +516,39 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	left_col.add_theme_constant_override("separation", 8)
 	parent.add_child(left_col)
 
-	# 1. 船隊雙物理量表卡
-	var stat_card := PanelContainer.new()
-	stat_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
-	left_col.add_child(stat_card)
-	var svb := VBoxContainer.new()
-	svb.add_theme_constant_override("separation", 6)
-	stat_card.add_child(svb)
-
-	_hull_bar = UIPhysicalBar.new()
-	_hull_bar.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 100, "100%", "船體耐久")
-	svb.add_child(_hull_bar)
-	_cargo_bar = UIPhysicalBar.new()
-	_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 0 格", "貨艙載重")
-	svb.add_child(_cargo_bar)
-	_fleet_metrics_lbl = _make_label("水手（0） 火炮（0） 震懾（0）", 12, INK_SUB)
-	svb.add_child(_fleet_metrics_lbl)
-
-	# 2. 航線名稱與環形站點鏈
-	var chain_frame := UIPaperGridFrame.new()
-	chain_frame.setup(_assets, _tb, [], false)
-	chain_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.add_child(chain_frame)
+	# 單張素底朱絲宣紙內收斂為清爽三段（以 UIInkDivider 分隔，拆除多層凹陷盒套娃）
+	var left_frame := UIPaperGridFrame.new()
+	left_frame.name = "AutoRouteLeftPaperFrame"
+	left_frame.setup(_assets, _tb, [], false)
+	left_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_col.add_child(left_frame)
 
 	var cvb := VBoxContainer.new()
 	cvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cvb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cvb.add_theme_constant_override("separation", 6)
-	chain_frame.body_container().add_child(cvb)
+	cvb.add_theme_constant_override("separation", 8)
+	left_frame.body_container().add_child(cvb)
 
+	# 第 1 段：頂部精簡船隊條（無外層凹陷盒）
+	var fleet_vb := VBoxContainer.new()
+	fleet_vb.name = "LeftFleetCompactStrip"
+	fleet_vb.add_theme_constant_override("separation", 6)
+	cvb.add_child(fleet_vb)
+
+	_hull_bar = UIPhysicalBar.new()
+	_hull_bar.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 100, "100%", "船體耐久")
+	fleet_vb.add_child(_hull_bar)
+	_cargo_bar = UIPhysicalBar.new()
+	_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 格", "貨艙載重")
+	fleet_vb.add_child(_cargo_bar)
+	_fleet_metrics_lbl = _make_label("水手（0） 火炮（0） 震懾（0）", 12, INK_SUB)
+	fleet_vb.add_child(_fleet_metrics_lbl)
+
+	var div_top := UIInkDivider.new()
+	div_top.setup(_assets, 8, 2)
+	cvb.add_child(div_top)
+
+	# 第 2 段：中間環形站點鏈（保留 16px 捲軸軌道與 M7-3 池化）
 	var nm_row := HBoxContainer.new()
 	nm_row.add_theme_constant_override("separation", 6)
 	cvb.add_child(nm_row)
@@ -579,18 +598,21 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	map_add_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cvb.add_child(map_add_hint)
 
-	# 3. 單圈回本底線 2x2 規格格
-	var base_card := PanelContainer.new()
-	base_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
-	left_col.add_child(base_card)
+	var div_bot := UIInkDivider.new()
+	div_bot.setup(_assets, 8, 2)
+	cvb.add_child(div_bot)
+
+	# 第 3 段：底部單圈回本雙欄精簡行（無 2×2 凹陷盒）
 	var bvb := VBoxContainer.new()
+	bvb.name = "LeftLoopBreakevenRow"
 	bvb.add_theme_constant_override("separation", 6)
-	base_card.add_child(bvb)
+	cvb.add_child(bvb)
 	bvb.add_child(_make_label("單圈回本底線", 13, INK_BRONZE, true))
 
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 6)
 	bvb.add_child(grid)
 	_lbl_loop_days = _make_metric_cell(grid, "單圈總耗時", "待排航線")
@@ -604,15 +626,18 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_lbl_lighterage_warn.visible = false
 	bvb.add_child(_lbl_lighterage_warn)
 
-	# 4. 內嵌航線範本展開卡（點擊「航線範本」切換顯示）
+	# 內嵌航線範本展開區（點擊「航線範本」切換顯示，去除額外凹陷外盒）
 	_template_box = PanelContainer.new()
 	_template_box.name = "TemplateDrawerBox"
 	_template_box.visible = false
-	_template_box.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_ZONE_TINT))
-	left_col.add_child(_template_box)
+	_template_box.add_theme_stylebox_override("panel", _make_empty_pad_style(2, 4))
+	cvb.add_child(_template_box)
 	var tvb := VBoxContainer.new()
 	tvb.add_theme_constant_override("separation", 6)
 	_template_box.add_child(tvb)
+	var tpl_div := UIInkDivider.new()
+	tpl_div.setup(_assets, 8, 2)
+	tvb.add_child(tpl_div)
 	_btn_tpl_shuttle = _make_btn("BtnApplyShuttleTemplate", "一鍵套用雙港往返範本", 0.0, 30.0, true, _on_apply_shuttle_template_pressed)
 	_btn_tpl_shuttle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_tpl_shuttle.tooltip_text = "快速建立包含買賣動作的雙港往返循環航線，套用後可再微調"
@@ -640,7 +665,7 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_btn_tpl_apply = _make_btn("BtnApplyTemplate", "套用覆蓋", 90.0, 28.0, false, _on_apply_template_pressed)
 	t_app_row.add_child(_btn_tpl_apply)
 
-	# 5. 底端主控按鈕列
+	# 底端主控按鈕列
 	var foot_row := HBoxContainer.new()
 	foot_row.add_theme_constant_override("separation", 8)
 	left_col.add_child(foot_row)
@@ -654,13 +679,10 @@ func _build_left_column(parent: HBoxContainer) -> void:
 
 
 func _make_metric_cell(parent: Node, cap_txt: String, init_val: String) -> Label:
-	var cell := PanelContainer.new()
-	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cell.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 6, CARD_ZONE_TINT))
-	parent.add_child(cell)
 	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_theme_constant_override("separation", 2)
-	cell.add_child(vb)
+	parent.add_child(vb)
 	vb.add_child(_make_label(cap_txt, 12, INK_SUB))
 	var vl := _make_label(init_val, 14, INK_DARK, true)
 	vb.add_child(vl)
@@ -817,13 +839,15 @@ func _build_tab_schedule(host: Control) -> void:
 	_page_schedule.visible = false
 	host.add_child(_page_schedule)
 
-	# 頂部快捷晶片列
-	var chip_card := PanelContainer.new()
-	chip_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_BAMBOO_TINT))
-	_page_schedule.add_child(chip_card)
+	# 單張素底朱絲宣紙主框（頂部停靠站摘要與下方裝卸排程以 UIInkDivider 分隔，消除框中套框）
+	var sched_frame := UIPaperGridFrame.new()
+	sched_frame.setup(_assets, _tb, [], false)
+	sched_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_page_schedule.add_child(sched_frame)
+
 	var ch_vb := VBoxContainer.new()
 	ch_vb.add_theme_constant_override("separation", 6)
-	chip_card.add_child(ch_vb)
+	sched_frame.body_container().add_child(ch_vb)
 
 	var st_hdr := HBoxContainer.new()
 	st_hdr.add_theme_constant_override("separation", 10)
@@ -895,7 +919,7 @@ func _build_tab_schedule(host: Control) -> void:
 		_on_fill_unsold_sell_pressed
 	)
 	_btn_fill_unsold_sell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_btn_fill_unsold_sell.tooltip_text = "將全航線尚無對應賣出／卸棧之來貨，以及船艙現有尚未排程賣出之餘貨，自動補入本站賣出排程"
+	_btn_fill_unsold_sell.tooltip_text = "將全航線尚無對應賣出或卸棧之來貨，以及船艙現有尚未排程賣出之餘貨，自動補入本站賣出排程"
 	bw_hb.add_child(_btn_fill_unsold_sell)
 
 	_btn_unload_ballast = _make_btn(
@@ -909,23 +933,21 @@ func _build_tab_schedule(host: Control) -> void:
 	_btn_unload_ballast.tooltip_text = "本隊停泊於設有本號商棧之港口，可將非本航線排程之壓艙雜貨一次免稅卸入商棧"
 	ch_vb.add_child(_btn_unload_ballast)
 
-	# 因果分區主框（素底朱絲框＋Scroll Gutter）
-	var sched_frame := UIPaperGridFrame.new()
-	sched_frame.setup(_assets, _tb, [], false)
-	sched_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_page_schedule.add_child(sched_frame)
+	var top_sched_div := UIInkDivider.new()
+	top_sched_div.setup(_assets, 8, 2)
+	sched_frame.body_container().add_child(top_sched_div)
 
 	var sc_vb := _make_gutter_scroll(sched_frame.body_container(), "ScheduleActionsVBox", true)
 	if sc_vb != null and sc_vb.get_parent() != null:
 		_schedule_scroll = sc_vb.get_parent().get_parent() as ScrollContainer
 	sc_vb.add_theme_constant_override("separation", 10)
 
-	# 上半區：市集買賣（向公開市集買入／向公開市集賣出）
+	# 上半區：市集買賣（向公開市集買入或賣出）
 	var up_hdr := HBoxContainer.new()
 	up_hdr.add_theme_constant_override("separation", 8)
 	sc_vb.add_child(up_hdr)
 	up_hdr.add_child(_make_label("市集買賣", 15, INK_DARK, true))
-	_lbl_cargo_est = _make_label("預估裝艙：0 / 0 格（滿載 0%）", 13, INK_SUB, true)
+	_lbl_cargo_est = _make_label("預估裝艙：0 格（總容 0 格，滿載 0%）", 13, INK_SUB, true)
 	up_hdr.add_child(_lbl_cargo_est)
 	var up_sp := Control.new()
 	up_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -951,7 +973,7 @@ func _build_tab_schedule(host: Control) -> void:
 	mid_div.setup(_assets)
 	sc_vb.add_child(mid_div)
 
-	# 下半區：棧房調撥（從本號商棧裝船／卸載至本號商棧）
+	# 下半區：棧房調撥（從本號商棧裝船或卸入商棧）
 	var lo_hdr := HBoxContainer.new()
 	lo_hdr.add_theme_constant_override("separation", 8)
 	sc_vb.add_child(lo_hdr)
@@ -1189,17 +1211,12 @@ func _make_logistics_cell(parent: Node, title_txt: String, tip_txt: String) -> V
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hdr.add_child(sp)
 	if not tip_txt.is_empty():
-		var info_chip := PanelContainer.new()
-		info_chip.tooltip_text = tip_txt
-		info_chip.mouse_filter = Control.MOUSE_FILTER_PASS
-		info_chip.mouse_default_cursor_shape = Control.CURSOR_HELP
-		info_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		info_chip.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(6, 1, CARD_ZONE_TINT))
 		var info_lbl := _make_label("說明", 12, INK_SUB)
 		info_lbl.tooltip_text = tip_txt
-		info_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		info_chip.add_child(info_lbl)
-		hdr.add_child(info_chip)
+		info_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+		info_lbl.mouse_default_cursor_shape = Control.CURSOR_HELP
+		info_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hdr.add_child(info_lbl)
 	return vb
 
 
@@ -1482,7 +1499,7 @@ func _render_loop_metrics() -> void:
 	_lbl_loop_lighterage.add_theme_color_override("font_color", INK_LOSS if lt_fee_raw > 0 else INK_DARK)
 	if _lbl_lighterage_warn != null:
 		if lt_fee_raw > 0:
-			_lbl_lighterage_warn.text = "深吃水大船停靠淺港每趟須付駁船費 %s 兩（短途低價貨易倒貼，宜滿載高價貨或改派淺水鳥船／沙船）" % lt_fee_txt
+			_lbl_lighterage_warn.text = "深吃水大船停靠淺港每趟須付駁船費 %s 兩（短途低價貨易倒貼，宜滿載高價貨或改派淺水鳥船或沙船）" % lt_fee_txt
 			_lbl_lighterage_warn.visible = true
 		else:
 			_lbl_lighterage_warn.text = ""
@@ -1570,7 +1587,7 @@ func _render_port_options(data: Dictionary) -> void:
 		_opt_add_port.clear()
 		for i in range(ports.size()):
 			var p: Dictionary = ports[i] as Dictionary
-			var wh_mark: String = "棧·" if bool(p.get("has_warehouse", false)) else ""
+			var wh_mark: String = "棧 " if bool(p.get("has_warehouse", false)) else ""
 			var leg_d: int = int(p.get("leg_days_from_prev", 0))
 			var day_txt: String = ("%d 日" % leg_d) if leg_d > 0 else "本港"
 			_opt_add_port.add_item("%s%s 稅 %s %s" % [wh_mark, String(p["name_zh"]), String(p.get("effective_tax_text", "0.00%")), day_txt])
@@ -1658,7 +1675,10 @@ func _render_stop_chain() -> void:
 		var st: Dictionary = _draft_stops[i] as Dictionary
 		var pid: String = String(st.get("port_id", ""))
 		var is_sel: bool = (i == _selected_stop_idx)
-		card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, CARD_SELECTED_TINT if is_sel else CARD_BAMBOO_TINT))
+		if is_sel:
+			card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 6, CARD_SELECTED_TINT))
+		else:
+			card.add_theme_stylebox_override("panel", _make_empty_pad_style(8, 6))
 		(slot["title"] as Label).text = "%d. %s" % [i + 1, _session.node_name_zh(pid)]
 		var seal: UISealBadge = slot["seal"] as UISealBadge
 		seal.visible = bool(_last_data.get("has_deep_draft_ship", false)) and _session.city_harbor_depth(pid) == "shallow"
@@ -1739,7 +1759,7 @@ func _refresh_quote_ref_bindings() -> void:
 		if lbl == null or not is_instance_valid(lbl):
 			continue
 		var qref: Dictionary = _session.auto_route_quote_reference(String(b["port_id"]), String(b["good_id"]))
-		lbl.text = String(qref.get("label", ""))
+		lbl.text = _clean_sep(String(qref.get("label", "")))
 		var bg: UIBeadGauge = b.get("bead", null) as UIBeadGauge
 		var has_b: bool = bool(qref.get("has_bead", false))
 		if bg != null and is_instance_valid(bg):
@@ -1804,7 +1824,7 @@ func _update_cargo_est_bar(est_load_cells: int, cap_int: int, est_res: Dictionar
 	var safe_cap: int = maxi(1, cap_int)
 	var fill_pct: int = int(est_res.get("est_load_fill_pct_int", clampi((est_load_cells * 100) / safe_cap, 0, 100)))
 	var has_fog: bool = bool(est_res.get("has_fog_stops", false))
-	_lbl_cargo_est.text = "預估裝艙：%d / %d 格（滿載 %d%%）" % [est_load_cells, cap_int, fill_pct]
+	_lbl_cargo_est.text = "預估裝艙：%d 格（總容 %d 格，滿載 %d%%）" % [est_load_cells, cap_int, fill_pct]
 	if est_load_cells > cap_int:
 		_lbl_cargo_warn.text = "超出艙容，將按淨利順序裝滿即止"
 	elif has_fog and fill_pct < 60:
@@ -2058,11 +2078,11 @@ func _update_ballast_warning() -> void:
 		c_names.append(_session.good_name_zh(String(gid_v)) if _session != null else String(gid_v))
 	var msg: String = ""
 	if not r_names.is_empty() and not c_names.is_empty():
-		msg = "防壓艙警示：他站無賣出／卸棧（%s）；艙內餘貨未排賣（%s）" % ["、".join(r_names), "、".join(c_names)]
+		msg = "防壓艙警示：他站無賣出或卸棧（%s）；艙內餘貨未排賣（%s）" % ["、".join(r_names), "、".join(c_names)]
 	elif not r_names.is_empty():
-		msg = "防壓艙警示：全線尚無對應賣出／卸棧之來貨（%s）" % "、".join(r_names)
+		msg = "防壓艙警示：全線尚無對應賣出或卸棧之來貨（%s）" % "、".join(r_names)
 	else:
-		msg = "防壓艙警示：船艙現有餘貨尚未排入賣出／卸棧（%s）" % "、".join(c_names)
+		msg = "防壓艙警示：船艙現有餘貨尚未排入賣出或卸棧（%s）" % "、".join(c_names)
 	_lbl_ballast_warn.text = msg
 	_btn_fill_unsold_sell.disabled = addable_at_cur.is_empty()
 	_btn_fill_unsold_sell.tooltip_text = (
@@ -2139,7 +2159,7 @@ func _render_schedule_tab() -> void:
 	if _draft_stops.is_empty():
 		_lbl_stop_title.text = "尚未加入停靠站"
 		_lbl_stop_meta.text = "請點擊左欄海圖港口排入至少 2 站"
-		_lbl_cargo_est.text = "預估裝艙：0 / %d 格（滿載 0%%）" % int(_last_data.get("cargo_cap_int", 0))
+		_lbl_cargo_est.text = "預估裝艙：0 格（總容 %d 格，滿載 0%%）" % int(_last_data.get("cargo_cap_int", 0))
 		_lbl_cargo_warn.text = ""
 		_update_ballast_warning()
 		return
@@ -2283,7 +2303,7 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 	var is_load_or_buy: bool = (atype == AutoRoute.ACTION_BUY_FROM_MARKET or atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE)
 
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 6, CARD_ZONE_TINT))
+	card.add_theme_stylebox_override("panel", _make_empty_pad_style(6, 6))
 	if is_wh and not has_wh:
 		card.modulate = Color(1.0, 1.0, 1.0, 0.45)
 		card.tooltip_text = "本港未設自家商棧，執行時將安全略過"
@@ -2401,7 +2421,7 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 			bg.setup(_assets, _tb, int(qref.get("bead_pct", 50)))
 			bg.set_value_pct(int(qref.get("bead_pct", 50)), "")
 			q_row.add_child(bg)
-		var q_lbl: Label = _make_label(String(qref.get("label", "")), 12, INK_SUB)
+		var q_lbl: Label = _make_label(_clean_sep(String(qref.get("label", ""))), 12, INK_SUB)
 		q_row.add_child(q_lbl)
 		_quote_ref_bindings.append({
 			"port_id": port_id,
@@ -2410,7 +2430,7 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 			"bead": bg,
 		})
 	elif _session != null:
-		var wh_tip: String = String(plan_d.get("reason_tooltip", ""))
+		var wh_tip: String = _clean_sep(String(plan_d.get("reason_tooltip", "")))
 		if not wh_tip.is_empty():
 			var wh_lbl := _make_label(wh_tip, 12, INK_SUB)
 			outer_vb.add_child(wh_lbl)
@@ -2432,7 +2452,7 @@ func _render_logs_and_pnl(data: Dictionary) -> void:
 		var lbl: Label = _log_rows_pool[i] as Label
 		if i < logs.size():
 			lbl.visible = true
-			lbl.text = String((logs[i] as Dictionary).get("summary_text", ""))
+			lbl.text = _clean_sep(String((logs[i] as Dictionary).get("summary_text", "")))
 		else:
 			lbl.visible = false
 

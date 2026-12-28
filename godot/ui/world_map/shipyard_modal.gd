@@ -190,14 +190,14 @@ func _build_ui() -> void:
 
 	# 頂部烏木嵌銅標題木匾（移除重複庫銀與跨窗市舶司捷徑，僅保留關閉方扣）
 	_plaque = UIPlaqueHeader.new()
-	_plaque.setup(_assets, _tb, "官辦造船塢與港務司", "造船 · 檢修 · 編隊 · 港務", true, false)
+	_plaque.setup(_assets, _tb, "官辦造船塢與港務司", "", true, false)
 	_plaque.close_requested.connect(close_modal)
 	_root_vbox.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
 	_btn_close = _plaque.get_close_button()
 	if _btn_close != null:
 		_btn_close.name = "BtnCloseShipyardModal"
-		_btn_close.tooltip_text = "關閉（Esc）"
+		_btn_close.tooltip_text = "關閉（Esc 或右鍵）"
 
 	# 主分頁青銅凸牌／胡桃木凹槽
 	_main_tab_bar = UITabBar.new()
@@ -245,7 +245,7 @@ func _build_ui() -> void:
 	slot_hb.add_child(_slipway_slots_wrap)
 	_slipway_count_lbl = Label.new()
 	_slipway_count_lbl.name = "SlipwayCountLabel"
-	_slipway_count_lbl.text = "0 / 1 座"
+	_slipway_count_lbl.text = "0 座（共 1 座）"
 	_slipway_count_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_slipway_count_lbl.add_theme_font_size_override("font_size", 14)
 	_slipway_count_lbl.add_theme_color_override("font_color", INK_DARK)
@@ -423,7 +423,7 @@ func _build_page_build(parent: Control) -> void:
 
 	_build_slot_summary_lbl = Label.new()
 	_build_slot_summary_lbl.name = "BuildSlotSummaryLabel"
-	_build_slot_summary_lbl.text = "船台施工 0/1 座 · 活躍訂單 0/2 單"
+	_build_slot_summary_lbl.text = "船台施工 0 座（共 1 座）　活躍訂單 0 單（上限 2 單）"
 	_build_slot_summary_lbl.add_theme_font_size_override("font_size", 13)
 	_build_slot_summary_lbl.add_theme_color_override("font_color", INK_SUB)
 	_tb.apply_bold_numeric_font(_build_slot_summary_lbl)
@@ -836,10 +836,10 @@ func refresh() -> void:
 	var is_deep: bool = String(ov.get("harbor_depth", "")) == "deep"
 	var slipways: int = maxi(1, int(ov.get("slipways", 1)))
 	var building_cnt: int = int(ov.get("building_count", 0))
-	_plaque.set_title("%s · 官辦造船塢" % port_zh, "訂造 · 修繕 · 編組 · 港務工程")
+	_plaque.set_title("%s官辦造船塢" % port_zh, "")
 	_depth_badge_lbl.text = String(ov.get("depth_label", "淺水泊港"))
 	_depth_badge_lbl.add_theme_color_override("font_color", INK_PROFIT if is_deep else INK_BRONZE)
-	_tier_badge_lbl.text = "%s（%d 台 · %d 單）" % [
+	_tier_badge_lbl.text = "%s（%d 台，%d 單）" % [
 		String(ov.get("shipyard_tier_zh", "小型船塢")),
 		slipways,
 		int(ov.get("max_active_orders", 2)),
@@ -849,7 +849,7 @@ func refresh() -> void:
 		_last_slipway_sig = slip_sig
 		_clear_children(_slipway_slots_wrap)
 		_slipway_slots_wrap.add_child(UIPhysicalBar.build_slipway_slots(_assets, slipways, building_cnt, 22))
-	_slipway_count_lbl.text = "%d / %d 座" % [building_cnt, slipways]
+	_slipway_count_lbl.text = "%d 座（共 %d 座）" % [building_cnt, slipways]
 
 	_main_tab_bar.set_active_index(_active_tab, false)
 	_page_build.visible = (_active_tab == TAB_BUILD)
@@ -865,7 +865,7 @@ func refresh() -> void:
 
 
 func _render_page_build(ov: Dictionary) -> void:
-	_build_slot_summary_lbl.text = "船台施工 %d/%d 座 · 活躍訂單 %d/%d 單 · 餘 %d 槽 · 他號佔 %d 單" % [
+	_build_slot_summary_lbl.text = "船台施工 %d 座（共 %d 座）　活躍訂單 %d 單（上限 %d 單）　餘 %d 槽　他號佔 %d 單" % [
 		int(ov.get("building_count", 0)),
 		int(ov.get("slipways", 1)),
 		int(ov.get("active_order_count", 0)),
@@ -931,7 +931,7 @@ func _render_page_build(ov: Dictionary) -> void:
 			head_vb.add_child(nm_hb)
 
 			var nm_lbl := Label.new()
-			nm_lbl.text = String(r.get("name_zh", stid))
+			nm_lbl.text = String(r.get("name_zh", stid)).replace("／", "、").replace("/", "、")
 			nm_lbl.add_theme_font_override("font", _tb.bold_font())
 			nm_lbl.add_theme_font_size_override("font_size", 16)
 			nm_lbl.add_theme_color_override("font_color", INK_DARK)
@@ -984,7 +984,7 @@ func _render_page_build(ov: Dictionary) -> void:
 			spec_row2.add_theme_constant_override("separation", 8)
 			spec_vb.add_child(spec_row2)
 			var sp_cap := _make_spec_badge(spec_row1, "艙容", "0 格")
-			var sp_spd := _make_spec_badge(spec_row1, "航速", "0 格/日")
+			var sp_spd := _make_spec_badge(spec_row1, "航速", "每日 0 格")
 			var sp_crew := _make_spec_badge(spec_row1, "水手", "0 人")
 			var sp_hull := _make_spec_badge(spec_row2, "耐久", "0")
 			var sp_gun := _make_spec_badge(spec_row2, "火炮", "0 門")
@@ -1034,10 +1034,13 @@ func _render_page_build(ov: Dictionary) -> void:
 				_tb.style_primary_button(bo2, [12, 4], "regular")
 			else:
 				_tb.style_secondary_button(bo2, [12, 4], "regular")
-		(cr["nm_lbl"] as Label).text = String(r2.get("name_zh", stid2))
+		(cr["nm_lbl"] as Label).text = String(r2.get("name_zh", stid2)).replace("／", "、").replace("/", "、")
 		(cr["draft_seal"] as UISealBadge).set_seal_text("深水" if String(r2.get("draft_class", "")) == "deep" else "淺水")
 		(cr["sp_cap"] as Label).text = "%s 格" % String(r2.get("cargo_cap_text", "0"))
-		(cr["sp_spd"] as Label).text = String(r2.get("speed_text", "0 格/日"))
+		var spd_s: String = String(r2.get("speed_text", "每日 0 格"))
+		if spd_s.contains("格/日"):
+			spd_s = "每日 " + spd_s.replace(" 格/日", " 格").replace("格/日", "格")
+		(cr["sp_spd"] as Label).text = spd_s
 		(cr["sp_crew"] as Label).text = "%d-%d 人" % [int(r2.get("min_crew", 0)), int(r2.get("max_crew", 0))]
 		(cr["sp_hull"] as Label).text = String(r2.get("max_hull_text", "0"))
 		(cr["sp_gun"] as Label).text = "%d 門" % int(r2.get("cannons", 0))
@@ -1298,7 +1301,7 @@ func _render_page_build(ov: Dictionary) -> void:
 
 			var btn_sup_loc := Button.new()
 			btn_sup_loc.name = "BtnSupplyOrderLocal_%s" % oid
-			btn_sup_loc.text = "從本港船艙／商棧交料"
+			btn_sup_loc.text = "從本港船艙或商棧交料"
 			btn_sup_loc.visible = false
 			btn_sup_loc.custom_minimum_size = Vector2(186.0, 34.0)
 			btn_sup_loc.add_theme_font_size_override("font_size", 14)
@@ -1452,7 +1455,7 @@ func _render_page_build(ov: Dictionary) -> void:
 		var ct: Dictionary = ct_v
 		ct_entries.append({
 			"meta": String(ct["fleet_id"]),
-			"label": "%s · 艦船（%d）" % [String(ct["display_name"]), int(ct["ship_count"])],
+			"label": "%s　艦船（%d）" % [String(ct["display_name"]), int(ct["ship_count"])],
 			"disabled": false,
 		})
 
@@ -1467,19 +1470,19 @@ func _render_page_build(ov: Dictionary) -> void:
 		var can_sup_loc2: bool = is_gathering2 and bool(o2.get("can_supply_local", false))
 		var oc: Dictionary = _order_row_cards[oid2]
 
-		(oc["ttl_lbl"] as Label).text = "第 %d 單 · %s" % [o_i2 + 1, String(o2.get("ship_type_name_zh", ""))]
+		(oc["ttl_lbl"] as Label).text = "第 %d 單　%s" % [o_i2 + 1, String(o2.get("ship_type_name_zh", "")).replace("／", "、").replace("/", "、")]
 		var st_seal2: UISealBadge = oc["st_seal"]
 		st_seal2.set_seal_text("待領" if can_claim2 else ("在建" if o_status2 == Shipbuilding.STATUS_BUILDING else "備料"))
 		var st_lbl2: Label = oc["st_lbl"]
 		st_lbl2.text = String(o2.get("status_label", o_status2))
 		st_lbl2.add_theme_color_override("font_color", INK_PROFIT if can_claim2 else INK_BRONZE)
 
-		var m_str: String = "訂金 %s · 已購料 %s" % [
+		var m_str: String = "訂金 %s　已購料 %s" % [
 			String(o2.get("prepaid_price_text", "0.00 兩")),
 			String(o2.get("spent_material_cost_text", "0.00 兩")),
 		]
 		if bool(o2.get("has_escalated", false)):
-			m_str += " · 已追價"
+			m_str += "　已追價"
 		(oc["money_lbl"] as Label).text = m_str
 
 		var mats2: Array = o2.get("material_rows", []) as Array
@@ -1489,7 +1492,7 @@ func _render_page_build(ov: Dictionary) -> void:
 			var mrc: Dictionary = m_rows2[mi]
 			(mrc["mg_lbl"] as Label).text = String(mr2.get("name_zh", ""))
 			var mq_lbl2: Label = mrc["mq_lbl"]
-			mq_lbl2.text = "%s/%s 件" % [String(mr2.get("received_text", "0")), String(mr2.get("required_text", "0"))]
+			mq_lbl2.text = "%s 件（需 %s 件）" % [String(mr2.get("received_text", "0")), String(mr2.get("required_text", "0"))]
 			var m_pct2: int = clampi(int(mr2.get("ratio_bp", 0)) / 100, 0, 100)
 			mq_lbl2.add_theme_color_override("font_color", INK_PROFIT if m_pct2 >= 100 else INK_LOSS)
 			(mrc["m_bar"] as UIPhysicalBar).set_value(m_pct2, "%d%%" % m_pct2, "備料進度 %d%%" % m_pct2)
@@ -1508,7 +1511,7 @@ func _render_page_build(ov: Dictionary) -> void:
 		var is_bld: bool = (o_status2 == Shipbuilding.STATUS_BUILDING)
 		(oc["bld_wrap"] as HBoxContainer).visible = is_bld
 		if is_bld:
-			(oc["b_lbl"] as Label).text = "施工尚餘 %d / %d 天" % [
+			(oc["b_lbl"] as Label).text = "施工尚餘 %d 天（共 %d 天）" % [
 				int(o2.get("remaining_build_days", 0)),
 				int(o2.get("total_build_days", 1)),
 			]
@@ -1675,11 +1678,11 @@ func _render_page_fleet_ops() -> void:
 			fr["last_sel"] = is_sel2
 			_style_fleet_chip(bf2, is_sel2)
 
-	_ops_selected_summary_lbl.text = "%s　耐久 %s　貨艙 %s／%s 格（%s）　%s" % [
+	_ops_selected_summary_lbl.text = "%s　耐久 %s　貨艙 %s 格（上限 %s 格，%s）　%s" % [
 		String(sel.get("display_name", "")),
 		String(sel.get("hull_pct_text", "100%")),
-		String(sel.get("cargo_used_text", "0.0")),
-		String(sel.get("cargo_cap_text", "0")),
+		String(sel.get("cargo_used_text", "0")).trim_suffix(".0"),
+		String(sel.get("cargo_cap_text", "0")).trim_suffix(".0"),
 		String(sel.get("cargo_fill_text", "0%")),
 		String(sel.get("cooldown_text", "")),
 	]
@@ -1832,13 +1835,13 @@ func _render_page_fleet_ops() -> void:
 		var td: Dictionary = td_v
 		var t_fid: String = String(td.get("fleet_id", ""))
 		var t_rec: bool = bool(td.get("can_receive", false))
-		var lbl_txt: String = "%s · 艦船（%d） · 餘艙 %s" % [
+		var lbl_txt: String = "%s　艦船（%d）　餘艙 %s" % [
 			String(td.get("display_name", t_fid)),
 			int(td.get("ship_count", 0)),
 			String(td.get("remaining_cargo_space_text", "0")),
 		]
 		if not t_rec:
-			lbl_txt += " · 維修中"
+			lbl_txt += "　維修中"
 		else:
 			valid_target_count += 1
 			if first_usable_meta.is_empty():
@@ -1865,13 +1868,13 @@ func _render_page_fleet_ops() -> void:
 		var sh2: Dictionary = ships_arr[s_i2]
 		var sid2: String = String(sh2.get("ship_id", ""))
 		var stid2: String = String(sh2.get("ship_type_id", ""))
-		var ship_label_zh: String = "第 %d 艦 · %s" % [s_i2 + 1, String(sh2.get("type_name_zh", stid2))]
+		var ship_label_zh: String = "第 %d 艦　%s" % [s_i2 + 1, String(sh2.get("type_name_zh", stid2)).replace("／", "、").replace("/", "、")]
 
 		var sr_c: Dictionary = _ops_ship_rows[sid2]
 		(sr_c["snm"] as Label).text = ship_label_zh
-		(sr_c["stat_lbl"] as Label).text = "%s · 艙容 %s 格 · 水手 %d/%d · 火炮 %d 門" % [
+		(sr_c["stat_lbl"] as Label).text = "%s　艙容 %s 格　水手 %d 人（滿編 %d 人）　火炮 %d 門" % [
 			String(sh2.get("draft_zh", "")),
-			String(sh2.get("cargo_cap_text", "0")),
+			String(sh2.get("cargo_cap_text", "0")).trim_suffix(".0"),
 			int(sh2.get("crew_count", 0)),
 			int(sh2.get("max_crew", 0)),
 			int(sh2.get("cannons", 0)),
@@ -1883,7 +1886,7 @@ func _render_page_fleet_ops() -> void:
 
 		var rr_c: Dictionary = _ops_reorg_rows[sid2]
 		(rr_c["r_nm"] as Label).text = ship_label_zh
-		(rr_c["r_sub"] as Label).text = "艙容 %s 格 · 耐久 %s" % [String(sh2.get("cargo_cap_text", "0")), hull_txt2]
+		(rr_c["r_sub"] as Label).text = "艙容 %s 格　耐久 %s" % [String(sh2.get("cargo_cap_text", "0")).trim_suffix(".0"), hull_txt2]
 		var btn_sp2: Button = rr_c["btn_sp"]
 		btn_sp2.disabled = not can_split
 		UIMotion.sync_button_state(btn_sp2)
@@ -2262,10 +2265,10 @@ func _render_page_projects() -> void:
 		var spon_lbl2: String = String(pr2.get("sponsor_label", ""))
 		var fee_lbl2: Label = pc["fee_lbl"] as Label
 		fee_lbl2.visible = not is_completed
-		fee_lbl2.text = "規費 %s · 工期 %d 天%s" % [
+		fee_lbl2.text = "規費 %s　工期 %d 天%s" % [
 			String(pr2.get("cash_fee_text", "0.00 兩")),
 			int(pr2.get("build_days", 1)),
-			(" · " + spon_lbl2) if not spon_lbl2.is_empty() else "",
+			("　" + spon_lbl2) if not spon_lbl2.is_empty() else "",
 		]
 		(pc["rule"] as Control).visible = not is_completed
 		(pc["mats_scroll"] as ScrollContainer).visible = not is_completed
@@ -2278,7 +2281,7 @@ func _render_page_projects() -> void:
 			var mrc: Dictionary = m_rows2[mi]
 			var gid2: String = String(mr2.get("good_id", ""))
 			(mrc["g_nm"] as Label).text = String(mr2.get("name_zh", gid2))
-			(mrc["g_q"] as Label).text = "%s/%s 件" % [String(mr2.get("received_text", "0")), String(mr2.get("required_text", "0"))]
+			(mrc["g_q"] as Label).text = "%s 件（需 %s 件）" % [String(mr2.get("received_text", "0")), String(mr2.get("required_text", "0"))]
 			var m_pct2: int = clampi(int(mr2.get("ratio_bp", 0)) / 100, 0, 100)
 			(mrc["m_bar"] as UIPhysicalBar).set_value(m_pct2, "%d%%" % m_pct2, "備料 %d%%" % m_pct2)
 			(mrc["px_line"] as Label).text = "急單 %s" % String(mr2.get("buy_order_price_text", "—"))
@@ -2340,9 +2343,9 @@ func _render_page_projects() -> void:
 				var ok_sup: bool = (not is_tr_funded) and bool(fo.get("can_supply", false))
 				var item_txt: String = "%s（%s）" % [String(fo.get("display_name", fid_s)), String(fo.get("supplyable_text", "0 件"))]
 				if is_tr_funded:
-					item_txt = "%s · 公庫採購" % String(fo.get("display_name", fid_s))
+					item_txt = "%s　公庫採購" % String(fo.get("display_name", fid_s))
 				elif bool(fo.get("is_repairing", false)):
-					item_txt = "%s · 維修中" % String(fo.get("display_name", fid_s))
+					item_txt = "%s　維修中" % String(fo.get("display_name", fid_s))
 				fl_entries.append({"meta": fid_s, "label": item_txt, "disabled": not ok_sup})
 				if ok_sup:
 					has_usable_fl = true
@@ -2390,7 +2393,7 @@ func _render_page_projects() -> void:
 		elif show_build:
 			var rem_d: int = int(pr2.get("remaining_build_days", 0))
 			var tot_d: int = int(pr2.get("build_days", 1))
-			(pc["bld_lbl"] as Label).text = "施工尚餘 %d / %d 天" % [rem_d, tot_d]
+			(pc["bld_lbl"] as Label).text = "施工尚餘 %d 天（共 %d 天）" % [rem_d, tot_d]
 			var bp_pct: int = clampi(int(pr2.get("build_progress_bp", 0)) / 100, 0, 100)
 			(pc["bld_bar"] as UIPhysicalBar).set_value(bp_pct, "%d%%" % bp_pct, "施工進度 %d%%" % bp_pct)
 
@@ -2417,7 +2420,7 @@ func order_ship(ship_type_id: String) -> Dictionary:
 
 func _supply_order_local(order_id: String) -> Dictionary:
 	if _session == null or not _session.is_ready() or _city_id.is_empty() or order_id.is_empty():
-		return {"ok": false, "error": "船塢未就緒"}
+		return {"ok": false, "error": "船塢尚未開啟"}
 	var res: Dictionary = _session.execute_shipyard_supply_order_materials(_city_id, order_id)
 	var msg: String = String(res.get("message", res.get("error", "")))
 	if bool(res.get("ok", false)):
@@ -2592,7 +2595,7 @@ func _refresh_order_procure_panel(order_id: String, oc: Dictionary) -> void:
 	msg_lbl.visible = false
 	msg_lbl.text = ""
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
-		plan_lbl.text = "採購計畫：船塢未就緒"
+		plan_lbl.text = "採購計畫：船塢尚未開啟"
 		btn_cfm.disabled = true
 		UIMotion.sync_button_state(btn_cfm)
 		return
@@ -2659,7 +2662,7 @@ func _refresh_order_procure_panel(order_id: String, oc: Dictionary) -> void:
 
 func _confirm_order_procure_dispatch(order_id: String) -> Dictionary:
 	if _session == null or not _session.is_ready() or _city_id.is_empty() or not _order_row_cards.has(order_id):
-		return {"ok": false, "error": "船塢未就緒"}
+		return {"ok": false, "error": "船塢尚未開啟"}
 	if not _session.has_method("assign_fleet_procurement_route"):
 		return {"ok": false, "error": "目前尚未啟用船隊備料派班"}
 	var oc: Dictionary = _order_row_cards[order_id]

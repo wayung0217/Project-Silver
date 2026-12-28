@@ -277,7 +277,7 @@ func refresh(session: GameSession) -> void:
 		_rep_lbl.text = "聲望：%s" % rep_txt
 		_rep_lbl.tooltip_text = String(pr.get("tooltip_text", ""))
 	if _btn_reputation != null:
-		var click_hint: String = "\n點擊開啟市舶司「商圈商引與商首榜」"
+		var click_hint: String = "\n點擊開啟「舶圈商引總覽」"
 		var full_tip: String = (_rep_lbl.tooltip_text + click_hint) if not _rep_lbl.tooltip_text.is_empty() else click_hint.strip_edges()
 		_btn_reputation.tooltip_text = full_tip
 	_sync_reputation_btn_size()

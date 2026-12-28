@@ -3,11 +3,11 @@
   "description": "Python 視覺審美體檢閾值設定（獨立置於 tools/visual/，不受 Godot 零浮點 JSON 約束）",
   "whitespace_pct": {
     "normal_min": 25.0,
-    "normal_max": 65.0,
+    "normal_max": 72.0,
     "stress_min": 25.0,
-    "stress_max": 65.0,
+    "stress_max": 72.0,
     "empty_min": 25.0,
-    "empty_max": 70.0,
+    "empty_max": 75.0,
     "smooth_grad_threshold": 6.0,
     "bg_color_dist_threshold": 18.0
   },

@@ -32,6 +32,7 @@ const WarehouseModal = preload("res://ui/world_map/warehouse_modal.gd")
 const AutoRouteModal = preload("res://ui/world_map/auto_route_modal.gd")
 const YamenTreasuryModal = preload("res://ui/world_map/yamen_treasury_modal.gd")
 const BrokerGuildModal = preload("res://ui/world_map/broker_guild_modal.gd")
+const TradeCirclePermitModal = preload("res://ui/world_map/trade_circle_permit_modal.gd")
 const PlaceholderModal = preload("res://ui/world_map/placeholder_modal.gd")
 const NavalCombatModal = preload("res://ui/world_map/naval_combat_modal.gd")
 const TavernModal = preload("res://ui/world_map/tavern_modal.gd")
@@ -58,6 +59,7 @@ const MODAL_CITY_WAREHOUSE: String = "city_warehouse"
 const MODAL_SHIPYARD: String = "shipyard_fleet"
 const MODAL_CITY_YAMEN: String = "city_yamen_treasury"
 const MODAL_CITY_GUILD: String = "city_broker_guild"
+const MODAL_TRADE_CIRCLE_PERMIT: String = "trade_circle_permit"
 const MODAL_NAVAL_COMBAT: String = "naval_combat"
 const MODAL_CITY_TAVERN: String = "city_tavern"
 const MODAL_BATTLE_REPORT: String = "battle_report"
@@ -98,6 +100,7 @@ var _shipyard_modal: ShipyardModal = null
 var _auto_route_modal: AutoRouteModal = null
 var _yamen_modal: YamenTreasuryModal = null
 var _broker_guild_modal: BrokerGuildModal = null
+var _trade_circle_permit_modal: TradeCirclePermitModal = null
 var _naval_combat_modal: NavalCombatModal = null
 var _tavern_modal: TavernModal = null
 var _battle_report_modal: BattleReportModal = null
@@ -344,6 +347,13 @@ func _build_scene_nodes() -> void:
 	_broker_guild_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_CITY_GUILD))
 	_broker_guild_modal.open_autoroute_requested.connect(_on_guild_open_autoroute_requested)
 	_broker_guild_modal.focus_port_requested.connect(_on_guild_focus_port_requested)
+
+	_trade_circle_permit_modal = TradeCirclePermitModal.new()
+	_trade_circle_permit_modal.name = "TradeCirclePermitModal"
+	_modal_stage.add_child(_trade_circle_permit_modal)
+	_trade_circle_permit_modal.setup(_session, _assets, _tb)
+	_trade_circle_permit_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_TRADE_CIRCLE_PERMIT))
+	_trade_circle_permit_modal.focus_port_requested.connect(_on_guild_focus_port_requested)
 
 	_naval_combat_modal = NavalCombatModal.new()
 	_naval_combat_modal.name = "NavalCombatModal"
@@ -886,6 +896,8 @@ func refresh_ui() -> void:
 		_yamen_modal.refresh()
 	if _broker_guild_modal != null and _broker_guild_modal.visible:
 		_broker_guild_modal.refresh()
+	if _trade_circle_permit_modal != null and _trade_circle_permit_modal.visible:
+		_trade_circle_permit_modal.refresh()
 	if _naval_combat_modal != null and _naval_combat_modal.visible:
 		_naval_combat_modal.refresh()
 	if _tavern_modal != null and _tavern_modal.visible:
@@ -1248,19 +1260,7 @@ func _on_accounting_requested() -> void:
 
 
 func _on_reputation_requested() -> void:
-	var target_pid: String = _current_city_id
-	if target_pid.is_empty() and _session != null and _session.is_ready():
-		if _fleet_sidebar != null:
-			var sel_fid: String = _fleet_sidebar.selected_fleet_id()
-			if not sel_fid.is_empty() and _session.world() != null:
-				var fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(sel_fid)
-				if fl != null and not String(fl.current_port_id).is_empty() and _session.has_live_port_access(String(fl.current_port_id)):
-					target_pid = String(fl.current_port_id)
-		if target_pid.is_empty():
-			target_pid = _session.player_home_port_id()
-	if target_pid.is_empty():
-		return
-	open_yamen_modal(target_pid, YamenTreasuryModal.TAB_ELECTION)
+	open_trade_circle_permit_modal()
 
 
 func _check_player_fleet_arrival_sfx() -> void:
@@ -1539,6 +1539,12 @@ func open_broker_guild_modal(good_id: String = "", tab_idx: int = -1) -> void:
 	})
 
 
+func open_trade_circle_permit_modal(focus_circle_id: String = "") -> void:
+	open_exclusive_modal(MODAL_TRADE_CIRCLE_PERMIT, {
+		"circle_id": focus_circle_id,
+	})
+
+
 func _auto_pause_for_trade_planning() -> void:
 	if _session != null and _session.is_ready() and _session.sim_speed() > 0:
 		_session.set_sim_speed(0)
@@ -1690,6 +1696,12 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		_active_modal_id = MODAL_CITY_GUILD
 		_broker_guild_modal.open_modal(opts)
 		return
+	if modal_id == MODAL_TRADE_CIRCLE_PERMIT:
+		if _trade_circle_permit_modal == null:
+			return
+		_active_modal_id = MODAL_TRADE_CIRCLE_PERMIT
+		_trade_circle_permit_modal.open_modal(String(opts.get("circle_id", "")))
+		return
 	if modal_id == MODAL_NAVAL_COMBAT:
 		if _naval_combat_modal == null or _session == null or _session.player_active_battle_ids().is_empty():
 			return
@@ -1742,6 +1754,8 @@ func close_active_modal() -> void:
 		_yamen_modal.close_modal()
 	if _broker_guild_modal != null and _broker_guild_modal.visible:
 		_broker_guild_modal.close_modal()
+	if _trade_circle_permit_modal != null and _trade_circle_permit_modal.visible:
+		_trade_circle_permit_modal.close_modal()
 	if _naval_combat_modal != null and _naval_combat_modal.visible:
 		_naval_combat_modal.close_modal()
 	if _tavern_modal != null and _tavern_modal.visible:
@@ -3043,6 +3057,10 @@ func get_combat_tag() -> Control:
 
 func get_broker_guild_modal() -> BrokerGuildModal:
 	return _broker_guild_modal
+
+
+func get_trade_circle_permit_modal() -> TradeCirclePermitModal:
+	return _trade_circle_permit_modal
 
 
 func get_toast_panel() -> PanelContainer:

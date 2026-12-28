@@ -1354,7 +1354,7 @@ func _phase_e6_g7c_guild_check() -> void:
 		_assert_true(has_non_live_outer and not leaked_live_outer, "G8D-A2: 非駐留外港應維持未探明或延遲郵袋快照，絕不可標示即時")
 		_assert_true(g_d.has("buy_order_rows"), "G7C-CI: 急單佈告欄資料結構應就緒")
 		_assert_eq_int((g_d.get("chokepoint_rumors", []) as Array).size(), 13, "G9C-CI: 十三要衝海寇風聞錄應為 13 筆")
-		_assert_eq_int((g_d.get("trade_circles", []) as Array).size(), 5, "G9C-CI: 五大通商圈商引總覽應為 5 圈")
+		_assert_eq_int(session.build_broker_guild_trade_circles().size(), 5, "G9C-CI: 五大通商圈商引總覽應為 5 圈（已移至獨立 TradeCirclePermitModal）")
 
 		var g_chip_ids: Array[int] = bg_modal.get_good_chip_ids()
 		var p_chip_ids: Array[int] = bg_modal.get_port_chip_ids()

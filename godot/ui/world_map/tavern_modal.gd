@@ -69,11 +69,14 @@ func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) 
 
 
 func _build_ui() -> void:
-	var shell: Dictionary = Kit.build_modal_shell(self, _assets, _tb, "tavern_modal", "Tavern", "酒館", "水手與軍械")
+	var shell: Dictionary = Kit.build_modal_shell(self, _assets, _tb, "tavern_modal", "Tavern", "酒館", "")
 	_backdrop = shell["backdrop"]
 	_frame_panel = shell["frame"]
 	_plaque = shell["plaque"]
 	_plaque.close_requested.connect(close_modal)
+	var btn_close: Button = _plaque.get_close_button()
+	if btn_close != null:
+		btn_close.tooltip_text = "關閉（Esc 或右鍵）"
 	var body: VBoxContainer = shell["body"]
 	body.add_theme_constant_override("separation", SPACE_INTRA_PX)
 
@@ -338,13 +341,13 @@ func refresh() -> void:
 		_no_fleet_lbl.visible = true
 		_left_scroll.visible = false
 		return
-	_plaque.set_title("酒館", "%s · 水手與軍械" % String(v["city_name"]))
+	_plaque.set_title("酒館", String(v["city_name"]))
 	var fleets: Array = v["fleets"] as Array
 	var has_fleet: bool = not fleets.is_empty()
 	_no_fleet_lbl.visible = not has_fleet
 	_left_scroll.visible = true
-	_pool_lbl.text = "酒館水手（%d／%d）" % [int(v["pool_available"]), int(v["pool_cap"])]
-	_fee_lbl.text = "每名雇金 %s · 每日回補（%d）" % [String(v["fee_one_text"]), int(v["pool_regen"])]
+	_pool_lbl.text = "酒館水手 %d 人（上限 %d 人）" % [int(v["pool_available"]), int(v["pool_cap"])]
+	_fee_lbl.text = "每名雇金 %s　每日回補（%d）" % [String(v["fee_one_text"]), int(v["pool_regen"])]
 	_sync_fleet_buttons(fleets)
 	var cur: Dictionary = {}
 	for f_v in fleets:
@@ -365,7 +368,7 @@ func refresh() -> void:
 	var combat_tip: String = "交戰中無法操作"
 	var pool_n: int = int(v["pool_available"])
 	var gap: int = maxi(0, int(cur["max_crew"]) - int(cur["cur_crew"]))
-	_crew_lbl.text = "本隊水手 %d／%d 人（最低編制 %d）" % [int(cur["cur_crew"]), int(cur["max_crew"]), int(cur["min_crew"])]
+	_crew_lbl.text = "本隊水手 %d 人（滿編 %d 人，最低 %d 人）" % [int(cur["cur_crew"]), int(cur["max_crew"]), int(cur["min_crew"])]
 	_btn_recruit_n.text = "招募水手（%d）" % GameSession.TAVERN_RECRUIT_STEP_DEFAULT
 	var recruit_tip: String = combat_tip if in_combat else ("船員已滿編" if gap <= 0 else "酒館已無閒散水手")
 	var can_recruit: bool = not in_combat and gap > 0 and pool_n > 0
@@ -381,7 +384,7 @@ func refresh() -> void:
 	var cap_pts: int = maxi(1, int(cur["armory_cap"]))
 	var pct: int = clampi((int(cur["armory_pts"]) * GameSession.PCT_DEN) / cap_pts, 0, GameSession.PCT_DEN)
 	_armory_bar.set_value(pct, "%d%%" % pct, "")
-	_armory_lbl.text = "本隊軍械 %d／%d 點" % [int(cur["armory_pts"]), int(cur["armory_cap"])]
+	_armory_lbl.text = "本隊軍械 %d 點（上限 %d 點）" % [int(cur["armory_pts"]), int(cur["armory_cap"])]
 	var full: bool = int(cur["armory_pts"]) >= int(cur["armory_cap"])
 	Kit.set_btn_enabled(_btn_resupply, not in_combat and not full, combat_tip if in_combat else "軍械已滿")
 	Kit.set_btn_enabled(_btn_auto_armory, true)
@@ -438,7 +441,7 @@ func _sync_rumors(rumors: Array) -> void:
 			card.add_child(lbl)
 			_rumor_vbox.add_child(card)
 			_rumor_rows[bid] = {"root": card, "lbl": lbl}
-		((_rumor_rows[bid] as Dictionary)["lbl"] as Label).text = "%s\n距本港 %d 站 · 船隻（%d）· 震懾 %d" % [String(r["text"]), int(r["hops"]), int(r["ship_count"]), int(r["deterrence"])]
+		((_rumor_rows[bid] as Dictionary)["lbl"] as Label).text = "%s\n距本港 %d 站　船隻（%d）　震懾 %d" % [String(r["text"]), int(r["hops"]), int(r["ship_count"]), int(r["deterrence"])]
 	for bid_v in _rumor_rows.keys():
 		if not live.has(bid_v):
 			((_rumor_rows[bid_v] as Dictionary)["root"] as Node).queue_free()

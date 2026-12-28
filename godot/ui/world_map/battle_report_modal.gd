@@ -1,5 +1,6 @@
 extends Control
-## G9B 戰報彈窗：結果、全形「性質（數字）」戰果、水手折損與軍械消耗（整數）、貨損、官府賞銀（0.00）、商圈聲望。
+## G34C 海戰軍報彈窗（明代軍報雙段公文排版）：
+## 單張素底朱絲宣紙內直接落墨，拆除全頁同質灰方塊；保留全形「性質（數字）」戰果、整數水手軍械與兩位小數賞銀。
 ## 由商行訊息匣點擊開啟，戰後不強制彈出。
 
 signal modal_closed()
@@ -14,20 +15,29 @@ const Kit = preload("res://ui/world_map/stage2_ui_kit.gd")
 const AudioSvc = preload("res://ui/services/audio_manager.gd")
 
 const SCROLL_GUTTER_PX: int = 14
+const SPACE_MICRO_PX: int = 6
 const SPACE_INTRA_PX: int = 10
 const SPACE_INTER_PX: int = 20
-const METRIC_COLS: int = 3
-const COUNT_CARD_FS_PX: int = 20
+const COL_GAP_PX: int = 32
+const METRIC_GRID_COLS: int = 2
+const METRIC_H_GAP_PX: int = 20
+const METRIC_V_GAP_PX: int = 16
+const COUNT_ROW_H_GAP_PX: int = 20
+const COUNT_ROW_V_GAP_PX: int = 8
+const COUNT_CARD_FS_PX: int = 17
 const METRIC_CAP_FS_PX: int = 13
-const METRIC_VAL_FS_PX: int = 17
+const METRIC_VAL_FS_PX: int = 20
+const SECTION_TITLE_FS_PX: int = 15
 const DEFAULT_SEAL_SIZE_PX: int = 96
 const METRIC_ICON_PX: int = 18
 const COUNT_ICON_PX: int = 20
-const SUMMARY_CARD_SPARSE_MIN_H_PX: float = 280.0
+const SUMMARY_SPARSE_MIN_H_PX: float = 100.0
 const SPARSE_METRIC_THRESHOLD: int = 3
+const INK_BRONZE: Color = Color("#6E5229")
 
 const SEAL_VICTORY_KEY: String = "UI_Seal_Battle_Victory"
 const SEAL_DEFEAT_KEY: String = "UI_Seal_Battle_Defeat"
+const CLOSE_TOOLTIP_ZH: String = "關閉（Esc 或右鍵）"
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -40,15 +50,19 @@ var _plaque: UIPlaqueHeader = null
 var _outcome_lbl: Label = null
 var _outcome_seal: TextureRect = null
 var _outcome_sub_lbl: Label = null
-var _count_row: HBoxContainer = null
-var _count_row2: HBoxContainer = null
-var _count_cards: Array = []
+var _count_row: HFlowContainer = null
+var _count_items: Array = []
 var _count_lbls: Array = []
-var _grid: GridContainer = null
-var _metric_cards: Dictionary = {}
+var _upper_divider: UIInkDivider = null
+var _columns_row: HBoxContainer = null
+var _left_col: VBoxContainer = null
+var _right_col: VBoxContainer = null
+var _metric_cells: Dictionary = {}
 var _metric_lbls: Dictionary = {}
-var _loot_card: PanelContainer = null
+var _loot_section: VBoxContainer = null
 var _loot_lbl: Label = null
+var _summary_divider: UIInkDivider = null
+var _summary_title_lbl: Label = null
 var _summary_lbl: Label = null
 
 const COUNT_ICON_KEYS: Array[String] = [
@@ -59,11 +73,14 @@ const COUNT_ICON_KEYS: Array[String] = [
 	"UI_Icon_Order_Retreat",
 ]
 
-const METRIC_DEFS: Array = [
+const LEFT_METRIC_DEFS: Array = [
 	{"key": "merchant_crew_lost", "cap": "我方水手折損", "icon": "UI_Icon_Stat_Crew"},
 	{"key": "pirate_crew_lost", "cap": "海寇水手折損", "icon": "UI_Icon_Naval_Crew"},
 	{"key": "captured_crew_joined", "cap": "收編俘虜", "icon": "UI_Icon_Crew_Rookie"},
 	{"key": "armory_spent_pts", "cap": "軍械消耗", "icon": "UI_Icon_Stat_Armory"},
+]
+
+const RIGHT_METRIC_DEFS: Array = [
 	{"key": "bounty_text", "cap": "官府賞銀", "icon": "Icon_HUD_Currency_Silver"},
 	{"key": "ransom_text", "cap": "議和贖金", "icon": "UI_Icon_Naval_Negotiate"},
 	{"key": "cargo_lost_text", "cap": "貨物損失", "icon": "UI_Icon_Stat_Cargo"},
@@ -90,38 +107,105 @@ func _make_icon_rect(icon_key: String, px: int) -> TextureRect:
 	return ic
 
 
+func _build_metric_column(parent: HBoxContainer, node_name: String, heading: String, defs: Array) -> VBoxContainer:
+	var col := VBoxContainer.new()
+	col.name = node_name
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", SPACE_INTRA_PX)
+	parent.add_child(col)
+
+	var cap_lbl := Kit.make_label(heading, SECTION_TITLE_FS_PX, INK_BRONZE, _tb, true)
+	col.add_child(cap_lbl)
+
+	var div := UIInkDivider.new()
+	div.setup(_assets, 8, 2)
+	col.add_child(div)
+
+	var grid := GridContainer.new()
+	grid.columns = METRIC_GRID_COLS
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", METRIC_H_GAP_PX)
+	grid.add_theme_constant_override("v_separation", METRIC_V_GAP_PX)
+	col.add_child(grid)
+
+	for md_v in defs:
+		var md: Dictionary = md_v
+		var mkey: String = String(md["key"])
+		var cell := VBoxContainer.new()
+		cell.name = "BattleMetricCell_%s" % mkey
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.add_theme_constant_override("separation", 4)
+		grid.add_child(cell)
+
+		var cap_hb := HBoxContainer.new()
+		cap_hb.add_theme_constant_override("separation", SPACE_MICRO_PX)
+		cell.add_child(cap_hb)
+		cap_hb.add_child(_make_icon_rect(String(md["icon"]), METRIC_ICON_PX))
+		cap_hb.add_child(Kit.make_label(String(md["cap"]), METRIC_CAP_FS_PX, Kit.INK_SUB, _tb))
+
+		var val := Kit.make_label("", METRIC_VAL_FS_PX, Kit.INK_DARK, _tb, true)
+		val.name = "BattleMetric_%s" % mkey
+		val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cell.add_child(val)
+
+		_metric_cells[mkey] = cell
+		_metric_lbls[mkey] = val
+
+	return col
+
+
 func _build_ui() -> void:
-	var shell: Dictionary = Kit.build_modal_shell(self, _assets, _tb, "battle_report_modal", "BattleReport", "海戰戰報", "")
+	var shell: Dictionary = Kit.build_modal_shell(self, _assets, _tb, "battle_report_modal", "BattleReport", "海戰軍報", "")
 	_backdrop = shell["backdrop"]
 	_frame_panel = shell["frame"]
 	_plaque = shell["plaque"]
 	_plaque.close_requested.connect(close_modal)
+	var btn_close: Button = _plaque.get_close_button()
+	if btn_close != null:
+		btn_close.tooltip_text = CLOSE_TOOLTIP_ZH
+
 	var body: VBoxContainer = shell["body"]
 	body.add_theme_constant_override("separation", SPACE_INTRA_PX)
 
 	var cfg: Dictionary = _assets.manifest_config() if _assets != null else {}
 	var seal_px: int = clampi(int(cfg.get("battle_report_seal_size_px", DEFAULT_SEAL_SIZE_PX)), 64, 128)
 
-	# 頂部戰果標題區＋右側 96×96 戰勝／戰敗圓印（零重疊）
+	var doc_pad := MarginContainer.new()
+	doc_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	doc_pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	doc_pad.add_theme_constant_override("margin_left", 14)
+	doc_pad.add_theme_constant_override("margin_right", 14)
+	doc_pad.add_theme_constant_override("margin_top", 8)
+	doc_pad.add_theme_constant_override("margin_bottom", 8)
+	body.add_child(doc_pad)
+
+	var doc_vb := VBoxContainer.new()
+	doc_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	doc_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	doc_vb.add_theme_constant_override("separation", SPACE_INTRA_PX)
+	doc_pad.add_child(doc_vb)
+
+	# ── 上段：捷報題頭與右側朱紅勝敗圓印（直接落墨於宣紙，零灰框套娃） ──
 	var hero_row := HBoxContainer.new()
 	hero_row.name = "BattleHeroRow"
 	hero_row.add_theme_constant_override("separation", SPACE_INTRA_PX)
-	body.add_child(hero_row)
+	doc_vb.add_child(hero_row)
 
 	var hero_vb := VBoxContainer.new()
 	hero_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hero_vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hero_vb.add_theme_constant_override("separation", 4)
+	hero_vb.add_theme_constant_override("separation", SPACE_MICRO_PX)
 	hero_row.add_child(hero_vb)
 
-	_outcome_lbl = Kit.make_label("", 26, Kit.INK_DARK, _tb, true)
+	_outcome_lbl = Kit.make_label("", 28, Kit.INK_DARK, _tb, true)
 	_outcome_lbl.name = "BattleOutcomeLabel"
 	_outcome_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	hero_vb.add_child(_outcome_lbl)
 
-	_outcome_sub_lbl = Kit.make_label("", 13, Kit.INK_SUB, _tb)
+	_outcome_sub_lbl = Kit.make_label("", 14, Kit.INK_SUB, _tb)
 	_outcome_sub_lbl.name = "BattleOutcomeSubLabel"
 	_outcome_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_outcome_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hero_vb.add_child(_outcome_sub_lbl)
 
 	_outcome_seal = TextureRect.new()
@@ -136,98 +220,81 @@ func _build_ui() -> void:
 	_outcome_seal.visible = false
 	hero_row.add_child(_outcome_seal)
 
-	_count_row = HBoxContainer.new()
+	# 單行船隻戰果摘要橫排（圖示＋全形「性質（數字）」，零灰底小卡）
+	_count_row = HFlowContainer.new()
 	_count_row.name = "BattleCountRow"
-	_count_row.add_theme_constant_override("separation", SPACE_INTRA_PX)
-	body.add_child(_count_row)
-	for i in range(3):
-		var card := Kit.make_card(_tb)
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_count_row.add_child(card)
-		var chb := HBoxContainer.new()
-		chb.alignment = BoxContainer.ALIGNMENT_CENTER
-		chb.add_theme_constant_override("separation", 6)
-		card.add_child(chb)
-		chb.add_child(_make_icon_rect(COUNT_ICON_KEYS[i], COUNT_ICON_PX))
+	_count_row.add_theme_constant_override("h_separation", COUNT_ROW_H_GAP_PX)
+	_count_row.add_theme_constant_override("v_separation", COUNT_ROW_V_GAP_PX)
+	doc_vb.add_child(_count_row)
+	for i in range(COUNT_ICON_KEYS.size()):
+		var item := HBoxContainer.new()
+		item.name = "BattleCountItem_%d" % i
+		item.add_theme_constant_override("separation", SPACE_MICRO_PX)
+		item.add_child(_make_icon_rect(COUNT_ICON_KEYS[i], COUNT_ICON_PX))
 		var lbl := Kit.make_label("", COUNT_CARD_FS_PX, Kit.INK_DARK, _tb, true)
 		lbl.name = "BattleCountLabel_%d" % i
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		chb.add_child(lbl)
-		_count_cards.append(card)
+		item.add_child(lbl)
+		_count_row.add_child(item)
+		_count_items.append(item)
 		_count_lbls.append(lbl)
 
-	_count_row2 = HBoxContainer.new()
-	_count_row2.name = "BattleCountRowSecondary"
-	_count_row2.add_theme_constant_override("separation", SPACE_INTRA_PX)
-	body.add_child(_count_row2)
-	for i in range(3, 5):
-		var card_s := Kit.make_card(_tb)
-		card_s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_count_row2.add_child(card_s)
-		var chb_s := HBoxContainer.new()
-		chb_s.alignment = BoxContainer.ALIGNMENT_CENTER
-		chb_s.add_theme_constant_override("separation", 6)
-		card_s.add_child(chb_s)
-		chb_s.add_child(_make_icon_rect(COUNT_ICON_KEYS[i], COUNT_ICON_PX))
-		var lbl_s := Kit.make_label("", 17, Kit.INK_DARK, _tb, true)
-		lbl_s.name = "BattleCountLabel_%d" % i
-		lbl_s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		chb_s.add_child(lbl_s)
-		_count_cards.append(card_s)
-		_count_lbls.append(lbl_s)
+	_upper_divider = UIInkDivider.new()
+	_upper_divider.setup(_assets, 10, 6)
+	doc_vb.add_child(_upper_divider)
 
+	# ── 下段：左右雙欄軍功折損 ＋ 底部戰況紀要 ──
 	var scroll := ScrollContainer.new()
 	scroll.name = "BattleReportScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body.add_child(scroll)
+	doc_vb.add_child(scroll)
+
 	var inner := VBoxContainer.new()
 	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inner.add_theme_constant_override("separation", SPACE_INTER_PX)
 	_tb.wrap_scroll_content(scroll, inner, SCROLL_GUTTER_PX)
 
-	_grid = GridContainer.new()
-	_grid.columns = METRIC_COLS
-	_grid.add_theme_constant_override("h_separation", SPACE_INTRA_PX)
-	_grid.add_theme_constant_override("v_separation", SPACE_INTRA_PX)
-	inner.add_child(_grid)
-	for md_v in METRIC_DEFS:
-		var md: Dictionary = md_v
-		var mkey: String = String(md["key"])
-		var card2 := Kit.make_card(_tb)
-		card2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_grid.add_child(card2)
-		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 4)
-		card2.add_child(vb)
-		var cap_hb := HBoxContainer.new()
-		cap_hb.add_theme_constant_override("separation", 6)
-		vb.add_child(cap_hb)
-		cap_hb.add_child(_make_icon_rect(String(md["icon"]), METRIC_ICON_PX))
-		cap_hb.add_child(Kit.make_label(String(md["cap"]), METRIC_CAP_FS_PX, Kit.INK_SUB, _tb))
-		var val := Kit.make_label("", METRIC_VAL_FS_PX, Kit.INK_DARK, _tb, true)
-		val.name = "BattleMetric_%s" % mkey
-		vb.add_child(val)
-		_metric_cards[mkey] = card2
-		_metric_lbls[mkey] = val
+	_columns_row = HBoxContainer.new()
+	_columns_row.name = "BattleMetricsColumns"
+	_columns_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_columns_row.add_theme_constant_override("separation", COL_GAP_PX)
+	inner.add_child(_columns_row)
 
-	_loot_card = Kit.make_card(_tb)
-	inner.add_child(_loot_card)
+	_left_col = _build_metric_column(_columns_row, "BattleMetricsLeft", "兵員與軍械", LEFT_METRIC_DEFS)
+	_right_col = _build_metric_column(_columns_row, "BattleMetricsRight", "賞銀與折損", RIGHT_METRIC_DEFS)
+
+	_loot_section = VBoxContainer.new()
+	_loot_section.name = "BattleLootSection"
+	_loot_section.add_theme_constant_override("separation", SPACE_MICRO_PX)
+	inner.add_child(_loot_section)
+	var loot_div := UIInkDivider.new()
+	loot_div.setup(_assets, 8, 2)
+	_loot_section.add_child(loot_div)
 	_loot_lbl = Kit.make_label("", 14, Kit.INK_DARK, _tb)
 	_loot_lbl.name = "BattleLootLabel"
 	_loot_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_loot_card.add_child(_loot_lbl)
+	_loot_section.add_child(_loot_lbl)
 
-	var sum_card := Kit.make_card(_tb)
-	sum_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sum_card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(14, 12, Color(0.89, 0.84, 0.74, 0.88)))
-	inner.add_child(sum_card)
+	_summary_divider = UIInkDivider.new()
+	_summary_divider.setup(_assets, 10, 4)
+	inner.add_child(_summary_divider)
+
+	var sum_box := VBoxContainer.new()
+	sum_box.name = "BattleSummarySection"
+	sum_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sum_box.add_theme_constant_override("separation", SPACE_INTRA_PX)
+	inner.add_child(sum_box)
+
+	_summary_title_lbl = Kit.make_label("戰況紀要", SECTION_TITLE_FS_PX, INK_BRONZE, _tb, true)
+	sum_box.add_child(_summary_title_lbl)
+
 	_summary_lbl = Kit.make_label("", 14, Kit.INK_DARK, _tb)
 	_summary_lbl.name = "BattleSummaryLabel"
 	_summary_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_summary_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sum_card.add_child(_summary_lbl)
+	_summary_lbl.add_theme_constant_override("line_spacing", 6)
+	sum_box.add_child(_summary_lbl)
 
 
 func open_modal(battle_id: String) -> void:
@@ -254,6 +321,10 @@ func current_battle_id() -> String:
 	return _battle_id
 
 
+static func _sanitize_text(raw: String) -> String:
+	return raw.replace(" ／ ", "、").replace("／", "、").replace(" / ", "、").replace("/", "、").replace(" ｜ ", "　").replace("｜", "　").replace(" | ", "　").replace("|", "　").replace(" · ", "　").replace("• ", "").replace("•", "")
+
+
 static func _is_defeat_outcome(outcome_zh: String, outcome_code: String) -> bool:
 	var c: String = outcome_code.to_lower()
 	if c.contains("defeat") or c.contains("loss") or c.contains("retreat") or c.contains("flee") or c.contains("ransom") or c.contains("wiped") or c.contains("sunk") or c.contains("surrender"):
@@ -277,49 +348,57 @@ static func _is_zero_money_text(txt: String) -> bool:
 
 
 func refresh() -> void:
+	if _plaque != null:
+		_plaque.set_title("海戰軍報", "")
 	if _session == null or _battle_id.is_empty():
 		if _outcome_seal != null:
 			_outcome_seal.visible = false
 		if _outcome_lbl != null:
 			_outcome_lbl.text = "尚無戰報"
 		if _outcome_sub_lbl != null:
-			_outcome_sub_lbl.text = ""
+			_outcome_sub_lbl.text = "本號艦隊出航後，歷次海戰勝負、折損與賞銀皆歸檔於此。"
 		if _count_row != null:
 			_count_row.visible = false
-		if _count_row2 != null:
-			_count_row2.visible = false
-		if _grid != null:
-			_grid.visible = false
-		if _loot_card != null:
-			_loot_card.visible = false
+		if _columns_row != null:
+			_columns_row.visible = false
+		if _loot_section != null:
+			_loot_section.visible = false
 		if _summary_lbl != null:
-			_summary_lbl.text = "目前尚無可查閱之海戰戰報紀錄。\n凡我方船隊於海上與海寇交鋒後，勝負印鑑、水手折損、貨損明細與贖金賞銀皆會自動歸檔於此。"
-			var empty_card: Control = _summary_lbl.get_parent() as Control
-			if empty_card != null:
-				empty_card.custom_minimum_size.y = SUMMARY_CARD_SPARSE_MIN_H_PX
+			_summary_lbl.text = "目前尚無可查閱之海戰軍報紀錄。\n\n凡我方船隊於海上與海寇交鋒後，勝負印鑑、水手折損、軍械消耗、貨損明細與贖金賞銀，皆會按軍報體例自動錄存於此，供東家事後查驗與調度參考。"
+			_summary_lbl.custom_minimum_size.y = SUMMARY_SPARSE_MIN_H_PX
 		return
+
 	var v: Dictionary = _session.battle_report_view(_battle_id)
 	if not bool(v.get("ok", false)):
-		_outcome_lbl.text = "查無此戰報"
+		_outcome_lbl.text = "查無此軍報"
 		if _outcome_sub_lbl != null:
 			_outcome_sub_lbl.text = ""
 		if _outcome_seal != null:
 			_outcome_seal.visible = false
 		_count_row.visible = false
-		_count_row2.visible = false
-		_grid.visible = false
-		if _loot_card != null:
-			_loot_card.visible = false
-		_summary_lbl.text = "目前尚無可查閱之海戰戰報。"
+		_columns_row.visible = false
+		if _loot_section != null:
+			_loot_section.visible = false
+		_summary_lbl.text = "目前尚無可查閱之海戰軍報紀錄。"
+		_summary_lbl.custom_minimum_size.y = SUMMARY_SPARSE_MIN_H_PX
 		return
 
-	var out_zh: String = String(v["outcome_zh"])
+	var out_zh: String = _sanitize_text(String(v["outcome_zh"]))
 	var out_code: String = String(v.get("outcome_code", ""))
-	_plaque.set_title("海戰戰報", "%s · %s" % [String(v["location_label"]), String(v["pirate_name"])])
-	_outcome_lbl.text = out_zh
+	var loc_zh: String = _sanitize_text(String(v["location_label"]))
+	var pirate_zh: String = _sanitize_text(String(v["pirate_name"]))
 	var rounds_n: int = int(v.get("rounds", 0))
+
+	_outcome_lbl.text = out_zh
+	var sub_parts: PackedStringArray = PackedStringArray()
+	if not loc_zh.is_empty():
+		sub_parts.append("交鋒海域：%s" % loc_zh)
+	if not pirate_zh.is_empty():
+		sub_parts.append("敵首：%s" % pirate_zh)
+	if rounds_n > 0:
+		sub_parts.append("交戰回合：%d 回" % rounds_n)
 	if _outcome_sub_lbl != null:
-		_outcome_sub_lbl.text = ("交鋒海域：%s　交戰回合：%d 回" % [String(v["location_label"]), rounds_n]) if rounds_n > 0 else ("交鋒海域：%s" % String(v["location_label"]))
+		_outcome_sub_lbl.text = "　".join(sub_parts)
 
 	if _outcome_seal != null:
 		var cfg: Dictionary = _assets.manifest_config() if _assets != null else {}
@@ -328,31 +407,26 @@ func refresh() -> void:
 		_outcome_seal.texture = _assets.get_scaled_icon_texture(seal_key, seal_px)
 		_outcome_seal.visible = (_outcome_seal.texture != null)
 
-	# 戰果計數列（自動隱藏數量為 0 的列）
+	# 單行戰果計數摘要（自動隱藏數量為 0 的項）
 	var rows: Array = v["count_rows"] as Array
-	var any_row1: bool = false
-	var any_row2: bool = false
+	var any_count: bool = false
 	for i in range(_count_lbls.size()):
-		var txt: String = String(rows[i]) if i < rows.size() else ""
+		var txt: String = _sanitize_text(String(rows[i])) if i < rows.size() else ""
 		(_count_lbls[i] as Label).text = txt
 		var show_c: bool = not _is_zero_count_row(txt)
-		(_count_cards[i] as PanelContainer).visible = show_c
+		(_count_items[i] as Control).visible = show_c
 		if show_c:
-			if i < 3:
-				any_row1 = true
-			else:
-				any_row2 = true
-	_count_row.visible = any_row1
-	_count_row2.visible = any_row2
+			any_count = true
+	_count_row.visible = any_count
 
-	# 細項指標卡（自動隱藏為 0／未發生的列）
+	# 左右雙欄細項指標（直接落墨於宣紙，自動隱藏為 0 或未發生的項）
 	var mc_lost: int = int(v["merchant_crew_lost"])
 	var pc_lost: int = int(v["pirate_crew_lost"])
 	var cap_joined: int = int(v["captured_crew_joined"])
 	var arm_pts: int = int(v["armory_spent_pts"])
-	var bounty_txt: String = String(v["bounty_text"])
-	var ransom_txt: String = String(v["ransom_text"])
-	var cargo_lost_txt: String = String(v["cargo_lost_text"])
+	var bounty_txt: String = _sanitize_text(String(v["bounty_text"]))
+	var ransom_txt: String = _sanitize_text(String(v["ransom_text"]))
+	var cargo_lost_txt: String = _sanitize_text(String(v["cargo_lost_text"]))
 	var stand_pts: int = int(v["standing_points"])
 
 	var metric_vals: Dictionary = {
@@ -365,36 +439,52 @@ func refresh() -> void:
 		"cargo_lost_text": {"txt": cargo_lost_txt, "show": not _is_zero_money_text(cargo_lost_txt)},
 		"standing_points": {"txt": "+%d 點" % stand_pts, "show": stand_pts > 0},
 	}
-	var any_metric: bool = false
-	var visible_metric_count: int = 0
-	for mk_v in metric_vals.keys():
-		var mk: String = String(mk_v)
+	var any_left: bool = false
+	for md_v in LEFT_METRIC_DEFS:
+		var mk: String = String((md_v as Dictionary)["key"])
 		var info: Dictionary = metric_vals[mk] as Dictionary
 		var show_m: bool = bool(info["show"])
 		(_metric_lbls[mk] as Label).text = String(info["txt"])
-		(_metric_cards[mk] as PanelContainer).visible = show_m
+		(_metric_cells[mk] as Control).visible = show_m
 		if show_m:
-			any_metric = true
+			any_left = true
+	var any_right: bool = false
+	for md_v in RIGHT_METRIC_DEFS:
+		var mk: String = String((md_v as Dictionary)["key"])
+		var info: Dictionary = metric_vals[mk] as Dictionary
+		var show_m: bool = bool(info["show"])
+		(_metric_lbls[mk] as Label).text = String(info["txt"])
+		(_metric_cells[mk] as Control).visible = show_m
+		if show_m:
+			any_right = true
+
+	var visible_metric_count: int = 0
+	for mk_v in metric_vals.keys():
+		if bool((metric_vals[mk_v] as Dictionary)["show"]):
 			visible_metric_count += 1
-	_grid.visible = any_metric
+
+	_left_col.visible = any_left
+	_right_col.visible = any_right
+	_columns_row.visible = any_left or any_right
 
 	var loot: Array = v["loot_rows"] as Array
-	if _loot_card != null:
-		_loot_card.visible = not loot.is_empty()
-	_loot_lbl.text = ("貨損明細：%s" % "、".join(PackedStringArray(loot))) if not loot.is_empty() else ""
-
-	if _summary_lbl != null:
-		var sum_card_live: Control = _summary_lbl.get_parent() as Control
-		if sum_card_live != null:
-			sum_card_live.custom_minimum_size.y = SUMMARY_CARD_SPARSE_MIN_H_PX if (visible_metric_count <= SPARSE_METRIC_THRESHOLD and loot.is_empty()) else 0.0
+	if _loot_section != null:
+		_loot_section.visible = not loot.is_empty()
+	var clean_loot: PackedStringArray = PackedStringArray()
+	for lr_v in loot:
+		clean_loot.append(_sanitize_text(String(lr_v)))
+	_loot_lbl.text = ("貨損明細：%s" % "、".join(clean_loot)) if not clean_loot.is_empty() else ""
 
 	var lines: PackedStringArray = PackedStringArray()
 	for l_v in (v["summary_lines"] as Array):
-		lines.append(String(l_v))
-	if lines.is_empty() and not any_metric:
-		lines.append("目前尚無可查閱之海戰戰報紀錄。")
-		lines.append("凡我方船隊於海上與海寇交鋒後，勝負印鑑、水手折損、貨損明細與贖金賞銀皆會自動歸檔於此。")
+		lines.append(_sanitize_text(String(l_v)))
+	if lines.is_empty():
+		if visible_metric_count == 0 and clean_loot.is_empty():
+			lines.append("本役雙方交鋒即歇，無明顯人員折損與貨損紀錄。")
+		else:
+			lines.append("本役軍功、折損與賞銀業已登冊歸檔。")
 	_summary_lbl.text = "\n".join(lines)
+	_summary_lbl.custom_minimum_size.y = SUMMARY_SPARSE_MIN_H_PX if (visible_metric_count <= SPARSE_METRIC_THRESHOLD and clean_loot.is_empty()) else 0.0
 
 
 func get_controls() -> Dictionary:

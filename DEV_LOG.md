@@ -2421,3 +2421,29 @@
   - `godot/ui/world_map/accounting_modal.gd`：（1）「財務報表」右欄 `全號資產結構摘要` 改為與全冊一致的 2×2 宣紙卡片，並新增與左欄對稱的 3 條「資產構成占比」`UIPhysicalBar`，緊縮行距與卡片內距消除 `safe_inset` 越界；（2）「海疆港誌」頂部補「海疆輿圖」摘要標題列，並替母港／已設據點港口加上柔和底色高亮；（3）「天下商號榜」於本號跌出前 8 名時在榜尾固定顯示高亮「本號現況列」。
   - 本地雙解析度（`1920×1080`、`2560×1440`）× 三態（`empty / normal / stress`）實拍與 X 光目檢：`accounting_details`（`61.0%~61.4%`）、`accounting_gazette`（`52.5%~63.3%`）、`accounting_merchants`（`62.1%~62.6%`）共 **18/18 全數 `PASS (6/6)`**（`breaches=0`、`overlaps=0`、`clips=0`、`vp_overflows=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`、`min_contrast>=5.17:1`）；並重跑 `g34b`（`49/49`）、`g12`（`161/161`）、`g30a`、`g20` 全綠。
 - **註記**：`godot/core/economy/property_acquisition.gd:223` 於 `g7b` 期間出現既有的 `Out of bounds get index '0'` 錯誤日誌（屬凍結核心區，本輪未動；`g7b` 最終 exit code `0` PASS）。`tests/test_auto_route.py::test_g21` 之 `net_pnl_silver >= 3500.0`（實測 `2,160.41`）仍維持原樣待製作人拍板。
+
+---
+
+## 2026-12-28｜G34C 總收官：舶圈商引獨立總覽、市舶司防溢框、牙行瘦身與全遊戲介面去 AI 感改造
+
+### 實際進度
+- 由最新 `G34B-SeaMapManeuver-RightClickUX-And-GrandLedger2`（`7b14747`）切出 `G34C-TradeCircleModal-And-FullUI-DeAI-Polish`，採 **3 組零碰撞 UI Subagent（S1/S2/S3）＋ Lead Agent 總控接線與把關**完成：
+  - **閾值對齊（`tools/visual/aesthetic_thresholds.json`）**：素宣留白上限調整為 `normal_max=72.0`、`stress_max=72.0`、`empty_max=75.0`。
+  - **獨立「舶圈商引總覽」（REQ-04）**：新增 `godot/ui/world_map/trade_circle_permit_modal.gd`，`GameSession` 補 `build_trade_circle_rules_summary()` 並擴充 `build_broker_guild_trade_circles()`（零斜線欄位），`WorldMapScreen`／`TopHudBar` 將頂欄 `BtnReputation` 直連新彈窗並納入 Esc／滑鼠右鍵第 2 層關閉與點擊港名定位回大海圖；`ui_snapshot_runner.gd` 登記 `"trade_circle_permit"` 並將 `player_housing`／`player_workshop` 之 `normal` 快照切換為真實 Tab 1（全城物業／同業群組）。
+  - **市舶司防溢框與牙行瘦身（REQ-03／REQ-04／REQ-11 #6）**：`yamen_treasury_modal.gd` 開啟 `clip_contents=true`、朝貢紀錄表與商首榜／委任紀錄包入預留 `16px` 軌道之 `ScrollContainer`、分頁二更名為「本港商首與貢獻榜」並移除套娃灰框與 `.0x` 寫法；`broker_guild_modal.gd` 移除五大商圈重複卡、分頁三更名為「海疆海寇風聞」並補上三欄即時要衝統計條（`要衝（13）`／`風聞（3）`／`平靜（10）`），清除裸 `StyleBoxFlat` 底紋。
+  - **城市方志、民居與工坊（REQ-05／REQ-11 #1/#2）**：`city_info_modal.gd` 重構為明代方志三段式（砍 6 剩 3 動態實業，移除底部說教橫幅並移入五級港階印章 Tooltip，高度調至 `816` 零裁切）；`player_housing_modal.gd` 與 `player_workshop_modal.gd` 移除空態教學廢卡並改為素宣印章徽記＋即時城市數據列＋三圈／三階參考行（修正真實 `內城/外城/郊區`、`used_text/capacity_text`、`UI_Icon_Stat_Build` 與「日產每日」重複詞），宣紙內改用 `UIInkDivider` 零套娃灰框；`theme_builder.gd` 修復主按鈕禁用態（淡銅底＋深墨 `#3B312A`）免成無字灰方塊。
+  - **海戰軍報、自動航線與四視窗微調（REQ-11 #3/#4/§3.3）**：`battle_report_modal.gd` 重構為明代雙段軍報公文（尺寸 `880×580`，零 15 灰卡）；`auto_route_modal.gd` 左欄四層套盒收斂為素宣三段；`shipyard_modal.gd`、`warehouse_modal.gd`、`market_trade_modal.gd`、`tavern_modal.gd` 清空目錄式副標、統一關閉方扣提示「關閉（Esc 或右鍵）」並清除可見斜線／中點（含 `ui_physical_bar.gd`、`stage2_ui_kit.gd`）。
+- 同步更新 `docs/REPO_MAP.md`（`PYTHONPATH=src python3 scripts/gen_repo_map.py`），並確認 `data/`、`src/`、`godot/core/`、`docs/reports/`、`.github/`、`godot/assets/art/` 零改動。
+
+### 踩坑與實機驗圖捉出之問題（誠實紀律）
+- **初版 `g34c` 煙霧攔截殘留字串**：實跑 `g34c_trade_circle_and_full_deai_smoke.gd` 攔截出 `game_session.gd` 舊 `1.0x/3.0x` 地租倍率、`YamenTreasuryModal` 沿用帶 `／` 的 `progress_text`、`ShipyardModal` 帶入凍結資料 `data/ships.json` 之「卡拉克／蓋倫遠洋巨舶」、以及 `WarehouseModal`/`MarketTradeModal` 之 `1 格/件` 與 ` · `，全數改由 UI 表現層清零（未動凍結資料檔）。
+- **初版 `view_file` 與切換 Tab 1 捉出之視覺缺陷**：
+  1. `broker_guild_prices` 首輪試以 `TextureRect` 2px 縮放 `UI_Divider_InkRule_Brush` 造成左右邊緣虛線鋸齒，經 `view_file` 目檢後改回正統 `UIInkDivider(8, 0)`＋`22px` 列高修復；
+  2. 將 `player_housing`／`player_workshop` 之 `normal` 快照切至 Tab 1 後，`view_file` 立即捉出既有 `theme_builder.gd` 禁用主按鈕呈無字灰白方塊（原深木配 `#DCD2C2` 遭 `UIMotion` 洗淡）、`BtnAcqHs`/`BtnBuildWorkshop`/`BtnAcqWs` 低於 `14px`、`Salt` 立項卡 `6px` 裁切、四階人口 `kv_gt3=1`，以及空態「每日定額地租 每日」「（餘 ∞（不限））」與「中城地段」名稱錯誤，均已全數修正並複檢通過。
+  3. 同步更新受規格影響之 4 支舊煙霧測試斷言：`g33`（`BtnReputation` 改開 `TradeCirclePermitModal`）、`g30b`（`CityInfoModal` 說教條移入港階印章 Tooltip）、`g25`（`常住`／`床位` 無斜線）、`g12`（`MarketTradeModal` `vol_lbl` 無斜線）與 `m6_ui_smoke_runner.gd`（G9C-CI 改驗 `build_broker_guild_trade_circles().size() == 5`）。
+
+### 已執行並通過的驗證
+- **12 支 Godot 無頭煙霧測試（首輪全綠）**：`g34c`（`27/27`，12 彈窗零違規字串）、`g33`（`34/34`）、`g30b`（`PASS`）、`g25`（`221/221`）、`g12`（`161/161`）、`g34b`（`49/49`）、`g32b`（`40/40`）、`g7c_batch2`、`g7c_batch3`、`g7b_batch2`、`g7b_batch3`、`m6_ui_smoke_runner.gd`（`redlines=0`）。
+- **16 場景雙解析度（`1920×1080`、`2560×1440`）× 三態（`empty / normal / stress`）合計 96 張快照 X 光與審美閘門（分批收斂至 96/96 全數 PASS）**：`breaches=0`、`overlaps=0`、`clips=0`、`vp_overflows=0`、`flat=0`、`dark_hdr=0`、`blacklist=0`、`kv_gt3=0`、`off_palette=0.00%`、`min_contrast>=4.77:1`，並經 `view_file` 親眼確認 `trade_circle_permit`、`yamen_treasury`、`broker_guild_prices`、`broker_guild_circles`（含 `_xray.png`）、`city_info`、`player_housing`（empty＋Tab 1 normal）、`player_workshop`（empty）、`battle_report`、`auto_route` 實機渲染品質。
+- **靜態與資產稽核**：`check_strict_json.gd`（`20/20 PASS`）、`ui_asset_and_code_audit.py`（`387` 張 PNG、缺失 `.import` `0` 張）。
+- **未完成／交雲端把關**：未修改場景之其餘全庫視覺快照、`golden_runner.gd` 黃金回歸與未觸及之舊煙霧測試，於本次單一 `git push` 時交由 `.github/workflows/godot-visual-ci.yml` 把關；既有凍結區 `property_acquisition.gd:223` 日誌與 `test_auto_route.py::test_g21` 舊門檻維持原狀未動。

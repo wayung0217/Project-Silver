@@ -171,12 +171,10 @@ func _test_ui_contracts() -> void:
 		if btn_rep != null:
 			btn_rep.emit_signal("pressed")
 			await process_frame
-			var ym: Control = ws.get("_yamen_modal") as Control
-			_assert(ym != null and ym.visible, "點擊 BtnReputation 應開啟 YamenTreasuryModal")
-			if ym != null and ym.has_method("active_tab"):
-				_assert(int(ym.call("active_tab")) == YamenTreasuryModal.TAB_ELECTION, "商引按鈕應直達 TAB_ELECTION 分頁")
-			if ym != null and ym.has_method("close_modal"):
-				ym.call("close_modal")
+			var tc_m: Control = ws.get("_trade_circle_permit_modal") as Control
+			_assert(tc_m != null and tc_m.visible, "點擊 BtnReputation 應開啟 TradeCirclePermitModal")
+			if tc_m != null and tc_m.has_method("close_modal"):
+				tc_m.call("close_modal")
 				await process_frame
 
 	# 雙分頁工坊彈窗與雙分頁住宅彈窗
