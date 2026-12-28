@@ -347,7 +347,6 @@ func _build_tab_single() -> void:
 	_empty_plaque_lbl = Label.new()
 	_empty_plaque_lbl.text = "本港尚無本號已落成院落，可前往「全城物業」立項興建或併購。"
 	_empty_plaque_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_empty_plaque_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_empty_plaque_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	_empty_plaque_lbl.tooltip_text = "內城地段優先滿租，富豪與士紳優先承租高地段院落；定額地租依圈層每日固定扣繳，空置床位亦須計租。"
 	_empty_plaque_lbl.add_theme_font_size_override("font_size", 16)

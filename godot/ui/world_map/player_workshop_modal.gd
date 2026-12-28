@@ -362,7 +362,6 @@ func _build_tab_single() -> void:
 	_empty_plaque_lbl = Label.new()
 	_empty_plaque_lbl.text = "本港尚無本號已落成工坊，可前往「同業群組」立項建廠或併購。"
 	_empty_plaque_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_empty_plaque_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_empty_plaque_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	_empty_plaque_lbl.add_theme_font_size_override("font_size", 16)
 	_empty_plaque_lbl.add_theme_color_override("font_color", INK_SUB)

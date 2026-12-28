@@ -15,23 +15,23 @@ const Kit = preload("res://ui/world_map/stage2_ui_kit.gd")
 const AudioSvc = preload("res://ui/services/audio_manager.gd")
 
 const SCROLL_GUTTER_PX: int = 14
-const SPACE_MICRO_PX: int = 6
-const SPACE_INTRA_PX: int = 10
-const SPACE_INTER_PX: int = 20
+const SPACE_MICRO_PX: int = 4
+const SPACE_INTRA_PX: int = 6
+const SPACE_INTER_PX: int = 10
 const COL_GAP_PX: int = 32
 const METRIC_GRID_COLS: int = 2
 const METRIC_H_GAP_PX: int = 20
-const METRIC_V_GAP_PX: int = 16
+const METRIC_V_GAP_PX: int = 10
 const COUNT_ROW_H_GAP_PX: int = 20
-const COUNT_ROW_V_GAP_PX: int = 8
+const COUNT_ROW_V_GAP_PX: int = 6
 const COUNT_CARD_FS_PX: int = 17
 const METRIC_CAP_FS_PX: int = 13
 const METRIC_VAL_FS_PX: int = 20
 const SECTION_TITLE_FS_PX: int = 15
-const DEFAULT_SEAL_SIZE_PX: int = 96
+const DEFAULT_SEAL_SIZE_PX: int = 92
 const METRIC_ICON_PX: int = 18
 const COUNT_ICON_PX: int = 20
-const SUMMARY_SPARSE_MIN_H_PX: float = 100.0
+const SUMMARY_SPARSE_MIN_H_PX: float = 0.0
 const SPARSE_METRIC_THRESHOLD: int = 3
 const INK_BRONZE: Color = Color("#6E5229")
 
@@ -175,8 +175,8 @@ func _build_ui() -> void:
 	doc_pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	doc_pad.add_theme_constant_override("margin_left", 14)
 	doc_pad.add_theme_constant_override("margin_right", 14)
-	doc_pad.add_theme_constant_override("margin_top", 8)
-	doc_pad.add_theme_constant_override("margin_bottom", 8)
+	doc_pad.add_theme_constant_override("margin_top", 4)
+	doc_pad.add_theme_constant_override("margin_bottom", 4)
 	body.add_child(doc_pad)
 
 	var doc_vb := VBoxContainer.new()
@@ -239,7 +239,7 @@ func _build_ui() -> void:
 		_count_lbls.append(lbl)
 
 	_upper_divider = UIInkDivider.new()
-	_upper_divider.setup(_assets, 10, 6)
+	_upper_divider.setup(_assets, 8, 2)
 	doc_vb.add_child(_upper_divider)
 
 	# ── 下段：左右雙欄軍功折損 ＋ 底部戰況紀要 ──
@@ -268,7 +268,7 @@ func _build_ui() -> void:
 	_loot_section.add_theme_constant_override("separation", SPACE_MICRO_PX)
 	inner.add_child(_loot_section)
 	var loot_div := UIInkDivider.new()
-	loot_div.setup(_assets, 8, 2)
+	loot_div.setup(_assets, 8, 0)
 	_loot_section.add_child(loot_div)
 	_loot_lbl = Kit.make_label("", 14, Kit.INK_DARK, _tb)
 	_loot_lbl.name = "BattleLootLabel"
@@ -276,7 +276,7 @@ func _build_ui() -> void:
 	_loot_section.add_child(_loot_lbl)
 
 	_summary_divider = UIInkDivider.new()
-	_summary_divider.setup(_assets, 10, 4)
+	_summary_divider.setup(_assets, 8, 2)
 	inner.add_child(_summary_divider)
 
 	var sum_box := VBoxContainer.new()
@@ -293,7 +293,7 @@ func _build_ui() -> void:
 	_summary_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_summary_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_summary_lbl.add_theme_constant_override("line_spacing", 6)
+	_summary_lbl.add_theme_constant_override("line_spacing", 3)
 	sum_box.add_child(_summary_lbl)
 
 

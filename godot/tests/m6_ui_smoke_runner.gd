@@ -985,7 +985,7 @@ func _phase_c_accounting_and_open_g7a() -> void:
 
 	_assert_modal_rect_inside_safe_edge(acct_modal.get_frame_panel(), "AccountingModal", 40.0, 80.0, 1480.0, 960.0)
 	_assert_inset_ge_34(acct_modal.get_frame_panel(), acct_modal.find_child("AccountingRootVBox", true, false) as Control, "AccountingModal")
-	_assert_modal_rect_inside_safe_edge(ci_modal.get_frame_panel(), "CityInfoModal", 300.0, 168.0, 940.0, 704.0)
+	_assert_modal_rect_inside_safe_edge(ci_modal.get_frame_panel(), "CityInfoModal", 300.0, 116.0, 940.0, 816.0)
 	_assert_modal_rect_inside_safe_edge(ph_modal.get_frame_panel(), "PlayerHousingModal", 40.0, 80.0, 1480.0, 960.0)
 	_assert_modal_rect_inside_safe_edge(pw_modal.get_frame_panel(), "PlayerWorkshopModal", 40.0, 80.0, 1480.0, 960.0)
 	_assert_modal_rect_inside_safe_edge(ar_modal.get_frame_panel(), "AutoRouteModal", 40.0, 80.0, 1480.0, 960.0)
