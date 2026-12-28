@@ -1,0 +1,22 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 640,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "facing": "SE",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Lanterns",
+      "anim_kind": "lantern",
+      "center_x_px": 566,
+      "center_y_px": 520,
+      "bbox_x_px": 467,
+      "bbox_y_px": 392,
+      "bbox_w_px": 198,
+      "bbox_h_px": 255,
+      "z_order_hint": 10
+    }
+  ]
+}

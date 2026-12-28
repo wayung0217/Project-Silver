@@ -1,0 +1,22 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 636,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "facing": "SE",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Chimney_01",
+      "anim_kind": "chimney",
+      "center_x_px": 346,
+      "center_y_px": 390,
+      "bbox_x_px": 302,
+      "bbox_y_px": 258,
+      "bbox_w_px": 87,
+      "bbox_h_px": 263,
+      "z_order_hint": 10
+    }
+  ]
+}

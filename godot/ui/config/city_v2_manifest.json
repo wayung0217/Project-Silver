@@ -1,0 +1,2894 @@
+{
+  "schema_version": 2,
+  "projection": "isometric_2_to_1_ortho",
+  "canvas_px": [
+    1024,
+    1024
+  ],
+  "zero_auto_trim": true,
+  "buildings": {
+    "City_Ming_Core_Broker_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Broker_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Broker_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Broker_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Broker_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Broker_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Broker_T0_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Broker_T0_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Broker_T0_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Broker_T0_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Broker_T0_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Broker_T0_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Construct_Large_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Construct_Large_3x3_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Construct_Large_3x3_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Construct_Large_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Construct_Large_3x3_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Construct_Large_3x3_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Construct_Med_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Construct_Med_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Construct_Med_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Construct_Med_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Construct_Med_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Construct_Med_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Construct_Small_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Construct_Small_2x2_SE.png",
+      "anim_strip_png": null,
+      "anim_frames": 1,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ]
+    },
+    "City_Ming_Core_Construct_Small_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Construct_Small_2x2_SW.png",
+      "anim_strip_png": null,
+      "anim_frames": 1,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ]
+    },
+    "City_Ming_Core_Dock_Deep_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Dock_Deep_3x3_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Dock_Deep_3x3_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Dock_Deep_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Dock_Deep_3x3_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Dock_Deep_3x3_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Dock_Deep_T0_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Dock_Deep_T0_3x3_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Dock_Deep_T0_3x3_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Dock_Deep_T0_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Dock_Deep_T0_3x3_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Dock_Deep_T0_3x3_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Lighterage_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Lighterage_3x3_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Lighterage_3x3_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Lighterage_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Lighterage_3x3_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Lighterage_3x3_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Lighterage_T0_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Lighterage_T0_3x3_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Lighterage_T0_3x3_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Lighterage_T0_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Lighterage_T0_3x3_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Lighterage_T0_3x3_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Market_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Market_3x3_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Market_3x3_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Market_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Market_3x3_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Market_3x3_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Market_T0_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Market_T0_3x3_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Market_T0_3x3_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Market_T0_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Market_T0_3x3_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Market_T0_3x3_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Shipyard_Large_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Shipyard_Large_3x3_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Shipyard_Large_3x3_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Shipyard_Large_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Shipyard_Large_3x3_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Shipyard_Large_3x3_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Shipyard_Medium_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Shipyard_Medium_3x3_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Shipyard_Medium_3x3_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Shipyard_Medium_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Shipyard_Medium_3x3_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Shipyard_Medium_3x3_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Shipyard_Small_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Shipyard_Small_3x3_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Shipyard_Small_3x3_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Shipyard_Small_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Shipyard_Small_3x3_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Shipyard_Small_3x3_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Tavern_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Tavern_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Tavern_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Tavern_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Tavern_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Tavern_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Tavern_T0_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Tavern_T0_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Tavern_T0_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Tavern_T0_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Tavern_T0_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Tavern_T0_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Warehouse_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Warehouse_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Warehouse_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Warehouse_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Warehouse_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Warehouse_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Yamen_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Yamen_3x3_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Yamen_3x3_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Yamen_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Yamen_3x3_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Yamen_3x3_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Yamen_T0_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Core_Yamen_T0_3x3_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Yamen_T0_3x3_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Core_Yamen_T0_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Core_Yamen_T0_3x3_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Core_Yamen_T0_3x3_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        648
+      ],
+      "footprint_tiles": [
+        3,
+        3
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Plaza_Landmark_T0_1x1_SW": {
+      "static_png": "buildings/static/City_Ming_Plaza_Landmark_T0_1x1_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Plaza_Landmark_T0_1x1_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        620
+      ],
+      "footprint_tiles": [
+        1,
+        1
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Plaza_Landmark_T1T2_1x1_SE": {
+      "static_png": "buildings/static/City_Ming_Plaza_Landmark_T1T2_1x1_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Plaza_Landmark_T1T2_1x1_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        620
+      ],
+      "footprint_tiles": [
+        1,
+        1
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Plaza_Landmark_T1T2_1x1_SW": {
+      "static_png": "buildings/static/City_Ming_Plaza_Landmark_T1T2_1x1_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Plaza_Landmark_T1T2_1x1_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        620
+      ],
+      "footprint_tiles": [
+        1,
+        1
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Inner_v1_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Res_Inner_v1_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Inner_v1_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Inner_v1_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Res_Inner_v1_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Inner_v1_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Inner_v2_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Res_Inner_v2_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Inner_v2_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Inner_v2_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Res_Inner_v2_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Inner_v2_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Outer_v1_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Res_Outer_v1_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Outer_v1_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Outer_v1_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Res_Outer_v1_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Outer_v1_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Outer_v2_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Res_Outer_v2_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Outer_v2_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Outer_v2_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Res_Outer_v2_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Outer_v2_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Suburb_v1_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Res_Suburb_v1_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Suburb_v1_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Suburb_v1_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Res_Suburb_v1_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Suburb_v1_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Suburb_v2_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Res_Suburb_v2_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Suburb_v2_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Suburb_v2_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Res_Suburb_v2_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Suburb_v2_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Suburb_Yard_v1_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Res_Suburb_Yard_v1_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Suburb_Yard_v1_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Res_Suburb_Yard_v1_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Res_Suburb_Yard_v1_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Res_Suburb_Yard_v1_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wall_Construct_1x1_SE": {
+      "static_png": "buildings/static/City_Ming_Wall_Construct_1x1_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wall_Construct_1x1_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        620
+      ],
+      "footprint_tiles": [
+        1,
+        1
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wall_Construct_1x1_SW": {
+      "static_png": "buildings/static/City_Ming_Wall_Construct_1x1_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wall_Construct_1x1_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        620
+      ],
+      "footprint_tiles": [
+        1,
+        1
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wall_Corner_1x1_SE": {
+      "static_png": "buildings/static/City_Ming_Wall_Corner_1x1_SE.png",
+      "anim_strip_png": null,
+      "anim_frames": 1,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        620
+      ],
+      "footprint_tiles": [
+        1,
+        1
+      ]
+    },
+    "City_Ming_Wall_Corner_1x1_SW": {
+      "static_png": "buildings/static/City_Ming_Wall_Corner_1x1_SW.png",
+      "anim_strip_png": null,
+      "anim_frames": 1,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        620
+      ],
+      "footprint_tiles": [
+        1,
+        1
+      ]
+    },
+    "City_Ming_Wall_Gate_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wall_Gate_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wall_Gate_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        640
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wall_Gate_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wall_Gate_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wall_Gate_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        640
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wall_Straight_1x1_SE": {
+      "static_png": "buildings/static/City_Ming_Wall_Straight_1x1_SE.png",
+      "anim_strip_png": null,
+      "anim_frames": 1,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        620
+      ],
+      "footprint_tiles": [
+        1,
+        1
+      ]
+    },
+    "City_Ming_Wall_Straight_1x1_SW": {
+      "static_png": "buildings/static/City_Ming_Wall_Straight_1x1_SW.png",
+      "anim_strip_png": null,
+      "anim_frames": 1,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        620
+      ],
+      "footprint_tiles": [
+        1,
+        1
+      ]
+    },
+    "City_Ming_Wks_T1_Brick_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Brick_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Brick_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Brick_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Brick_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Brick_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Hemp_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Hemp_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Hemp_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Hemp_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Hemp_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Hemp_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Lumber_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Lumber_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Lumber_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Lumber_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Lumber_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Lumber_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Meat_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Meat_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Meat_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Meat_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Meat_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Meat_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Ore_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Ore_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Ore_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Ore_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Ore_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Ore_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_RawSilk_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_RawSilk_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_RawSilk_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_RawSilk_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_RawSilk_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_RawSilk_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Rice_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Rice_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Rice_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Rice_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Rice_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Rice_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Salt_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Salt_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Salt_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Salt_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Salt_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Salt_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Spice_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Spice_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Spice_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Spice_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Spice_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Spice_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Tea_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Tea_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Tea_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_Tea_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_Tea_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_Tea_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_TungOil_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_TungOil_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_TungOil_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T1_TungOil_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T1_TungOil_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T1_TungOil_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T2_Cloth_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T2_Cloth_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T2_Cloth_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T2_Cloth_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T2_Cloth_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T2_Cloth_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T2_Sugar_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T2_Sugar_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T2_Sugar_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T2_Sugar_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T2_Sugar_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T2_Sugar_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T2_Tool_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T2_Tool_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T2_Tool_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T2_Tool_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T2_Tool_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T2_Tool_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T2_Weapons_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T2_Weapons_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T2_Weapons_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T2_Weapons_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T2_Weapons_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T2_Weapons_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T2_Wine_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T2_Wine_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T2_Wine_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T2_Wine_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T2_Wine_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T2_Wine_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T3_Cannons_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T3_Cannons_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T3_Cannons_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T3_Cannons_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T3_Cannons_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T3_Cannons_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T3_Lacquer_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T3_Lacquer_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T3_Lacquer_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T3_Lacquer_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T3_Lacquer_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T3_Lacquer_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T3_Porcelain_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T3_Porcelain_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T3_Porcelain_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T3_Porcelain_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T3_Porcelain_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T3_Porcelain_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T3_Silk_2x2_SE": {
+      "static_png": "buildings/static/City_Ming_Wks_T3_Silk_2x2_SE.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T3_Silk_2x2_SE_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    },
+    "City_Ming_Wks_T3_Silk_2x2_SW": {
+      "static_png": "buildings/static/City_Ming_Wks_T3_Silk_2x2_SW.png",
+      "anim_strip_png": "buildings/anim_strips/City_Ming_Wks_T3_Silk_2x2_SW_anim_4x1.png",
+      "anim_frames": 4,
+      "canvas_px": [
+        1024,
+        1024
+      ],
+      "anchor_px": [
+        512,
+        636
+      ],
+      "footprint_tiles": [
+        2,
+        2
+      ],
+      "strip_px": [
+        4096,
+        1024
+      ],
+      "hframes": 4,
+      "vframes": 1
+    }
+  },
+  "basemap_and_tiles": {
+    "land_seamless": [
+      {
+        "file": "basemap_and_tiles/land_seamless/City_BaseMap_01_Jiangnan_Estuary_Land.png",
+        "size_px": [
+          1024,
+          1024
+        ],
+        "seamless": true
+      },
+      {
+        "file": "basemap_and_tiles/land_seamless/City_BaseMap_02_Fujian_MountainBay_Land.png",
+        "size_px": [
+          1024,
+          1024
+        ],
+        "seamless": true
+      },
+      {
+        "file": "basemap_and_tiles/land_seamless/City_BaseMap_03_Kyushu_TerraceHarbor_Land.png",
+        "size_px": [
+          1024,
+          1024
+        ],
+        "seamless": true
+      },
+      {
+        "file": "basemap_and_tiles/land_seamless/City_BaseMap_04_Nanyang_TropicalCove_Land.png",
+        "size_px": [
+          1024,
+          1024
+        ],
+        "seamless": true
+      }
+    ],
+    "sea_seamless": [
+      {
+        "file": "basemap_and_tiles/sea_seamless/City_Sea_Tile_Seamless.png",
+        "size_px": [
+          1024,
+          1024
+        ],
+        "seamless": true
+      }
+    ],
+    "foam_tiles": [
+      {
+        "file": "basemap_and_tiles/foam_tiles/foam_01.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          0,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/foam_tiles/foam_02.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          1,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/foam_tiles/foam_03.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          0,
+          1
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/foam_tiles/foam_04.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          1,
+          1
+        ]
+      }
+    ],
+    "road_dirt": [
+      {
+        "file": "basemap_and_tiles/road_dirt/road_dirt_01.png",
+        "size_px": [
+          341,
+          512
+        ],
+        "grid_pos": [
+          0,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/road_dirt/road_dirt_02.png",
+        "size_px": [
+          341,
+          512
+        ],
+        "grid_pos": [
+          1,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/road_dirt/road_dirt_03.png",
+        "size_px": [
+          341,
+          512
+        ],
+        "grid_pos": [
+          2,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/road_dirt/road_dirt_04.png",
+        "size_px": [
+          341,
+          512
+        ],
+        "grid_pos": [
+          0,
+          1
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/road_dirt/road_dirt_05.png",
+        "size_px": [
+          341,
+          512
+        ],
+        "grid_pos": [
+          1,
+          1
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/road_dirt/road_dirt_06.png",
+        "size_px": [
+          341,
+          512
+        ],
+        "grid_pos": [
+          2,
+          1
+        ]
+      }
+    ],
+    "road_bluestone": [
+      {
+        "file": "basemap_and_tiles/road_bluestone/road_bluestone_01.png",
+        "size_px": [
+          341,
+          512
+        ],
+        "grid_pos": [
+          0,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/road_bluestone/road_bluestone_02.png",
+        "size_px": [
+          341,
+          512
+        ],
+        "grid_pos": [
+          1,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/road_bluestone/road_bluestone_03.png",
+        "size_px": [
+          341,
+          512
+        ],
+        "grid_pos": [
+          2,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/road_bluestone/road_bluestone_04.png",
+        "size_px": [
+          341,
+          512
+        ],
+        "grid_pos": [
+          0,
+          1
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/road_bluestone/road_bluestone_05.png",
+        "size_px": [
+          341,
+          512
+        ],
+        "grid_pos": [
+          1,
+          1
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/road_bluestone/road_bluestone_06.png",
+        "size_px": [
+          341,
+          512
+        ],
+        "grid_pos": [
+          2,
+          1
+        ]
+      }
+    ],
+    "plaza_paving": [
+      {
+        "file": "basemap_and_tiles/plaza_paving/plaza_01.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          0,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/plaza_paving/plaza_02.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          1,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/plaza_paving/plaza_03.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          0,
+          1
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/plaza_paving/plaza_04.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          1,
+          1
+        ]
+      }
+    ],
+    "quay_embankment": [
+      {
+        "file": "basemap_and_tiles/quay_embankment/quay_01.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          0,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/quay_embankment/quay_02.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          1,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/quay_embankment/quay_03.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          0,
+          1
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/quay_embankment/quay_04.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          1,
+          1
+        ]
+      }
+    ]
+  },
+  "life_sprites": [
+    {
+      "file": "life_sprites/Sprite_Ming_Citizen_Commoner_4x4.png",
+      "sheet_px": [
+        1024,
+        1024
+      ],
+      "cell_px": [
+        256,
+        256
+      ],
+      "hframes": 4,
+      "vframes": 4,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ]
+    },
+    {
+      "file": "life_sprites/Sprite_Ming_Citizen_Merchant_4x4.png",
+      "sheet_px": [
+        1024,
+        1024
+      ],
+      "cell_px": [
+        256,
+        256
+      ],
+      "hframes": 4,
+      "vframes": 4,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ]
+    },
+    {
+      "file": "life_sprites/Sprite_Ming_Citizen_Porter_4x4.png",
+      "sheet_px": [
+        1024,
+        1024
+      ],
+      "cell_px": [
+        256,
+        256
+      ],
+      "hframes": 4,
+      "vframes": 4,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ]
+    },
+    {
+      "file": "life_sprites/Sprite_Ming_Sky_Seabird_4x4.png",
+      "sheet_px": [
+        1024,
+        1024
+      ],
+      "cell_px": [
+        256,
+        256
+      ],
+      "hframes": 4,
+      "vframes": 4,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ]
+    },
+    {
+      "file": "life_sprites/Sprite_Ming_Tier1_Woman_4x4.png",
+      "sheet_px": [
+        1024,
+        1024
+      ],
+      "cell_px": [
+        256,
+        256
+      ],
+      "hframes": 4,
+      "vframes": 4,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ]
+    },
+    {
+      "file": "life_sprites/Sprite_Ming_Tier2_Shopkeeper_4x4.png",
+      "sheet_px": [
+        1024,
+        1024
+      ],
+      "cell_px": [
+        256,
+        256
+      ],
+      "hframes": 4,
+      "vframes": 4,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ]
+    },
+    {
+      "file": "life_sprites/Sprite_Ming_Tier2_Townswoman_4x4.png",
+      "sheet_px": [
+        1024,
+        1024
+      ],
+      "cell_px": [
+        256,
+        256
+      ],
+      "hframes": 4,
+      "vframes": 4,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ]
+    },
+    {
+      "file": "life_sprites/Sprite_Ming_Tier3_Lady_4x4.png",
+      "sheet_px": [
+        1024,
+        1024
+      ],
+      "cell_px": [
+        256,
+        256
+      ],
+      "hframes": 4,
+      "vframes": 4,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ]
+    },
+    {
+      "file": "life_sprites/Sprite_Ming_Tier4_SedanChair_4x4.png",
+      "sheet_px": [
+        1024,
+        1024
+      ],
+      "cell_px": [
+        256,
+        256
+      ],
+      "hframes": 4,
+      "vframes": 4,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ]
+    },
+    {
+      "file": "life_sprites/Sprite_Ming_Tier4_Tycoon_4x4.png",
+      "sheet_px": [
+        1024,
+        1024
+      ],
+      "cell_px": [
+        256,
+        256
+      ],
+      "hframes": 4,
+      "vframes": 4,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ]
+    },
+    {
+      "file": "life_sprites/Sprite_Ming_Vehicle_Handcart_4x4.png",
+      "sheet_px": [
+        1024,
+        1024
+      ],
+      "cell_px": [
+        256,
+        256
+      ],
+      "hframes": 4,
+      "vframes": 4,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ]
+    },
+    {
+      "file": "life_sprites/Sprite_Ming_Water_Sampan_4x4.png",
+      "sheet_px": [
+        1024,
+        1024
+      ],
+      "cell_px": [
+        256,
+        256
+      ],
+      "hframes": 4,
+      "vframes": 4,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ]
+    }
+  ]
+}

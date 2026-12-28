@@ -1,0 +1,22 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 636,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "facing": "SW",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Waterwheel_01",
+      "anim_kind": "waterwheel",
+      "center_x_px": 446,
+      "center_y_px": 506,
+      "bbox_x_px": 369,
+      "bbox_y_px": 414,
+      "bbox_w_px": 155,
+      "bbox_h_px": 185,
+      "z_order_hint": 10
+    }
+  ]
+}

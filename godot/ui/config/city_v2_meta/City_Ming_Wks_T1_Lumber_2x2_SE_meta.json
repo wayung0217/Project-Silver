@@ -1,0 +1,33 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 636,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "facing": "SE",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Dust_01",
+      "anim_kind": "dust",
+      "center_x_px": 531,
+      "center_y_px": 659,
+      "bbox_x_px": 486,
+      "bbox_y_px": 627,
+      "bbox_w_px": 91,
+      "bbox_h_px": 65,
+      "z_order_hint": 10
+    },
+    {
+      "part_id": "AnimPart_SawFrame_01",
+      "anim_kind": "saw_frame",
+      "center_x_px": 533,
+      "center_y_px": 615,
+      "bbox_x_px": 454,
+      "bbox_y_px": 517,
+      "bbox_w_px": 159,
+      "bbox_h_px": 197,
+      "z_order_hint": 20
+    }
+  ]
+}

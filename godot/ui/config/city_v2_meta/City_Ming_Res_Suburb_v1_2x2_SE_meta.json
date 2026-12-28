@@ -1,0 +1,33 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 636,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "facing": "SE",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_TreeCanopy",
+      "anim_kind": "tree_canopy",
+      "center_x_px": 494,
+      "center_y_px": 384,
+      "bbox_x_px": 376,
+      "bbox_y_px": 316,
+      "bbox_w_px": 236,
+      "bbox_h_px": 135,
+      "z_order_hint": 10
+    },
+    {
+      "part_id": "AnimPart_Chimney",
+      "anim_kind": "chimney",
+      "center_x_px": 318,
+      "center_y_px": 550,
+      "bbox_x_px": 294,
+      "bbox_y_px": 435,
+      "bbox_w_px": 47,
+      "bbox_h_px": 230,
+      "z_order_hint": 20
+    }
+  ]
+}

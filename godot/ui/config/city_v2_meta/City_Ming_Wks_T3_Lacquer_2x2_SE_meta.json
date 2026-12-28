@@ -1,0 +1,33 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 636,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "facing": "SE",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Bamboo_01",
+      "anim_kind": "bamboo",
+      "center_x_px": 690,
+      "center_y_px": 476,
+      "bbox_x_px": 620,
+      "bbox_y_px": 393,
+      "bbox_w_px": 139,
+      "bbox_h_px": 167,
+      "z_order_hint": 10
+    },
+    {
+      "part_id": "AnimPart_Lantern_01",
+      "anim_kind": "lantern",
+      "center_x_px": 475,
+      "center_y_px": 559,
+      "bbox_x_px": 467,
+      "bbox_y_px": 546,
+      "bbox_w_px": 16,
+      "bbox_h_px": 26,
+      "z_order_hint": 20
+    }
+  ]
+}

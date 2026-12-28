@@ -1,0 +1,33 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 636,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "facing": "SE",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Chimney_01",
+      "anim_kind": "chimney",
+      "center_x_px": 516,
+      "center_y_px": 422,
+      "bbox_x_px": 489,
+      "bbox_y_px": 289,
+      "bbox_w_px": 55,
+      "bbox_h_px": 266,
+      "z_order_hint": 10
+    },
+    {
+      "part_id": "AnimPart_DryingCloth_01",
+      "anim_kind": "drying_rack",
+      "center_x_px": 628,
+      "center_y_px": 518,
+      "bbox_x_px": 546,
+      "bbox_y_px": 417,
+      "bbox_w_px": 164,
+      "bbox_h_px": 202,
+      "z_order_hint": 20
+    }
+  ]
+}

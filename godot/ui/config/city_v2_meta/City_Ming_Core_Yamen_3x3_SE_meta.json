@@ -1,0 +1,99 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 648,
+  "lot_cells_w": 3,
+  "lot_cells_h": 3,
+  "facing": "SE",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Bamboo_2",
+      "anim_kind": "bamboo",
+      "center_x_px": 625,
+      "center_y_px": 533,
+      "bbox_x_px": 578,
+      "bbox_y_px": 482,
+      "bbox_w_px": 94,
+      "bbox_h_px": 102,
+      "z_order_hint": 10
+    },
+    {
+      "part_id": "AnimPart_Lantern_4",
+      "anim_kind": "lantern",
+      "center_x_px": 602,
+      "center_y_px": 560,
+      "bbox_x_px": 597,
+      "bbox_y_px": 551,
+      "bbox_w_px": 11,
+      "bbox_h_px": 18,
+      "z_order_hint": 20
+    },
+    {
+      "part_id": "AnimPart_Flag_2",
+      "anim_kind": "flag",
+      "center_x_px": 702,
+      "center_y_px": 569,
+      "bbox_x_px": 687,
+      "bbox_y_px": 472,
+      "bbox_w_px": 30,
+      "bbox_h_px": 194,
+      "z_order_hint": 30
+    },
+    {
+      "part_id": "AnimPart_Lantern_3",
+      "anim_kind": "lantern",
+      "center_x_px": 521,
+      "center_y_px": 600,
+      "bbox_x_px": 515,
+      "bbox_y_px": 591,
+      "bbox_w_px": 12,
+      "bbox_h_px": 19,
+      "z_order_hint": 40
+    },
+    {
+      "part_id": "AnimPart_Lantern_2",
+      "anim_kind": "lantern",
+      "center_x_px": 697,
+      "center_y_px": 622,
+      "bbox_x_px": 691,
+      "bbox_y_px": 613,
+      "bbox_w_px": 12,
+      "bbox_h_px": 19,
+      "z_order_hint": 50
+    },
+    {
+      "part_id": "AnimPart_Bamboo_1",
+      "anim_kind": "bamboo",
+      "center_x_px": 470,
+      "center_y_px": 628,
+      "bbox_x_px": 432,
+      "bbox_y_px": 590,
+      "bbox_w_px": 76,
+      "bbox_h_px": 76,
+      "z_order_hint": 60
+    },
+    {
+      "part_id": "AnimPart_Flag_1",
+      "anim_kind": "flag",
+      "center_x_px": 560,
+      "center_y_px": 640,
+      "bbox_x_px": 545,
+      "bbox_y_px": 543,
+      "bbox_w_px": 30,
+      "bbox_h_px": 194,
+      "z_order_hint": 70
+    },
+    {
+      "part_id": "AnimPart_Lantern_1",
+      "anim_kind": "lantern",
+      "center_x_px": 620,
+      "center_y_px": 661,
+      "bbox_x_px": 614,
+      "bbox_y_px": 652,
+      "bbox_w_px": 12,
+      "bbox_h_px": 18,
+      "z_order_hint": 80
+    }
+  ]
+}

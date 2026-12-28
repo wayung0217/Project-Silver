@@ -1,0 +1,44 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 636,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "facing": "SW",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Chimney_01",
+      "anim_kind": "chimney",
+      "center_x_px": 506,
+      "center_y_px": 428,
+      "bbox_x_px": 477,
+      "bbox_y_px": 294,
+      "bbox_w_px": 58,
+      "bbox_h_px": 267,
+      "z_order_hint": 10
+    },
+    {
+      "part_id": "AnimPart_DryingRack_01",
+      "anim_kind": "drying_rack",
+      "center_x_px": 444,
+      "center_y_px": 590,
+      "bbox_x_px": 376,
+      "bbox_y_px": 502,
+      "bbox_w_px": 136,
+      "bbox_h_px": 175,
+      "z_order_hint": 20
+    },
+    {
+      "part_id": "AnimPart_Lantern_01",
+      "anim_kind": "lantern",
+      "center_x_px": 456,
+      "center_y_px": 526,
+      "bbox_x_px": 449,
+      "bbox_y_px": 514,
+      "bbox_w_px": 15,
+      "bbox_h_px": 24,
+      "z_order_hint": 30
+    }
+  ]
+}

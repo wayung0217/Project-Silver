@@ -1,0 +1,33 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 648,
+  "lot_cells_w": 3,
+  "lot_cells_h": 3,
+  "facing": "SE",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Lantern_Set",
+      "anim_kind": "lantern",
+      "center_x_px": 394,
+      "center_y_px": 558,
+      "bbox_x_px": 389,
+      "bbox_y_px": 550,
+      "bbox_w_px": 11,
+      "bbox_h_px": 17,
+      "z_order_hint": 10
+    },
+    {
+      "part_id": "AnimPart_Boat_Hull_Skiff",
+      "anim_kind": "boat_hull",
+      "center_x_px": 526,
+      "center_y_px": 724,
+      "bbox_x_px": 462,
+      "bbox_y_px": 681,
+      "bbox_w_px": 129,
+      "bbox_h_px": 85,
+      "z_order_hint": 20
+    }
+  ]
+}

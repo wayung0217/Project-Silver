@@ -1,0 +1,44 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 648,
+  "lot_cells_w": 3,
+  "lot_cells_h": 3,
+  "facing": "SW",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Lantern_Set",
+      "anim_kind": "lantern",
+      "center_x_px": 502,
+      "center_y_px": 548,
+      "bbox_x_px": 419,
+      "bbox_y_px": 459,
+      "bbox_w_px": 165,
+      "bbox_h_px": 178,
+      "z_order_hint": 10
+    },
+    {
+      "part_id": "AnimPart_Crane_Derrick_B",
+      "anim_kind": "crane",
+      "center_x_px": 520,
+      "center_y_px": 593,
+      "bbox_x_px": 461,
+      "bbox_y_px": 506,
+      "bbox_w_px": 118,
+      "bbox_h_px": 174,
+      "z_order_hint": 20
+    },
+    {
+      "part_id": "AnimPart_Crane_Derrick_A",
+      "anim_kind": "crane",
+      "center_x_px": 323,
+      "center_y_px": 586,
+      "bbox_x_px": 241,
+      "bbox_y_px": 502,
+      "bbox_w_px": 164,
+      "bbox_h_px": 169,
+      "z_order_hint": 30
+    }
+  ]
+}

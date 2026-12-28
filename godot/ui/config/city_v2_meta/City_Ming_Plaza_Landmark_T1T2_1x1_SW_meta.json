@@ -1,0 +1,33 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 620,
+  "lot_cells_w": 1,
+  "lot_cells_h": 1,
+  "facing": "SW",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Lantern_1",
+      "anim_kind": "lantern",
+      "center_x_px": 417,
+      "center_y_px": 386,
+      "bbox_x_px": 406,
+      "bbox_y_px": 367,
+      "bbox_w_px": 22,
+      "bbox_h_px": 37,
+      "z_order_hint": 10
+    },
+    {
+      "part_id": "AnimPart_Lantern_2",
+      "anim_kind": "lantern",
+      "center_x_px": 572,
+      "center_y_px": 463,
+      "bbox_x_px": 561,
+      "bbox_y_px": 444,
+      "bbox_w_px": 21,
+      "bbox_h_px": 38,
+      "z_order_hint": 20
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 636,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "facing": "SW",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Bamboo_1",
+      "anim_kind": "bamboo",
+      "center_x_px": 355,
+      "center_y_px": 503,
+      "bbox_x_px": 283,
+      "bbox_y_px": 424,
+      "bbox_w_px": 144,
+      "bbox_h_px": 158,
+      "z_order_hint": 10
+    },
+    {
+      "part_id": "AnimPart_Lantern_3",
+      "anim_kind": "lantern",
+      "center_x_px": 426,
+      "center_y_px": 387,
+      "bbox_x_px": 418,
+      "bbox_y_px": 375,
+      "bbox_w_px": 16,
+      "bbox_h_px": 24,
+      "z_order_hint": 20
+    },
+    {
+      "part_id": "AnimPart_Lantern_1",
+      "anim_kind": "lantern",
+      "center_x_px": 339,
+      "center_y_px": 598,
+      "bbox_x_px": 331,
+      "bbox_y_px": 586,
+      "bbox_w_px": 16,
+      "bbox_h_px": 25,
+      "z_order_hint": 30
+    },
+    {
+      "part_id": "AnimPart_Lantern_2",
+      "anim_kind": "lantern",
+      "center_x_px": 418,
+      "center_y_px": 638,
+      "bbox_x_px": 410,
+      "bbox_y_px": 626,
+      "bbox_w_px": 16,
+      "bbox_h_px": 25,
+      "z_order_hint": 40
+    },
+    {
+      "part_id": "AnimPart_Lantern_4",
+      "anim_kind": "lantern",
+      "center_x_px": 557,
+      "center_y_px": 452,
+      "bbox_x_px": 549,
+      "bbox_y_px": 440,
+      "bbox_w_px": 16,
+      "bbox_h_px": 25,
+      "z_order_hint": 50
+    },
+    {
+      "part_id": "AnimPart_Flag_Guild",
+      "anim_kind": "flag",
+      "center_x_px": 534,
+      "center_y_px": 626,
+      "bbox_x_px": 513,
+      "bbox_y_px": 498,
+      "bbox_w_px": 43,
+      "bbox_h_px": 255,
+      "z_order_hint": 60
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "anchor_x_px": 512,
+  "anchor_y_px": 648,
+  "lot_cells_w": 3,
+  "lot_cells_h": 3,
+  "facing": "SW",
+  "anim_parts": [
+    {
+      "part_id": "AnimPart_Scaffolding_Triple",
+      "anim_kind": "scaffolding",
+      "center_x_px": 516,
+      "center_y_px": 559,
+      "bbox_x_px": 293,
+      "bbox_y_px": 365,
+      "bbox_w_px": 447,
+      "bbox_h_px": 388,
+      "z_order_hint": 10
+    },
+    {
+      "part_id": "AnimPart_Crane_MaterialHoist",
+      "anim_kind": "crane",
+      "center_x_px": 506,
+      "center_y_px": 676,
+      "bbox_x_px": 444,
+      "bbox_y_px": 565,
+      "bbox_w_px": 125,
+      "bbox_h_px": 221,
+      "z_order_hint": 20
+    }
+  ]
+}
