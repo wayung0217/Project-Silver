@@ -82,13 +82,13 @@ func _test_road_bitmask_autotile_both_styles() -> void:
 		pal_f.close()
 		_assert_true(bool(pal_p.get("ok", false)), "ui_theme_palette.json 必過零浮點 StrictJson")
 		var assets_arr: Array = (pal_p.get("value", {}) as Dictionary).get("assets", []) as Array
-		_assert_eq_int(assets_arr.size(), 549, "貼圖總表必須精確註冊 549 張正式 PNG")
+		_assert_eq_int(assets_arr.size(), 569, "貼圖總表必須精確註冊 569 張正式 PNG")
 		var city_cnt: int = 0
 		for a_v in assets_arr:
 			if String((a_v as Dictionary).get("subdir", "")) == "City":
 				city_cnt += 1
 		_assert_eq_int(city_cnt, 246, "City 目錄貼圖必須為 246 張（5 保留 + 241 v2）")
-		_assert_eq_int(assets_arr.size() - city_cnt, 303, "非 City 目錄貼圖必須維持 303 張")
+		_assert_eq_int(assets_arr.size() - city_cnt, 323, "非 City 目錄貼圖必須維持 323 張")
 
 	var bio_f: FileAccess = FileAccess.open("res://ui/config/city_regional_biomes.json", FileAccess.READ)
 	_assert_true(bio_f != null, "city_regional_biomes.json 應存在")
@@ -141,8 +141,11 @@ func _test_vfx_json_strict_int_and_assets() -> void:
 	var parsed: Dictionary = StrictJson.parse(txt, false)
 	_assert_true(bool(parsed.get("ok", false)), "city_interior_vfx.json 必過嚴格零浮點 JSON 解析")
 	var cfg: Dictionary = parsed.get("value", {}) as Dictionary
-	var em: Dictionary = (cfg.get("smoke", {}) as Dictionary).get("emitters_by_asset_key", {}) as Dictionary
-	_assert_true(em.size() >= 34, "雙朝向煙囪掛點表應涵蓋 >= 34 筆（實測=%d）" % em.size())
+	var smoke_cfg: Dictionary = cfg.get("smoke", {}) as Dictionary
+	var em: Dictionary = smoke_cfg.get("emitters_by_asset_key", {}) as Dictionary
+	_assert_eq_int(em.size(), 14, "G35C 程式黑煙掛點表應精確涵蓋 7 類重工坊 × SW/SE 共 14 鍵")
+	_assert_true(not em.has("City_Ming_Core_Tavern_T0_2x2_SW"), "酒館不應再掛載程式窯煙")
+	_assert_true(not em.has("City_Ming_Wks_T2_Cloth_2x2_SW"), "布匹輕工坊不應再掛載程式窯煙")
 	for k in [
 		"City_Ming_Wks_T3_Porcelain_2x2_SW", "City_Ming_Wks_T3_Porcelain_2x2_SE",
 		"City_Ming_Wks_T2_Tool_2x2_SW", "City_Ming_Wks_T2_Tool_2x2_SE",
@@ -151,9 +154,17 @@ func _test_vfx_json_strict_int_and_assets() -> void:
 		"City_Ming_Wks_T2_Wine_2x2_SW", "City_Ming_Wks_T2_Wine_2x2_SE",
 		"City_Ming_Wks_T2_Sugar_2x2_SW", "City_Ming_Wks_T2_Sugar_2x2_SE",
 		"City_Ming_Wks_T1_Brick_2x2_SW", "City_Ming_Wks_T1_Brick_2x2_SE",
-		"City_Ming_Core_Tavern_T0_2x2_SW", "City_Ming_Core_Tavern_T0_2x2_SE",
 	]:
-		_assert_true(em.has(k), "雙朝向煙囪掛點表缺漏：%s" % k)
+		_assert_true(em.has(k), "重工坊雙朝向煙囪掛點表缺漏：%s" % k)
+	for ek_v in em.keys():
+		var ek: String = String(ek_v)
+		_assert_true("Res_" not in ek, "民居不應出現在程式窯煙掛點表：%s" % ek)
+		var pts: Array = em[ek] as Array
+		for pt_v in pts:
+			var pt: Array = pt_v as Array
+			_assert_true(pt.size() == 2 and typeof(pt[0]) == TYPE_INT and typeof(pt[1]) == TYPE_INT, "煙囪掛點座標必為純整數：%s" % ek)
+	var c_start: Array = smoke_cfg.get("color_start_rgb", []) as Array
+	_assert_true(c_start.size() == 3 and int(c_start[0]) == 44 and int(c_start[1]) == 40 and int(c_start[2]) == 38, "窯煙起始色必為炭黑 [44, 40, 38]")
 	_assert_true(not cfg.has("building_overlays"), "G35A 應已移除廢棄之舊版 building_overlays 字典")
 
 
@@ -255,7 +266,10 @@ func _test_live_city_npc_ships_fog_and_life_layers() -> void:
 	_assert_true(int(st_t1.get("sampan_active_count", 0)) >= 2 and int(st_t1.get("sampan_active_count", 0)) <= 5, "T1 港灣舢舨啟用數量應落於 2..5")
 	_assert_true(int(st_t1.get("bird_flock_active_count", 0)) >= 2 and int(st_t1.get("bird_flock_active_count", 0)) <= 3, "T1 高空飛鳥群啟用數量應落於 2..3")
 	_assert_true(bool(st_t1.get("cloud_shadow_ready", false)), "緩移雲影應就緒")
-	_assert_true(bool(st_t1.get("petals_ready", false)), "四季落花飛葉粒子應就緒")
+	_assert_true(not bool(st_t1.get("petals_enabled", true)), "G35C 落花飛葉粒子必須停用")
+	var petal_node: CPUParticles2D = civ.find_child("CitySeasonalPetalsLeaves", true, false) as CPUParticles2D
+	if petal_node != null:
+		_assert_true(not petal_node.emitting and not petal_node.visible, "落花飛葉粒子節點不得發射或顯示")
 
 	life.set_port_tier(3)
 	var st_t3: Dictionary = life.get_stats()
@@ -389,5 +403,38 @@ func _test_live_city_npc_ships_fog_and_life_layers() -> void:
 			civ.close_npc_fleet_card()
 			_assert_true(not civ.get_npc_fleet_card().visible, "關閉後 NPC 浮窗應隱藏")
 			break
+
+	# G35C-1：效能斷言 — 連續推進浪花相位 10 次後，CityWorldCanvas._draw() 計數增量必須嚴格為 0
+	var draw_cnt_before: int = w_canvas.get_draw_call_count()
+	for step_f in range(10):
+		w_canvas.set_foam_phase(0.25 + float(step_f) * 0.12)
+	_assert_eq_int(w_canvas.get_draw_call_count() - draw_cnt_before, 0, "G35C 浪花相位更新不得觸發 CityWorldCanvas 重繪")
+
+	# G35C-2：Blender 正交縮放母數與南角錨點斷言
+	var cfg_2x2: Dictionary = CityInteriorView.SPRITE_DRAW_CFG["bldg_2x2"] as Dictionary
+	var cfg_3x3: Dictionary = CityInteriorView.SPRITE_DRAW_CFG["bldg_3x3"] as Dictionary
+	var cfg_1x1: Dictionary = CityInteriorView.SPRITE_DRAW_CFG["unit_1x1"] as Dictionary
+	var cfg_gate: Dictionary = CityInteriorView.SPRITE_DRAW_CFG["wall_gate"] as Dictionary
+	_assert_true(is_equal_approx(float(cfg_2x2["scale_den"]), 724.0) and is_equal_approx(float(cfg_2x2["anchor_y"]), 837.0), "G35C bldg_2x2 必為 scale_den=724, anchor_y=837")
+	_assert_true(is_equal_approx(float(cfg_3x3["scale_den"]), 724.0) and is_equal_approx(float(cfg_3x3["anchor_y"]), 833.0), "G35C bldg_3x3 必為 scale_den=724, anchor_y=833")
+	_assert_true(is_equal_approx(float(cfg_1x1["scale_den"]), 644.0) and is_equal_approx(float(cfg_1x1["anchor_y"]), 821.0), "G35C unit_1x1 必為 scale_den=644, anchor_y=821")
+	_assert_true(is_equal_approx(float(cfg_gate["scale_den"]), 644.0) and is_equal_approx(float(cfg_gate["anchor_y"]), 831.0), "G35C wall_gate 必為 scale_den=644, anchor_y=831")
+
+	# G35C-3：市民可步行路網零踩建築格斷言
+	var tpl_w: Dictionary = (civ.get_last_snapshot().get("template", {}) as Dictionary)
+	life.sync_draw_items(w_canvas.get_draw_items_cache(), int(tpl_w.get("sprite_scale_permille", 625)), "")
+	life.sync_citizens(tpl_w, w_canvas.get_road_map(), 1200, int(tpl_w.get("sprite_scale_permille", 625)))
+	var bad_walk_cells: int = 0
+	for item_w_v in w_canvas.get_draw_items_cache():
+		var item_w: Dictionary = item_w_v as Dictionary
+		var gx0_w: int = int(item_w.get("gx0", int(item_w.get("gx", 1)) - 1))
+		var gy0_w: int = int(item_w.get("gy0", int(item_w.get("gy", 1)) - 1))
+		var gx1_w: int = int(item_w.get("gx1", gx0_w + 1))
+		var gy1_w: int = int(item_w.get("gy1", gy0_w + 1))
+		for cy_w in range(gy0_w, gy1_w):
+			for cx_w in range(gx0_w, gx1_w):
+				if life.is_cell_walkable(cx_w, cy_w):
+					bad_walk_cells += 1
+	_assert_eq_int(bad_walk_cells, 0, "G35C 所有實體建築格不得存在於市民可步行路網內")
 
 	screen.queue_free()

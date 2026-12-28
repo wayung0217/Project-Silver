@@ -62,10 +62,10 @@ const FOAM_INSTANT_ALPHA_DEFAULT: float = 0.62
 const SEA_PAD_BACK_DEFAULT: int = 28
 const SEA_PAD_OUT_DEFAULT: int = 36
 const SEA_TILE_SIZE_DEFAULT: float = 1024.0
-const LANDMARK_OFFSET_3X3: float = 158.0
-const LANDMARK_OFFSET_2X2: float = 134.0
-const LANDMARK_OFFSET_DOCK: float = 112.0
-const LANDMARK_OFFSET_SY: float = 122.0
+const LANDMARK_OFFSET_3X3: float = 130.0
+const LANDMARK_OFFSET_2X2: float = 98.0
+const LANDMARK_OFFSET_DOCK: float = 88.0
+const LANDMARK_OFFSET_SY: float = 104.0
 const PLAZA_LANDMARK_T0_KEY: String = "City_Ming_Plaza_Landmark_T0_1x1_SW"
 const PLAZA_LANDMARK_T1T2_PREFIX: String = "City_Ming_Plaza_Landmark_T1T2_1x1"
 const TOOLBAR_ICON_WAREHOUSE_SW: String = "City_Ming_Core_Warehouse_2x2_SW"
@@ -154,20 +154,20 @@ const GOOD_NAME_ZH: Dictionary = {
 }
 
 const SPRITE_DRAW_CFG: Dictionary = {
-	"unit_1x1": {"scale_num": 128.0, "scale_den": 432.0, "anchor_x": 512.0, "anchor_y": 620.0},
-	"wall_straight": {"scale_num": 128.0, "scale_den": 432.0, "anchor_x": 512.0, "anchor_y": 620.0},
-	"wall_corner": {"scale_num": 128.0, "scale_den": 432.0, "anchor_x": 512.0, "anchor_y": 620.0},
-	"wall_construct": {"scale_num": 128.0, "scale_den": 432.0, "anchor_x": 512.0, "anchor_y": 620.0},
-	"wall_construct_straight": {"scale_num": 128.0, "scale_den": 432.0, "anchor_x": 512.0, "anchor_y": 620.0},
-	"wall_construct_corner": {"scale_num": 128.0, "scale_den": 432.0, "anchor_x": 512.0, "anchor_y": 620.0},
-	"wall_gate": {"scale_num": 256.0, "scale_den": 512.0, "anchor_x": 512.0, "anchor_y": 640.0},
-	"bldg_2x2": {"scale_num": 256.0, "scale_den": 496.0, "anchor_x": 512.0, "anchor_y": 636.0},
-	"bldg_3x3": {"scale_num": 384.0, "scale_den": 544.0, "anchor_x": 512.0, "anchor_y": 648.0},
-	"market_3x3": {"scale_num": 384.0, "scale_den": 544.0, "anchor_x": 512.0, "anchor_y": 648.0},
-	"yamen_3x3": {"scale_num": 384.0, "scale_den": 544.0, "anchor_x": 512.0, "anchor_y": 648.0},
-	"dock_3x3": {"scale_num": 384.0, "scale_den": 544.0, "anchor_x": 512.0, "anchor_y": 648.0},
-	"shipyard_3x3": {"scale_num": 384.0, "scale_den": 544.0, "anchor_x": 512.0, "anchor_y": 648.0},
-	"construct_3x3": {"scale_num": 384.0, "scale_den": 544.0, "anchor_x": 512.0, "anchor_y": 648.0},
+	"unit_1x1": {"scale_num": 128.0, "scale_den": 644.0, "anchor_x": 512.0, "anchor_y": 821.0},
+	"wall_straight": {"scale_num": 128.0, "scale_den": 644.0, "anchor_x": 512.0, "anchor_y": 821.0},
+	"wall_corner": {"scale_num": 128.0, "scale_den": 644.0, "anchor_x": 512.0, "anchor_y": 821.0},
+	"wall_construct": {"scale_num": 128.0, "scale_den": 644.0, "anchor_x": 512.0, "anchor_y": 821.0},
+	"wall_construct_straight": {"scale_num": 128.0, "scale_den": 644.0, "anchor_x": 512.0, "anchor_y": 821.0},
+	"wall_construct_corner": {"scale_num": 128.0, "scale_den": 644.0, "anchor_x": 512.0, "anchor_y": 821.0},
+	"wall_gate": {"scale_num": 256.0, "scale_den": 644.0, "anchor_x": 512.0, "anchor_y": 831.0},
+	"bldg_2x2": {"scale_num": 256.0, "scale_den": 724.0, "anchor_x": 512.0, "anchor_y": 837.0},
+	"bldg_3x3": {"scale_num": 384.0, "scale_den": 724.0, "anchor_x": 512.0, "anchor_y": 833.0},
+	"market_3x3": {"scale_num": 384.0, "scale_den": 724.0, "anchor_x": 512.0, "anchor_y": 833.0},
+	"yamen_3x3": {"scale_num": 384.0, "scale_den": 724.0, "anchor_x": 512.0, "anchor_y": 833.0},
+	"dock_3x3": {"scale_num": 384.0, "scale_den": 724.0, "anchor_x": 512.0, "anchor_y": 833.0},
+	"shipyard_3x3": {"scale_num": 384.0, "scale_den": 724.0, "anchor_x": 512.0, "anchor_y": 833.0},
+	"construct_3x3": {"scale_num": 384.0, "scale_den": 724.0, "anchor_x": 512.0, "anchor_y": 833.0},
 	"well_1x1": {"scale_num": 0.34, "scale_den": 1.0, "anchor_x": 512.0, "anchor_y": 570.0},
 	"pine_1x1": {"scale_num": 0.22, "scale_den": 1.0, "anchor_x": 512.0, "anchor_y": 930.0},
 	"willow_1x1": {"scale_num": 0.21, "scale_den": 1.0, "anchor_x": 512.0, "anchor_y": 918.0},
@@ -470,6 +470,8 @@ class CityWorldCanvas extends Control:
 	var _draw_items_cache: Array = []
 	var _wall_survey_cache: Array = []
 	var _zone_overlay_cache: Array = []
+	var _draw_call_count: int = 0
+	var _foam_overlay_ref: Control = null
 	var _delegate_ysort: bool = false
 	var _draw_base_map: bool = true
 
@@ -477,15 +479,24 @@ class CityWorldCanvas extends Control:
 		_delegate_ysort = delegate_ysort
 		_draw_base_map = draw_base_map
 
+	func bind_foam_overlay(overlay: Control) -> void:
+		_foam_overlay_ref = overlay
+
+	func get_draw_call_count() -> int:
+		return _draw_call_count
+
+	func get_snapshot_template() -> Dictionary:
+		return _snapshot.get("template", {}) as Dictionary
+
 	func set_v2_context(biomes_cfg: Dictionary, v2_buildings: Dictionary, port_tier: int) -> void:
 		_biomes_cfg = biomes_cfg
 		_v2_buildings = v2_buildings
 		_port_tier = clampi(port_tier, 1, 5)
 
 	func set_foam_phase(phase: float) -> void:
-		if absf(phase - _foam_phase) >= 0.02:
-			_foam_phase = phase
-			queue_redraw()
+		_foam_phase = phase
+		if _foam_overlay_ref != null and _foam_overlay_ref.has_method("set_foam_phase"):
+			_foam_overlay_ref.call("set_foam_phase", phase)
 
 	func get_draw_items_cache() -> Array:
 		return _draw_items_cache
@@ -525,6 +536,8 @@ class CityWorldCanvas extends Control:
 		_rebuild_draw_items()
 		_rebuild_zone_overlay_cache()
 		queue_redraw()
+		if _foam_overlay_ref != null:
+			_foam_overlay_ref.queue_redraw()
 
 	func set_grid_overlay_visible(show_grid: bool) -> void:
 		_grid_overlay_visible = show_grid
@@ -953,6 +966,11 @@ class CityWorldCanvas extends Control:
 				gy_cur += span2
 
 	func _draw_coast_foam(tpl: Dictionary) -> void:
+		draw_coast_foam_on(self, tpl, _foam_phase)
+
+	func draw_coast_foam_on(target: CanvasItem, tpl: Dictionary, foam_phase: float) -> void:
+		if target == null:
+			return
 		var q_set: Dictionary = tpl.get("quay_cells", {}) as Dictionary
 		if q_set.is_empty():
 			return
@@ -998,9 +1016,9 @@ class CityWorldCanvas extends Control:
 					ctr = grid_to_world(float(gx) + 0.5, float(gy + 1) + 0.35) + Vector2(-outward * 0.35, outward * 0.85)
 			var alpha_v: float = instant_a
 			if not is_inst:
-				alpha_v = clampf(alpha_base + sin(_foam_phase + float(h) * 1.45 + float(gx + gy) * 0.37) * alpha_amp, 0.22, 0.88)
+				alpha_v = clampf(alpha_base + sin(foam_phase + float(h) * 1.45 + float(gx + gy) * 0.37) * alpha_amp, 0.22, 0.88)
 			var dst := Rect2(ctr.x - fw * 0.5, ctr.y - fh * 0.5, fw, fh)
-			draw_texture_rect(ftex, dst, false, Color(1.0, 1.0, 1.0, alpha_v))
+			target.draw_texture_rect(ftex, dst, false, Color(1.0, 1.0, 1.0, alpha_v))
 
 	func _tex(key: String) -> Texture2D:
 		if _assets == null or key.is_empty():
@@ -1385,6 +1403,7 @@ class CityWorldCanvas extends Control:
 				))
 
 	func _draw() -> void:
+		_draw_call_count += 1
 		if _assets == null or _snapshot.is_empty():
 			return
 		var tpl: Dictionary = _snapshot.get("template", {})
@@ -1397,8 +1416,7 @@ class CityWorldCanvas extends Control:
 			if map_tex != null:
 				draw_texture_rect(map_tex, Rect2(0.0, 0.0, WORLD_W, WORLD_H), true)
 
-		# 2. 岸線浪沫與駁岸堤（T0 僅繪浪沫＋天然沙泥灘；T1/T2 鋪設 quay_01..04 等距蒙版堤岸）
-		_draw_coast_foam(tpl)
+		# 2. 駁岸堤（岸線浪沫已拆離至獨立 CityFoamOverlay，避免靜態底圖每幀重繪）
 		_draw_quay_embankment(tpl)
 
 		# 3. 中央廣場（T0 夯土碎石 plaza_01；T1/T2 青石與雕花中心磚 plaza_02/03/04）
@@ -1551,6 +1569,26 @@ class CityWorldCanvas extends Control:
 		target.draw_polyline(gpoly, g_stroke, 2.0, true)
 
 
+class CityFoamOverlay extends Control:
+	var _src_canvas: CityWorldCanvas = null
+	var _foam_phase: float = 0.0
+
+	func setup(p_canvas: CityWorldCanvas) -> void:
+		_src_canvas = p_canvas
+		size = Vector2(WORLD_W, WORLD_H)
+		custom_minimum_size = Vector2(WORLD_W, WORLD_H)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_to_group("ui_decorative")
+
+	func set_foam_phase(phase: float) -> void:
+		_foam_phase = phase
+		queue_redraw()
+
+	func _draw() -> void:
+		if _src_canvas != null:
+			_src_canvas.draw_coast_foam_on(self, _src_canvas.get_snapshot_template(), _foam_phase)
+
+
 class CityGhostOverlay extends Control:
 	var _src_canvas: CityWorldCanvas = null
 
@@ -1649,11 +1687,13 @@ class BuildingOverlayController extends RefCounted:
 				"key": k2,
 			})
 
-	func update(delta: float) -> void:
+	func update(delta: float, view_world_rect: Rect2 = Rect2()) -> void:
 		if _tracked.is_empty():
 			return
 		var is_inst: bool = UIMotion.is_instant()
 		var dt: float = minf(delta, _max_delta)
+		var use_cull: bool = (not is_inst) and view_world_rect.size.x > 0.0
+		var cull_rect: Rect2 = view_world_rect.grow(180.0) if use_cull else Rect2()
 		if not is_inst:
 			_time_accum += dt
 		for i in range(_tracked.size()):
@@ -1668,6 +1708,9 @@ class BuildingOverlayController extends RefCounted:
 			else:
 				var ph: float = float(rec.get("phase", float(sf))) + _anim_fps * dt
 				rec["phase"] = ph
+				if use_cull and not cull_rect.has_point(sp.position):
+					_tracked[i] = rec
+					continue
 				sp.frame = (int(ph)) % sp.hframes
 			_tracked[i] = rec
 
@@ -1703,6 +1746,7 @@ var _city_id: String = ""
 var _world_stage: Control = null
 var _base_map_rect: TextureRect = null
 var _water_host: Control = null
+var _foam_overlay: CityFoamOverlay = null
 var _world_canvas: CityWorldCanvas = null
 var _moored_ship_layer: Control = null
 var _ysort_host: Control = null
@@ -1824,6 +1868,7 @@ var _v2_anim_def_count: int = 0
 var _current_port_tier: int = 1
 var _sea_base_layer: CitySeaBaseLayer = null
 var _foam_phase: float = 0.0
+var _foam_accum_sec: float = 0.0
 var _foam_breathe_speed: float = FOAM_BREATHE_SPEED_DEFAULT
 var _zoom: float = DEFAULT_ZOOM
 var _pan_center: Vector2 = Vector2(1600.0, 1280.0)
@@ -1904,12 +1949,18 @@ func _build_ui() -> void:
 	_water_host.add_to_group("ui_decorative")
 	_world_stage.add_child(_water_host)
 
+	_foam_overlay = CityFoamOverlay.new()
+	_foam_overlay.name = "CityFoamOverlay"
+	_world_stage.add_child(_foam_overlay)
+
 	_world_canvas = CityWorldCanvas.new()
 	_world_canvas.name = "IsoGridCanvas"
 	_world_stage.add_child(_world_canvas)
 	_world_canvas.setup_canvas(_assets)
 	_world_canvas.set_v2_context(_biomes_cfg, _v2_manifest_buildings, _current_port_tier)
 	_world_canvas.set_delegated_layers(true, false)
+	_foam_overlay.setup(_world_canvas)
+	_world_canvas.bind_foam_overlay(_foam_overlay)
 
 	_moored_ship_layer = Control.new()
 	_moored_ship_layer.name = "MooredHarborShipLayer"
@@ -2304,16 +2355,28 @@ func _layout_floating_panels(vw: float, vh: float) -> void:
 		_npc_fleet_card.remove_meta(UIMotion.META_BASE_POS)
 
 
+func get_visible_world_rect(margin_px: float = 160.0) -> Rect2:
+	var vw: float = size.x if size.x > 100.0 else 1560.0
+	var vh: float = size.y if size.y > 100.0 else 1016.0
+	var half_vis: Vector2 = Vector2(vw * 0.5, vh * 0.5) / maxf(_zoom, 0.05)
+	var pad: Vector2 = Vector2(margin_px, margin_px)
+	return Rect2(_pan_center - half_vis - pad, (half_vis + pad) * 2.0)
+
+
 func _process(delta: float) -> void:
 	if not visible:
 		return
 	if _life != null:
 		_life.update_citizens(delta)
 	if _overlay_ctrl != null:
-		_overlay_ctrl.update(delta)
-	if _world_canvas != null and not UIMotion.is_instant():
-		_foam_phase += minf(delta, ANIM_MAX_DELTA_SEC) * _foam_breathe_speed
-		_world_canvas.set_foam_phase(_foam_phase)
+		_overlay_ctrl.update(delta, get_visible_world_rect())
+	if _foam_overlay != null and not UIMotion.is_instant():
+		_foam_accum_sec += minf(delta, ANIM_MAX_DELTA_SEC)
+		if _foam_accum_sec >= 0.05:
+			var step_t: float = _foam_accum_sec
+			_foam_accum_sec = fmod(_foam_accum_sec, 0.05)
+			_foam_phase += step_t * _foam_breathe_speed
+			_foam_overlay.set_foam_phase(_foam_phase)
 	_update_moored_ship_bobbing(delta)
 
 
@@ -4694,6 +4757,10 @@ func get_overlay_controller() -> BuildingOverlayController:
 
 func get_world_canvas() -> CityWorldCanvas:
 	return _world_canvas
+
+
+func get_foam_overlay() -> CityFoamOverlay:
+	return _foam_overlay
 
 
 func get_last_snapshot() -> Dictionary:

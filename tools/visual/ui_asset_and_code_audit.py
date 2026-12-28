@@ -193,11 +193,30 @@ def analyze_asset_basic(png_path: Path, assets_root: Path) -> dict[str, Any]:
     exempt_naval_white_fx = subdir in ("Naval", "art/Naval") and (
         png_path.name == "Naval_Sea_Foam_Overlay_Tile.png"
         or png_path.name.startswith("Naval_FX_BowWave_")
-        or png_path.name in ("Naval_FX_GunSmoke.png", "Naval_FX_WaterSplash.png")
+        or png_path.name in ("Naval_FX_GunSmoke.png", "Naval_FX_WaterSplash.png", "Naval_FX_MuzzleFlash.png")
     )
-    exempt_city_white_fx = subdir in ("City", "art/City") and (
+    exempt_map_white_fx = subdir in ("Map", "art/Map") and (
+        png_path.name in ("Map_VFX_Cloud_Wisp.png", "Map_VFX_Seagull_Sheet.png")
+    )
+    exempt_city_white_fx = (rel.startswith("City/") or rel.startswith("art/City/")) and (
         png_path.name in ("foam_01.png", "foam_02.png", "foam_03.png", "foam_04.png", "City_Ming_VFX_CloudShadow.png")
     )
+
+    # 8 鄰接透明背景之半透明邊緣亮白低飽和光暈偵測
+    t_pad = np.pad(transparent_mask, 1, mode="constant", constant_values=False)
+    adj_transparent = (
+        t_pad[:-2, :-2] | t_pad[:-2, 1:-1] | t_pad[:-2, 2:]
+        | t_pad[1:-1, :-2] | t_pad[1:-1, 2:]
+        | t_pad[2:, :-2] | t_pad[2:, 1:-1] | t_pad[2:, 2:]
+    )
+    rim_semi_mask = (alpha >= 1) & (alpha <= 239) & adj_transparent
+    luma_map = luma_arr(rgb)
+    sat_diff = rgb.max(axis=2) - rgb.min(axis=2)
+    bright_rim_mask = rim_semi_mask & (luma_map >= 205.0) & (sat_diff <= 30.0)
+    rim_semi_px = int(rim_semi_mask.sum())
+    bright_rim_px = int(bright_rim_mask.sum())
+    bright_rim_ratio = round(float(bright_rim_px) / float(rim_semi_px), 4) if rim_semi_px > 0 else 0.0
+    bright_rim_limit = 480 if w >= 4096 else 120
 
     semi_avg_hex: str | None = None
     semi_avg_luma: float | None = None
@@ -206,7 +225,11 @@ def analyze_asset_basic(png_path: Path, assets_root: Path) -> dict[str, Any]:
         semi_rgb = rgb[semi_mask].mean(axis=0)
         semi_avg_hex = rgb_to_hex(semi_rgb)
         semi_avg_luma = round(float(luma_arr(semi_rgb)), 2)
-        if not exempt_naval_white_fx and not exempt_city_white_fx and semi_pct >= 0.5 and semi_avg_luma >= BRIGHT_FRINGE_LUMA_THRESHOLD:
+    if not exempt_naval_white_fx and not exempt_map_white_fx and not exempt_city_white_fx:
+        legacy_hit = semi_avg_luma is not None and semi_pct >= 0.5 and semi_avg_luma >= BRIGHT_FRINGE_LUMA_THRESHOLD
+        rim_count_hit = bright_rim_px > bright_rim_limit
+        rim_ratio_hit = rim_semi_px >= 20 and (float(bright_rim_px) / float(rim_semi_px)) >= 0.12
+        if rim_count_hit or rim_ratio_hit or legacy_hit:
             white_fringe_warning = True
 
     opaque_avg_hex: str | None = None
@@ -229,6 +252,9 @@ def analyze_asset_basic(png_path: Path, assets_root: Path) -> dict[str, Any]:
         "semi_alpha_pct": round(semi_pct, 2),
         "semi_avg_hex": semi_avg_hex,
         "semi_avg_luma": semi_avg_luma,
+        "rim_semi_px": rim_semi_px,
+        "bright_rim_px": bright_rim_px,
+        "bright_rim_ratio": bright_rim_ratio,
         "white_fringe_warning": white_fringe_warning,
         "padding_px": {
             "left": pad_left,

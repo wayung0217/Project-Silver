@@ -159,6 +159,7 @@ var _cloud_pos: Vector2 = CLOUD_INSTANT_POS
 var _cloud_speed: Vector2 = Vector2(20.0, 8.0)
 var _petal_frames: Array = []
 var _petal_particles: CPUParticles2D = null
+var _petals_enabled: bool = false
 var _season_frame_by_month: Dictionary = {}
 var _current_month: int = DEFAULT_MONTH
 var _current_season_frame: int = 0
@@ -168,6 +169,7 @@ var _cell_sort_y: PackedFloat32Array = PackedFloat32Array()
 var _cell_ranks: PackedInt32Array = PackedInt32Array()
 var _cell_key_to_idx: Dictionary = {}
 var _cell_neighbors: Array = [] # Array of PackedInt32Array
+var _connected_cell_indices: PackedInt32Array = PackedInt32Array()
 var _road_cell_indices: PackedInt32Array = PackedInt32Array()
 var _road_neighbors: Array = [] # Array of PackedInt32Array indexed by _cell_key_to_idx index
 var _last_tpl: Dictionary = {}
@@ -337,28 +339,41 @@ func _make_soft_smoke_texture(px: int) -> ImageTexture:
 			var d: float = sqrt(dx * dx + dy * dy)
 			var a: float = clampf(1.0 - d, 0.0, 1.0)
 			a = a * a * (3.0 - 2.0 * a)
-			img.set_pixel(x, y, Color(0.84, 0.83, 0.79, a))
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
 	return ImageTexture.create_from_image(img)
+
+
+func _rgb_arr_to_color(raw: Variant, fallback: Array) -> Color:
+	var arr: Array = raw as Array if raw is Array and (raw as Array).size() >= 3 else fallback
+	return Color(
+		clampf(float(int(arr[0])) / 255.0, 0.0, 1.0),
+		clampf(float(int(arr[1])) / 255.0, 0.0, 1.0),
+		clampf(float(int(arr[2])) / 255.0, 0.0, 1.0),
+		1.0
+	)
 
 
 func _init_smoke_pool() -> void:
 	var sc: Dictionary = _cfg.get("smoke", {}) as Dictionary
-	var max_emit: int = int(sc.get("max_emitters", 24))
-	var amount: int = int(sc.get("particle_amount", 14))
+	var max_emit: int = int(sc.get("max_emitters", 14))
+	var amount: int = int(sc.get("particle_amount", 12))
 	var life_sec: float = float(int(sc.get("lifetime_ms", 3200))) / 1000.0
 	var rise_v: float = float(int(sc.get("rise_px_per_sec", 24)))
 	var drift_x: float = float(int(sc.get("drift_x_px_per_sec", 9)))
-	var sc_min: float = float(int(sc.get("scale_min_permille", 900))) / 1000.0
-	var sc_max: float = float(int(sc.get("scale_max_permille", 2000))) / 1000.0
-	var alpha_v: float = (float(int(sc["alpha_permille"])) / 1000.0) if sc.has("alpha_permille") else (float(int(sc.get("alpha_pct", 52))) / 100.0)
+	var sc_min: float = float(int(sc.get("scale_min_permille", 850))) / 1000.0
+	var sc_max: float = float(int(sc.get("scale_max_permille", 1850))) / 1000.0
+	var alpha_v: float = (float(int(sc["alpha_permille"])) / 1000.0) if sc.has("alpha_permille") else (float(int(sc.get("alpha_pct", 62))) / 100.0)
 	var tex_px: int = int(sc.get("texture_px", 32))
+	var c_start: Color = _rgb_arr_to_color(sc.get("color_start_rgb", null), [44, 40, 38])
+	var c_mid: Color = _rgb_arr_to_color(sc.get("color_mid_rgb", null), [68, 64, 60])
+	var c_end: Color = _rgb_arr_to_color(sc.get("color_end_rgb", null), [96, 92, 86])
 
 	_smoke_tex = _make_soft_smoke_texture(tex_px)
 	var grad := Gradient.new()
-	grad.set_color(0, Color(0.56, 0.54, 0.50, 0.0))
-	grad.add_point(0.18, Color(0.54, 0.52, 0.48, alpha_v))
-	grad.add_point(0.62, Color(0.66, 0.64, 0.60, alpha_v * 0.58))
-	grad.set_color(grad.get_point_count() - 1, Color(0.82, 0.80, 0.76, 0.0))
+	grad.set_color(0, Color(c_start.r, c_start.g, c_start.b, 0.0))
+	grad.add_point(0.16, Color(c_start.r, c_start.g, c_start.b, alpha_v))
+	grad.add_point(0.58, Color(c_mid.r, c_mid.g, c_mid.b, alpha_v * 0.56))
+	grad.set_color(grad.get_point_count() - 1, Color(c_end.r, c_end.g, c_end.b, 0.0))
 
 	_smoke_pool.clear()
 	for i in range(max_emit):
@@ -839,7 +854,9 @@ func _init_petals_leaves() -> void:
 	var sheet_key: String = String(pc.get("sheet_key", "City_Ming_VFX_PetalsLeaves_Sheet"))
 	var hf: int = maxi(1, int(pc.get("hframes", 2)))
 	var vf: int = maxi(1, int(pc.get("vframes", 2)))
-	var amount: int = maxi(1, int(pc.get("particle_amount", 16)))
+	var raw_amount: int = int(pc.get("particle_amount", 0))
+	_petals_enabled = bool(pc.get("enabled", true)) and raw_amount > 0
+	var amount: int = maxi(1, raw_amount)
 	var alpha_v: float = float(int(pc.get("alpha_permille", 620))) / 1000.0
 	var drift_x: float = float(int(pc.get("drift_x_px_per_sec", 22)))
 	var fall_y: float = float(int(pc.get("fall_y_px_per_sec", 18)))
@@ -877,6 +894,11 @@ func _init_petals_leaves() -> void:
 	grad.set_color(grad.get_point_count() - 1, Color(1.0, 1.0, 1.0, 0.0))
 	_petal_particles.color_ramp = grad
 	_petal_particles.add_to_group("ui_decorative")
+	if not _petals_enabled:
+		_petal_particles.emitting = false
+		_petal_particles.visible = false
+		_petal_particles.speed_scale = 0.0
+		_petal_particles.process_mode = Node.PROCESS_MODE_DISABLED
 	_atmosphere_root.add_child(_petal_particles)
 	set_month(DEFAULT_MONTH)
 
@@ -890,10 +912,13 @@ func set_month(month: int) -> void:
 		_current_season_frame = f_idx
 		if _petal_particles != null:
 			_petal_particles.texture = _petal_frames[f_idx] as Texture2D
-			if UIMotion.is_instant():
+			if not _petals_enabled or UIMotion.is_instant():
 				_petal_particles.speed_scale = 0.0
 				_petal_particles.emitting = false
+				if not _petals_enabled:
+					_petal_particles.visible = false
 			else:
+				_petal_particles.visible = true
 				_petal_particles.speed_scale = 1.0
 				_petal_particles.emitting = true
 	else:
@@ -1389,15 +1414,13 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 				walkable.erase(((py0 + dy) << 16) | ((px0 + dx) & 0xFFFF))
 	for item_v in _cached_draw_items:
 		var it: Dictionary = item_v
-		var ikind: String = String(it.get("kind", ""))
-		if ikind == "prop" or ikind == "foliage":
-			var gx0_p: int = int(it.get("gx0", 0))
-			var gy0_p: int = int(it.get("gy0", 0))
-			var gx1_p: int = int(it.get("gx1", gx0_p + 1))
-			var gy1_p: int = int(it.get("gy1", gy0_p + 1))
-			for cy_p in range(gy0_p, gy1_p):
-				for cx_p in range(gx0_p, gx1_p):
-					walkable.erase((cy_p << 16) | (cx_p & 0xFFFF))
+		var gx0_p: int = int(it.get("gx0", int(it.get("gx", 1)) - 1))
+		var gy0_p: int = int(it.get("gy0", int(it.get("gy", 1)) - 1))
+		var gx1_p: int = int(it.get("gx1", gx0_p + 1))
+		var gy1_p: int = int(it.get("gy1", gy0_p + 1))
+		for cy_p in range(gy0_p, gy1_p):
+			for cx_p in range(gx0_p, gx1_p):
+				walkable.erase((cy_p << 16) | (cx_p & 0xFFFF))
 
 	var keys: Array = walkable.keys()
 	keys.sort()
@@ -1445,13 +1468,12 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 		_cell_sort_y[ci_r] = _last_origin_y + float(c_ranks[ci_r]) * 4.0 + 0.50
 
 	var road_only_list := PackedInt32Array()
+	var connected_list := PackedInt32Array()
 	for i in range(cell_cnt):
 		var k2: int = int(keys[i])
 		var gx2: int = k2 & 0xFFFF
 		var gy2: int = k2 >> 16
 		var is_road_cell: bool = road_map.has(k2)
-		if is_road_cell:
-			road_only_list.append(i)
 		var nbrs := PackedInt32Array()
 		var rnbrs := PackedInt32Array()
 		var offs: Array = [[0, -1], [1, 0], [0, 1], [-1, 0]]
@@ -1466,9 +1488,15 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 					rnbrs.append(n_idx)
 		_cell_neighbors[i] = nbrs
 		_road_neighbors[i] = rnbrs
+		if not nbrs.is_empty():
+			connected_list.append(i)
+			if is_road_cell and not rnbrs.is_empty():
+				road_only_list.append(i)
+	_connected_cell_indices = connected_list
 	_road_cell_indices = road_only_list
 
-	if cell_cnt == 0:
+	var conn_cnt: int = _connected_cell_indices.size()
+	if cell_cnt == 0 or conn_cnt == 0:
 		for ci in range(_citizen_pool.size()):
 			_citizen_pool[ci].visible = false
 		_sync_vehicles(population, g_scale, false)
@@ -1477,15 +1505,16 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 		return
 
 	var is_instant: bool = UIMotion.is_instant()
-	# 確定性散佈初始化（物件池原地復用）
+	# 確定性散佈初始化（物件池原地復用；僅自至少有一相鄰格之連通可走格取起點）
 	for ci in range(_citizen_pool.size()):
 		var sp: Sprite2D = _citizen_pool[ci]
 		if ci >= _cit_active:
 			sp.visible = false
 			continue
-		var start_idx: int = (ci * 17 + 5) % cell_cnt
+		var start_idx: int = _connected_cell_indices[(ci * 17 + 5) % conn_cnt]
 		var cur_i: int = _cit_cur_cell[ci]
-		if is_instant or cur_i < 0 or cur_i >= cell_cnt:
+		var cur_isolated: bool = (cur_i < 0 or cur_i >= cell_cnt or (_cell_neighbors[cur_i] as PackedInt32Array).is_empty())
+		if is_instant or cur_isolated:
 			cur_i = start_idx
 			_cit_cur_cell[ci] = cur_i
 			_cit_prev_cell[ci] = -1
@@ -1591,7 +1620,14 @@ func _sync_vehicles(population: int, _g_scale: float, has_cells: bool) -> void:
 	var cart_span: float = maxf(1.0, _veh_spd_max - _veh_spd_min)
 
 	var use_roads: bool = not _road_cell_indices.is_empty()
-	var pool_cnt: int = _road_cell_indices.size() if use_roads else cell_cnt
+	var pool_cnt: int = _road_cell_indices.size() if use_roads else _connected_cell_indices.size()
+	if pool_cnt == 0:
+		_veh_active = 0
+		_handcart_active = 0
+		_sedan_active = 0
+		for sp_h in _veh_pool:
+			sp_h.visible = false
+		return
 	var is_instant: bool = UIMotion.is_instant()
 
 	_handcart_active = 0
@@ -1615,9 +1651,10 @@ func _sync_vehicles(population: int, _g_scale: float, has_cells: bool) -> void:
 				_veh_speed_is_sedan[i] = 0
 
 		var cur_i: int = _veh_cur_cell[i]
-		if is_instant or cur_i < 0 or cur_i >= cell_cnt:
+		var cur_isolated_v: bool = (cur_i < 0 or cur_i >= cell_cnt or (_cell_neighbors[cur_i] as PackedInt32Array).is_empty())
+		if is_instant or cur_isolated_v:
 			var pick_slot: int = (i * 19 + 3) % pool_cnt
-			cur_i = _road_cell_indices[pick_slot] if use_roads else pick_slot
+			cur_i = _road_cell_indices[pick_slot] if use_roads else _connected_cell_indices[pick_slot]
 			_veh_cur_cell[i] = cur_i
 			_veh_prev_cell[i] = -1
 			_veh_pos[i] = _cell_world_pos[cur_i]
@@ -1887,7 +1924,7 @@ func update_citizens(delta: float) -> void:
 		if _cloud_pos.y > WORLD_H + 480.0:
 			_cloud_pos.y = -480.0
 		_cloud_shadow_sprite.position = _cloud_pos
-	if _petal_particles != null and not _petal_frames.is_empty():
+	if _petals_enabled and _petal_particles != null and not _petal_frames.is_empty():
 		_petal_particles.speed_scale = 1.0
 		if not _petal_particles.emitting:
 			_petal_particles.emitting = true
@@ -2000,6 +2037,7 @@ func get_stats() -> Dictionary:
 		"bird_flock_pool_size": _bird_pool.size(),
 		"bird_flock_active_count": _bird_active,
 		"cloud_shadow_ready": _cloud_shadow_sprite != null,
+		"petals_enabled": _petals_enabled,
 		"petals_ready": _petal_particles != null and not _petal_frames.is_empty(),
 		"petals_month": _current_month,
 		"petals_season_frame": _current_season_frame,

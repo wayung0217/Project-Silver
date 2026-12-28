@@ -496,10 +496,11 @@
     "scale_permille": 1650
   },
   "petals_leaves": {
+    "enabled": false,
     "sheet_key": "City_Ming_VFX_PetalsLeaves_Sheet",
     "hframes": 2,
     "vframes": 2,
-    "particle_amount": 16,
+    "particle_amount": 0,
     "alpha_permille": 620,
     "drift_x_px_per_sec": 22,
     "fall_y_px_per_sec": 18,
@@ -520,231 +521,130 @@
     }
   },
   "smoke": {
-    "max_emitters": 24,
-    "particle_amount": 14,
+    "max_emitters": 14,
+    "particle_amount": 12,
     "lifetime_ms": 3200,
     "rise_px_per_sec": 24,
     "drift_x_px_per_sec": 9,
-    "scale_min_permille": 900,
-    "scale_max_permille": 2000,
-    "alpha_pct": 52,
-    "alpha_permille": 520,
+    "scale_min_permille": 850,
+    "scale_max_permille": 1850,
+    "alpha_pct": 62,
+    "alpha_permille": 620,
     "texture_px": 32,
+    "color_start_rgb": [
+      44,
+      40,
+      38
+    ],
+    "color_mid_rgb": [
+      68,
+      64,
+      60
+    ],
+    "color_end_rgb": [
+      96,
+      92,
+      86
+    ],
     "emitters_by_asset_key": {
-      "City_Ming_Core_Tavern_T0_2x2_SE": [
-        [
-          -6,
-          -304
-        ]
-      ],
-      "City_Ming_Core_Tavern_T0_2x2_SW": [
-        [
-          188,
-          -213
-        ]
-      ],
-      "City_Ming_Res_Inner_v1_2x2_SE": [
-        [
-          -3,
-          -392
-        ]
-      ],
-      "City_Ming_Res_Inner_v1_2x2_SW": [
-        [
-          204,
-          -292
-        ]
-      ],
-      "City_Ming_Res_Outer_v1_2x2_SE": [
-        [
-          -6,
-          -320
-        ]
-      ],
-      "City_Ming_Res_Outer_v1_2x2_SW": [
-        [
-          210,
-          -218
-        ]
-      ],
-      "City_Ming_Res_Outer_v2_2x2_SE": [
-        [
-          -21,
-          -337
-        ]
-      ],
-      "City_Ming_Res_Outer_v2_2x2_SW": [
-        [
-          176,
-          -259
-        ]
-      ],
-      "City_Ming_Res_Suburb_Yard_v1_2x2_SE": [
-        [
-          -18,
-          -324
-        ]
-      ],
-      "City_Ming_Res_Suburb_Yard_v1_2x2_SW": [
-        [
-          212,
-          -226
-        ]
-      ],
-      "City_Ming_Res_Suburb_v1_2x2_SE": [
-        [
-          -194,
-          -201
-        ]
-      ],
-      "City_Ming_Res_Suburb_v1_2x2_SW": [
-        [
-          0,
-          -298
-        ]
-      ],
-      "City_Ming_Res_Suburb_v2_2x2_SE": [
-        [
-          -204,
-          -211
-        ]
-      ],
-      "City_Ming_Res_Suburb_v2_2x2_SW": [
-        [
-          -2,
-          -315
-        ]
-      ],
       "City_Ming_Wks_T1_Brick_2x2_SE": [
         [
           -185,
-          -228
+          -407
         ]
       ],
       "City_Ming_Wks_T1_Brick_2x2_SW": [
         [
           10,
-          -315
-        ]
-      ],
-      "City_Ming_Wks_T1_Meat_2x2_SE": [
-        [
-          -207,
-          -235
-        ]
-      ],
-      "City_Ming_Wks_T1_Meat_2x2_SW": [
-        [
-          -6,
-          -342
-        ]
-      ],
-      "City_Ming_Wks_T1_RawSilk_2x2_SE": [
-        [
-          -210,
-          -198
-        ]
-      ],
-      "City_Ming_Wks_T1_RawSilk_2x2_SW": [
-        [
-          -22,
-          -314
-        ]
-      ],
-      "City_Ming_Wks_T1_Tea_2x2_SE": [
-        [
-          -203,
-          -220
-        ]
-      ],
-      "City_Ming_Wks_T1_Tea_2x2_SW": [
-        [
-          -12,
-          -328
-        ]
-      ],
-      "City_Ming_Wks_T2_Cloth_2x2_SE": [
-        [
-          4,
-          -347
-        ]
-      ],
-      "City_Ming_Wks_T2_Cloth_2x2_SW": [
-        [
-          208,
-          -241
+          -494
         ]
       ],
       "City_Ming_Wks_T2_Sugar_2x2_SE": [
         [
-          4,
-          -404
+          5,
+          -582
         ]
       ],
       "City_Ming_Wks_T2_Sugar_2x2_SW": [
         [
-          206,
-          -299
+          205,
+          -477
         ]
       ],
       "City_Ming_Wks_T2_Tool_2x2_SE": [
         [
           -136,
-          -301
+          -480
         ]
       ],
       "City_Ming_Wks_T2_Tool_2x2_SW": [
         [
           11,
-          -363
+          -542
         ]
       ],
       "City_Ming_Wks_T2_Weapons_2x2_SE": [
         [
-          -101,
-          -392
+          -6,
+          -572
+        ],
+        [
+          -196,
+          -477
         ]
       ],
       "City_Ming_Wks_T2_Weapons_2x2_SW": [
         [
-          101,
-          -392
+          196,
+          -477
+        ],
+        [
+          6,
+          -572
         ]
       ],
       "City_Ming_Wks_T2_Wine_2x2_SE": [
         [
           -9,
-          -372
+          -552
         ]
       ],
       "City_Ming_Wks_T2_Wine_2x2_SW": [
         [
           197,
-          -278
+          -458
         ]
       ],
       "City_Ming_Wks_T3_Cannons_2x2_SE": [
         [
-          -56,
-          -370
+          53,
+          -543
+        ],
+        [
+          -166,
+          -434
         ]
       ],
       "City_Ming_Wks_T3_Cannons_2x2_SW": [
         [
-          56,
-          -370
+          166,
+          -434
+        ],
+        [
+          -53,
+          -543
         ]
       ],
       "City_Ming_Wks_T3_Porcelain_2x2_SE": [
         [
-          -166,
-          -378
+          -167,
+          -556
         ]
       ],
       "City_Ming_Wks_T3_Porcelain_2x2_SW": [
         [
           29,
-          -447
+          -624
         ]
       ]
     }
