@@ -63,31 +63,42 @@ func _run_all() -> void:
 
 func _test_road_bitmask_autotile_both_styles() -> void:
 	for style in ["bluestone", "suburb"]:
-		var prefix: String = "City_Ming_Infra_Road_Bluestone" if style == "bluestone" else "City_Ming_Infra_Road_Suburb"
+		var prefix: String = "road_bluestone_" if style == "bluestone" else "road_dirt_"
 		for mask in range(16):
 			var spec: Dictionary = CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, mask)
 			var key: String = String(spec.get("key", ""))
 			var rot_s: int = int(spec.get("rot_steps", -1))
 			_assert_true(not key.is_empty(), "%s mask=%d 必須回傳貼圖鍵名" % [style, mask])
-			_assert_true("Plaza_Stone" not in key, "%s mask=%d 嚴禁退回廣場磚充數" % [style, mask])
-			_assert_true(key.begins_with(prefix), "%s mask=%d 必須維持道路風格一致" % [style, mask])
-			_assert_eq_int(rot_s, 0, "%s mask=%d G25 嚴禁旋轉剪切（rot_steps 必須為 0）" % [style, mask])
+			_assert_true("Plaza_Stone" not in key and "plaza_" not in key, "%s mask=%d 嚴禁退回廣場磚充數" % [style, mask])
+			_assert_true(key.begins_with(prefix), "%s mask=%d 必須維持 v2 道路風格一致（實測='%s'）" % [style, mask, key])
+			_assert_eq_int(rot_s, 0, "%s mask=%d 嚴禁旋轉剪切（rot_steps 必須為 0）" % [style, mask])
+			_assert_true(not bool(spec.get("flip_h", false)), "%s mask=%d v2 菱形蒙版不得使用 flip_h 鏡像" % [style, mask])
 
-		# 精確拓撲驗證：零剪切無損 flip_h 映射（TD-03 未入庫北/西向磚回退 Cross_1x1）
-		_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 15)["key"]), "%s_Cross_1x1" % prefix, "%s 十字路口映射" % style)
-		_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 14)["key"]), "%s_TJunc_1x1" % prefix, "%s 丁字路口 mask=14" % style)
-		_assert_eq_int(1 if bool(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 14)["flip_h"]) else 0, 0, "%s 丁字路口 mask=14 不翻轉" % style)
-		_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 7)["key"]), "%s_TJunc_1x1" % prefix, "%s 丁字路口 mask=7" % style)
-		_assert_eq_int(1 if bool(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 7)["flip_h"]) else 0, 1, "%s 丁字路口 mask=7 水平鏡像" % style)
-		_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 6)["key"]), "%s_Corner_1x1" % prefix, "%s 轉角 mask=6" % style)
-		for fb_mask in [11, 13, 9, 12, 3]:
-			var fb_spec: Dictionary = CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, fb_mask)
-			_assert_eq_str(String(fb_spec["key"]), "%s_Cross_1x1" % prefix, "%s TD-03 mask=%d 無損回退 Cross_1x1" % [style, fb_mask])
-			_assert_eq_int(1 if bool(fb_spec["flip_h"]) else 0, 0, "%s TD-03 mask=%d 不翻轉" % [style, fb_mask])
-		_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 5)["key"]), "%s_1x1" % prefix, "%s SW-NE 直路" % style)
-		_assert_eq_int(1 if bool(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 5)["flip_h"]) else 0, 0, "%s SW-NE 不翻轉" % style)
-		_assert_eq_str(String(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 10)["key"]), "%s_1x1" % prefix, "%s NW-SE 直路" % style)
-		_assert_eq_int(1 if bool(CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 10)["flip_h"]) else 0, 1, "%s NW-SE 水平翻轉" % style)
+	# G35A 貼圖總帳 549/549 與 4 大地域底圖映射檢查
+	var pal_f: FileAccess = FileAccess.open("res://ui/config/ui_theme_palette.json", FileAccess.READ)
+	_assert_true(pal_f != null, "ui_theme_palette.json 應存在")
+	if pal_f != null:
+		var pal_p: Dictionary = StrictJson.parse(pal_f.get_as_text(), false)
+		pal_f.close()
+		_assert_true(bool(pal_p.get("ok", false)), "ui_theme_palette.json 必過零浮點 StrictJson")
+		var assets_arr: Array = (pal_p.get("value", {}) as Dictionary).get("assets", []) as Array
+		_assert_eq_int(assets_arr.size(), 549, "貼圖總表必須精確註冊 549 張正式 PNG")
+		var city_cnt: int = 0
+		for a_v in assets_arr:
+			if String((a_v as Dictionary).get("subdir", "")) == "City":
+				city_cnt += 1
+		_assert_eq_int(city_cnt, 246, "City 目錄貼圖必須為 246 張（5 保留 + 241 v2）")
+		_assert_eq_int(assets_arr.size() - city_cnt, 303, "非 City 目錄貼圖必須維持 303 張")
+
+	var bio_f: FileAccess = FileAccess.open("res://ui/config/city_regional_biomes.json", FileAccess.READ)
+	_assert_true(bio_f != null, "city_regional_biomes.json 應存在")
+	if bio_f != null:
+		var bio_p: Dictionary = StrictJson.parse(bio_f.get_as_text(), false)
+		bio_f.close()
+		_assert_true(bool(bio_p.get("ok", false)), "city_regional_biomes.json 必過零浮點 StrictJson")
+		var bio_cfg: Dictionary = bio_p.get("value", {}) as Dictionary
+		var port_biomes: Dictionary = bio_cfg.get("port_land_map", {}) as Dictionary
+		_assert_eq_int(port_biomes.size(), 18, "city_regional_biomes.json port_land_map 應完整映射 18 座海港")
 
 
 func _test_progressive_wall_ring_states() -> void:
@@ -131,11 +142,19 @@ func _test_vfx_json_strict_int_and_assets() -> void:
 	_assert_true(bool(parsed.get("ok", false)), "city_interior_vfx.json 必過嚴格零浮點 JSON 解析")
 	var cfg: Dictionary = parsed.get("value", {}) as Dictionary
 	var em: Dictionary = (cfg.get("smoke", {}) as Dictionary).get("emitters_by_asset_key", {}) as Dictionary
-	_assert_true(em.size() >= 8, "煙囪掛點表應涵蓋窯火與爐灶建築（>= 8 項）")
-	for k in ["City_Ming_Wks_T3_Porcelain_2x2", "City_Ming_Wks_T2_Tool_2x2", "City_Ming_Wks_T2_Weapons_2x2", "City_Ming_Wks_T3_Cannons_2x2", "City_Ming_Wks_T2_Wine_2x2", "City_Ming_Wks_T2_Sugar_2x2", "City_Ming_Wks_T1_Salt_2x2", "City_Ming_Core_Tavern_2x2"]:
-		_assert_true(em.has(k), "煙囪掛點表缺漏：%s" % k)
-	var bov: Dictionary = cfg.get("building_overlays", {}) as Dictionary
-	_assert_eq_int(bov.size(), 30, "building_overlays 應涵蓋 30 種建築鍵名")
+	_assert_true(em.size() >= 34, "雙朝向煙囪掛點表應涵蓋 >= 34 筆（實測=%d）" % em.size())
+	for k in [
+		"City_Ming_Wks_T3_Porcelain_2x2_SW", "City_Ming_Wks_T3_Porcelain_2x2_SE",
+		"City_Ming_Wks_T2_Tool_2x2_SW", "City_Ming_Wks_T2_Tool_2x2_SE",
+		"City_Ming_Wks_T2_Weapons_2x2_SW", "City_Ming_Wks_T2_Weapons_2x2_SE",
+		"City_Ming_Wks_T3_Cannons_2x2_SW", "City_Ming_Wks_T3_Cannons_2x2_SE",
+		"City_Ming_Wks_T2_Wine_2x2_SW", "City_Ming_Wks_T2_Wine_2x2_SE",
+		"City_Ming_Wks_T2_Sugar_2x2_SW", "City_Ming_Wks_T2_Sugar_2x2_SE",
+		"City_Ming_Wks_T1_Brick_2x2_SW", "City_Ming_Wks_T1_Brick_2x2_SE",
+		"City_Ming_Core_Tavern_T0_2x2_SW", "City_Ming_Core_Tavern_T0_2x2_SE",
+	]:
+		_assert_true(em.has(k), "雙朝向煙囪掛點表缺漏：%s" % k)
+	_assert_true(not cfg.has("building_overlays"), "G35A 應已移除廢棄之舊版 building_overlays 字典")
 
 
 func _test_live_city_npc_ships_fog_and_life_layers() -> void:
@@ -195,54 +214,65 @@ func _test_live_city_npc_ships_fog_and_life_layers() -> void:
 	var civ: CityInteriorView = screen.get_city_interior()
 	civ.refresh()
 
-	# 驗證動態水體 Shader、微風 Shader、市民物件池（25..60）與煙囪淡煙
+	# 驗證動態水體 Shader、微風 Shader、12 組 4×4 雙軸生態物件池與煙囪淡煙
 	var stats: Dictionary = civ.get_life_stats()
 	_assert_true(bool(stats.get("water_shader_ready", false)), "水墨水面 Shader 必須就緒零編譯錯誤")
 	_assert_true(bool(stats.get("breeze_shader_ready", false)), "微風擺動 Shader 必須就緒零編譯錯誤")
-	_assert_eq_int(int(stats.get("citizen_frame_rows", 0)), 3, "市民精靈圖應完整切出 3 類角色列（平民／商賈／挑夫）")
+	_assert_eq_int(int(stats.get("life_sprite_sheet_count", 0)), 12, "G35A 應完整載入 12 張 4×4 雙軸生態精靈圖")
+	_assert_eq_int(int(stats.get("citizen_frame_rows", 0)), 8, "市民角色種類應涵蓋全部 8 類階層精靈圖")
 	_assert_eq_int(int(stats.get("citizen_pool_size", 0)), 60, "市民物件池上限應擴充至 60")
 	var cit_act: int = int(stats.get("citizen_active_count", 0))
 	_assert_true(cit_act >= 25 and cit_act <= 60, "市民啟用數量應依人口動態落於 25..60（實測=%d）" % cit_act)
 	_assert_true(int(stats.get("smoke_active_count", 0)) >= 1, "具窯爐／灶火特徵建築應掛載煙囪淡煙粒子")
 
-	# G32B 驗證建築動態疊層（無重複建立、單例貼圖快取、z_index=1、ui_decorative、instant_mode 影格凍結）
+	# G35A 驗證原位烘焙 4×1 建築微動態（無重複建立、hframes=4/vframes=1、ui_decorative、instant_mode 影格凍結）
 	var ov_ctrl = civ.get_overlay_controller()
 	_assert_true(ov_ctrl != null, "BuildingOverlayController 應已初始化")
-	_assert_eq_int(int(stats.get("overlay_def_count", 0)), 30, "疊層定義表應載入 30 項")
 	var ov_act: int = int(stats.get("overlay_active_count", 0))
 	var ov_pool: int = int(stats.get("overlay_pool_size", 0))
-	_assert_true(ov_act >= 1, "城內應至少掛載 1 座建築動態疊層（實測=%d）" % ov_act)
-	_assert_true(int(stats.get("overlay_texture_cache_count", 0)) >= 1, "疊層貼圖應建立單例快取")
+	_assert_true(ov_act >= 1, "城內應至少追蹤 1 座 4×1 原位烘焙微動態建築（實測=%d）" % ov_act)
 	var ov_sprites: Array = ov_ctrl.get_overlay_sprites()
 	var ov_frames_before: Array[int] = []
 	for sp_v in ov_sprites:
 		var sp_ov: Sprite2D = sp_v as Sprite2D
-		_assert_eq_int(sp_ov.z_index, 0, "建築疊層應設 local z_index = 0（防蓋住前方建築）")
-		_assert_true(sp_ov.is_in_group("ui_decorative"), "建築疊層必須加入 ui_decorative 群組")
-		_assert_eq_int(sp_ov.hframes, 2, "建築疊層 hframes 應為 2")
-		_assert_eq_int(sp_ov.vframes, 2, "建築疊層 vframes 應為 2")
+		_assert_eq_int(sp_ov.z_index, 0, "建築精靈應設 local z_index = 0")
+		_assert_true(sp_ov.is_in_group("ui_decorative"), "微動態建築精靈必須加入 ui_decorative 群組")
+		_assert_eq_int(sp_ov.hframes, 4, "4×1 原位烘焙微動態長條 hframes 應為 4")
+		_assert_eq_int(sp_ov.vframes, 1, "4×1 原位烘焙微動態長條 vframes 應為 1")
 		ov_frames_before.append(sp_ov.frame)
 
-	# 重複呼叫 refresh() 不得新增重複疊層節點
+	# 重複呼叫 refresh() 不得新增重複節點
 	civ.refresh()
 	var stats_r: Dictionary = civ.get_life_stats()
-	_assert_eq_int(int(stats_r.get("overlay_pool_size", -1)), ov_pool, "重複 refresh() 不得擴增或重複建立建築疊層")
+	_assert_eq_int(int(stats_r.get("overlay_pool_size", -1)), ov_pool, "重複 refresh() 不得擴增或重複建立微動態節點")
 
-	# G32B 驗證 Plan B 活畫元素（士商行人、對語商賈、小販、車隊、舢舨、飛鳥、雲影、四季粒子）
-	_assert_true(int(stats_r.get("rich_walker_active_count", 0)) >= 2, "撐傘雅士行人應啟用 >= 2")
-	_assert_true(int(stats_r.get("chat_pair_active_count", 0)) >= 2, "對語商賈應啟用 >= 2")
-	_assert_true(int(stats_r.get("peddler_active_count", 0)) >= 2, "市集小販應啟用 >= 2")
-	var veh_act: int = int(stats_r.get("vehicle_active_count", 0))
-	_assert_true(veh_act >= 3 and veh_act <= 8, "道路車隊啟用數量應落於 3..8（實測=%d）" % veh_act)
-	var samp_act: int = int(stats_r.get("sampan_active_count", 0))
-	_assert_true(samp_act >= 2 and samp_act <= 5, "港灣舢舨啟用數量應落於 2..5（實測=%d）" % samp_act)
-	var bird_act: int = int(stats_r.get("bird_flock_active_count", 0))
-	_assert_true(bird_act >= 2 and bird_act <= 3, "高空飛鳥群啟用數量應落於 2..3（實測=%d）" % bird_act)
-	_assert_true(bool(stats_r.get("cloud_shadow_ready", false)), "緩移雲影應就緒")
-	_assert_true(bool(stats_r.get("petals_ready", false)), "四季落花飛葉粒子應就緒")
+	# G35A 驗證港階 1 ➔ 3 ➔ 5 動態解鎖階層角色、手推車與四人抬轎
+	var life = civ.get_life_layer()
+	life.set_port_tier(1)
+	var st_t1: Dictionary = life.get_stats()
+	_assert_eq_int(int(st_t1.get("port_tier", -1)), 1, "港階切換至 T1")
+	_assert_eq_int(int(st_t1.get("vehicle_active_count", -1)), 0, "T1 漁村尚未解鎖手推貨車／轎子")
+	_assert_true(int(st_t1.get("sampan_active_count", 0)) >= 2 and int(st_t1.get("sampan_active_count", 0)) <= 5, "T1 港灣舢舨啟用數量應落於 2..5")
+	_assert_true(int(st_t1.get("bird_flock_active_count", 0)) >= 2 and int(st_t1.get("bird_flock_active_count", 0)) <= 3, "T1 高空飛鳥群啟用數量應落於 2..3")
+	_assert_true(bool(st_t1.get("cloud_shadow_ready", false)), "緩移雲影應就緒")
+	_assert_true(bool(st_t1.get("petals_ready", false)), "四季落花飛葉粒子應就緒")
+
+	life.set_port_tier(3)
+	var st_t3: Dictionary = life.get_stats()
+	_assert_eq_int(int(st_t3.get("port_tier", -1)), 3, "港階切換至 T3")
+	_assert_true(int(st_t3.get("handcart_active_count", 0)) >= 3, "T3 商港應解鎖手推貨車（>= 3）")
+	_assert_eq_int(int(st_t3.get("sedan_chair_active_count", -1)), 0, "T3 商港尚未解鎖四人抬轎")
+
+	life.set_port_tier(5)
+	var st_t5: Dictionary = life.get_stats()
+	_assert_eq_int(int(st_t5.get("port_tier", -1)), 5, "港階切換至 T5")
+	_assert_true(int(st_t5.get("vehicle_active_count", 0)) >= 6 and int(st_t5.get("vehicle_active_count", 0)) <= 8, "T5 巨埠車隊總數應落於 6..8（實測=%d）" % int(st_t5.get("vehicle_active_count", 0)))
+	_assert_true(int(st_t5.get("sedan_chair_active_count", 0)) >= 2, "T5 巨埠應解鎖四人抬轎（>= 2）")
+	var role_cnts_t5: Dictionary = st_t5.get("citizen_role_counts", {}) as Dictionary
+	_assert_true(int(role_cnts_t5.get("tycoon", 0)) >= 1, "T5 巨埠應出現錦衣巨賈")
+	_assert_true(int(role_cnts_t5.get("lady", 0)) >= 1, "T5 巨埠應出現撐傘仕女")
 
 	# 驗證季節月份貼圖影格切換
-	var life = civ.get_life_layer()
 	life.set_month(3)
 	_assert_eq_int(int(life.get_stats().get("petals_season_frame", -1)), 0, "三月應使用春季柳葉影格 0")
 	life.set_month(10)
@@ -250,7 +280,7 @@ func _test_live_city_npc_ships_fog_and_life_layers() -> void:
 	life.set_month(1)
 	_assert_eq_int(int(life.get_stats().get("petals_season_frame", -1)), 3, "正月應使用海浪水花影格 3")
 
-	# 驗證 _process 驅動市民／疊層在 instant_mode 下零報錯、不增加節點且凍結影格
+	# 驗證 _process 驅動市民／4×1 微動態在 instant_mode 下零報錯、不增加節點且凍結影格
 	var before_bldg_pool: int = int(stats_r.get("bldg_pool_size", 0))
 	for _step in range(10):
 		life.update_citizens(0.05)
@@ -259,7 +289,7 @@ func _test_live_city_npc_ships_fog_and_life_layers() -> void:
 	_assert_eq_int(int(after_stats.get("bldg_pool_size", 0)), before_bldg_pool, "_process 市民步進不得擴增建築池節點")
 	var ov_sprites_after: Array = ov_ctrl.get_overlay_sprites()
 	for idx_o in range(mini(ov_frames_before.size(), ov_sprites_after.size())):
-		_assert_eq_int((ov_sprites_after[idx_o] as Sprite2D).frame, ov_frames_before[idx_o], "instant_mode 下疊層影格必須凍結不跳動")
+		_assert_eq_int((ov_sprites_after[idx_o] as Sprite2D).frame, ov_frames_before[idx_o], "instant_mode 下 4×1 建築微動態影格必須凍結不跳動")
 
 	# G32B 驗證競爭對手產業點擊估價浮窗之「前往牙行洽購產權」按鈕與訊號
 	var acq_kind: String = "workshop"
@@ -292,7 +322,7 @@ func _test_live_city_npc_ships_fog_and_life_layers() -> void:
 			_assert_eq_str(String(emitted["target_id"]), target_id, "訊號 target_id 應相符")
 			_assert_true(not civ.get_acquisition_card_panel().visible, "點擊後應自動收起估價浮窗")
 
-	# 驗證進度城牆竹棚架在快照階段正確產生 CTY_061 / CTY_062 與放樣線
+	# 驗證進度城牆竹棚架在快照階段正確產生 v2 雙向 Wall_*_{SW|SE} 與放樣線
 	var w_canvas = civ.get_world_canvas()
 	var test_snap: Dictionary = civ.get_last_snapshot().duplicate(true)
 	test_snap["wall_stage"] = 0
@@ -303,14 +333,44 @@ func _test_live_city_npc_ships_fog_and_life_layers() -> void:
 	var cnt_built: int = 0
 	var cnt_const: int = 0
 	for it_v in items:
-		var k_it: String = String((it_v as Dictionary).get("key", ""))
-		if k_it == "City_Ming_Wall_Straight_1x1" or k_it == "City_Ming_Wall_Corner_1x1":
+		var it_d: Dictionary = it_v as Dictionary
+		var k_it: String = String(it_d.get("base_key", it_d.get("key", "")))
+		if k_it.begins_with("City_Ming_Wall_Straight_1x1_") or k_it.begins_with("City_Ming_Wall_Corner_1x1_"):
 			cnt_built += 1
-		elif k_it == "City_Ming_Wall_Construct_Straight_1x1" or k_it == "City_Ming_Wall_Construct_Corner_1x1":
+		elif k_it.begins_with("City_Ming_Wall_Construct_1x1_"):
 			cnt_const += 1
-	_assert_true(cnt_built > 0, "45%% 進度城牆應有已完工牆段（實測=%d）" % cnt_built)
+	_assert_true(cnt_built > 0, "45%% 進度城牆應有已完工 v2 雙向牆段（實測=%d）" % cnt_built)
 	_assert_true(cnt_const >= 2 and cnt_const <= 4, "45%% 進度城牆應有 2..4 格竹棚施工前鋒（實測=%d）" % cnt_const)
 	_assert_true(not w_canvas.get_wall_survey_cache().is_empty(), "45%% 進度城牆應保留未動工段放樣線")
+
+	# G35A 驗證港階 T0 vs T2 城景核心建築與廣場地標切換
+	var prev_port_tier: int = 1
+	w_canvas.set_v2_context(w_canvas.get("_biomes_cfg"), w_canvas.get("_v2_buildings"), 1)
+	w_canvas.apply_snapshot(test_snap)
+	var has_t0_yamen: bool = false
+	var has_t0_lm: bool = false
+	for it_v in w_canvas.get_draw_items_cache():
+		var bk: String = String((it_v as Dictionary).get("base_key", ""))
+		if bk.begins_with("City_Ming_Core_Yamen_T0_3x3_"):
+			has_t0_yamen = true
+		elif bk == "City_Ming_Plaza_Landmark_T0_1x1_SW":
+			has_t0_lm = true
+	_assert_true(has_t0_yamen, "T0 漁村應顯示 City_Ming_Core_Yamen_T0_3x3")
+	_assert_true(has_t0_lm, "T0 漁村廣場應放置古井大榕樹地標 T0_1x1_SW")
+
+	w_canvas.set_v2_context(w_canvas.get("_biomes_cfg"), w_canvas.get("_v2_buildings"), 5)
+	w_canvas.apply_snapshot(test_snap)
+	var has_t2_yamen: bool = false
+	var has_t2_lm: bool = false
+	for it_v in w_canvas.get_draw_items_cache():
+		var bk2: String = String((it_v as Dictionary).get("base_key", ""))
+		if bk2.begins_with("City_Ming_Core_Yamen_3x3_"):
+			has_t2_yamen = true
+		elif bk2.begins_with("City_Ming_Plaza_Landmark_T1T2_1x1_"):
+			has_t2_lm = true
+	_assert_true(has_t2_yamen, "T2 巨埠應升級飛簷青瓦大院 City_Ming_Core_Yamen_3x3")
+	_assert_true(has_t2_lm, "T2 巨埠廣場應升級雕花石牌坊 T1T2_1x1")
+	w_canvas.set_v2_context(w_canvas.get("_biomes_cfg"), w_canvas.get("_v2_buildings"), prev_port_tier)
 
 	# 驗證若本港有真實 NPC 停泊船隊，其朝向必為 NE/NW 且點擊浮窗不外洩秘密資料
 	var moored_meta: Dictionary = civ.get_moored_harbor_ship_meta()

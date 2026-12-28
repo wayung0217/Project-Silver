@@ -24,6 +24,9 @@ const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
 const LayeredShipSprite = preload("res://ui/components/layered_ship_sprite.gd")
 const CityLifeLayer = preload("res://ui/world_map/city_life_layer.gd")
 
+const BIOMES_CONFIG_PATH: String = "res://ui/config/city_regional_biomes.json"
+const V2_MANIFEST_PATH: String = "res://ui/config/city_v2_manifest.json"
+
 const WORLD_W: float = 3200.0
 const WORLD_H: float = 2400.0
 const MIN_ZOOM: float = 0.48
@@ -34,6 +37,91 @@ const BLDG_ICON_PX: int = 18
 const DEFAULT_SEASON_MONTH: int = 3
 const FALLBACK_DAYS_PER_YEAR: int = 360
 const FALLBACK_DAYS_PER_MONTH: int = 30
+
+# G35A 五級對三階港貌與動畫／海岸常數（與 city_regional_biomes.json 同步）
+const PORT_TIER_T0_MAX: int = 2
+const PORT_TIER_ALL_BLUESTONE: int = 4
+const PORT_TIER_T2_MIN: int = 5
+const ANIM_STRIP_FPS_DEFAULT: float = 3.8
+const ANIM_MAX_DELTA_SEC: float = 0.08
+const HASH_MUL_X: int = 73856093
+const HASH_MUL_Y: int = 19349663
+const HASH_MASK_4: int = 3
+const CLOSE_BTN_ICON_PX: float = 24.0
+const QUAY_DEFAULT_SEG_CELLS: int = 3
+const QUAY_DEFAULT_WALL_H: float = 24.0
+const SHORE_BANK_DEFAULT_H: float = 18.0
+const FOAM_DEFAULT_STRIDE: int = 2
+const FOAM_DEFAULT_W: float = 148.0
+const FOAM_DEFAULT_H: float = 106.0
+const FOAM_DEFAULT_OUTWARD: float = 26.0
+const FOAM_BREATHE_SPEED_DEFAULT: float = 1.15
+const FOAM_ALPHA_BASE_DEFAULT: float = 0.56
+const FOAM_ALPHA_AMP_DEFAULT: float = 0.22
+const FOAM_INSTANT_ALPHA_DEFAULT: float = 0.62
+const SEA_PAD_BACK_DEFAULT: int = 28
+const SEA_PAD_OUT_DEFAULT: int = 36
+const SEA_TILE_SIZE_DEFAULT: float = 1024.0
+const LANDMARK_OFFSET_3X3: float = 158.0
+const LANDMARK_OFFSET_2X2: float = 134.0
+const LANDMARK_OFFSET_DOCK: float = 112.0
+const LANDMARK_OFFSET_SY: float = 122.0
+const PLAZA_LANDMARK_T0_KEY: String = "City_Ming_Plaza_Landmark_T0_1x1_SW"
+const PLAZA_LANDMARK_T1T2_PREFIX: String = "City_Ming_Plaza_Landmark_T1T2_1x1"
+const TOOLBAR_ICON_WAREHOUSE_SW: String = "City_Ming_Core_Warehouse_2x2_SW"
+const TOOLBAR_ICON_HOUSING_SW: String = "City_Ming_Res_Inner_v1_2x2_SW"
+const TOOLBAR_ICON_WALL_GATE_SW: String = "City_Ming_Wall_Gate_2x2_SW"
+const TOOLBAR_ICON_CONSTRUCT_MED_SW: String = "City_Ming_Core_Construct_Med_2x2_SW"
+const TOOLTIP_CLOSE_ZH: String = "關閉（Esc 或右鍵）"
+
+const LEGACY_BASE_ALIAS: Dictionary = {
+	"City_Ming_Core_Lighterage_Shallow_3x3": "City_Ming_Core_Lighterage_3x3",
+	"City_Ming_Wall_Construct_Straight_1x1": "City_Ming_Wall_Construct_1x1",
+	"City_Ming_Wall_Construct_Corner_1x1": "City_Ming_Wall_Construct_1x1",
+}
+
+const CORE_T0_MAP: Dictionary = {
+	"City_Ming_Core_Yamen_3x3": "City_Ming_Core_Yamen_T0_3x3",
+	"City_Ming_Core_Market_3x3": "City_Ming_Core_Market_T0_3x3",
+	"City_Ming_Core_Broker_2x2": "City_Ming_Core_Broker_T0_2x2",
+	"City_Ming_Core_Tavern_2x2": "City_Ming_Core_Tavern_T0_2x2",
+	"City_Ming_Core_Dock_Deep_3x3": "City_Ming_Core_Dock_Deep_T0_3x3",
+	"City_Ming_Core_Lighterage_3x3": "City_Ming_Core_Lighterage_T0_3x3",
+}
+
+const CORE_T1_REVERSE_MAP: Dictionary = {
+	"City_Ming_Core_Yamen_T0_3x3": "City_Ming_Core_Yamen_3x3",
+	"City_Ming_Core_Market_T0_3x3": "City_Ming_Core_Market_3x3",
+	"City_Ming_Core_Broker_T0_2x2": "City_Ming_Core_Broker_2x2",
+	"City_Ming_Core_Tavern_T0_2x2": "City_Ming_Core_Tavern_2x2",
+	"City_Ming_Core_Dock_Deep_T0_3x3": "City_Ming_Core_Dock_Deep_3x3",
+	"City_Ming_Core_Lighterage_T0_3x3": "City_Ming_Core_Lighterage_3x3",
+}
+
+const LEGACY_PROP_KEYS: Dictionary = {
+	"City_Ming_Infra_Props_Well_1x1": true,
+	"City_Ming_Infra_Foliage_Pine_1x1": true,
+	"City_Ming_Infra_Foliage_WillowBamboo_1x1": true,
+}
+
+const BUILD_ERROR_SHORT_ZH: Dictionary = {
+	"water": "近海禁建",
+	"quay": "濱海泊位",
+	"plaza_reserved": "官署廣場",
+	"wall_corridor": "城垣保留",
+	"occupied": "已有建築",
+	"road": "官道禁佔",
+	"out_of_bounds": "城郭界外",
+	"workshop_zone_policy_denied": "工坊區限",
+	"not_specialty": "非本港產",
+	"already_exists": "已設商棧",
+	"no_warehouse": "未設商棧",
+	"insufficient_funds": "餘銀未足",
+	"standing_locked": "商引未達",
+	"fog_locked": "無駐船隻",
+	"missing_city_grid": "棋盤未備",
+	"world_not_ready": "尚待啟始",
+}
 
 ## 相容既有煙霧測試之 10 座核心功能建築路由定義（不可移除鍵名）
 const BUILDING_SPECS: Array = [
@@ -50,12 +138,12 @@ const BUILDING_SPECS: Array = [
 ]
 
 const LANDMARK_LABELS: Dictionary = {
-	"bldg_dock": {"title": "港口碼頭", "route": "market_trade", "tooltip": "港口碼頭・雙價交易"},
-	"bldg_shipyard": {"title": "造船塢", "route": "shipyard_fleet", "tooltip": "造船港務・造船維修"},
-	"bldg_yamen": {"title": "市舶司", "route": "city_yamen_treasury", "tooltip": "公署政務・公庫稅租"},
-	"bldg_market": {"title": "大市集", "route": "market_trade", "tooltip": "官市交易・貨物買賣"},
-	"bldg_broker": {"title": "牙行館", "route": "city_broker_guild", "tooltip": "商會牙行・跨港商情"},
-	"bldg_tavern": {"title": "酒館", "route": "city_tavern", "tooltip": "臨港酒館・水手風聲"},
+	"bldg_dock": {"title": "港口碼頭", "route": "market_trade", "tooltip": "港口碼頭　雙價交易"},
+	"bldg_shipyard": {"title": "造船塢", "route": "shipyard_fleet", "tooltip": "造船港務　造船維修"},
+	"bldg_yamen": {"title": "市舶司", "route": "city_yamen_treasury", "tooltip": "公署政務　公庫稅租"},
+	"bldg_market": {"title": "大市集", "route": "market_trade", "tooltip": "官市交易　貨物買賣"},
+	"bldg_broker": {"title": "牙行館", "route": "city_broker_guild", "tooltip": "商會牙行　跨港商情"},
+	"bldg_tavern": {"title": "酒館", "route": "city_tavern", "tooltip": "臨港酒館　水手風聲"},
 }
 
 const GOOD_NAME_ZH: Dictionary = {
@@ -66,19 +154,20 @@ const GOOD_NAME_ZH: Dictionary = {
 }
 
 const SPRITE_DRAW_CFG: Dictionary = {
-	"ground_1x1": {"scale_num": 128.0, "scale_den": 313.0, "anchor_x": 512.0, "anchor_y": 512.0},
-	"quay_1x1": {"scale_num": 128.0, "scale_den": 284.0, "anchor_x": 512.0, "anchor_y": 581.0},
-	"wall_straight": {"scale_num": 128.0, "scale_den": 215.0, "anchor_x": 512.0, "anchor_y": 564.0},
-	"wall_corner": {"scale_num": 140.0, "scale_den": 250.0, "anchor_x": 512.0, "anchor_y": 572.0},
-	"wall_construct_straight": {"scale_num": 128.0, "scale_den": 215.0, "anchor_x": 512.0, "anchor_y": 584.0},
-	"wall_construct_corner": {"scale_num": 140.0, "scale_den": 250.0, "anchor_x": 512.0, "anchor_y": 592.0},
-	"wall_gate": {"scale_num": 256.0, "scale_den": 381.0, "anchor_x": 512.0, "anchor_y": 606.0},
-	"bldg_2x2": {"scale_num": 256.0, "scale_den": 465.0, "anchor_x": 512.0, "anchor_y": 628.0},
-	"market_3x3": {"scale_num": 384.0, "scale_den": 656.0, "anchor_x": 512.0, "anchor_y": 668.0},
-	"yamen_3x3": {"scale_num": 330.0, "scale_den": 453.0, "anchor_x": 512.0, "anchor_y": 622.0},
-	"dock_3x3": {"scale_num": 404.0, "scale_den": 700.0, "anchor_x": 512.0, "anchor_y": 657.0},
-	"shipyard_3x3": {"scale_num": 404.0, "scale_den": 712.0, "anchor_x": 512.0, "anchor_y": 607.0},
-	"construct_3x3": {"scale_num": 384.0, "scale_den": 613.0, "anchor_x": 512.0, "anchor_y": 660.0},
+	"unit_1x1": {"scale_num": 128.0, "scale_den": 432.0, "anchor_x": 512.0, "anchor_y": 620.0},
+	"wall_straight": {"scale_num": 128.0, "scale_den": 432.0, "anchor_x": 512.0, "anchor_y": 620.0},
+	"wall_corner": {"scale_num": 128.0, "scale_den": 432.0, "anchor_x": 512.0, "anchor_y": 620.0},
+	"wall_construct": {"scale_num": 128.0, "scale_den": 432.0, "anchor_x": 512.0, "anchor_y": 620.0},
+	"wall_construct_straight": {"scale_num": 128.0, "scale_den": 432.0, "anchor_x": 512.0, "anchor_y": 620.0},
+	"wall_construct_corner": {"scale_num": 128.0, "scale_den": 432.0, "anchor_x": 512.0, "anchor_y": 620.0},
+	"wall_gate": {"scale_num": 256.0, "scale_den": 512.0, "anchor_x": 512.0, "anchor_y": 640.0},
+	"bldg_2x2": {"scale_num": 256.0, "scale_den": 496.0, "anchor_x": 512.0, "anchor_y": 636.0},
+	"bldg_3x3": {"scale_num": 384.0, "scale_den": 544.0, "anchor_x": 512.0, "anchor_y": 648.0},
+	"market_3x3": {"scale_num": 384.0, "scale_den": 544.0, "anchor_x": 512.0, "anchor_y": 648.0},
+	"yamen_3x3": {"scale_num": 384.0, "scale_den": 544.0, "anchor_x": 512.0, "anchor_y": 648.0},
+	"dock_3x3": {"scale_num": 384.0, "scale_den": 544.0, "anchor_x": 512.0, "anchor_y": 648.0},
+	"shipyard_3x3": {"scale_num": 384.0, "scale_den": 544.0, "anchor_x": 512.0, "anchor_y": 648.0},
+	"construct_3x3": {"scale_num": 384.0, "scale_den": 544.0, "anchor_x": 512.0, "anchor_y": 648.0},
 	"well_1x1": {"scale_num": 0.34, "scale_den": 1.0, "anchor_x": 512.0, "anchor_y": 570.0},
 	"pine_1x1": {"scale_num": 0.22, "scale_den": 1.0, "anchor_x": 512.0, "anchor_y": 930.0},
 	"willow_1x1": {"scale_num": 0.21, "scale_den": 1.0, "anchor_x": 512.0, "anchor_y": 918.0},
@@ -91,7 +180,95 @@ const ROAD_BIT_NW: int = 8
 const WALL_CONSTRUCT_VANGUARD_CELLS: int = 3
 
 
+static func _sanitize_ui_text(raw: String) -> String:
+	var s: String = raw
+	s = s.replace("／", "　").replace("/", "　")
+	s = s.replace("｜", "　").replace("|", "　")
+	s = s.replace("・", "　").replace("·", "　")
+	s = s.replace("→", "往")
+	return s
+
+
+static func _build_blocked_reason_zh(plan: Dictionary) -> String:
+	var code: String = String(plan.get("error", "")).strip_edges()
+	if BUILD_ERROR_SHORT_ZH.has(code):
+		return String(BUILD_ERROR_SHORT_ZH[code])
+	var raw_zh: String = _sanitize_ui_text(String(plan.get("error_zh", "")).strip_edges())
+	if raw_zh.is_empty():
+		return "不可落位"
+	if "水域" in raw_zh or "近海" in raw_zh:
+		return "近海禁建"
+	if "泊岸" in raw_zh or "碼頭" in raw_zh or "泊位" in raw_zh:
+		return "濱海泊位"
+	if "廣場" in raw_zh:
+		return "官署廣場"
+	if "城垣" in raw_zh or "走廊" in raw_zh:
+		return "城垣保留"
+	if "已有建築" in raw_zh:
+		return "已有建築"
+	return raw_zh
+
+
+static func _deterministic_hash_4(gx: int, gy: int) -> int:
+	return ((gx * HASH_MUL_X) ^ (gy * HASH_MUL_Y)) & HASH_MASK_4
+
+
+static func _is_quay_allowed_kind(kind: String) -> bool:
+	return kind == "dock" or kind == "shipyard"
+
+
+static func _strip_dir_and_anim_suffix(raw_key: String) -> String:
+	var k: String = raw_key
+	if k.ends_with("_anim_4x1"):
+		k = k.substr(0, k.length() - 9)
+	if k.ends_with("_SW") or k.ends_with("_SE"):
+		k = k.substr(0, k.length() - 3)
+	return k
+
+
+static func _resolve_v2_base_key(raw_key: String, kind: String, facing: String, port_tier: int, v2_buildings: Dictionary) -> String:
+	if raw_key.is_empty():
+		return ""
+	if LEGACY_PROP_KEYS.has(raw_key):
+		return raw_key
+	var base: String = _strip_dir_and_anim_suffix(raw_key)
+	if LEGACY_BASE_ALIAS.has(base):
+		base = String(LEGACY_BASE_ALIAS[base])
+	if kind == "plaza_landmark":
+		if port_tier <= PORT_TIER_T0_MAX:
+			return PLAZA_LANDMARK_T0_KEY
+		var lm_dir: String = "SE" if facing.strip_edges().to_upper() == "SE" else "SW"
+		return "%s_%s" % [PLAZA_LANDMARK_T1T2_PREFIX, lm_dir]
+	if base == "City_Ming_Plaza_Landmark_T0_1x1":
+		return PLAZA_LANDMARK_T0_KEY
+	if port_tier <= PORT_TIER_T0_MAX:
+		if CORE_T0_MAP.has(base):
+			base = String(CORE_T0_MAP[base])
+	else:
+		if CORE_T1_REVERSE_MAP.has(base):
+			base = String(CORE_T1_REVERSE_MAP[base])
+	var dir_tag: String = "SE" if facing.strip_edges().to_upper() == "SE" else "SW"
+	var cand: String = "%s_%s" % [base, dir_tag]
+	if v2_buildings.is_empty() or v2_buildings.has(cand):
+		return cand
+	var alt_tag: String = "SW" if dir_tag == "SE" else "SE"
+	var alt: String = "%s_%s" % [base, alt_tag]
+	if v2_buildings.has(alt):
+		return alt
+	return cand
+
+
 static func _sprite_cfg_for(kind: String, w: int, h: int, asset_key: String) -> Dictionary:
+	if kind == "prop":
+		return SPRITE_DRAW_CFG["well_1x1"]
+	if kind == "foliage":
+		if "Willow" in asset_key:
+			return SPRITE_DRAW_CFG["willow_1x1"]
+		return SPRITE_DRAW_CFG["pine_1x1"]
+	if kind == "wall_gate":
+		return SPRITE_DRAW_CFG["wall_gate"]
+	if kind == "wall" or kind == "wall_construct" or kind == "plaza_landmark":
+		return SPRITE_DRAW_CFG["unit_1x1"]
 	if kind == "market":
 		return SPRITE_DRAW_CFG["market_3x3"]
 	if kind == "yamen":
@@ -100,19 +277,180 @@ static func _sprite_cfg_for(kind: String, w: int, h: int, asset_key: String) -> 
 		return SPRITE_DRAW_CFG["dock_3x3"]
 	if kind == "shipyard":
 		return SPRITE_DRAW_CFG["shipyard_3x3"]
-	if kind == "construction" and (w >= 3 or h >= 3):
-		return SPRITE_DRAW_CFG["construct_3x3"]
-	if kind == "prop":
-		return SPRITE_DRAW_CFG["well_1x1"]
-	if kind == "foliage":
-		if "Willow" in asset_key:
-			return SPRITE_DRAW_CFG["willow_1x1"]
-		return SPRITE_DRAW_CFG["pine_1x1"]
+	if w >= 3 or h >= 3:
+		return SPRITE_DRAW_CFG["bldg_3x3"]
+	if w == 1 and h == 1:
+		return SPRITE_DRAW_CFG["unit_1x1"]
 	return SPRITE_DRAW_CFG["bldg_2x2"]
+
+
+class CitySeaBaseLayer extends Control:
+	## G35A 無縫海面底層：依 waterfront_side（SW/SE/NW/NE）與 water_cells 自動推導海岸邊界，
+	## 以 1024×1024 City_Sea_Tile_Seamless 連續無縫平鋪於水域外側（置於陸地底圖之上、墨韻波紋著色器之下）。
+	var _assets: AssetProvider = null
+	var _biomes: Dictionary = {}
+	var _sea_key: String = "City_Sea_Tile_Seamless"
+	var _sea_poly := PackedVector2Array()
+	var _sea_uvs := PackedVector2Array()
+	var _shore_band_poly := PackedVector2Array()
+	var _port_tier: int = 1
+	var _coast_side: String = "SW"
+
+	func setup(p_assets: AssetProvider, p_biomes: Dictionary) -> void:
+		_assets = p_assets
+		_biomes = p_biomes
+		_sea_key = String(p_biomes.get("sea_tile_key", "City_Sea_Tile_Seamless"))
+		size = Vector2(WORLD_W, WORLD_H)
+		custom_minimum_size = Vector2(WORLD_W, WORLD_H)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+		add_to_group("ui_decorative")
+
+	func _grid_to_world_tpl(tpl: Dictionary, gx: float, gy: float) -> Vector2:
+		var ox: float = float(tpl.get("origin_x", 1600))
+		var oy: float = float(tpl.get("origin_y", -488))
+		var sx: float = float(tpl.get("iso_step_x", 40))
+		var sy: float = float(tpl.get("iso_step_y", 20))
+		return Vector2(ox + (gx - gy) * sx, oy + (gx + gy) * sy)
+
+	static func detect_coast_bounds(tpl: Dictionary) -> Dictionary:
+		var side: String = String(tpl.get("waterfront_side", "SW")).strip_edges().to_upper()
+		if side != "SW" and side != "SE" and side != "NW" and side != "NE":
+			side = "SW"
+		var water_set: Dictionary = tpl.get("water_cells", {}) as Dictionary
+		var cols: int = int(tpl.get("cols", 74))
+		var rows: int = int(tpl.get("rows", 74))
+		var min_gx: int = cols
+		var max_gx: int = -1
+		var min_gy: int = rows
+		var max_gy: int = -1
+		for wk_v in water_set.keys():
+			var wk: int = int(wk_v)
+			var gx: int = wk & 0xFFFF
+			var gy: int = wk >> 16
+			min_gx = mini(min_gx, gx)
+			max_gx = maxi(max_gx, gx)
+			min_gy = mini(min_gy, gy)
+			max_gy = maxi(max_gy, gy)
+		if min_gx > max_gx:
+			min_gx = 0
+			max_gx = cols - 1
+			min_gy = int(tpl.get("water_min_index", 62))
+			max_gy = rows - 1
+		var cut_val: int = min_gy
+		match side:
+			"SW":
+				cut_val = min_gy
+			"SE":
+				cut_val = min_gx
+			"NW":
+				cut_val = max_gx + 1
+			"NE":
+				cut_val = max_gy + 1
+		return {
+			"side": side,
+			"cut": cut_val,
+			"min_gx": min_gx,
+			"max_gx": max_gx,
+			"min_gy": min_gy,
+			"max_gy": max_gy,
+			"cols": cols,
+			"rows": rows,
+		}
+
+	func apply_template(tpl: Dictionary, port_tier: int) -> void:
+		_port_tier = port_tier
+		_sea_poly = PackedVector2Array()
+		_sea_uvs = PackedVector2Array()
+		_shore_band_poly = PackedVector2Array()
+		if tpl.is_empty():
+			queue_redraw()
+			return
+		var cb: Dictionary = detect_coast_bounds(tpl)
+		_coast_side = String(cb["side"])
+		var cut_f: float = float(cb["cut"])
+		var cols_f: float = float(cb["cols"])
+		var rows_f: float = float(cb["rows"])
+		var coast_cfg: Dictionary = _biomes.get("coast_render", {}) as Dictionary
+		var pad_back: float = float(int(coast_cfg.get("sea_pad_cells_back", SEA_PAD_BACK_DEFAULT)))
+		var pad_out: float = float(int(coast_cfg.get("sea_pad_cells_out", SEA_PAD_OUT_DEFAULT)))
+		var tile_sz: float = float(maxi(1, int(_biomes.get("sea_tile_size_px", int(SEA_TILE_SIZE_DEFAULT)))))
+		var p0: Vector2
+		var p1: Vector2
+		var p2: Vector2
+		var p3: Vector2
+		var b0: Vector2
+		var b1: Vector2
+		var b2: Vector2
+		var b3: Vector2
+		var bank_h: float = float(int(coast_cfg.get("shore_bank_height_px", int(SHORE_BANK_DEFAULT_H))))
+		match _coast_side:
+			"SE":
+				p0 = _grid_to_world_tpl(tpl, cut_f, -pad_back)
+				p1 = _grid_to_world_tpl(tpl, cols_f + pad_out, -pad_back)
+				p2 = _grid_to_world_tpl(tpl, cols_f + pad_out, rows_f + pad_out)
+				p3 = _grid_to_world_tpl(tpl, cut_f, rows_f + pad_out)
+				b0 = _grid_to_world_tpl(tpl, cut_f, 0.0)
+				b1 = _grid_to_world_tpl(tpl, cut_f, rows_f)
+				b2 = b1 + Vector2(0.0, bank_h)
+				b3 = b0 + Vector2(0.0, bank_h)
+			"NW":
+				p0 = _grid_to_world_tpl(tpl, -pad_out, -pad_back)
+				p1 = _grid_to_world_tpl(tpl, cut_f, -pad_back)
+				p2 = _grid_to_world_tpl(tpl, cut_f, rows_f + pad_out)
+				p3 = _grid_to_world_tpl(tpl, -pad_out, rows_f + pad_out)
+				b0 = _grid_to_world_tpl(tpl, cut_f, 0.0)
+				b1 = _grid_to_world_tpl(tpl, cut_f, rows_f)
+				b2 = b1 + Vector2(0.0, bank_h)
+				b3 = b0 + Vector2(0.0, bank_h)
+			"NE":
+				p0 = _grid_to_world_tpl(tpl, -pad_back, -pad_out)
+				p1 = _grid_to_world_tpl(tpl, cols_f + pad_out, -pad_out)
+				p2 = _grid_to_world_tpl(tpl, cols_f + pad_out, cut_f)
+				p3 = _grid_to_world_tpl(tpl, -pad_back, cut_f)
+				b0 = _grid_to_world_tpl(tpl, 0.0, cut_f)
+				b1 = _grid_to_world_tpl(tpl, cols_f, cut_f)
+				b2 = b1 + Vector2(0.0, bank_h)
+				b3 = b0 + Vector2(0.0, bank_h)
+			_:
+				# SW（預設）
+				p0 = _grid_to_world_tpl(tpl, -pad_back, cut_f)
+				p1 = _grid_to_world_tpl(tpl, cols_f + pad_out, cut_f)
+				p2 = _grid_to_world_tpl(tpl, cols_f + pad_out, rows_f + pad_out)
+				p3 = _grid_to_world_tpl(tpl, -pad_back, rows_f + pad_out)
+				b0 = _grid_to_world_tpl(tpl, 0.0, cut_f)
+				b1 = _grid_to_world_tpl(tpl, cols_f, cut_f)
+				b2 = b1 + Vector2(0.0, bank_h)
+				b3 = b0 + Vector2(0.0, bank_h)
+		_sea_poly = PackedVector2Array([p0, p1, p2, p3])
+		_sea_uvs = PackedVector2Array([
+			p0 / tile_sz,
+			p1 / tile_sz,
+			p2 / tile_sz,
+			p3 / tile_sz,
+		])
+		_shore_band_poly = PackedVector2Array([b0, b1, b2, b3])
+		queue_redraw()
+
+	func _draw() -> void:
+		if _assets == null or _sea_poly.size() < 4:
+			return
+		var sea_tex: Texture2D = _assets.get_texture(_sea_key)
+		if sea_tex != null:
+			var cols := PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE])
+			draw_polygon(_sea_poly, cols, _sea_uvs, sea_tex)
+		if _port_tier <= PORT_TIER_T0_MAX and _shore_band_poly.size() == 4:
+			# T0 漁村／市鎮天然沙泥灘緩坡（不鋪石砌駁岸）
+			draw_colored_polygon(_shore_band_poly, Color(0.76, 0.67, 0.50, 0.72))
+			draw_line(_shore_band_poly[0], _shore_band_poly[1], Color(0.60, 0.50, 0.36, 0.55), 2.0, true)
 
 
 class CityWorldCanvas extends Control:
 	var _assets: AssetProvider = null
+	var _biomes_cfg: Dictionary = {}
+	var _v2_buildings: Dictionary = {}
+	var _port_tier: int = 1
+	var _foam_phase: float = 0.0
 	var _snapshot: Dictionary = {}
 	var _grid_overlay_visible: bool = false
 	var _preview_plan: Dictionary = {}
@@ -138,6 +476,16 @@ class CityWorldCanvas extends Control:
 	func set_delegated_layers(delegate_ysort: bool, draw_base_map: bool) -> void:
 		_delegate_ysort = delegate_ysort
 		_draw_base_map = draw_base_map
+
+	func set_v2_context(biomes_cfg: Dictionary, v2_buildings: Dictionary, port_tier: int) -> void:
+		_biomes_cfg = biomes_cfg
+		_v2_buildings = v2_buildings
+		_port_tier = clampi(port_tier, 1, 5)
+
+	func set_foam_phase(phase: float) -> void:
+		if absf(phase - _foam_phase) >= 0.02:
+			_foam_phase = phase
+			queue_redraw()
 
 	func get_draw_items_cache() -> Array:
 		return _draw_items_cache
@@ -167,6 +515,8 @@ class CityWorldCanvas extends Control:
 			_sprite_scale_permille = int(tpl.get("sprite_scale_permille", 625))
 			_plaza_map = tpl.get("plaza_reserved", {}) as Dictionary
 			_quay_map = tpl.get("quay_cells", {}) as Dictionary
+		if snap.has("port_tier"):
+			_port_tier = clampi(int(snap.get("port_tier", _port_tier)), 1, 5)
 		_road_map.clear()
 		for r_v in snap.get("roads", []):
 			var r: Dictionary = r_v
@@ -286,29 +636,66 @@ class CityWorldCanvas extends Control:
 		return _road_map.has(k) or _plaza_map.has(k) or _quay_map.has(k)
 
 	static func resolve_road_tile_for_mask(style: String, mask: int) -> Dictionary:
-		var prefix: String = "City_Ming_Infra_Road_Bluestone" if style == "bluestone" else "City_Ming_Infra_Road_Suburb"
+		var prefix: String = "road_bluestone" if style == "bluestone" else "road_dirt"
 		var m: int = mask & 15
+		var idx: String = "03"
 		match m:
 			15:
-				return {"key": "%s_Cross_1x1" % prefix, "rot_steps": 0, "flip_h": false}
-			14:
-				return {"key": "%s_TJunc_1x1" % prefix, "rot_steps": 0, "flip_h": false}
-			7:
-				return {"key": "%s_TJunc_1x1" % prefix, "rot_steps": 0, "flip_h": true}
-			6:
-				return {"key": "%s_Corner_1x1" % prefix, "rot_steps": 0, "flip_h": false}
+				idx = "03"
+			7, 11, 13, 14:
+				idx = "04"
+			3, 6, 9, 12:
+				idx = "05"
 			2, 8, 10:
-				return {"key": "%s_1x1" % prefix, "rot_steps": 0, "flip_h": true}
-			0, 1, 4, 5:
-				return {"key": "%s_1x1" % prefix, "rot_steps": 0, "flip_h": false}
+				idx = "02"
+			5:
+				idx = "01"
+			1, 4:
+				idx = "06"
 			_:
-				# TD-03（留待後續補齊 6 張北／西向新路磚，嚴禁以 Transform2D 剪切旋轉失真充數）：
-				#   mask 11 (NE+SE+NW) -> {prefix}_TJunc_NW_1x1
-				#   mask 13 (NE+SW+NW) -> {prefix}_TJunc_NE_1x1
-				#   mask 9  (NE+NW)    -> {prefix}_Corner_N_1x1
-				#   mask 12 (SW+NW)    -> {prefix}_Corner_W_1x1 (flip_h=false)
-				#   mask 3  (NE+SE)    -> {prefix}_Corner_E_1x1 (flip_h=true)
-				return {"key": "%s_Cross_1x1" % prefix, "rot_steps": 0, "flip_h": false}
+				idx = "01"
+		return {"key": "%s_%s" % [prefix, idx], "rot_steps": 0, "flip_h": false}
+
+	static func _resolve_road_uv_spec(use_bluestone: bool, mask: int) -> Dictionary:
+		var prefix: String = "road_bluestone" if use_bluestone else "road_dirt"
+		var m: int = mask & 15
+		# 01=NE+SW(5), 02=NW+SE(10), 03=Cross(15)
+		# bluestone_04=closed SE(13), dirt_04=closed NW(7)
+		# bluestone_05=open SW+NW(12), dirt_05=open SE+SW(6)
+		# 06=dead-end open SW(4)
+		match m:
+			15:
+				return {"key": "%s_03" % prefix, "rot": 0}
+			5:
+				return {"key": "%s_01" % prefix, "rot": 0}
+			10:
+				return {"key": "%s_02" % prefix, "rot": 0}
+			13:
+				return {"key": "%s_04" % prefix, "rot": 0 if use_bluestone else 2}
+			11:
+				return {"key": "%s_04" % prefix, "rot": 1 if use_bluestone else 3}
+			7:
+				return {"key": "%s_04" % prefix, "rot": 2 if use_bluestone else 0}
+			14:
+				return {"key": "%s_04" % prefix, "rot": 3 if use_bluestone else 1}
+			12:
+				return {"key": "%s_05" % prefix, "rot": 0 if use_bluestone else 1}
+			9:
+				return {"key": "%s_05" % prefix, "rot": 1 if use_bluestone else 2}
+			3:
+				return {"key": "%s_05" % prefix, "rot": 2 if use_bluestone else 3}
+			6:
+				return {"key": "%s_05" % prefix, "rot": 3 if use_bluestone else 0}
+			4:
+				return {"key": "%s_06" % prefix, "rot": 0}
+			8:
+				return {"key": "%s_06" % prefix, "rot": 1}
+			1:
+				return {"key": "%s_06" % prefix, "rot": 2}
+			2:
+				return {"key": "%s_06" % prefix, "rot": 3}
+			_:
+				return {"key": "%s_01" % prefix, "rot": 0}
 
 	static func compute_wall_ring_segment_states(total_count: int, progress_permille: int, vanguard_count: int = 3) -> Dictionary:
 		var total: int = maxi(0, total_count)
@@ -353,11 +740,267 @@ class CityWorldCanvas extends Control:
 			m |= 8
 		return m
 
-	func _draw_road_tile(style: String, mask: int, ctr: Vector2, mod: Color = Color(1.0, 1.0, 1.0, 1.0)) -> void:
-		var spec: Dictionary = resolve_road_tile_for_mask(style, mask)
-		var rkey: String = String(spec["key"])
-		var flip_h: bool = bool(spec["flip_h"])
-		_draw_sprite_at(rkey, ctr, SPRITE_DRAW_CFG["ground_1x1"], flip_h, mod)
+	func _use_bluestone_for_style(style: String) -> bool:
+		var tier_cfg: Dictionary = _biomes_cfg.get("port_tier_thresholds", {}) as Dictionary
+		var t0_max: int = int(tier_cfg.get("t0_max_port_tier", PORT_TIER_T0_MAX))
+		var all_bs_tier: int = int(tier_cfg.get("t1_port_tier_all_bluestone", PORT_TIER_ALL_BLUESTONE))
+		if _port_tier <= t0_max:
+			return false
+		if _port_tier >= all_bs_tier:
+			return true
+		return style == "bluestone"
+
+	func _draw_diamond_tile_uv(key: String, gx: int, gy: int, rot_steps: int = 0, mod: Color = Color.WHITE) -> bool:
+		var tex: Texture2D = _tex(key)
+		if tex == null:
+			return false
+		var d_map: Dictionary = _biomes_cfg.get("tile_top_diamonds_px", {}) as Dictionary
+		var uv_spec: Dictionary = d_map.get(key, {}) as Dictionary
+		var raw_uvs: Array = []
+		if uv_spec.has("pts") and uv_spec.has("w") and uv_spec.has("h"):
+			var tw: float = maxf(1.0, float(int(uv_spec["w"])))
+			var th: float = maxf(1.0, float(int(uv_spec["h"])))
+			var pts_arr: Array = uv_spec["pts"] as Array
+			for p_v in pts_arr:
+				var p: Array = p_v as Array
+				raw_uvs.append(Vector2(float(int(p[0])) / tw, float(int(p[1])) / th))
+		if raw_uvs.size() != 4:
+			raw_uvs = [Vector2(0.5, 0.25), Vector2(0.88, 0.50), Vector2(0.5, 0.75), Vector2(0.12, 0.50)]
+		var r: int = ((rot_steps % 4) + 4) % 4
+		var uvs := PackedVector2Array([
+			raw_uvs[(0 - r + 4) % 4] as Vector2,
+			raw_uvs[(1 - r + 4) % 4] as Vector2,
+			raw_uvs[(2 - r + 4) % 4] as Vector2,
+			raw_uvs[(3 - r + 4) % 4] as Vector2,
+		])
+		var poly := PackedVector2Array([
+			grid_to_world(float(gx), float(gy)),
+			grid_to_world(float(gx + 1), float(gy)),
+			grid_to_world(float(gx + 1), float(gy + 1)),
+			grid_to_world(float(gx), float(gy + 1)),
+		])
+		var cols := PackedColorArray([mod, mod, mod, mod])
+		draw_polygon(poly, cols, uvs, tex)
+		return true
+
+	func _draw_road_tile(style: String, mask: int, gx: int, gy: int, mod: Color = Color.WHITE) -> void:
+		var use_bs: bool = _use_bluestone_for_style(style)
+		var uv_spec: Dictionary = _resolve_road_uv_spec(use_bs, mask)
+		var rkey: String = String(uv_spec["key"])
+		var rot: int = int(uv_spec["rot"])
+		_draw_diamond_tile_uv(rkey, gx, gy, rot, mod)
+		# 非連通邊極淡路緣收邊，避免路面與地域底圖接縫過軟
+		var curb_col := Color(0.32, 0.30, 0.26, 0.22 * mod.a) if use_bs else Color(0.42, 0.35, 0.24, 0.16 * mod.a)
+		var p_n: Vector2 = grid_to_world(float(gx), float(gy))
+		var p_e: Vector2 = grid_to_world(float(gx + 1), float(gy))
+		var p_s: Vector2 = grid_to_world(float(gx + 1), float(gy + 1))
+		var p_w: Vector2 = grid_to_world(float(gx), float(gy + 1))
+		if (mask & ROAD_BIT_NE) == 0:
+			draw_line(p_n, p_e, curb_col, 1.0, true)
+		if (mask & ROAD_BIT_SE) == 0:
+			draw_line(p_e, p_s, curb_col, 1.0, true)
+		if (mask & ROAD_BIT_SW) == 0:
+			draw_line(p_s, p_w, curb_col, 1.0, true)
+		if (mask & ROAD_BIT_NW) == 0:
+			draw_line(p_w, p_n, curb_col, 1.0, true)
+
+	func _draw_plaza_cells(tpl: Dictionary) -> void:
+		var plaza_pts: Array = tpl.get("plaza_pts", []) as Array
+		if plaza_pts.is_empty():
+			return
+		var min_gx: int = _cols
+		var max_gx: int = -1
+		var min_gy: int = _rows
+		var max_gy: int = -1
+		for p_v in plaza_pts:
+			var p: Array = p_v as Array
+			var pgx: int = int(p[0])
+			var pgy: int = int(p[1])
+			min_gx = mini(min_gx, pgx)
+			max_gx = maxi(max_gx, pgx)
+			min_gy = mini(min_gy, pgy)
+			max_gy = maxi(max_gy, pgy)
+		var cx: int = int((min_gx + max_gx) / 2)
+		var cy: int = int((min_gy + max_gy) / 2)
+		var tier_cfg: Dictionary = _biomes_cfg.get("port_tier_thresholds", {}) as Dictionary
+		var t0_max: int = int(tier_cfg.get("t0_max_port_tier", PORT_TIER_T0_MAX))
+		var t2_min: int = int(tier_cfg.get("t2_min_port_tier", PORT_TIER_T2_MIN))
+		for p_v2 in plaza_pts:
+			var p2: Array = p_v2 as Array
+			var gx: int = int(p2[0])
+			var gy: int = int(p2[1])
+			var pkey: String = "plaza_01"
+			if _port_tier > t0_max:
+				var is_center: bool = (absi(gx - cx) <= 1 and absi(gy - cy) <= 1)
+				var is_rim: bool = (gx == min_gx or gx == max_gx or gy == min_gy or gy == max_gy)
+				if is_center and (gx == cx and gy == cy):
+					pkey = "plaza_03"
+				elif _port_tier >= t2_min and is_rim:
+					pkey = "plaza_04"
+				else:
+					pkey = "plaza_02"
+			var rot_v: int = _deterministic_hash_4(gx, gy) if pkey == "plaza_01" else 0
+			_draw_diamond_tile_uv(pkey, gx, gy, rot_v)
+
+	func _draw_quay_segment(quay_key: String, deck_pts: PackedVector2Array, wall_pts: PackedVector2Array, frac_start: float, frac_end: float, flip_x: bool) -> void:
+		var tex: Texture2D = _tex(quay_key)
+		if tex == null:
+			return
+		var q_map: Dictionary = _biomes_cfg.get("quay_face_uv_px", {}) as Dictionary
+		var spec: Dictionary = q_map.get(quay_key, {}) as Dictionary
+		if not spec.has("deck") or not spec.has("wall"):
+			return
+		var tw: float = maxf(1.0, float(int(spec.get("w", 512))))
+		var th: float = maxf(1.0, float(int(spec.get("h", 512))))
+		var d_raw: Array = spec["deck"] as Array
+		var w_raw: Array = spec["wall"] as Array
+		var d0 := Vector2(float(int((d_raw[0] as Array)[0])) / tw, float(int((d_raw[0] as Array)[1])) / th)
+		var d1 := Vector2(float(int((d_raw[1] as Array)[0])) / tw, float(int((d_raw[1] as Array)[1])) / th)
+		var d2 := Vector2(float(int((d_raw[2] as Array)[0])) / tw, float(int((d_raw[2] as Array)[1])) / th)
+		var d3 := Vector2(float(int((d_raw[3] as Array)[0])) / tw, float(int((d_raw[3] as Array)[1])) / th)
+		var du0: Vector2 = d0.lerp(d1, frac_start)
+		var du1: Vector2 = d0.lerp(d1, frac_end)
+		var du2: Vector2 = d3.lerp(d2, frac_end)
+		var du3: Vector2 = d3.lerp(d2, frac_start)
+		var d_uvs := PackedVector2Array([du1, du0, du3, du2]) if flip_x else PackedVector2Array([du0, du1, du2, du3])
+		var cols := PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE])
+		draw_polygon(deck_pts, cols, d_uvs, tex)
+		if wall_pts.size() == 4:
+			var w0 := Vector2(float(int((w_raw[0] as Array)[0])) / tw, float(int((w_raw[0] as Array)[1])) / th)
+			var w1 := Vector2(float(int((w_raw[1] as Array)[0])) / tw, float(int((w_raw[1] as Array)[1])) / th)
+			var w2 := Vector2(float(int((w_raw[2] as Array)[0])) / tw, float(int((w_raw[2] as Array)[1])) / th)
+			var w3 := Vector2(float(int((w_raw[3] as Array)[0])) / tw, float(int((w_raw[3] as Array)[1])) / th)
+			var wu0: Vector2 = w0.lerp(w1, frac_start)
+			var wu1: Vector2 = w0.lerp(w1, frac_end)
+			var wu2: Vector2 = w3.lerp(w2, frac_end)
+			var wu3: Vector2 = w3.lerp(w2, frac_start)
+			var w_uvs := PackedVector2Array([wu1, wu0, wu3, wu2]) if flip_x else PackedVector2Array([wu0, wu1, wu2, wu3])
+			draw_polygon(wall_pts, cols, w_uvs, tex)
+
+	func _draw_quay_embankment(tpl: Dictionary) -> void:
+		var tier_cfg: Dictionary = _biomes_cfg.get("port_tier_thresholds", {}) as Dictionary
+		var t0_max: int = int(tier_cfg.get("t0_max_port_tier", PORT_TIER_T0_MAX))
+		var all_bs_tier: int = int(tier_cfg.get("t1_port_tier_all_bluestone", PORT_TIER_ALL_BLUESTONE))
+		if _port_tier <= t0_max:
+			# T0 漁村／市鎮不鋪人工石砌駁岸，改由海面底層繪製天然沙泥灘＋此處浪沫
+			return
+		var q_set: Dictionary = tpl.get("quay_cells", {}) as Dictionary
+		if q_set.is_empty():
+			return
+		var cb: Dictionary = CitySeaBaseLayer.detect_coast_bounds(tpl)
+		var side: String = String(cb["side"])
+		var coast_cfg: Dictionary = _biomes_cfg.get("coast_render", {}) as Dictionary
+		var seg_len: int = maxi(1, int(coast_cfg.get("quay_segment_cells", QUAY_DEFAULT_SEG_CELLS)))
+		var wall_h: float = float(int(coast_cfg.get("quay_wall_height_px", int(QUAY_DEFAULT_WALL_H))))
+		var use_stone: bool = (_port_tier >= all_bs_tier)
+		var q_keys: Array = q_set.keys()
+		q_keys.sort()
+		var gx_min: int = _cols
+		var gx_max: int = -1
+		var gy_min: int = _rows
+		var gy_max: int = -1
+		for qk_v in q_keys:
+			var qk: int = int(qk_v)
+			var gx: int = qk & 0xFFFF
+			var gy: int = qk >> 16
+			gx_min = mini(gx_min, gx)
+			gx_max = maxi(gx_max, gx)
+			gy_min = mini(gy_min, gy)
+			gy_max = maxi(gy_max, gy)
+		if side == "SW" or side == "NE":
+			var qy: int = gy_max if side == "SW" else gy_min
+			var qkey_sw: String = "quay_03" if use_stone else "quay_01"
+			var flip_ne: bool = (side == "NE")
+			var gx_cur: int = gx_min
+			while gx_cur <= gx_max:
+				var span: int = mini(seg_len, gx_max - gx_cur + 1)
+				var f0: float = float(gx_cur)
+				var f1: float = float(gx_cur + span)
+				var deck_pts := PackedVector2Array([
+					grid_to_world(f0, float(qy)),
+					grid_to_world(f1, float(qy)),
+					grid_to_world(f1, float(qy + 1)),
+					grid_to_world(f0, float(qy + 1)),
+				])
+				var wall_pts := PackedVector2Array()
+				if side == "SW":
+					var fl: Vector2 = grid_to_world(f0, float(qy + 1))
+					var fr: Vector2 = grid_to_world(f1, float(qy + 1))
+					wall_pts = PackedVector2Array([fl, fr, fr + Vector2(0.0, wall_h), fl + Vector2(0.0, wall_h)])
+				_draw_quay_segment(qkey_sw, deck_pts, wall_pts, 0.0, float(span) / float(seg_len), flip_ne)
+				gx_cur += span
+		else:
+			var qx: int = gx_max if side == "SE" else gx_min
+			var qkey_se: String = "quay_04" if use_stone else "quay_02"
+			var flip_nw: bool = (side == "NW")
+			var gy_cur: int = gy_min
+			while gy_cur <= gy_max:
+				var span2: int = mini(seg_len, gy_max - gy_cur + 1)
+				var g0: float = float(gy_cur)
+				var g1: float = float(gy_cur + span2)
+				var deck_pts2 := PackedVector2Array([
+					grid_to_world(float(qx), g0),
+					grid_to_world(float(qx + 1), g0),
+					grid_to_world(float(qx + 1), g1),
+					grid_to_world(float(qx), g1),
+				])
+				var wall_pts2 := PackedVector2Array()
+				if side == "SE":
+					var fl2: Vector2 = grid_to_world(float(qx + 1), g0)
+					var fr2: Vector2 = grid_to_world(float(qx + 1), g1)
+					wall_pts2 = PackedVector2Array([fl2, fr2, fr2 + Vector2(0.0, wall_h), fl2 + Vector2(0.0, wall_h)])
+				_draw_quay_segment(qkey_se, deck_pts2, wall_pts2, 0.0, float(span2) / float(seg_len), flip_nw)
+				gy_cur += span2
+
+	func _draw_coast_foam(tpl: Dictionary) -> void:
+		var q_set: Dictionary = tpl.get("quay_cells", {}) as Dictionary
+		if q_set.is_empty():
+			return
+		var cb: Dictionary = CitySeaBaseLayer.detect_coast_bounds(tpl)
+		var side: String = String(cb["side"])
+		var coast_cfg: Dictionary = _biomes_cfg.get("coast_render", {}) as Dictionary
+		var stride: int = maxi(1, int(coast_cfg.get("foam_stride_cells", FOAM_DEFAULT_STRIDE)))
+		var fw: float = float(int(coast_cfg.get("foam_width_px", int(FOAM_DEFAULT_W))))
+		var fh: float = float(int(coast_cfg.get("foam_height_px", int(FOAM_DEFAULT_H))))
+		var outward: float = float(int(coast_cfg.get("foam_outward_offset_px", int(FOAM_DEFAULT_OUTWARD))))
+		var alpha_base: float = float(int(coast_cfg.get("foam_alpha_base_permille", int(FOAM_ALPHA_BASE_DEFAULT * 1000.0)))) / 1000.0
+		var alpha_amp: float = float(int(coast_cfg.get("foam_alpha_amp_permille", int(FOAM_ALPHA_AMP_DEFAULT * 1000.0)))) / 1000.0
+		var instant_a: float = float(int(coast_cfg.get("foam_instant_alpha_permille", int(FOAM_INSTANT_ALPHA_DEFAULT * 1000.0)))) / 1000.0
+		var is_inst: bool = UIMotion.is_instant()
+		var foam_keys: Array = _biomes_cfg.get("foam_tile_keys", ["foam_01", "foam_02", "foam_03", "foam_04"]) as Array
+		if foam_keys.is_empty():
+			return
+		var primary_foam: String = "foam_02" if (side == "SW" or side == "NE") else "foam_01"
+		var q_keys: Array = q_set.keys()
+		q_keys.sort()
+		var idx: int = 0
+		for qk_v in q_keys:
+			var qk: int = int(qk_v)
+			var gx: int = qk & 0xFFFF
+			var gy: int = qk >> 16
+			idx += 1
+			if (idx % stride) != 0:
+				continue
+			var h: int = _deterministic_hash_4(gx, gy)
+			var fkey: String = primary_foam if h < 3 else String(foam_keys[h % foam_keys.size()])
+			var ftex: Texture2D = _tex(fkey)
+			if ftex == null:
+				continue
+			var ctr: Vector2
+			match side:
+				"SE":
+					ctr = grid_to_world(float(gx + 1) + 0.35, float(gy) + 0.5) + Vector2(outward * 0.5, outward * 0.65)
+				"NW":
+					ctr = grid_to_world(float(gx) - 0.35, float(gy) + 0.5) + Vector2(-outward * 0.5, -outward * 0.35)
+				"NE":
+					ctr = grid_to_world(float(gx) + 0.5, float(gy) - 0.35) + Vector2(outward * 0.35, -outward * 0.45)
+				_:
+					ctr = grid_to_world(float(gx) + 0.5, float(gy + 1) + 0.35) + Vector2(-outward * 0.35, outward * 0.85)
+			var alpha_v: float = instant_a
+			if not is_inst:
+				alpha_v = clampf(alpha_base + sin(_foam_phase + float(h) * 1.45 + float(gx + gy) * 0.37) * alpha_amp, 0.22, 0.88)
+			var dst := Rect2(ctr.x - fw * 0.5, ctr.y - fh * 0.5, fw, fh)
+			draw_texture_rect(ftex, dst, false, Color(1.0, 1.0, 1.0, alpha_v))
 
 	func _tex(key: String) -> Texture2D:
 		if _assets == null or key.is_empty():
@@ -383,6 +1026,16 @@ class CityWorldCanvas extends Control:
 			draw_texture_rect(t, dst, false, mod)
 
 	static func _sprite_cfg_for(kind: String, w: int, h: int, asset_key: String) -> Dictionary:
+		if kind == "prop":
+			return SPRITE_DRAW_CFG["well_1x1"]
+		if kind == "foliage":
+			if "Willow" in asset_key:
+				return SPRITE_DRAW_CFG["willow_1x1"]
+			return SPRITE_DRAW_CFG["pine_1x1"]
+		if kind == "wall_gate":
+			return SPRITE_DRAW_CFG["wall_gate"]
+		if kind == "wall" or kind == "wall_construct" or kind == "plaza_landmark":
+			return SPRITE_DRAW_CFG["unit_1x1"]
 		if kind == "market":
 			return SPRITE_DRAW_CFG["market_3x3"]
 		if kind == "yamen":
@@ -391,15 +1044,103 @@ class CityWorldCanvas extends Control:
 			return SPRITE_DRAW_CFG["dock_3x3"]
 		if kind == "shipyard":
 			return SPRITE_DRAW_CFG["shipyard_3x3"]
-		if kind == "construction" and (w >= 3 or h >= 3):
-			return SPRITE_DRAW_CFG["construct_3x3"]
-		if kind == "prop":
-			return SPRITE_DRAW_CFG["well_1x1"]
-		if kind == "foliage":
-			if "Willow" in asset_key:
-				return SPRITE_DRAW_CFG["willow_1x1"]
-			return SPRITE_DRAW_CFG["pine_1x1"]
+		if w >= 3 or h >= 3:
+			return SPRITE_DRAW_CFG["bldg_3x3"]
+		if w == 1 and h == 1:
+			return SPRITE_DRAW_CFG["unit_1x1"]
 		return SPRITE_DRAW_CFG["bldg_2x2"]
+
+	static func _deterministic_hash_4(gx: int, gy: int) -> int:
+		return ((gx * HASH_MUL_X) ^ (gy * HASH_MUL_Y)) & HASH_MASK_4
+
+	static func _is_quay_allowed_kind(kind: String) -> bool:
+		return kind == "dock" or kind == "shipyard"
+
+	static func _strip_dir_and_anim_suffix(raw_key: String) -> String:
+		var k: String = raw_key
+		if k.ends_with("_anim_4x1"):
+			k = k.substr(0, k.length() - 9)
+		if k.ends_with("_SW") or k.ends_with("_SE"):
+			k = k.substr(0, k.length() - 3)
+		return k
+
+	static func _resolve_v2_base_key(raw_key: String, kind: String, facing: String, port_tier: int, v2_buildings: Dictionary) -> String:
+		if raw_key.is_empty():
+			return ""
+		if LEGACY_PROP_KEYS.has(raw_key):
+			return raw_key
+		var base: String = _strip_dir_and_anim_suffix(raw_key)
+		if LEGACY_BASE_ALIAS.has(base):
+			base = String(LEGACY_BASE_ALIAS[base])
+		if kind == "plaza_landmark":
+			if port_tier <= PORT_TIER_T0_MAX:
+				return PLAZA_LANDMARK_T0_KEY
+			var lm_dir: String = "SE" if facing.strip_edges().to_upper() == "SE" else "SW"
+			return "%s_%s" % [PLAZA_LANDMARK_T1T2_PREFIX, lm_dir]
+		if base == "City_Ming_Plaza_Landmark_T0_1x1":
+			return PLAZA_LANDMARK_T0_KEY
+		if port_tier <= PORT_TIER_T0_MAX:
+			if CORE_T0_MAP.has(base):
+				base = String(CORE_T0_MAP[base])
+		else:
+			if CORE_T1_REVERSE_MAP.has(base):
+				base = String(CORE_T1_REVERSE_MAP[base])
+		var dir_tag: String = "SE" if facing.strip_edges().to_upper() == "SE" else "SW"
+		var cand: String = "%s_%s" % [base, dir_tag]
+		if v2_buildings.is_empty() or v2_buildings.has(cand):
+			return cand
+		var alt_tag: String = "SW" if dir_tag == "SE" else "SE"
+		var alt: String = "%s_%s" % [base, alt_tag]
+		if v2_buildings.has(alt):
+			return alt
+		return cand
+
+	func _make_v2_draw_item(
+			gx0: int, gy0: int, bw: int, bh: int,
+			kind: String, sub_order: int, raw_key: String,
+			facing: String, cfg: Dictionary, bldg_id: String) -> Dictionary:
+		var base_key: String = _resolve_v2_base_key(raw_key, kind, facing, _port_tier, _v2_buildings)
+		var is_legacy_prop: bool = LEGACY_PROP_KEYS.has(base_key)
+		var anim_frames: int = 1
+		if not is_legacy_prop and _v2_buildings.has(base_key):
+			var entry: Dictionary = _v2_buildings[base_key] as Dictionary
+			anim_frames = int(entry.get("anim_frames", 1))
+		var use_anim: bool = (anim_frames == 4)
+		var draw_key: String = ("%s_anim_4x1" % base_key) if use_anim else base_key
+		var start_frame: int = _deterministic_hash_4(gx0, gy0) if use_anim else 0
+		var gx1: int = gx0 + bw
+		var gy1: int = gy0 + bh
+		return {
+			"depth": gx1 + gy1,
+			"gy": gy1,
+			"gx": gx1,
+			"gx0": gx0,
+			"gy0": gy0,
+			"gx1": gx1,
+			"gy1": gy1,
+			"kind": kind,
+			"sub": sub_order,
+			"base_key": base_key,
+			"key": draw_key,
+			"hframes": 4 if use_anim else 1,
+			"vframes": 1,
+			"frame": start_frame,
+			"anim_frames": anim_frames,
+			"anchor": grid_to_world(float(gx1), float(gy1)),
+			"cfg": cfg,
+			"flip_h": false,
+			"bldg_id": bldg_id,
+		}
+
+	static func _footprint_hits_cells(gx0: int, gy0: int, bw: int, bh: int, cell_set: Dictionary) -> bool:
+		if cell_set.is_empty():
+			return false
+		for dy in range(bh):
+			for dx in range(bw):
+				var ck: int = ((gy0 + dy) << 16) | ((gx0 + dx) & 0xFFFF)
+				if cell_set.has(ck):
+					return true
+		return false
 
 	func _rebuild_draw_items() -> void:
 		_draw_items_cache.clear()
@@ -407,13 +1148,16 @@ class CityWorldCanvas extends Control:
 		var tpl: Dictionary = _snapshot.get("template", {})
 		if tpl.is_empty():
 			return
-		var wf_side: String = String(tpl.get("waterfront_side", "SW"))
+		var wf_side: String = String(tpl.get("waterfront_side", "SW")).strip_edges().to_upper()
 		var wall_stage: int = int(_snapshot.get("wall_stage", 0))
 		var wall_progress_pm: int = int(_snapshot.get("wall_progress_permille", 0))
 		var active_wall: Dictionary = _snapshot.get("active_wall_project", {})
 		var active_wall_type: String = String(active_wall.get("project_type", ""))
+		var water_set: Dictionary = tpl.get("water_cells", {}) as Dictionary
+		var quay_set: Dictionary = tpl.get("quay_cells", {}) as Dictionary
+		var occupied_cells: Dictionary = {}
 
-		# Buildings & props & civic
+		# Buildings & props & civic（防禦過濾：禁落入水域，駁岸格僅允許碼頭／駁運碼頭／官辦船塢）
 		for b_v in _snapshot.get("buildings", []):
 			var b: Dictionary = b_v
 			var gx: int = int(b["gx"])
@@ -424,30 +1168,46 @@ class CityWorldCanvas extends Control:
 			var akey: String = String(b.get("asset_key", ""))
 			if akey.is_empty():
 				continue
+			if _footprint_hits_cells(gx, gy, bw, bh, water_set):
+				continue
+			if (not _is_quay_allowed_kind(kind)) and _footprint_hits_cells(gx, gy, bw, bh, quay_set):
+				continue
 			var b_facing: String = String(b.get("facing", "SW")).to_upper()
-			var flip_h: bool = (wf_side == "SE") if (kind == "dock" or kind == "shipyard") else (b_facing == "SE" and kind != "prop" and kind != "foliage")
-			var cfg: Dictionary = _sprite_cfg_for(kind, bw, bh, akey)
-			var anchor: Vector2 = grid_to_world(float(gx + bw), float(gy + bh))
-			var depth: int = (gx + bw) + (gy + bh)
-			var sub_order: int = 10
+			var use_facing: String = wf_side if (kind == "dock" or kind == "shipyard") else b_facing
 			if kind == "prop" or kind == "foliage":
-				sub_order = 12
-			_draw_items_cache.append({
-				"depth": depth,
-				"gy": gy + bh,
-				"gx": gx + bw,
-				"gx0": gx,
-				"gy0": gy,
-				"gx1": gx + bw,
-				"gy1": gy + bh,
-				"kind": kind,
-				"sub": sub_order,
-				"key": akey,
-				"anchor": anchor,
-				"cfg": cfg,
-				"flip_h": flip_h,
-				"bldg_id": String(b.get("building_id", "")),
-			})
+				use_facing = "SW"
+			var cfg: Dictionary = _sprite_cfg_for(kind, bw, bh, akey)
+			var sub_order: int = 12 if (kind == "prop" or kind == "foliage") else 10
+			_draw_items_cache.append(_make_v2_draw_item(
+				gx, gy, bw, bh, kind, sub_order, akey, use_facing, cfg, String(b.get("building_id", ""))
+			))
+			for dy in range(bh):
+				for dx in range(bw):
+					occupied_cells[((gy + dy) << 16) | ((gx + dx) & 0xFFFF)] = true
+
+		# 中央廣場地標（T0 榕樹古井僅 _SW；T1/T2 石牌坊依朝向 _SW/_SE）
+		var plaza_pts: Array = tpl.get("plaza_pts", []) as Array
+		if not plaza_pts.is_empty():
+			var pmin_x: int = _cols
+			var pmax_x: int = -1
+			var pmin_y: int = _rows
+			var pmax_y: int = -1
+			for pp_v in plaza_pts:
+				var pp: Array = pp_v as Array
+				pmin_x = mini(pmin_x, int(pp[0]))
+				pmax_x = maxi(pmax_x, int(pp[0]))
+				pmin_y = mini(pmin_y, int(pp[1]))
+				pmax_y = maxi(pmax_y, int(pp[1]))
+			var lmx: int = int((pmin_x + pmax_x) / 2)
+			var lmy: int = int((pmin_y + pmax_y) / 2)
+			var lmk: int = (lmy << 16) | (lmx & 0xFFFF)
+			if (not occupied_cells.has(lmk)) and (not water_set.has(lmk)):
+				var lm_facing: String = "SW" if _port_tier <= PORT_TIER_T0_MAX else wf_side
+				_draw_items_cache.append(_make_v2_draw_item(
+					lmx, lmy, 1, 1, "plaza_landmark", 11,
+					PLAZA_LANDMARK_T0_KEY if _port_tier <= PORT_TIER_T0_MAX else PLAZA_LANDMARK_T1T2_PREFIX,
+					lm_facing, SPRITE_DRAW_CFG["unit_1x1"], ""
+				))
 
 		# Inner Wall (permanently kept at stage 1 AND stage 2!)
 		if wall_stage >= 1:
@@ -516,14 +1276,12 @@ class CityWorldCanvas extends Control:
 		var built_count: int = int(seg["built_count"])
 		var vanguard_end: int = int(seg["vanguard_end"])
 
-		# 預建每個格位在順時針環線之索引
 		var idx_by_key: Dictionary = {}
 		for i in range(ring_cells.size()):
 			var rc: Array = ring_cells[i]
 			var rk: int = (int(rc[1]) << 16) | (int(rc[0]) & 0xFFFF)
 			idx_by_key[rk] = i
 
-		# 城門於其通道格被築城前鋒越過後轉為完工；前鋒期間顯示建造竹棚；尚未動工顯示放樣線
 		for gs_v in gates:
 			var gs: Dictionary = gs_v
 			var gx: int = int(gs["gx"])
@@ -531,6 +1289,7 @@ class CityWorldCanvas extends Control:
 			var gw: int = int(gs["w"])
 			var gh: int = int(gs["h"])
 			var axis: String = String(gs.get("axis", "NW_SE"))
+			var g_facing: String = "SE" if axis == "SW_NE" else "SW"
 			var min_idx: int = ring_cells.size()
 			for pc_v in (gs.get("pass_cells", []) as Array):
 				var pc: Array = pc_v
@@ -538,39 +1297,13 @@ class CityWorldCanvas extends Control:
 				if idx_by_key.has(pk):
 					min_idx = mini(min_idx, int(idx_by_key[pk]))
 			if min_idx < built_count:
-				_draw_items_cache.append({
-					"depth": (gx + gw) + (gy + gh),
-					"gy": gy + gh,
-					"gx": gx + gw,
-					"gx0": gx,
-					"gy0": gy,
-					"gx1": gx + gw,
-					"gy1": gy + gh,
-					"kind": "wall_gate",
-					"sub": 14,
-					"key": "City_Ming_Wall_Gate_2x2",
-					"anchor": grid_to_world(float(gx + gw), float(gy + gh)),
-					"cfg": SPRITE_DRAW_CFG["wall_gate"],
-					"flip_h": (axis == "SW_NE"),
-					"bldg_id": "",
-				})
+				_draw_items_cache.append(_make_v2_draw_item(
+					gx, gy, gw, gh, "wall_gate", 14, "City_Ming_Wall_Gate_2x2", g_facing, SPRITE_DRAW_CFG["wall_gate"], ""
+				))
 			elif min_idx < vanguard_end:
-				_draw_items_cache.append({
-					"depth": (gx + gw) + (gy + gh),
-					"gy": gy + gh,
-					"gx": gx + gw,
-					"gx0": gx,
-					"gy0": gy,
-					"gx1": gx + gw,
-					"gy1": gy + gh,
-					"kind": "construction",
-					"sub": 15,
-					"key": "City_Ming_Core_Construct_Med_2x2",
-					"anchor": grid_to_world(float(gx + gw), float(gy + gh)),
-					"cfg": SPRITE_DRAW_CFG["bldg_2x2"],
-					"flip_h": false,
-					"bldg_id": "",
-				})
+				_draw_items_cache.append(_make_v2_draw_item(
+					gx, gy, gw, gh, "construction", 15, "City_Ming_Core_Construct_Med_2x2", g_facing, SPRITE_DRAW_CFG["bldg_2x2"], ""
+				))
 
 		for i in range(ring_cells.size()):
 			var rc2: Array = ring_cells[i]
@@ -583,41 +1316,21 @@ class CityWorldCanvas extends Control:
 			var has_e: bool = wall_set.has((gy2 << 16) | ((gx2 + 1) & 0xFFFF))
 			var has_w: bool = wall_set.has((gy2 << 16) | ((gx2 - 1) & 0xFFFF))
 			var is_gx_run: bool = has_e or has_w
-			var anchor: Vector2 = grid_to_world(float(gx2 + 1), float(gy2 + 1))
+			var w_facing: String = "SW" if is_gx_run else "SE"
 			if i < built_count:
-				_draw_items_cache.append({
-					"depth": (gx2 + 1) + (gy2 + 1),
-					"gy": gy2 + 1,
-					"gx": gx2 + 1,
-					"gx0": gx2,
-					"gy0": gy2,
-					"gx1": gx2 + 1,
-					"gy1": gy2 + 1,
-					"kind": "wall",
-					"sub": 13,
-					"key": "City_Ming_Wall_Corner_1x1" if is_corner else "City_Ming_Wall_Straight_1x1",
-					"anchor": anchor,
-					"cfg": SPRITE_DRAW_CFG["wall_corner"] if is_corner else SPRITE_DRAW_CFG["wall_straight"],
-					"flip_h": false if is_corner else (not is_gx_run),
-					"bldg_id": "",
-				})
+				_draw_items_cache.append(_make_v2_draw_item(
+					gx2, gy2, 1, 1, "wall", 13,
+					"City_Ming_Wall_Corner_1x1" if is_corner else "City_Ming_Wall_Straight_1x1",
+					"SW" if is_corner else w_facing,
+					SPRITE_DRAW_CFG["wall_corner"] if is_corner else SPRITE_DRAW_CFG["wall_straight"], ""
+				))
 			elif i < vanguard_end:
-				_draw_items_cache.append({
-					"depth": (gx2 + 1) + (gy2 + 1),
-					"gy": gy2 + 1,
-					"gx": gx2 + 1,
-					"gx0": gx2,
-					"gy0": gy2,
-					"gx1": gx2 + 1,
-					"gy1": gy2 + 1,
-					"kind": "wall_construct",
-					"sub": 13,
-					"key": "City_Ming_Wall_Construct_Corner_1x1" if is_corner else "City_Ming_Wall_Construct_Straight_1x1",
-					"anchor": anchor,
-					"cfg": SPRITE_DRAW_CFG["wall_construct_corner"] if is_corner else SPRITE_DRAW_CFG["wall_construct_straight"],
-					"flip_h": false if is_corner else (not is_gx_run),
-					"bldg_id": "",
-				})
+				_draw_items_cache.append(_make_v2_draw_item(
+					gx2, gy2, 1, 1, "wall_construct", 13,
+					"City_Ming_Wall_Construct_1x1",
+					"SW" if is_corner else w_facing,
+					SPRITE_DRAW_CFG["wall_construct"], ""
+				))
 			else:
 				_wall_survey_cache.append(PackedVector2Array([
 					grid_to_world(float(gx2), float(gy2)),
@@ -634,22 +1347,10 @@ class CityWorldCanvas extends Control:
 			var gy: int = int(gs["gy"])
 			var gw: int = int(gs["w"])
 			var gh: int = int(gs["h"])
-			_draw_items_cache.append({
-				"depth": (gx + gw) + (gy + gh),
-				"gy": gy + gh,
-				"gx": gx + gw,
-				"gx0": gx,
-				"gy0": gy,
-				"gx1": gx + gw,
-				"gy1": gy + gh,
-				"kind": "construction",
-				"sub": 15,
-				"key": "City_Ming_Core_Construct_Med_2x2",
-				"anchor": grid_to_world(float(gx + gw), float(gy + gh)),
-				"cfg": SPRITE_DRAW_CFG["bldg_2x2"],
-				"flip_h": false,
-				"bldg_id": "",
-			})
+			var g_facing: String = "SE" if String(gs.get("axis", "NW_SE")) == "SW_NE" else "SW"
+			_draw_items_cache.append(_make_v2_draw_item(
+				gx, gy, gw, gh, "construction", 15, "City_Ming_Core_Construct_Med_2x2", g_facing, SPRITE_DRAW_CFG["bldg_2x2"], ""
+			))
 
 	func _append_wall_ring(wall_set: Dictionary, corners: Dictionary, gates: Array, gate_pass: Dictionary, _wf_side: String) -> void:
 		for gs_v in gates:
@@ -659,22 +1360,10 @@ class CityWorldCanvas extends Control:
 			var gw: int = int(gs["w"])
 			var gh: int = int(gs["h"])
 			var axis: String = String(gs.get("axis", "NW_SE"))
-			_draw_items_cache.append({
-				"depth": (gx + gw) + (gy + gh),
-				"gy": gy + gh,
-				"gx": gx + gw,
-				"gx0": gx,
-				"gy0": gy,
-				"gx1": gx + gw,
-				"gy1": gy + gh,
-				"kind": "wall_gate",
-				"sub": 14,
-				"key": "City_Ming_Wall_Gate_2x2",
-				"anchor": grid_to_world(float(gx + gw), float(gy + gh)),
-				"cfg": SPRITE_DRAW_CFG["wall_gate"],
-				"flip_h": (axis == "SW_NE"),
-				"bldg_id": "",
-			})
+			var g_facing: String = "SE" if axis == "SW_NE" else "SW"
+			_draw_items_cache.append(_make_v2_draw_item(
+				gx, gy, gw, gh, "wall_gate", 14, "City_Ming_Wall_Gate_2x2", g_facing, SPRITE_DRAW_CFG["wall_gate"], ""
+			))
 		var wkeys: Array = wall_set.keys()
 		wkeys.sort()
 		for wk_v in wkeys:
@@ -683,44 +1372,17 @@ class CityWorldCanvas extends Control:
 				continue
 			var gx: int = wk & 0xFFFF
 			var gy: int = wk >> 16
-			var anchor: Vector2 = grid_to_world(float(gx + 1), float(gy + 1))
 			if corners.has(wk):
-				_draw_items_cache.append({
-					"depth": (gx + 1) + (gy + 1),
-					"gy": gy + 1,
-					"gx": gx + 1,
-					"gx0": gx,
-					"gy0": gy,
-					"gx1": gx + 1,
-					"gy1": gy + 1,
-					"kind": "wall",
-					"sub": 13,
-					"key": "City_Ming_Wall_Corner_1x1",
-					"anchor": anchor,
-					"cfg": SPRITE_DRAW_CFG["wall_corner"],
-					"flip_h": false,
-					"bldg_id": "",
-				})
+				_draw_items_cache.append(_make_v2_draw_item(
+					gx, gy, 1, 1, "wall", 13, "City_Ming_Wall_Corner_1x1", "SW", SPRITE_DRAW_CFG["wall_corner"], ""
+				))
 			else:
 				var has_e: bool = wall_set.has((gy << 16) | ((gx + 1) & 0xFFFF))
 				var has_w: bool = wall_set.has((gy << 16) | ((gx - 1) & 0xFFFF))
 				var is_gx_run: bool = has_e or has_w
-				_draw_items_cache.append({
-					"depth": (gx + 1) + (gy + 1),
-					"gy": gy + 1,
-					"gx": gx + 1,
-					"gx0": gx,
-					"gy0": gy,
-					"gx1": gx + 1,
-					"gy1": gy + 1,
-					"kind": "wall",
-					"sub": 13,
-					"key": "City_Ming_Wall_Straight_1x1",
-					"anchor": anchor,
-					"cfg": SPRITE_DRAW_CFG["wall_straight"],
-					"flip_h": (not is_gx_run),
-					"bldg_id": "",
-				})
+				_draw_items_cache.append(_make_v2_draw_item(
+					gx, gy, 1, 1, "wall", 13, "City_Ming_Wall_Straight_1x1", "SW" if is_gx_run else "SE", SPRITE_DRAW_CFG["wall_straight"], ""
+				))
 
 	func _draw() -> void:
 		if _assets == null or _snapshot.is_empty():
@@ -729,32 +1391,20 @@ class CityWorldCanvas extends Control:
 		if tpl.is_empty():
 			return
 
-		# 1. 6400×4800 明代城景底圖（0.5× 超採樣鋪滿 3200×2400；交由獨立底圖層時略過）
+		# 1. 地域陸地底圖（預設由 CityBaseMapLayer 獨立平鋪，保留兼容回退）
 		if _draw_base_map:
-			var map_tex: Texture2D = _tex(String(tpl.get("map_asset_key", "")))
+			var map_tex: Texture2D = _tex(String(_biomes_cfg.get("default_land_key", "City_BaseMap_01_Jiangnan_Estuary_Land")))
 			if map_tex != null:
-				draw_texture_rect(map_tex, Rect2(0.0, 0.0, WORLD_W, WORLD_H), false)
+				draw_texture_rect(map_tex, Rect2(0.0, 0.0, WORLD_W, WORLD_H), true)
 
-		# 2. 石砌駁岸線
-		var wf_side: String = String(tpl.get("waterfront_side", "SW"))
-		var quay_set: Dictionary = tpl.get("quay_cells", {}) as Dictionary
-		var qkeys: Array = quay_set.keys()
-		qkeys.sort()
-		var quay_flip: bool = (wf_side == "SE")
-		for qk_v in qkeys:
-			var qk: int = int(qk_v)
-			var gx: int = qk & 0xFFFF
-			var gy: int = qk >> 16
-			var pt: Vector2 = grid_to_world(float(gx + 1), float(gy + 1))
-			_draw_sprite_at("City_Ming_Infra_Quay_Straight_1x1", pt, SPRITE_DRAW_CFG["quay_1x1"], quay_flip)
+		# 2. 岸線浪沫與駁岸堤（T0 僅繪浪沫＋天然沙泥灘；T1/T2 鋪設 quay_01..04 等距蒙版堤岸）
+		_draw_coast_foam(tpl)
+		_draw_quay_embankment(tpl)
 
-		# 3. 中央石板大廣場（6×6 保留區）
-		for p_v in (tpl.get("plaza_pts", []) as Array):
-			var p: Array = p_v
-			var ctr: Vector2 = grid_to_world(float(int(p[0])) + 0.5, float(int(p[1])) + 0.5)
-			_draw_sprite_at("City_Ming_Infra_Plaza_Stone_1x1", ctr, SPRITE_DRAW_CFG["ground_1x1"], false)
+		# 3. 中央廣場（T0 夯土碎石 plaza_01；T1/T2 青石與雕花中心磚 plaza_02/03/04）
+		_draw_plaza_cells(tpl)
 
-		# 4. 全城道路網（G23：4 鄰格位元遮罩自動拼接直路／轉角／丁字／十字，全面廢除廣場磚充數）
+		# 4. 全城道路網（G35A 等距菱形 UV 蒙版拼接，嚴防直角露邊）
 		var rkeys: Array = _road_map.keys()
 		rkeys.sort()
 		for rk_v in rkeys:
@@ -763,10 +1413,9 @@ class CityWorldCanvas extends Control:
 			var gy: int = rk >> 16
 			var style: String = String(_road_map[rk])
 			var mask: int = _road_mask_at(gx, gy)
-			var ctr: Vector2 = grid_to_world(float(gx) + 0.5, float(gy) + 0.5)
-			_draw_road_tile(style, mask, ctr)
+			_draw_road_tile(style, mask, gx, gy)
 
-		# 5. G17B：預設隱藏營建棋盤格線與分區淡暈；有預覽計畫時繪製 A* 自動延伸道路殘影
+		# 5. 營建棋盤格線與分區淡暈；有預覽計畫時繪製 A* 自動延伸道路殘影
 		if _grid_overlay_visible:
 			for ov_v in _zone_overlay_cache:
 				var ov: Array = ov_v
@@ -829,7 +1478,6 @@ class CityWorldCanvas extends Control:
 					var ry: float = float(rgy)
 					var rstyle: String = String(rc.get("style", "bluestone"))
 					var gmask: int = _road_mask_at(rgx, rgy, ghost_road_set)
-					var ctr: Vector2 = grid_to_world(rx + 0.5, ry + 0.5)
 					var rpoly := PackedVector2Array([
 						grid_to_world(rx, ry),
 						grid_to_world(rx + 1.0, ry),
@@ -837,31 +1485,30 @@ class CityWorldCanvas extends Control:
 						grid_to_world(rx, ry + 1.0),
 					])
 					draw_colored_polygon(rpoly, Color(0.84, 0.72, 0.46, 0.28))
-					_draw_road_tile(rstyle, gmask, ctr, Color(0.88, 1.0, 0.90, 0.72))
+					_draw_road_tile(rstyle, gmask, rgx, rgy, Color(0.88, 1.0, 0.90, 0.72))
 					var rline := PackedVector2Array([rpoly[0], rpoly[1], rpoly[2], rpoly[3], rpoly[0]])
 					draw_polyline(rline, Color(0.95, 0.85, 0.58, 0.65), 1.5, true)
 
-		# 5.5 G23：尚未動工之城牆放樣基準線（極低對比，不搶視線）
+		# 5.5 尚未動工之城牆放樣基準線
 		if not _wall_survey_cache.is_empty():
 			var survey_col := Color(0.56, 0.44, 0.30, 0.34)
 			for sp_v in _wall_survey_cache:
 				draw_polyline(sp_v as PackedVector2Array, survey_col, 1.2, true)
 
-		# 6. 嚴格等角畫家演算法：建築、工地、雙重城牆、城門、古井與松柳（交由真實 Y-Sort 動態層時略過）
+		# 6. 非委派模式下以靜態 1024×1024 繪製建築（委派時交由真實 Y-Sort 動態層渲染）
 		if not _delegate_ysort:
 			for item_v in _draw_items_cache:
 				var item: Dictionary = item_v
 				var bid: String = String(item["bldg_id"])
 				var mod_c := Color(1.06, 1.04, 0.96, 1.0) if (not bid.is_empty() and bid == _hovered_bldg_id) else Color(1.0, 1.0, 1.0, 1.0)
 				_draw_sprite_at(
-					String(item["key"]),
+					String(item.get("base_key", item["key"])),
 					item["anchor"] as Vector2,
 					item["cfg"] as Dictionary,
-					bool(item["flip_h"]),
+					false,
 					mod_c
 				)
 
-		# 6.5 G17B：目標格半透明建築殘影（委派至 CityGhostOverlay 確保位於 Y-Sort 建築上方）
 		if not _delegate_ysort:
 			draw_ghost_on(self)
 
@@ -869,19 +1516,22 @@ class CityWorldCanvas extends Control:
 		if target == null or _preview_plan.is_empty():
 			return
 		var ok_g: bool = bool(_preview_plan.get("ok", false))
-		var gkey: String = String(_preview_plan.get("asset_key", ""))
-		if gkey.is_empty():
+		var raw_gkey: String = String(_preview_plan.get("asset_key", ""))
+		if raw_gkey.is_empty():
 			return
+		var g_facing: String = String(_preview_plan.get("facing", "SW")).to_upper()
+		var g_kind: String = String(_preview_plan.get("kind", ""))
+		# 殘影預覽一律強制使用 1024×1024 靜態貼圖，嚴禁誤用 4096×1024 長條
+		var gkey: String = _resolve_v2_base_key(raw_gkey, g_kind, g_facing, _port_tier, _v2_buildings)
 		var t: Texture2D = _tex(gkey)
 		var ggx: int = int(_preview_plan.get("gx", 0))
 		var ggy: int = int(_preview_plan.get("gy", 0))
 		var gw: int = int(_preview_plan.get("w", 2))
 		var gh: int = int(_preview_plan.get("h", 2))
 		var g_anchor: Vector2 = grid_to_world(float(ggx + gw), float(ggy + gh))
-		var g_mod := Color(0.76, 1.0, 0.84, 0.70) if ok_g else Color(1.0, 0.56, 0.52, 0.56)
-		var g_flip: bool = String(_preview_plan.get("facing", "SW")).to_upper() == "SE"
+		var g_mod := Color(0.76, 1.0, 0.84, 0.72) if ok_g else Color(1.0, 0.56, 0.52, 0.58)
 		if t != null:
-			var cfg: Dictionary = SPRITE_DRAW_CFG["bldg_2x2"]
+			var cfg: Dictionary = _sprite_cfg_for(g_kind, gw, gh, gkey)
 			var g_scale: float = float(_sprite_scale_permille) / 1000.0
 			var sc: float = (float(cfg["scale_num"]) / float(cfg["scale_den"])) * g_scale
 			var draw_w: float = float(t.get_width()) * sc
@@ -889,12 +1539,7 @@ class CityWorldCanvas extends Control:
 			var ax: float = float(cfg["anchor_x"]) * sc
 			var ay: float = float(cfg["anchor_y"]) * sc
 			var dst := Rect2(g_anchor.x - ax, g_anchor.y - ay, draw_w, draw_h)
-			if g_flip:
-				target.draw_set_transform(Vector2(g_anchor.x * 2.0, 0.0), 0.0, Vector2(-1.0, 1.0))
-				target.draw_texture_rect(t, dst, false, g_mod)
-				target.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			else:
-				target.draw_texture_rect(t, dst, false, g_mod)
+			target.draw_texture_rect(t, dst, false, g_mod)
 		var g_stroke := Color(0.32, 0.80, 0.56, 0.90) if ok_g else Color(0.90, 0.30, 0.24, 0.90)
 		var gpoly := PackedVector2Array([
 			grid_to_world(float(ggx), float(ggy)),
@@ -921,179 +1566,132 @@ class CityGhostOverlay extends Control:
 
 
 class BuildingOverlayController extends RefCounted:
-	## G32B 建築動態疊層控制器：讀自 city_interior_vfx.json 之 building_overlays，
-	## 以共用 Texture2D 單例快取為每座工坊與地標掛載 2×2 動態疊層 Sprite2D。
+	## G35A 原位烘焙 4×1 建築微動態影格控制器：
+	## 追蹤 CityLifeLayer 之 4×1 建築 Sprite2D（優先呼叫 get_anim_building_sprites()，
+	## 亦支援直接掃描 get_bldg_pool_count() 內 hframes == 4 之精靈），於 update(delta) 以 3.8 fps 推進；
+	## UIMotion.is_instant() 下鎖定於確定性起始影格 start_frame。
 	var _assets: AssetProvider = null
-	var _overlay_defs: Dictionary = {}
-	var _tex_cache: Dictionary = {} # texture_key -> Texture2D
-	var _ov_by_parent_id: Dictionary = {} # parent_sp.get_instance_id() -> Dictionary
-	var _active_count: int = 0
+	var _anim_def_count: int = 0
+	var _anim_fps: float = ANIM_STRIP_FPS_DEFAULT
+	var _max_delta: float = ANIM_MAX_DELTA_SEC
+	var _tracked: Array = [] # [{ "sprite": Sprite2D, "start_frame": int, "phase": float, "bldg_id": String, "key": String }]
+	var _unique_keys: Dictionary = {}
 	var _time_accum: float = 0.0
 
-	func setup(p_assets: AssetProvider) -> void:
+	func setup(p_assets: AssetProvider, p_anim_def_count: int = 0, p_biomes_cfg: Dictionary = {}) -> void:
 		_assets = p_assets
-		_load_defs()
-
-	func _load_defs() -> void:
-		_overlay_defs.clear()
-		var f: FileAccess = FileAccess.open(CityLifeLayer.VFX_CONFIG_PATH, FileAccess.READ)
-		if f == null:
-			return
-		var txt: String = f.get_as_text()
-		f.close()
-		var parsed: Dictionary = StrictJson.parse(txt, false)
-		if bool(parsed.get("ok", false)) and parsed.get("value", null) is Dictionary:
-			var cfg: Dictionary = parsed["value"] as Dictionary
-			var raw_ov: Dictionary = cfg.get("building_overlays", {}) as Dictionary
-			_overlay_defs = raw_ov.duplicate(true)
-
-	func _get_cached_texture(tex_key: String) -> Texture2D:
-		if tex_key.is_empty():
-			return null
-		if _tex_cache.has(tex_key):
-			return _tex_cache[tex_key] as Texture2D
-		if _assets == null:
-			return null
-		var t: Texture2D = _assets.get_texture(tex_key)
-		if t != null:
-			_tex_cache[tex_key] = t
-		return t
+		_anim_def_count = p_anim_def_count
+		var acfg: Dictionary = p_biomes_cfg.get("anim_render", {}) as Dictionary
+		_anim_fps = float(int(acfg.get("strip_fps_tenths", 38))) / 10.0
+		_max_delta = float(int(acfg.get("max_delta_ms", 80))) / 1000.0
+		if _anim_fps <= 0.1:
+			_anim_fps = ANIM_STRIP_FPS_DEFAULT
+		if _max_delta <= 0.005:
+			_max_delta = ANIM_MAX_DELTA_SEC
 
 	func sync_overlays(life: CityLifeLayer) -> void:
+		_tracked.clear()
+		_unique_keys.clear()
 		if life == null:
 			return
-		# 先將既有池內疊層隱藏並清理失效父節點引用
-		for pid_v in _ov_by_parent_id.keys().duplicate():
-			var rec_old: Dictionary = _ov_by_parent_id[pid_v] as Dictionary
-			var old_sp: Sprite2D = rec_old.get("sprite", null) as Sprite2D
-			if old_sp == null or not is_instance_valid(old_sp):
-				_ov_by_parent_id.erase(pid_v)
-			else:
-				old_sp.visible = false
-
 		var is_instant: bool = UIMotion.is_instant()
+		if life.has_method("get_anim_building_sprites"):
+			var anim_list: Array = life.call("get_anim_building_sprites") as Array
+			for rec_v in anim_list:
+				if not (rec_v is Dictionary):
+					continue
+				var rec: Dictionary = rec_v as Dictionary
+				var sp: Sprite2D = rec.get("sprite", null) as Sprite2D
+				if sp == null or not is_instance_valid(sp) or not sp.visible or sp.hframes < 2:
+					continue
+				var sf: int = clampi(int(rec.get("start_frame", 0)), 0, sp.hframes - 1)
+				var bid: String = String(rec.get("bldg_id", ""))
+				var k_str: String = String(rec.get("key", ""))
+				if not k_str.is_empty():
+					_unique_keys[k_str] = true
+				elif sp.texture != null:
+					_unique_keys[sp.texture.get_instance_id()] = true
+				if not sp.is_in_group("ui_decorative"):
+					sp.add_to_group("ui_decorative")
+				sp.frame = sf
+				_tracked.append({
+					"sprite": sp,
+					"start_frame": sf,
+					"phase": float(sf),
+					"bldg_id": bid,
+					"key": k_str,
+				})
+			if not _tracked.is_empty():
+				return
+		# 後備掃描：直接遍歷 CityLifeLayer 建築池內 hframes == 4 之精靈
 		var count: int = life.get_bldg_pool_count()
-		var active: int = 0
 		for i in range(count):
-			var parent_sp: Sprite2D = life.get_bldg_sprite_at(i)
-			if parent_sp == null or not is_instance_valid(parent_sp) or not parent_sp.visible:
+			var sp2: Sprite2D = life.get_bldg_sprite_at(i)
+			if sp2 == null or not is_instance_valid(sp2) or not sp2.visible or sp2.hframes != 4:
 				continue
 			var item: Dictionary = life.get_bldg_item_at(i)
-			var bkey: String = String(item.get("key", ""))
-			if bkey.is_empty() or not _overlay_defs.has(bkey):
-				continue
-			var def: Dictionary = _overlay_defs[bkey] as Dictionary
-			var tex_key: String = String(def.get("texture_key", ""))
-			var ov_tex: Texture2D = _get_cached_texture(tex_key)
-			if ov_tex == null or parent_sp.texture == null:
-				continue
-
-			var hf: int = maxi(1, int(def.get("hframes", 2)))
-			var vf: int = maxi(1, int(def.get("vframes", 2)))
-			var fps: float = float(maxi(1, int(def.get("fps", 4))))
-			var off_x_px: float = float(int(def.get("offset_x_px", 0)))
-			var off_y_px: float = float(int(def.get("offset_y_px", 0)))
-			var cfg_sc: float = float(int(def.get("scale_permille", 1000))) / 1000.0
-			var alpha_v: float = float(int(def.get("alpha_permille", 960))) / 1000.0
-
-			var pid: int = parent_sp.get_instance_id()
-			var rec: Dictionary
-			var ov_sp: Sprite2D
-			if _ov_by_parent_id.has(pid):
-				rec = _ov_by_parent_id[pid] as Dictionary
-				ov_sp = rec["sprite"] as Sprite2D
-			else:
-				ov_sp = Sprite2D.new()
-				ov_sp.name = "BuildingOverlaySprite"
-				ov_sp.centered = false
-				ov_sp.z_as_relative = true
-				ov_sp.z_index = 0
-				ov_sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-				ov_sp.add_to_group("ui_decorative")
-				parent_sp.add_child(ov_sp)
-				rec = {"sprite": ov_sp, "phase": 0.0, "start_frame": 0, "fps": fps, "frame_count": hf * vf, "key": bkey, "tex_key": tex_key}
-				_ov_by_parent_id[pid] = rec
-
-			# 以建築座標雜湊錯開初始影格（0..3，確保無負值）
-			var tx: int = int(item.get("gx0", item.get("gx", 0)))
-			var ty: int = int(item.get("gy0", item.get("gy", 0)))
-			var start_frame: int = ((tx * 73856093) ^ (ty * 19349663)) & 3
-			var frame_total: int = maxi(1, hf * vf)
-			start_frame = start_frame % frame_total
-
-			var base_w: float = float(parent_sp.texture.get_width())
-			var base_h: float = float(parent_sp.texture.get_height())
-			var cell_w: float = float(ov_tex.get_width()) / float(hf)
-			var cell_h: float = float(ov_tex.get_height()) / float(vf)
-			var ratio_x: float = base_w / maxf(1.0, cell_w)
-			var ratio_y: float = base_h / maxf(1.0, cell_h)
-			var cx_base: float = parent_sp.offset.x + base_w * 0.5
-			var cy_base: float = parent_sp.offset.y + base_h * 0.5
-
-			ov_sp.texture = ov_tex
-			ov_sp.hframes = hf
-			ov_sp.vframes = vf
-			ov_sp.scale = Vector2(ratio_x * cfg_sc, ratio_y * cfg_sc)
-			ov_sp.position = Vector2(cx_base + off_x_px, cy_base + off_y_px)
-			ov_sp.offset = Vector2(-cell_w * 0.5, -cell_h * 0.5)
-			ov_sp.modulate = Color(1.0, 1.0, 1.0, alpha_v)
-			ov_sp.z_as_relative = true
-			ov_sp.z_index = 0
-
-			rec["fps"] = fps
-			rec["frame_count"] = frame_total
-			rec["start_frame"] = start_frame
-			rec["key"] = bkey
-			rec["tex_key"] = tex_key
-			if is_instant:
-				ov_sp.frame = start_frame
-				rec["phase"] = float(start_frame)
-			elif float(rec.get("phase", 0.0)) <= 0.0 and String(rec.get("key", "")) == bkey:
-				rec["phase"] = float(start_frame)
-				ov_sp.frame = start_frame
-			else:
-				ov_sp.frame = int(float(rec["phase"])) % frame_total
-			ov_sp.visible = true
-			_ov_by_parent_id[pid] = rec
-			active += 1
-		_active_count = active
+			var gx0: int = int(item.get("gx0", item.get("gx", 0)))
+			var gy0: int = int(item.get("gy0", item.get("gy", 0)))
+			var sf2: int = int(item.get("frame", ((gx0 * HASH_MUL_X) ^ (gy0 * HASH_MUL_Y)) & HASH_MASK_4)) & 3
+			var k2: String = String(item.get("key", ""))
+			if not k2.is_empty():
+				_unique_keys[k2] = true
+			elif sp2.texture != null:
+				_unique_keys[sp2.texture.get_instance_id()] = true
+			if not sp2.is_in_group("ui_decorative"):
+				sp2.add_to_group("ui_decorative")
+			sp2.frame = sf2 if is_instant else (sf2 % sp2.hframes)
+			_tracked.append({
+				"sprite": sp2,
+				"start_frame": sf2,
+				"phase": float(sf2),
+				"bldg_id": String(item.get("bldg_id", "")),
+				"key": k2,
+			})
 
 	func update(delta: float) -> void:
-		if UIMotion.is_instant():
-			for pid_v in _ov_by_parent_id.keys():
-				var rec_i: Dictionary = _ov_by_parent_id[pid_v] as Dictionary
-				var sp_i: Sprite2D = rec_i.get("sprite", null) as Sprite2D
-				if sp_i != null and is_instance_valid(sp_i) and sp_i.visible:
-					sp_i.frame = int(rec_i.get("start_frame", 0))
+		if _tracked.is_empty():
 			return
-		var dt: float = minf(delta, 0.08)
-		_time_accum += dt
-		for pid_v in _ov_by_parent_id.keys():
-			var rec: Dictionary = _ov_by_parent_id[pid_v] as Dictionary
+		var is_inst: bool = UIMotion.is_instant()
+		var dt: float = minf(delta, _max_delta)
+		if not is_inst:
+			_time_accum += dt
+		for i in range(_tracked.size()):
+			var rec: Dictionary = _tracked[i] as Dictionary
 			var sp: Sprite2D = rec.get("sprite", null) as Sprite2D
-			if sp == null or not is_instance_valid(sp) or not sp.visible:
+			if sp == null or not is_instance_valid(sp) or not sp.visible or sp.hframes < 2:
 				continue
-			var f_cnt: int = maxi(1, int(rec.get("frame_count", 4)))
-			var ph: float = float(rec.get("phase", 0.0)) + float(rec.get("fps", 4.0)) * dt
-			rec["phase"] = ph
-			sp.frame = int(ph) % f_cnt
-			_ov_by_parent_id[pid_v] = rec
+			var sf: int = int(rec.get("start_frame", 0))
+			if is_inst:
+				sp.frame = sf % sp.hframes
+				rec["phase"] = float(sf)
+			else:
+				var ph: float = float(rec.get("phase", float(sf))) + _anim_fps * dt
+				rec["phase"] = ph
+				sp.frame = (int(ph)) % sp.hframes
+			_tracked[i] = rec
 
 	func get_overlay_sprites() -> Array:
 		var out: Array = []
-		for pid_v in _ov_by_parent_id.keys():
-			var rec: Dictionary = _ov_by_parent_id[pid_v] as Dictionary
+		for rec_v in _tracked:
+			var rec: Dictionary = rec_v as Dictionary
 			var sp: Sprite2D = rec.get("sprite", null) as Sprite2D
 			if sp != null and is_instance_valid(sp) and sp.visible:
 				out.append(sp)
 		return out
 
 	func get_stats() -> Dictionary:
+		var active: int = 0
+		for rec_v in _tracked:
+			var rec: Dictionary = rec_v as Dictionary
+			var sp: Sprite2D = rec.get("sprite", null) as Sprite2D
+			if sp != null and is_instance_valid(sp) and sp.visible:
+				active += 1
 		return {
-			"overlay_def_count": _overlay_defs.size(),
-			"overlay_active_count": _active_count,
-			"overlay_pool_size": _ov_by_parent_id.size(),
-			"overlay_texture_cache_count": _tex_cache.size(),
+			"overlay_def_count": _anim_def_count,
+			"overlay_active_count": active,
+			"overlay_pool_size": _tracked.size(),
+			"overlay_texture_cache_count": _unique_keys.size(),
 		}
 
 
@@ -1220,6 +1818,13 @@ var _acq_feedback_lbl: Label = null
 var _acq_last_quote: Dictionary = {}
 
 var _last_snapshot: Dictionary = {}
+var _biomes_cfg: Dictionary = {}
+var _v2_manifest_buildings: Dictionary = {}
+var _v2_anim_def_count: int = 0
+var _current_port_tier: int = 1
+var _sea_base_layer: CitySeaBaseLayer = null
+var _foam_phase: float = 0.0
+var _foam_breathe_speed: float = FOAM_BREATHE_SPEED_DEFAULT
 var _zoom: float = DEFAULT_ZOOM
 var _pan_center: Vector2 = Vector2(1600.0, 1280.0)
 var _dragging: bool = false
@@ -1229,10 +1834,39 @@ var _hovered_building: Dictionary = {}
 var _grid_overlay_visible: bool = false
 
 
+func _load_v2_configs() -> void:
+	_biomes_cfg = {}
+	_v2_manifest_buildings = {}
+	_v2_anim_def_count = 0
+	var bf: FileAccess = FileAccess.open(BIOMES_CONFIG_PATH, FileAccess.READ)
+	if bf != null:
+		var btxt: String = bf.get_as_text()
+		bf.close()
+		var bp: Dictionary = StrictJson.parse(btxt, false)
+		if bool(bp.get("ok", false)) and bp.get("value", null) is Dictionary:
+			_biomes_cfg = (bp["value"] as Dictionary).duplicate(true)
+	var coast_cfg: Dictionary = _biomes_cfg.get("coast_render", {}) as Dictionary
+	_foam_breathe_speed = float(int(coast_cfg.get("foam_breathe_speed_permille", int(FOAM_BREATHE_SPEED_DEFAULT * 1000.0)))) / 1000.0
+	var mf: FileAccess = FileAccess.open(V2_MANIFEST_PATH, FileAccess.READ)
+	if mf != null:
+		var mtxt: String = mf.get_as_text()
+		mf.close()
+		var mp: Dictionary = StrictJson.parse(mtxt, false)
+		if bool(mp.get("ok", false)) and mp.get("value", null) is Dictionary:
+			var mval: Dictionary = mp["value"] as Dictionary
+			var bdict: Dictionary = mval.get("buildings", {}) as Dictionary
+			_v2_manifest_buildings = bdict.duplicate(true)
+			for bk_v in _v2_manifest_buildings.keys():
+				var be: Dictionary = _v2_manifest_buildings[bk_v] as Dictionary
+				if int(be.get("anim_frames", 1)) == 4:
+					_v2_anim_def_count += 1
+
+
 func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
 	_session = p_session
 	_assets = p_assets
 	_tb = p_tb
+	_load_v2_configs()
 	_build_ui()
 
 
@@ -1252,10 +1886,16 @@ func _build_ui() -> void:
 	_base_map_rect.name = "CityBaseMapLayer"
 	_base_map_rect.size = Vector2(WORLD_W, WORLD_H)
 	_base_map_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_base_map_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	_base_map_rect.stretch_mode = TextureRect.STRETCH_TILE
+	_base_map_rect.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	_base_map_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_base_map_rect.add_to_group("ui_decorative")
 	_world_stage.add_child(_base_map_rect)
+
+	_sea_base_layer = CitySeaBaseLayer.new()
+	_sea_base_layer.name = "CitySeaBaseLayer"
+	_sea_base_layer.setup(_assets, _biomes_cfg)
+	_world_stage.add_child(_sea_base_layer)
 
 	_water_host = Control.new()
 	_water_host.name = "CityWaterShaderHost"
@@ -1268,6 +1908,7 @@ func _build_ui() -> void:
 	_world_canvas.name = "IsoGridCanvas"
 	_world_stage.add_child(_world_canvas)
 	_world_canvas.setup_canvas(_assets)
+	_world_canvas.set_v2_context(_biomes_cfg, _v2_manifest_buildings, _current_port_tier)
 	_world_canvas.set_delegated_layers(true, false)
 
 	_moored_ship_layer = Control.new()
@@ -1303,7 +1944,7 @@ func _build_ui() -> void:
 	_moored_bob_speed = float(int(vfx_wcfg.get("moored_ship_bob_speed_permille", 1600))) / 1000.0
 	_moored_sway_rad = deg_to_rad(float(int(vfx_wcfg.get("moored_ship_sway_deg_tenths", 18))) / 10.0)
 	_overlay_ctrl = BuildingOverlayController.new()
-	_overlay_ctrl.setup(_assets)
+	_overlay_ctrl.setup(_assets, _v2_anim_def_count, _biomes_cfg)
 
 	_landmark_layer = Control.new()
 	_landmark_layer.name = "IsometricLandmarksLayer"
@@ -1336,7 +1977,7 @@ func _build_ui() -> void:
 	var wh_btn := Button.new()
 	wh_btn.name = "BtnIso_bldg_warehouse"
 	wh_btn.text = "本號商棧"
-	wh_btn.tooltip_text = "本號商棧・尚未設棧"
+	wh_btn.tooltip_text = "本號商棧　尚未設棧"
 	wh_btn.custom_minimum_size = Vector2(96.0, 32.0)
 	wh_btn.size = Vector2(96.0, 32.0)
 	wh_btn.add_theme_font_override("font", _tb.bold_font())
@@ -1670,6 +2311,9 @@ func _process(delta: float) -> void:
 		_life.update_citizens(delta)
 	if _overlay_ctrl != null:
 		_overlay_ctrl.update(delta)
+	if _world_canvas != null and not UIMotion.is_instant():
+		_foam_phase += minf(delta, ANIM_MAX_DELTA_SEC) * _foam_breathe_speed
+		_world_canvas.set_foam_phase(_foam_phase)
 	_update_moored_ship_bobbing(delta)
 
 
@@ -1678,7 +2322,7 @@ func _update_moored_ship_bobbing(delta: float) -> void:
 		return
 	var is_instant: bool = UIMotion.is_instant()
 	if not is_instant:
-		_moored_ship_bob_time += minf(delta, 0.08)
+		_moored_ship_bob_time += minf(delta, ANIM_MAX_DELTA_SEC)
 	for fid_v in _moored_ship_sprites.keys():
 		var fid: String = String(fid_v)
 		var sp: LayeredShipSprite = _moored_ship_sprites[fid] as LayeredShipSprite
@@ -1714,15 +2358,25 @@ func refresh() -> void:
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
 		return
 	var ci: Dictionary = _session.build_city_info_data(_city_id)
+	var port_tier: int = clampi(int(ci.get("port_tier", _session.get_port_tier(_city_id))), 1, 5)
+	_current_port_tier = port_tier
 	_last_snapshot = _session.city_grid_snapshot(_city_id)
 	var tpl_r: Dictionary = _last_snapshot.get("template", {}) as Dictionary
-	if _base_map_rect != null and not tpl_r.is_empty():
-		_base_map_rect.texture = _assets.get_texture(String(tpl_r.get("map_asset_key", "")))
+	if _base_map_rect != null:
+		var land_map: Dictionary = _biomes_cfg.get("port_land_map", {}) as Dictionary
+		var default_land: String = String(_biomes_cfg.get("default_land_key", "City_BaseMap_01_Jiangnan_Estuary_Land"))
+		var land_key: String = String(land_map.get(_city_id, default_land))
+		_base_map_rect.texture = _assets.get_texture(land_key)
+	if _sea_base_layer != null and not tpl_r.is_empty():
+		_sea_base_layer.apply_template(tpl_r, port_tier)
 	if _world_canvas != null:
+		_world_canvas.set_v2_context(_biomes_cfg, _v2_manifest_buildings, port_tier)
 		_world_canvas.apply_snapshot(_last_snapshot)
 	if _ghost_overlay != null:
 		_ghost_overlay.queue_redraw()
 	if _life != null and _world_canvas != null and not tpl_r.is_empty():
+		if _life.has_method("set_port_tier"):
+			_life.call("set_port_tier", port_tier)
 		_life.set_month(_resolve_snapshot_month())
 		_life.sync_draw_items(_world_canvas.get_draw_items_cache(), int(tpl_r.get("sprite_scale_permille", 625)), String(_hovered_building.get("building_id", "")))
 		var pop_val: int = int(ci.get("total_population", 1200))
@@ -1730,10 +2384,10 @@ func refresh() -> void:
 		if _overlay_ctrl != null:
 			_overlay_ctrl.sync_overlays(_life)
 
-	_banner_icon.texture = _assets.get_port_texture(int(ci.get("port_tier", 1)))
+	_banner_icon.texture = _assets.get_port_texture(port_tier)
 	_banner_title.text = "%s城內" % String(ci.get("name_zh", _city_id))
 	var wall_lbl: String = String(_last_snapshot.get("wall_stage_label_zh", "無牆聚落"))
-	var eff_tax_txt: String = _session.city_effective_trade_tax_text(_city_id)
+	var eff_tax_txt: String = _sanitize_ui_text(_session.city_effective_trade_tax_text(_city_id))
 	var is_live_b: bool = bool(_last_snapshot.get("is_live", false))
 	var liv_b: Dictionary = ci.get("livelihood", {}) as Dictionary
 	var pop_bed_txt: String = "未探明"
@@ -1758,15 +2412,15 @@ func refresh() -> void:
 		var t_bed_2: int = int(ci.get("total_beds", 0))
 		pop_bed_txt = "%s 人（%s 床）" % [_session.format_int_comma(t_pop_2), _session.format_int_comma(t_bed_2)] if t_bed_2 > 0 else ("%s 人" % _session.format_int_comma(t_pop_2))
 		liv_state_txt = String(liv_b.get("banner_state_text", "歷史情報"))
-	_banner_sub.text = "%s · %s · 港稅 %s · 人口 %s · 民心 %s" % [
+	_banner_sub.text = "%s　%s　港稅 %s　人口 %s　民心 %s" % [
 		wall_lbl,
-		String(ci.get("depth_label_zh", "")),
+		_sanitize_ui_text(String(ci.get("depth_label_zh", ""))),
 		eff_tax_txt,
 		pop_bed_txt,
 		liv_state_txt,
 	]
 	_banner_sub.add_theme_color_override("font_color", sub_col)
-	_banner_sub.tooltip_text = "%s\n點擊橫匾查看城情、床位與四階層民心明細" % _session.city_trade_tax_tooltip(_city_id)
+	_banner_sub.tooltip_text = "%s\n點擊橫匾查看城情、床位與四階層民心明細" % _sanitize_ui_text(_session.city_trade_tax_tooltip(_city_id))
 
 	_refresh_quay_fleets()
 	if _build_mode:
@@ -1796,22 +2450,22 @@ func _reposition_landmarks() -> void:
 		var btn: Button = _landmark_buttons[bid] as Button
 		if not bmap.has(bid):
 			if bid == "bldg_warehouse":
-				btn.tooltip_text = "本號商棧・尚未設棧"
+				btn.tooltip_text = "本號商棧　尚未設棧"
 			btn.hide()
 			continue
 		if bid == "bldg_warehouse":
-			btn.tooltip_text = "本號商棧・貨倉盤點"
+			btn.tooltip_text = "本號商棧　貨倉盤點"
 		var b: Dictionary = bmap[bid]
 		var gx: float = float(int(b["gx"])) + float(int(b["w"])) * 0.5
 		var gy: float = float(int(b["gy"])) + float(int(b["h"])) * 0.5
 		var wpt: Vector2 = _world_canvas.grid_to_world(gx, gy)
 		var tpl_lm: Dictionary = _last_snapshot.get("template", {})
 		var g_scale_lm: float = float(tpl_lm.get("sprite_scale_permille", 625)) / 1000.0
-		var y_off: float = (158.0 if int(b["w"]) >= 3 else 134.0) * g_scale_lm
+		var y_off: float = (LANDMARK_OFFSET_3X3 if int(b["w"]) >= 3 else LANDMARK_OFFSET_2X2) * g_scale_lm
 		if bid == "bldg_dock":
-			y_off = 112.0 * g_scale_lm
+			y_off = LANDMARK_OFFSET_DOCK * g_scale_lm
 		elif bid == "bldg_shipyard":
-			y_off = 122.0 * g_scale_lm
+			y_off = LANDMARK_OFFSET_SY * g_scale_lm
 		var spt: Vector2 = Vector2(vw * 0.5, vh * 0.5) + (wpt - Vector2(0.0, y_off) - _pan_center) * _zoom
 		var bw: float = maxf(96.0, btn.size.x)
 		var bh: float = maxf(32.0, btn.size.y)
@@ -2049,6 +2703,33 @@ func _describe_building(b: Dictionary) -> Dictionary:
 			title = String(b.get("title_zh", "城門築城工地"))
 			sub = "城防工地　點擊查看進度與補料"
 	return {"title": title, "sub": sub}
+
+
+func _make_bronze_close_button(btn_name: String, on_pressed: Callable) -> TextureButton:
+	var btn := TextureButton.new()
+	btn.name = btn_name
+	btn.texture_normal = _assets.get_texture("UI_Icon_Close_Bronze")
+	btn.ignore_texture_size = true
+	btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	btn.custom_minimum_size = Vector2(CLOSE_BTN_ICON_PX, CLOSE_BTN_ICON_PX)
+	btn.tooltip_text = TOOLTIP_CLOSE_ZH
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn.pressed.connect(on_pressed)
+	return btn
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible or not _build_mode:
+		return
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo and ke.keycode == KEY_R:
+			var fo: Control = get_viewport().gui_get_focus_owner() if get_viewport() != null else null
+			if fo is LineEdit or fo is TextEdit:
+				return
+			rotate_build_facing()
+			get_viewport().set_input_as_handled()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -2318,7 +2999,7 @@ func _build_g17b_toolbar() -> void:
 	p_wh.add_theme_constant_override("separation", 12)
 	p_wh.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root_vb.add_child(p_wh)
-	var wh_pair: Dictionary = _make_single_build_card(p_wh, "BtnPickWarehouse", "City_Ming_Core_Warehouse_2x2", "本號商棧", "貨倉與免稅轉運基地")
+	var wh_pair: Dictionary = _make_single_build_card(p_wh, "BtnPickWarehouse", TOOLBAR_ICON_WAREHOUSE_SW, "本號商棧", "貨倉與免稅轉運基地")
 	_build_wh_card_btn = wh_pair["btn"] as Button
 	_build_wh_sub_lbl = wh_pair["sub"] as Label
 	_build_wh_card_btn.pressed.connect(_on_warehouse_card_pressed)
@@ -2339,7 +3020,7 @@ func _build_g17b_toolbar() -> void:
 	p_hs.add_theme_constant_override("separation", 12)
 	p_hs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root_vb.add_child(p_hs)
-	var hs_pair: Dictionary = _make_single_build_card(p_hs, "BtnPickHousing", "City_Ming_Res_Inner_v1_2x2", "本號民居", "依選址分區自動建宅")
+	var hs_pair: Dictionary = _make_single_build_card(p_hs, "BtnPickHousing", TOOLBAR_ICON_HOUSING_SW, "本號民居", "依選址分區自動建宅")
 	_build_house_card_btn = hs_pair["btn"] as Button
 	_build_house_sub_lbl = hs_pair["sub"] as Label
 	_build_house_tier_badge = hs_pair["tier_badge"] as Label
@@ -2520,7 +3201,7 @@ func _build_wall_card_slot(project_type: String, default_title: String) -> void:
 	card.add_child(hb)
 
 	var ico := TextureRect.new()
-	ico.texture = _assets.get_texture("City_Ming_Wall_Gate_2x2")
+	ico.texture = _assets.get_texture(TOOLBAR_ICON_WALL_GATE_SW)
 	ico.custom_minimum_size = Vector2(56.0, 56.0)
 	ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -2645,15 +3326,7 @@ func _build_g17b_site_card() -> void:
 	_site_owner_lbl.add_theme_color_override("font_color", Color("#5C4938"))
 	t_vb.add_child(_site_owner_lbl)
 
-	var btn_x := Button.new()
-	btn_x.name = "BtnCloseSiteCard"
-	btn_x.text = "關"
-	btn_x.tooltip_text = "關閉工地詳情"
-	btn_x.custom_minimum_size = Vector2(36.0, 32.0)
-	btn_x.add_theme_font_size_override("font_size", 14)
-	_tb.style_secondary_button(btn_x, [6, 2], "full")
-	btn_x.pressed.connect(close_site_card)
-	UIMotion.attach_button_feedback(btn_x)
+	var btn_x: TextureButton = _make_bronze_close_button("BtnCloseSiteCard", close_site_card)
 	hdr_hb.add_child(btn_x)
 
 	var s_div := UIInkDivider.new()
@@ -2742,12 +3415,19 @@ func _build_g17b_site_card() -> void:
 	_site_procure_panel.name = "SiteProcurePanel"
 	_site_procure_panel.visible = false
 	_site_procure_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_site_procure_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, Color(0.94, 0.90, 0.82, 1.0)))
+	var proc_empty_sb := StyleBoxEmpty.new()
+	proc_empty_sb.content_margin_top = 4.0
+	proc_empty_sb.content_margin_bottom = 2.0
+	_site_procure_panel.add_theme_stylebox_override("panel", proc_empty_sb)
 	vb.add_child(_site_procure_panel)
 
 	var p_vb := VBoxContainer.new()
 	p_vb.add_theme_constant_override("separation", 6)
 	_site_procure_panel.add_child(p_vb)
+
+	var proc_div := UIInkDivider.new()
+	proc_div.setup(_assets, 8, 1)
+	p_vb.add_child(proc_div)
 
 	_site_procure_plan_lbl = Label.new()
 	_site_procure_plan_lbl.name = "SiteProcurePlanLabel"
@@ -2836,7 +3516,7 @@ func _refresh_build_toolbar() -> void:
 
 	var hs: Dictionary = _last_build_catalog.get("housing", {}) as Dictionary
 	var st_tip: String = String(st_info.get("standing_formula_tooltip", ""))
-	_build_house_sub_lbl.text = "規費 %s · %d 日" % [String(hs.get("cash_cost_text", "—")), int(hs.get("build_days", 10))]
+	_build_house_sub_lbl.text = "規費 %s　%d 日" % [String(hs.get("cash_cost_text", "—")), int(hs.get("build_days", 10))]
 	_build_house_card_btn.disabled = false
 	var hs_base_tip: String = String(hs.get("reason", "")) if not bool(hs.get("can_build", false)) else "選擇後點擊城內空地規劃民居"
 	_build_house_card_btn.tooltip_text = ("%s\n\n%s" % [hs_base_tip, st_tip]) if (lacks_prop_tier and not st_tip.is_empty()) else hs_base_tip
@@ -2867,10 +3547,12 @@ func _refresh_build_toolbar() -> void:
 			for w_v2 in ws_arr:
 				var wd: Dictionary = w_v2
 				var gid: String = String(wd["good_id"])
+				var raw_ws_key: String = String(wd.get("asset_key", TOOLBAR_ICON_CONSTRUCT_MED_SW))
+				var ws_static_key: String = _resolve_v2_base_key(raw_ws_key, "workshop", "SW", _current_port_tier, _v2_manifest_buildings)
 				var pair: Dictionary = _make_single_build_card(
 					_build_ws_scroll_box,
 					"BtnPickWorkshop_%s" % gid,
-					String(wd.get("asset_key", "City_Ming_Core_Construct_Med_2x2")),
+					ws_static_key,
 					String(wd.get("name_zh", "工坊")),
 					String(wd.get("cash_cost_text", "—"))
 				)
@@ -2886,19 +3568,19 @@ func _refresh_build_toolbar() -> void:
 			var b3: Button = rec["btn"] as Button
 			b3.show()
 			var ind_tag: String = "輕工" if bool(wd3.get("is_light_industry", false)) else "重工"
-			(rec["sub"] as Label).text = "%s · %s" % [ind_tag, String(wd3.get("cash_cost_text", "—"))]
+			(rec["sub"] as Label).text = "%s　%s" % [ind_tag, String(wd3.get("cash_cost_text", "—"))]
 			var prof_lbl: Label = rec.get("profit", null) as Label
 			var lab_lbl: Label = rec.get("labor", null) as Label
 			if _session.has_method("estimate_workshop_build_profitability"):
 				var est: Dictionary = _session.estimate_workshop_build_profitability(_city_id, gid3)
 				if bool(est.get("ok", false)):
 					if prof_lbl != null:
-						var sum_txt: String = String(est.get("summary_text", ""))
+						var sum_txt: String = _sanitize_ui_text(String(est.get("summary_text", "")))
 						prof_lbl.text = sum_txt
 						prof_lbl.add_theme_color_override("font_color", Color("#2C6E49") if bool(est.get("is_profitable", false)) else Color("#A03328"))
 						prof_lbl.visible = not sum_txt.is_empty()
 					if lab_lbl != null:
-						var lab_txt: String = String(est.get("labor_text", ""))
+						var lab_txt: String = _sanitize_ui_text(String(est.get("labor_text", "")))
 						lab_lbl.text = lab_txt
 						lab_lbl.add_theme_color_override("font_color", Color("#5C4938") if bool(est.get("has_enough_workers", true)) else Color("#A03328"))
 						lab_lbl.visible = not lab_txt.is_empty()
@@ -2916,8 +3598,8 @@ func _refresh_build_toolbar() -> void:
 			if ws_tier_badge != null:
 				ws_tier_badge.text = tier_zh_lbl
 				ws_tier_badge.visible = lacks_prop_tier
-			var ws_base_tip: String = String(wd3.get("reason", "")) if not bool(wd3.get("can_build", false)) else "選擇後點擊城內合法空地落位"
-			b3.tooltip_text = ("%s\n\n%s" % [ws_base_tip, st_tip]) if (lacks_prop_tier and not st_tip.is_empty()) else ws_base_tip
+			var ws_base_tip: String = _sanitize_ui_text(String(wd3.get("reason", ""))) if not bool(wd3.get("can_build", false)) else "選擇後點擊城內合法空地落位"
+			b3.tooltip_text = ("%s\n\n%s" % [ws_base_tip, _sanitize_ui_text(st_tip)]) if (lacks_prop_tier and not st_tip.is_empty()) else ws_base_tip
 			var sel_ok: bool = (_armed_kind == "workshop" and _armed_sub_id == gid3)
 			b3.modulate = Color(1.06, 1.04, 0.92, 1.0) if sel_ok else Color(1.0, 1.0, 1.0, 0.82 if lacks_prop_tier else (1.0 if bool(wd3.get("can_build", false)) else 0.65))
 
@@ -2934,17 +3616,17 @@ func _refresh_build_toolbar() -> void:
 		var st_lbl: String = String(pr.get("status_label_zh", ""))
 		var fee_txt: String = String(pr.get("cash_fee_text", "—"))
 		var st_code: String = String(pr.get("status", ""))
-		var sub_txt: String = "%s · 規費 %s" % [st_lbl, fee_txt]
+		var sub_txt: String = "%s　規費 %s" % [st_lbl, fee_txt]
 		if st_code == "GATHERING_MATERIALS":
 			var m_parts: PackedStringArray = PackedStringArray()
 			for m_v in (pr.get("materials", []) as Array):
 				var md: Dictionary = m_v
-				m_parts.append("%s %s" % [String(md["name_zh"]), String(md["progress_text"])])
-			sub_txt = "%s · %s" % [st_lbl, "、".join(m_parts)]
+				m_parts.append("%s %s" % [String(md["name_zh"]), _sanitize_ui_text(String(md["progress_text"]))])
+			sub_txt = "%s　%s" % [st_lbl, "、".join(m_parts)]
 		elif st_code == "BUILDING":
-			sub_txt = "%s · 剩餘 %d 日" % [st_lbl, int(pr.get("remaining_build_days", 0))]
+			sub_txt = "%s　剩餘 %d 日" % [st_lbl, int(pr.get("remaining_build_days", 0))]
 		elif st_code == "LOCKED_PREREQ" and not String(pr.get("locked_reason", "")).is_empty():
-			sub_txt = String(pr["locked_reason"])
+			sub_txt = _sanitize_ui_text(String(pr["locked_reason"]))
 		(wn["sub"] as Label).text = sub_txt
 		var b_st: Button = wn["btn_start"] as Button
 		b_st.disabled = not bool(pr.get("can_start", false))
@@ -3028,7 +3710,7 @@ static func _compose_supply_disabled_hint(can_wh: bool, wh_reason: String, can_f
 			rf = "目前無停港船隊可卸料"
 		if rw == rf:
 			return "提示：%s" % rw
-		return "提示：商棧：%s・船隊：%s" % [rw, rf]
+		return "提示：商棧：%s　船隊：%s" % [rw, rf]
 	if not can_wh:
 		return "提示：商棧直供不可用（%s）" % (rw if not rw.is_empty() else "本港商棧無缺口建材")
 	return "提示：船隊直供不可用（%s）" % (rf if not rf.is_empty() else "目前無停港船隊可卸料")
@@ -3061,8 +3743,8 @@ static func _format_procurement_plan_text(opts: Dictionary) -> String:
 	for pn_v in port_order:
 		var pn: String = String(pn_v)
 		segments.append("%s（%s）" % [pn, "、".join(port_items[pn] as PackedStringArray)])
-	var arrow_tail: String = (" → %s" % target_name) if not target_name.is_empty() else ""
-	return "採購計畫：%s%s" % [" → ".join(segments), arrow_tail]
+	var arrow_tail: String = (" 往 %s" % target_name) if not target_name.is_empty() else ""
+	return "採購計畫：%s%s" % ["、".join(segments), arrow_tail]
 
 
 func _calc_site_needed_units(mats: Array) -> Dictionary:
@@ -3091,7 +3773,7 @@ func _refresh_site_card() -> void:
 	var st_lbl: String = String(info.get("status_label_zh", "籌料備建中"))
 	var rem_d: int = int(info.get("remaining_days", 0))
 	var tot_d: int = int(info.get("total_days", 1))
-	_site_status_lbl.text = "%s · 剩餘 %d 日（共 %d 日）" % [st_lbl, rem_d, tot_d]
+	_site_status_lbl.text = "%s　剩餘 %d 日（共 %d 日）" % [st_lbl, rem_d, tot_d]
 	var mats: Array = info.get("materials", []) as Array
 	for i in range(_site_mat_rows.size()):
 		var mr_ui: Dictionary = _site_mat_rows[i]
@@ -3156,7 +3838,7 @@ func _refresh_site_procure_panel() -> void:
 	if _site_procure_plan_lbl == null or _site_procure_fleet_opt == null or _site_procure_confirm_btn == null:
 		return
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
-		_site_procure_plan_lbl.text = "採購計畫：港口未就緒"
+		_site_procure_plan_lbl.text = "採購計畫：港口尚未開放"
 		_site_procure_confirm_btn.disabled = true
 		UIMotion.sync_button_state(_site_procure_confirm_btn)
 		return
@@ -3188,9 +3870,9 @@ func _refresh_site_procure_panel() -> void:
 		var rt_lbl: String = rt_name if (has_rt and not rt_name.is_empty()) else "閒置"
 		var can_a: bool = bool(fl.get("can_assign", false))
 		var reason: String = String(fl.get("reason", ""))
-		var entry_lbl: String = "%s（%s・%s）" % [dname, loc_txt, rt_lbl]
+		var entry_lbl: String = "%s（%s　%s）" % [dname, _sanitize_ui_text(loc_txt), _sanitize_ui_text(rt_lbl)]
 		if not can_a and not reason.is_empty():
-			entry_lbl += "・%s" % reason
+			entry_lbl += "　%s" % _sanitize_ui_text(reason)
 		if can_a:
 			has_assignable = true
 		fl_entries.append({
@@ -3216,7 +3898,7 @@ func _refresh_site_procure_panel() -> void:
 
 func _confirm_site_procure_dispatch() -> Dictionary:
 	if _session == null or not _session.is_ready() or _city_id.is_empty() or _active_site_id.is_empty():
-		return {"ok": false, "error": "港口未就緒"}
+		return {"ok": false, "error": "港口尚未開放"}
 	if not _session.has_method("assign_fleet_procurement_route"):
 		return {"ok": false, "error": "目前尚未啟用船隊備料派班"}
 	var fid: String = ""
@@ -3268,7 +3950,7 @@ func _position_ghost_tooltip(cursor_local: Vector2) -> void:
 	var zlbl: String = String(_last_preview_plan.get("zone_label_zh", "內城"))
 	var sc: int = int(_last_preview_plan.get("location_score", 40))
 	var facing_zh: String = "朝東南" if String(_last_preview_plan.get("facing", _armed_facing)).to_upper() == "SE" else "朝西南"
-	_ghost_tip_title.text = "%s　%s·%d 分（%s）" % [bname, zlbl, sc, facing_zh]
+	_ghost_tip_title.text = "%s　%s %d 分（%s）" % [bname, zlbl, sc, facing_zh]
 	if ok_p:
 		var rcnt: int = int(_last_preview_plan.get("auto_road_count", 0))
 		_ghost_tip_line1.text = "規費 %s　道路免費延伸（%d 格）" % [String(_last_preview_plan.get("cash_cost_text", "0.00 兩")), rcnt]
@@ -3284,7 +3966,7 @@ func _position_ghost_tooltip(cursor_local: Vector2) -> void:
 		_ghost_tip_line2.add_theme_color_override("font_color", Color("#26593C"))
 		_ghost_tip_line2.show()
 	else:
-		_ghost_tip_line1.text = String(_last_preview_plan.get("error_zh", "不可於此處落位"))
+		_ghost_tip_line1.text = _build_blocked_reason_zh(_last_preview_plan)
 		_ghost_tip_line1.add_theme_color_override("font_color", Color("#8E261E"))
 		_ghost_tip_line2.hide()
 	var card_sz: Vector2 = _ghost_tooltip_card.get_combined_minimum_size()
@@ -3551,7 +4233,10 @@ func _build_g27b_acquisition_card() -> void:
 	_acq_basis_pill = PanelContainer.new()
 	_acq_basis_pill.name = "AcqCardBasisPill"
 	_acq_basis_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_acq_basis_pill.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3, Color("#E9DBC2")))
+	var basis_empty_sb := StyleBoxEmpty.new()
+	basis_empty_sb.content_margin_left = 4.0
+	basis_empty_sb.content_margin_right = 4.0
+	_acq_basis_pill.add_theme_stylebox_override("panel", basis_empty_sb)
 	hdr_hb.add_child(_acq_basis_pill)
 
 	_acq_basis_badge = Label.new()
@@ -3561,15 +4246,7 @@ func _build_g27b_acquisition_card() -> void:
 	_acq_basis_badge.add_theme_color_override("font_color", Color("#8E261E"))
 	_acq_basis_pill.add_child(_acq_basis_badge)
 
-	var btn_x := Button.new()
-	btn_x.name = "BtnCloseAcqCard"
-	btn_x.text = "關"
-	btn_x.tooltip_text = "關閉估價卡"
-	btn_x.custom_minimum_size = Vector2(32.0, 28.0)
-	btn_x.add_theme_font_size_override("font_size", 12)
-	_tb.style_secondary_button(btn_x, [6, 2], "full")
-	btn_x.pressed.connect(close_acquisition_card)
-	UIMotion.attach_button_feedback(btn_x)
+	var btn_x: TextureButton = _make_bronze_close_button("BtnCloseAcqCard", close_acquisition_card)
 	hdr_hb.add_child(btn_x)
 
 	var div1 := UIInkDivider.new()
@@ -3584,14 +4261,17 @@ func _build_g27b_acquisition_card() -> void:
 	_tb.apply_numeric_font(_acq_meta_lbl)
 	vb.add_child(_acq_meta_lbl)
 
-	# 雙軌估值並排對照盒（避免連續純文字鍵值清單）
+	# 雙軌估值並排對照（素宣直墨分層，禁套灰底凹陷盒）
 	var dual_hb := HBoxContainer.new()
-	dual_hb.add_theme_constant_override("separation", 10)
+	dual_hb.add_theme_constant_override("separation", 14)
 	vb.add_child(dual_hb)
 
 	_acq_nav_box = PanelContainer.new()
 	_acq_nav_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_acq_nav_box.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, Color("#EFE6D5")))
+	var nav_empty_sb := StyleBoxEmpty.new()
+	nav_empty_sb.content_margin_top = 4.0
+	nav_empty_sb.content_margin_bottom = 4.0
+	_acq_nav_box.add_theme_stylebox_override("panel", nav_empty_sb)
 	dual_hb.add_child(_acq_nav_box)
 	var nav_vb := VBoxContainer.new()
 	nav_vb.add_theme_constant_override("separation", 3)
@@ -3605,14 +4285,17 @@ func _build_g27b_acquisition_card() -> void:
 	_acq_nav_val_lbl.name = "AcqCardNavVal"
 	_acq_nav_val_lbl.text = "0.00 兩"
 	_acq_nav_val_lbl.add_theme_font_override("font", _tb.bold_font())
-	_acq_nav_val_lbl.add_theme_font_size_override("font_size", 14)
+	_acq_nav_val_lbl.add_theme_font_size_override("font_size", 15)
 	_acq_nav_val_lbl.add_theme_color_override("font_color", Color("#2B2623"))
 	_tb.apply_bold_numeric_font(_acq_nav_val_lbl)
 	nav_vb.add_child(_acq_nav_val_lbl)
 
 	_acq_earn_box = PanelContainer.new()
 	_acq_earn_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_acq_earn_box.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, Color("#EFE6D5")))
+	var earn_empty_sb := StyleBoxEmpty.new()
+	earn_empty_sb.content_margin_top = 4.0
+	earn_empty_sb.content_margin_bottom = 4.0
+	_acq_earn_box.add_theme_stylebox_override("panel", earn_empty_sb)
 	dual_hb.add_child(_acq_earn_box)
 	var earn_vb := VBoxContainer.new()
 	earn_vb.add_theme_constant_override("separation", 3)
@@ -3627,22 +4310,29 @@ func _build_g27b_acquisition_card() -> void:
 	_acq_earn_val_lbl.name = "AcqCardEarnVal"
 	_acq_earn_val_lbl.text = "0.00 兩"
 	_acq_earn_val_lbl.add_theme_font_override("font", _tb.bold_font())
-	_acq_earn_val_lbl.add_theme_font_size_override("font_size", 14)
+	_acq_earn_val_lbl.add_theme_font_size_override("font_size", 15)
 	_acq_earn_val_lbl.add_theme_color_override("font_color", Color("#2B2623"))
 	_tb.apply_bold_numeric_font(_acq_earn_val_lbl)
 	earn_vb.add_child(_acq_earn_val_lbl)
 
 	_acq_distressed_lbl = Label.new()
 	_acq_distressed_lbl.name = "AcqCardDistressedHint"
-	_acq_distressed_lbl.text = "不良資產・觸發地價抄底"
+	_acq_distressed_lbl.text = "不良資產　觸發地價抄底"
 	_acq_distressed_lbl.add_theme_font_override("font", _tb.bold_font())
 	_acq_distressed_lbl.add_theme_font_size_override("font_size", 12)
 	_acq_distressed_lbl.add_theme_color_override("font_color", Color("#8E261E"))
 	_acq_distressed_lbl.hide()
 	vb.add_child(_acq_distressed_lbl)
 
+	var div_tot := UIInkDivider.new()
+	div_tot.setup(_assets, 8, 1)
+	vb.add_child(div_tot)
+
 	var tot_panel := PanelContainer.new()
-	tot_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 7, Color("#E7DAC0")))
+	var tot_empty_sb := StyleBoxEmpty.new()
+	tot_empty_sb.content_margin_top = 4.0
+	tot_empty_sb.content_margin_bottom = 4.0
+	tot_panel.add_theme_stylebox_override("panel", tot_empty_sb)
 	vb.add_child(tot_panel)
 	var tot_hb := HBoxContainer.new()
 	tot_hb.add_theme_constant_override("separation", 8)
@@ -3740,27 +4430,17 @@ func _refresh_acquisition_card() -> void:
 	var is_dist: bool = bool(info.get("is_distressed", false))
 	_acq_basis_badge.text = String(info.get("valuation_badge_zh", "地價抄底"))
 	_acq_basis_badge.add_theme_color_override("font_color", Color("#8E261E") if is_dist else Color("#26593C"))
-	_acq_basis_pill.add_theme_stylebox_override(
-		"panel",
-		_tb.make_recessed_card_stylebox(8, 3, Color("#F2DED8") if is_dist else Color("#DCEAD9"))
-	)
-	_acq_nav_box.add_theme_stylebox_override(
-		"panel",
-		_tb.make_recessed_card_stylebox(10, 8, Color("#E7D6BB") if is_dist else Color("#EFE6D5"))
-	)
-	_acq_earn_box.add_theme_stylebox_override(
-		"panel",
-		_tb.make_recessed_card_stylebox(10, 8, Color("#EFE6D5") if is_dist else Color("#E7D6BB"))
-	)
+	_acq_nav_val_lbl.add_theme_color_override("font_color", Color("#8E261E") if is_dist else Color("#5C4938"))
+	_acq_earn_val_lbl.add_theme_color_override("font_color", Color("#5C4938") if is_dist else Color("#26593C"))
 	_acq_nav_val_lbl.text = String(info.get("nav_value_text", "0.00 兩"))
-	_acq_earn_cap_lbl.text = String(info.get("earnings_label_zh", "近30日年化營業利益（1.0 年）"))
+	_acq_earn_cap_lbl.text = _sanitize_ui_text(String(info.get("earnings_label_zh", "近30日年化營業利益（1.0 年）")))
 	_acq_earn_val_lbl.text = String(info.get("earnings_value_text", "0.00 兩"))
 	var earn_raw: int = int(info.get("earnings_value_raw", 0))
 	_acq_distressed_lbl.visible = is_dist
 	if earn_raw <= 0:
-		_acq_distressed_lbl.text = "不良資產・觸發地價抄底"
+		_acq_distressed_lbl.text = "不良資產　觸發地價抄底"
 	else:
-		_acq_distressed_lbl.text = "低於重置底線・採用地價抄底"
+		_acq_distressed_lbl.text = "低於重置底線　採用地價抄底"
 	_acq_premium_lbl.text = String(info.get("premium_label_zh", "公允價（1.00 倍）"))
 	_acq_total_lbl.text = String(info.get("final_price_text", "0.00 兩"))
 	var can_buy: bool = bool(info.get("can_acquire", false))
@@ -3938,8 +4618,9 @@ func _build_npc_fleet_card() -> void:
 	close_btn.texture_normal = _assets.get_texture("UI_Icon_Close_Bronze")
 	close_btn.ignore_texture_size = true
 	close_btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-	close_btn.custom_minimum_size = Vector2(22.0, 22.0)
-	close_btn.tooltip_text = "關閉"
+	close_btn.custom_minimum_size = Vector2(CLOSE_BTN_ICON_PX, CLOSE_BTN_ICON_PX)
+	close_btn.tooltip_text = TOOLTIP_CLOSE_ZH
+	close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	close_btn.pressed.connect(close_npc_fleet_card)
 	hdr.add_child(close_btn)
 

@@ -1,6 +1,6 @@
 # 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）
 
-> 自動掃描統計：`data/` 7 檔 ｜ `src/silver_sim/` 38 檔 (66,013 行) ｜ `scripts/` 45 檔 (49,145 行) ｜ `tests/` 63 檔 (42,320 行, 410 項頂層測試) ｜ `godot/` 205 檔 (212,531 行) ｜ `tools/` 14 檔 (5,182 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
+> 自動掃描統計：`data/` 7 檔 ｜ `src/silver_sim/` 38 檔 (66,013 行) ｜ `scripts/` 45 檔 (49,145 行) ｜ `tests/` 63 檔 (42,320 行, 410 項頂層測試) ｜ `godot/` 207 檔 (218,534 行) ｜ `tools/` 14 檔 (5,188 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
 
 ## A. 模組、資料檔、腳本與測試一覽表
 
@@ -195,13 +195,15 @@
 | `godot/config/m7_m73_rules.json` | 45 | Godot 設定檔 |
 | `godot/config/m7_port_projects.json` | 76 | M7-1 港務大工程設定（疏浚轉深、船廠小→中→大規費／工期／建材與追價，零浮點） |
 | `godot/ui/config/audio_config.json` | 152 | Godot 介面／服務模組 |
-| `godot/ui/config/city_interior_vfx.json` | 198 | Godot 介面／服務模組 |
+| `godot/ui/config/city_interior_vfx.json` | 784 | Godot 介面／服務模組 |
+| `godot/ui/config/city_regional_biomes.json` | 114 | Godot 介面／服務模組 |
+| `godot/ui/config/city_v2_manifest.json` | 2894 | Godot 介面／服務模組 |
 | `godot/ui/config/new_game_defaults.json` | 149 | 開局商號預設、三檔本金規模與自動存檔槽數參數 |
 | `godot/ui/config/npc_merchant_name_pool.json` | 175 | Godot 介面／服務模組 |
 | `godot/ui/config/port_tier_rules.json` | 28 | Lv1～Lv5 港口地標升階建築棘輪規則 |
 | `godot/ui/config/sea_map_layout.json` | 201 | 3200×2400 大海圖 16 港＋6 航點座標與尺度設定 |
 | `godot/ui/config/ui_frame_specs.json` | 1297 | G8 邊框切片、safe_inset 安全區、三級彈窗尺寸與間距 Token 單一真相（純整數零浮點） |
-| `godot/ui/config/ui_theme_palette.json` | 4717 | 44 項美術檔名色票、9-Slice/3-Slice 切片邊距與彈窗幾何 |
+| `godot/ui/config/ui_theme_palette.json` | 6337 | 44 項美術檔名色票、9-Slice/3-Slice 切片邊距與彈窗幾何 |
 | `godot/core/economy/accounting.gd` | 5049 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/buy_orders.gd` | 1116 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/city_expansion.gd` | 2479 | Godot Headless 純整數模擬核心模組 |
@@ -285,8 +287,8 @@
 | `godot/ui/world_map/battle_report_modal.gd` | 498 | Godot 介面／服務模組 |
 | `godot/ui/world_map/broker_guild_modal.gd` | 1501 | Godot 介面／服務模組 |
 | `godot/ui/world_map/city_info_modal.gd` | 800 | Godot 介面／服務模組 |
-| `godot/ui/world_map/city_interior_view.gd` | 4041 | Godot 介面／服務模組 |
-| `godot/ui/world_map/city_life_layer.gd` | 1968 | Godot 介面／服務模組 |
+| `godot/ui/world_map/city_interior_view.gd` | 4722 | Godot 介面／服務模組 |
+| `godot/ui/world_map/city_life_layer.gd` | 2013 | Godot 介面／服務模組 |
 | `godot/ui/world_map/combat_status_tag.gd` | 61 | Godot 介面／服務模組 |
 | `godot/ui/world_map/departure_confirm_popup.gd` | 316 | Godot 介面／服務模組 |
 | `godot/ui/world_map/dev_console_panel.gd` | 885 | M7-1 開發者測試司浮動面板（反引號開關、合規股東注資＋天數快進） |
@@ -323,9 +325,9 @@
 | `godot/tests/g20_playtest_polish_and_ui_subtraction_smoke.gd` | 320 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g21_smart_autoroute_parity_and_ui_smoke.gd` | 447 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g22_city_grid_80x40_and_rotation_smoke.gd` | 214 | Godot 黃金比對或無頭 UI 煙霧測試 |
-| `godot/tests/g23_city_interior_visuals_and_life_smoke.gd` | 333 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/g23_city_interior_visuals_and_life_smoke.gd` | 393 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g24_naval_combat_2_0_parity_and_ui_smoke.gd` | 411 | Godot 黃金比對或無頭 UI 煙霧測試 |
-| `godot/tests/g25_city_road_depth_housing_and_livelihood_smoke.gd` | 273 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/g25_city_road_depth_housing_and_livelihood_smoke.gd` | 276 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g26_three_tier_maritime_and_rival_setup_smoke.gd` | 346 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g27_rival_tycoon_director_and_urgent_ui_smoke.gd` | 187 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g27a_merchant_owner_parity_smoke.gd` | 739 | Godot 黃金比對或無頭 UI 煙霧測試 |
@@ -399,15 +401,15 @@
 ### A7. 視覺與輔助工具鏈（`tools/`）
 | 路徑 | 行數 | 白話職責 |
 |---|---:|---|
-| `tools/visual/aesthetic_linter.py` | 715 | 量化審美 5 大紅綠燈閘門＋6 題是非自檢計分卡產生器（工具三＋工具七） |
+| `tools/visual/aesthetic_linter.py` | 717 | 量化審美 5 大紅綠燈閘門＋6 題是非自檢計分卡產生器（工具三＋工具七） |
 | `tools/visual/aesthetic_thresholds.json` | 80 | Python 審美體檢獨立浮點閾值、核准色盤與動態渲染黑名單規則 |
 | `tools/visual/blender_turntable_check.py` | 167 | Blender 3D 四宮格正交預覽、Z≈0 接地與 80% 巷弄退縮檢查器（工具六） |
-| `tools/visual/check_strict_json.gd` | 57 | 視覺或開發輔助工具腳本 |
+| `tools/visual/check_strict_json.gd` | 58 | 視覺或開發輔助工具腳本 |
 | `tools/visual/frame_stress_sheet.py` | 357 | 九宮格／三宮格極端比例拉伸壓力表 Contact Sheet 產生器（工具四） |
 | `tools/visual/generate_ci_visual_summary.py` | 311 | 視覺或開發輔助工具腳本 |
 | `tools/visual/run_snapshots.sh` | 53 | 依最大解析度啟動 xvfb-run + Godot 4.8 軟體渲染截圖之薄封裝腳本 |
 | `tools/visual/run_visual_gate.sh` | 101 | 一鍵雙解析度視覺自檢閘門（串聯截圖→X光→審美體檢，支援 --enforce 硬攔截） |
-| `tools/visual/ui_asset_and_code_audit.py` | 771 | 美術貼圖像素／色盤／光影／9-Slice 實測、UI 壞味道／黑名單掃描與舊測試斷言盤點工具（工具 A） |
+| `tools/visual/ui_asset_and_code_audit.py` | 774 | 美術貼圖像素／色盤／光影／9-Slice 實測、UI 壞味道／黑名單掃描與舊測試斷言盤點工具（工具 A） |
 | `tools/visual/ui_snapshot_runner.gd` | 1160 | Godot 無頭 OpenGL3 真渲染截圖與可見 Control 節點樹 JSON 匯出器（支援 empty/normal/stress 三態） |
 | `tools/visual/ui_xray_overlay.py` | 416 | UI X 光紅線除錯疊圖器（安全區綠框、越界／重疊／裁切紅塊、間距黃尺，工具二） |
 | `tools/visual/verify_maritime_network.py` | 260 | 視覺或開發輔助工具腳本 |

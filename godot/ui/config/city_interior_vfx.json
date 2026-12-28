@@ -1,8 +1,345 @@
 {
-  "schema_version": 1,
-  "description": "G23/G32B 城內景全面活畫純整數設定檔（15 張建築覆蓋、車隊／富商市民池、港灣舢舨、飛鳥、雲影、四季粒子、煙囪淡煙、微風與水波；嚴禁浮點數）",
+  "schema_version": 2,
+  "description": "G35A 城內景 12 組 4x4 雙軸四向生態層、港階階層解鎖與雙朝向窯煙掛點純整數設定檔（嚴禁浮點數）",
+  "life_sprites": {
+    "Sprite_Ming_Citizen_Commoner_4x4": {
+      "category": "citizen",
+      "role": "commoner",
+      "min_port_tier": 1,
+      "hframes": 4,
+      "vframes": 4,
+      "cell_px": 256,
+      "feet_y_px": 236,
+      "row_feet_y_px": [
+        237,
+        237,
+        236,
+        233
+      ],
+      "draw_height_base_px": 56,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ],
+      "visual_directions_order": [
+        "SW",
+        "SE",
+        "NW",
+        "NE"
+      ]
+    },
+    "Sprite_Ming_Citizen_Porter_4x4": {
+      "category": "citizen",
+      "role": "porter",
+      "min_port_tier": 1,
+      "hframes": 4,
+      "vframes": 4,
+      "cell_px": 256,
+      "feet_y_px": 232,
+      "row_feet_y_px": [
+        234,
+        234,
+        232,
+        231
+      ],
+      "draw_height_base_px": 56,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ],
+      "visual_directions_order": [
+        "SW",
+        "SE",
+        "NW",
+        "NE"
+      ]
+    },
+    "Sprite_Ming_Tier1_Woman_4x4": {
+      "category": "citizen",
+      "role": "woman",
+      "min_port_tier": 1,
+      "hframes": 4,
+      "vframes": 4,
+      "cell_px": 256,
+      "feet_y_px": 235,
+      "row_feet_y_px": [
+        249,
+        241,
+        232,
+        219
+      ],
+      "draw_height_base_px": 56,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ],
+      "visual_directions_order": [
+        "SW",
+        "SE",
+        "NW",
+        "NE"
+      ]
+    },
+    "Sprite_Ming_Citizen_Merchant_4x4": {
+      "category": "citizen",
+      "role": "merchant",
+      "min_port_tier": 1,
+      "hframes": 4,
+      "vframes": 4,
+      "cell_px": 256,
+      "feet_y_px": 233,
+      "row_feet_y_px": [
+        237,
+        235,
+        235,
+        233
+      ],
+      "draw_height_base_px": 58,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ],
+      "visual_directions_order": [
+        "SW",
+        "SE",
+        "NW",
+        "NE"
+      ]
+    },
+    "Sprite_Ming_Tier2_Shopkeeper_4x4": {
+      "category": "citizen",
+      "role": "shopkeeper",
+      "min_port_tier": 2,
+      "hframes": 4,
+      "vframes": 4,
+      "cell_px": 256,
+      "feet_y_px": 237,
+      "row_feet_y_px": [
+        242,
+        240,
+        231,
+        228
+      ],
+      "draw_height_base_px": 58,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ],
+      "visual_directions_order": [
+        "SW",
+        "SE",
+        "NW",
+        "NE"
+      ]
+    },
+    "Sprite_Ming_Tier2_Townswoman_4x4": {
+      "category": "citizen",
+      "role": "townswoman",
+      "min_port_tier": 2,
+      "hframes": 4,
+      "vframes": 4,
+      "cell_px": 256,
+      "feet_y_px": 235,
+      "row_feet_y_px": [
+        237,
+        236,
+        234,
+        231
+      ],
+      "draw_height_base_px": 56,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ],
+      "visual_directions_order": [
+        "SW",
+        "SE",
+        "NW",
+        "NE"
+      ]
+    },
+    "Sprite_Ming_Tier3_Lady_4x4": {
+      "category": "citizen",
+      "role": "lady",
+      "min_port_tier": 3,
+      "hframes": 4,
+      "vframes": 4,
+      "cell_px": 256,
+      "feet_y_px": 237,
+      "row_feet_y_px": [
+        238,
+        238,
+        237,
+        235
+      ],
+      "draw_height_base_px": 60,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ],
+      "visual_directions_order": [
+        "SW",
+        "SE",
+        "NW",
+        "NE"
+      ]
+    },
+    "Sprite_Ming_Tier4_Tycoon_4x4": {
+      "category": "citizen",
+      "role": "tycoon",
+      "min_port_tier": 4,
+      "hframes": 4,
+      "vframes": 4,
+      "cell_px": 256,
+      "feet_y_px": 235,
+      "row_feet_y_px": [
+        240,
+        236,
+        235,
+        230
+      ],
+      "draw_height_base_px": 60,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ],
+      "visual_directions_order": [
+        "SW",
+        "SE",
+        "NW",
+        "NE"
+      ]
+    },
+    "Sprite_Ming_Vehicle_Handcart_4x4": {
+      "category": "vehicle",
+      "role": "handcart",
+      "min_port_tier": 2,
+      "hframes": 4,
+      "vframes": 4,
+      "cell_px": 256,
+      "feet_y_px": 221,
+      "row_feet_y_px": [
+        214,
+        214,
+        223,
+        222
+      ],
+      "draw_height_base_px": 66,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ],
+      "visual_directions_order": [
+        "SW",
+        "SE",
+        "NW",
+        "NE"
+      ]
+    },
+    "Sprite_Ming_Tier4_SedanChair_4x4": {
+      "category": "vehicle",
+      "role": "sedan_chair",
+      "min_port_tier": 4,
+      "hframes": 4,
+      "vframes": 4,
+      "cell_px": 256,
+      "feet_y_px": 229,
+      "row_feet_y_px": [
+        226,
+        229,
+        229,
+        229
+      ],
+      "draw_height_base_px": 78,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ],
+      "visual_directions_order": [
+        "SW",
+        "SE",
+        "NW",
+        "NE"
+      ]
+    },
+    "Sprite_Ming_Water_Sampan_4x4": {
+      "category": "water",
+      "role": "sampan",
+      "min_port_tier": 1,
+      "hframes": 4,
+      "vframes": 4,
+      "cell_px": 256,
+      "feet_y_px": 212,
+      "row_feet_y_px": [
+        204,
+        204,
+        212,
+        212
+      ],
+      "draw_px": 74,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ],
+      "visual_directions_order": [
+        "SW",
+        "SE",
+        "NW",
+        "NE"
+      ]
+    },
+    "Sprite_Ming_Sky_Seabird_4x4": {
+      "category": "sky",
+      "role": "seabird",
+      "min_port_tier": 1,
+      "hframes": 4,
+      "vframes": 4,
+      "cell_px": 256,
+      "feet_y_px": 208,
+      "row_feet_y_px": [
+        208,
+        209,
+        209,
+        209
+      ],
+      "draw_px": 64,
+      "directions_order": [
+        "SE",
+        "SW",
+        "NW",
+        "NE"
+      ],
+      "visual_directions_order": [
+        "SW",
+        "SE",
+        "NW",
+        "NE"
+      ]
+    }
+  },
   "citizens": {
-    "sheet_key": "City_Ming_Anim_Citizens_Sheet",
     "pool_max": 60,
     "min_active": 25,
     "max_active": 60,
@@ -11,59 +348,121 @@
     "speed_world_px_per_sec_min": 22,
     "speed_world_px_per_sec_max": 36,
     "sprite_draw_height_base_px": 56,
-    "frame_width": 256,
-    "row_crop_height": 272,
-    "col_count": 4,
-    "row_defs": [
-      {
-        "role": "commoner",
-        "y_top": 44,
-        "feet_y": 306,
-        "weight": 50
-      },
-      {
-        "role": "merchant",
-        "y_top": 382,
-        "feet_y": 645,
-        "weight": 30
-      },
-      {
-        "role": "porter",
-        "y_top": 716,
-        "feet_y": 975,
-        "weight": 20
-      }
-    ]
-  },
-  "citizens_rich": {
-    "sheet_key": "City_Ming_Anim_Citizens_Rich_Sheet",
+    "cell_px": 256,
     "hframes": 4,
-    "vframes": 3,
-    "anim_fps": 5,
-    "sprite_draw_height_base_px": 58,
-    "walker_ratio_pct": 28,
-    "static_chat_pairs_max": 6,
-    "peddler_spots_max": 4
+    "vframes": 4,
+    "tier_role_weights": {
+      "1": {
+        "commoner": 40,
+        "porter": 30,
+        "woman": 22,
+        "merchant": 8,
+        "shopkeeper": 0,
+        "townswoman": 0,
+        "lady": 0,
+        "tycoon": 0
+      },
+      "2": {
+        "commoner": 28,
+        "porter": 22,
+        "woman": 15,
+        "merchant": 13,
+        "shopkeeper": 11,
+        "townswoman": 11,
+        "lady": 0,
+        "tycoon": 0
+      },
+      "3": {
+        "commoner": 22,
+        "porter": 18,
+        "woman": 11,
+        "merchant": 16,
+        "shopkeeper": 12,
+        "townswoman": 11,
+        "lady": 10,
+        "tycoon": 0
+      },
+      "4": {
+        "commoner": 18,
+        "porter": 15,
+        "woman": 8,
+        "merchant": 17,
+        "shopkeeper": 12,
+        "townswoman": 11,
+        "lady": 11,
+        "tycoon": 8
+      },
+      "5": {
+        "commoner": 14,
+        "porter": 12,
+        "woman": 6,
+        "merchant": 18,
+        "shopkeeper": 12,
+        "townswoman": 11,
+        "lady": 13,
+        "tycoon": 14
+      }
+    }
   },
   "vehicles": {
-    "sheet_key": "City_Ming_Anim_Vehicles_Sheet",
-    "hframes": 4,
-    "vframes": 3,
-    "anim_fps": 6,
+    "pool_max": 8,
     "min_active": 3,
     "max_active": 8,
     "pop_per_vehicle": 180,
-    "speed_world_px_per_sec_min": 28,
-    "speed_world_px_per_sec_max": 44,
-    "sprite_draw_height_base_px": 66
+    "anim_fps": 6,
+    "speed_world_px_per_sec_min": 26,
+    "speed_world_px_per_sec_max": 42,
+    "sedan_speed_world_px_per_sec_min": 20,
+    "sedan_speed_world_px_per_sec_max": 30,
+    "tier_config": {
+      "1": {
+        "min_active": 0,
+        "max_active": 0,
+        "sedan_count": 0
+      },
+      "2": {
+        "min_active": 3,
+        "max_active": 5,
+        "sedan_count": 0
+      },
+      "3": {
+        "min_active": 4,
+        "max_active": 6,
+        "sedan_count": 0
+      },
+      "4": {
+        "min_active": 5,
+        "max_active": 7,
+        "sedan_count": 2
+      },
+      "5": {
+        "min_active": 6,
+        "max_active": 8,
+        "sedan_count": 3
+      }
+    }
   },
   "sampans": {
-    "sheet_key": "City_Ming_Anim_Sampan_Sheet",
-    "hframes": 2,
-    "vframes": 2,
+    "sheet_key": "Sprite_Ming_Water_Sampan_4x4",
+    "hframes": 4,
+    "vframes": 4,
     "anim_fps": 4,
     "min_active": 2,
     "max_active": 5,
+    "tier_min_active": {
+      "1": 2,
+      "2": 2,
+      "3": 3,
+      "4": 4,
+      "5": 5
+    },
+    "tier_max_active": {
+      "1": 2,
+      "2": 3,
+      "3": 4,
+      "4": 5,
+      "5": 5
+    },
     "speed_world_px_per_sec_min": 14,
     "speed_world_px_per_sec_max": 24,
     "draw_px": 74,
@@ -71,12 +470,19 @@
     "bob_speed_permille": 1700
   },
   "birds": {
-    "sheet_key": "City_Ming_Anim_Birds_Sheet",
-    "hframes": 2,
-    "vframes": 2,
+    "sheet_key": "Sprite_Ming_Sky_Seabird_4x4",
+    "hframes": 4,
+    "vframes": 4,
     "anim_fps": 6,
     "min_flocks": 2,
     "max_flocks": 3,
+    "tier_flocks": {
+      "1": 2,
+      "2": 2,
+      "3": 2,
+      "4": 3,
+      "5": 3
+    },
     "speed_world_px_per_sec_min": 42,
     "speed_world_px_per_sec_max": 68,
     "draw_px": 64,
@@ -113,38 +519,6 @@
       "12": 3
     }
   },
-  "building_overlays": {
-    "City_Ming_Wks_T2_Cloth_2x2": { "texture_key": "City_Anim_Ov_ClothDye", "hframes": 2, "vframes": 2, "fps": 5, "offset_x_px": 0, "offset_y_px": -12, "scale_permille": 280, "alpha_permille": 780 },
-    "City_Ming_Wks_T3_Silk_2x2": { "texture_key": "City_Anim_Ov_SilkLoom", "hframes": 2, "vframes": 2, "fps": 5, "offset_x_px": 0, "offset_y_px": -10, "scale_permille": 260, "alpha_permille": 760 },
-    "City_Ming_Wks_T1_RawSilk_2x2": { "texture_key": "City_Anim_Ov_FiberDry", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -8, "scale_permille": 280, "alpha_permille": 760 },
-    "City_Ming_Wks_T1_Hemp_2x2": { "texture_key": "City_Anim_Ov_FiberDry", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -8, "scale_permille": 280, "alpha_permille": 760 },
-    "City_Ming_Wks_T3_Porcelain_2x2": { "texture_key": "City_Anim_Ov_KilnFire", "hframes": 2, "vframes": 2, "fps": 6, "offset_x_px": -6, "offset_y_px": -24, "scale_permille": 280, "alpha_permille": 820 },
-    "City_Ming_Wks_T1_Brick_2x2": { "texture_key": "City_Anim_Ov_KilnFire", "hframes": 2, "vframes": 2, "fps": 6, "offset_x_px": 0, "offset_y_px": -20, "scale_permille": 260, "alpha_permille": 800 },
-    "City_Ming_Wks_T2_Tool_2x2": { "texture_key": "City_Anim_Ov_ForgeFire", "hframes": 2, "vframes": 2, "fps": 6, "offset_x_px": 0, "offset_y_px": -12, "scale_permille": 260, "alpha_permille": 820 },
-    "City_Ming_Wks_T2_Weapons_2x2": { "texture_key": "City_Anim_Ov_ForgeFire", "hframes": 2, "vframes": 2, "fps": 6, "offset_x_px": 0, "offset_y_px": -12, "scale_permille": 260, "alpha_permille": 820 },
-    "City_Ming_Wks_T3_Cannons_2x2": { "texture_key": "City_Anim_Ov_ForgeFire", "hframes": 2, "vframes": 2, "fps": 6, "offset_x_px": 0, "offset_y_px": -14, "scale_permille": 280, "alpha_permille": 840 },
-    "City_Ming_Wks_T1_Ore_2x2": { "texture_key": "City_Anim_Ov_MineHoist", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -12, "scale_permille": 280, "alpha_permille": 760 },
-    "City_Ming_Wks_T1_Rice_2x2": { "texture_key": "City_Anim_Ov_Waterwheel", "hframes": 2, "vframes": 2, "fps": 5, "offset_x_px": 0, "offset_y_px": -10, "scale_permille": 260, "alpha_permille": 760 },
-    "City_Ming_Wks_T1_Lumber_2x2": { "texture_key": "City_Anim_Ov_Waterwheel", "hframes": 2, "vframes": 2, "fps": 5, "offset_x_px": 0, "offset_y_px": -10, "scale_permille": 260, "alpha_permille": 760 },
-    "City_Ming_Wks_T2_Wine_2x2": { "texture_key": "City_Anim_Ov_BrewSteam", "hframes": 2, "vframes": 2, "fps": 5, "offset_x_px": 0, "offset_y_px": -20, "scale_permille": 260, "alpha_permille": 720 },
-    "City_Ming_Wks_T2_Sugar_2x2": { "texture_key": "City_Anim_Ov_BrewSteam", "hframes": 2, "vframes": 2, "fps": 5, "offset_x_px": 0, "offset_y_px": -20, "scale_permille": 260, "alpha_permille": 720 },
-    "City_Ming_Wks_T1_Tea_2x2": { "texture_key": "City_Anim_Ov_CraftBanners", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -14, "scale_permille": 260, "alpha_permille": 760 },
-    "City_Ming_Wks_T1_Spice_2x2": { "texture_key": "City_Anim_Ov_CraftBanners", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -14, "scale_permille": 260, "alpha_permille": 760 },
-    "City_Ming_Wks_T1_Meat_2x2": { "texture_key": "City_Anim_Ov_CraftBanners", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -14, "scale_permille": 260, "alpha_permille": 760 },
-    "City_Ming_Wks_T3_Lacquer_2x2": { "texture_key": "City_Anim_Ov_LacquerOil", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -10, "scale_permille": 260, "alpha_permille": 740 },
-    "City_Ming_Wks_T1_TungOil_2x2": { "texture_key": "City_Anim_Ov_LacquerOil", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -10, "scale_permille": 260, "alpha_permille": 740 },
-    "City_Ming_Wks_T1_Salt_2x2": { "texture_key": "City_Anim_Ov_SaltShimmer", "hframes": 2, "vframes": 2, "fps": 3, "offset_x_px": 0, "offset_y_px": -6, "scale_permille": 300, "alpha_permille": 740 },
-    "City_Ming_Core_Market_3x3": { "texture_key": "City_Anim_Ov_MarketBuzz", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": 6, "scale_permille": 320, "alpha_permille": 780 },
-    "City_Ming_Core_Tavern_2x2": { "texture_key": "City_Anim_Ov_TavernLantern", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -8, "scale_permille": 280, "alpha_permille": 820 },
-    "City_Ming_Core_Broker_2x2": { "texture_key": "City_Anim_Ov_TavernLantern", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -8, "scale_permille": 250, "alpha_permille": 780 },
-    "City_Ming_Core_Yamen_3x3": { "texture_key": "City_Anim_Ov_YamenFlags", "hframes": 2, "vframes": 2, "fps": 5, "offset_x_px": 0, "offset_y_px": -18, "scale_permille": 260, "alpha_permille": 800 },
-    "City_Ming_Wall_Gate_2x2": { "texture_key": "City_Anim_Ov_YamenFlags", "hframes": 2, "vframes": 2, "fps": 5, "offset_x_px": 0, "offset_y_px": -18, "scale_permille": 220, "alpha_permille": 760 },
-    "City_Ming_Core_Shipyard_Small_3x3": { "texture_key": "City_Anim_Ov_DockCrane", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -12, "scale_permille": 300, "alpha_permille": 800 },
-    "City_Ming_Core_Shipyard_Medium_3x3": { "texture_key": "City_Anim_Ov_DockCrane", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -12, "scale_permille": 320, "alpha_permille": 800 },
-    "City_Ming_Core_Shipyard_Large_3x3": { "texture_key": "City_Anim_Ov_DockCrane", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -12, "scale_permille": 340, "alpha_permille": 800 },
-    "City_Ming_Core_Dock_Deep_3x3": { "texture_key": "City_Anim_Ov_DockCrane", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -12, "scale_permille": 300, "alpha_permille": 780 },
-    "City_Ming_Core_Lighterage_Shallow_3x3": { "texture_key": "City_Anim_Ov_DockCrane", "hframes": 2, "vframes": 2, "fps": 4, "offset_x_px": 0, "offset_y_px": -12, "scale_permille": 300, "alpha_permille": 780 }
-  },
   "smoke": {
     "max_emitters": 24,
     "particle_amount": 14,
@@ -157,15 +531,222 @@
     "alpha_permille": 520,
     "texture_px": 32,
     "emitters_by_asset_key": {
-      "City_Ming_Wks_T3_Porcelain_2x2": [[-163, -411]],
-      "City_Ming_Wks_T2_Tool_2x2": [[0, -492]],
-      "City_Ming_Wks_T2_Weapons_2x2": [[-1, -329]],
-      "City_Ming_Wks_T3_Cannons_2x2": [[161, -411]],
-      "City_Ming_Wks_T2_Wine_2x2": [[161, -410]],
-      "City_Ming_Wks_T2_Sugar_2x2": [[-1, -330]],
-      "City_Ming_Wks_T1_Brick_2x2": [[-1, -492]],
-      "City_Ming_Wks_T1_Salt_2x2": [[-122, -183]],
-      "City_Ming_Core_Tavern_2x2": [[-22, -353]]
+      "City_Ming_Core_Tavern_T0_2x2_SE": [
+        [
+          -6,
+          -304
+        ]
+      ],
+      "City_Ming_Core_Tavern_T0_2x2_SW": [
+        [
+          188,
+          -213
+        ]
+      ],
+      "City_Ming_Res_Inner_v1_2x2_SE": [
+        [
+          -3,
+          -392
+        ]
+      ],
+      "City_Ming_Res_Inner_v1_2x2_SW": [
+        [
+          204,
+          -292
+        ]
+      ],
+      "City_Ming_Res_Outer_v1_2x2_SE": [
+        [
+          -6,
+          -320
+        ]
+      ],
+      "City_Ming_Res_Outer_v1_2x2_SW": [
+        [
+          210,
+          -218
+        ]
+      ],
+      "City_Ming_Res_Outer_v2_2x2_SE": [
+        [
+          -21,
+          -337
+        ]
+      ],
+      "City_Ming_Res_Outer_v2_2x2_SW": [
+        [
+          176,
+          -259
+        ]
+      ],
+      "City_Ming_Res_Suburb_Yard_v1_2x2_SE": [
+        [
+          -18,
+          -324
+        ]
+      ],
+      "City_Ming_Res_Suburb_Yard_v1_2x2_SW": [
+        [
+          212,
+          -226
+        ]
+      ],
+      "City_Ming_Res_Suburb_v1_2x2_SE": [
+        [
+          -194,
+          -201
+        ]
+      ],
+      "City_Ming_Res_Suburb_v1_2x2_SW": [
+        [
+          0,
+          -298
+        ]
+      ],
+      "City_Ming_Res_Suburb_v2_2x2_SE": [
+        [
+          -204,
+          -211
+        ]
+      ],
+      "City_Ming_Res_Suburb_v2_2x2_SW": [
+        [
+          -2,
+          -315
+        ]
+      ],
+      "City_Ming_Wks_T1_Brick_2x2_SE": [
+        [
+          -185,
+          -228
+        ]
+      ],
+      "City_Ming_Wks_T1_Brick_2x2_SW": [
+        [
+          10,
+          -315
+        ]
+      ],
+      "City_Ming_Wks_T1_Meat_2x2_SE": [
+        [
+          -207,
+          -235
+        ]
+      ],
+      "City_Ming_Wks_T1_Meat_2x2_SW": [
+        [
+          -6,
+          -342
+        ]
+      ],
+      "City_Ming_Wks_T1_RawSilk_2x2_SE": [
+        [
+          -210,
+          -198
+        ]
+      ],
+      "City_Ming_Wks_T1_RawSilk_2x2_SW": [
+        [
+          -22,
+          -314
+        ]
+      ],
+      "City_Ming_Wks_T1_Tea_2x2_SE": [
+        [
+          -203,
+          -220
+        ]
+      ],
+      "City_Ming_Wks_T1_Tea_2x2_SW": [
+        [
+          -12,
+          -328
+        ]
+      ],
+      "City_Ming_Wks_T2_Cloth_2x2_SE": [
+        [
+          4,
+          -347
+        ]
+      ],
+      "City_Ming_Wks_T2_Cloth_2x2_SW": [
+        [
+          208,
+          -241
+        ]
+      ],
+      "City_Ming_Wks_T2_Sugar_2x2_SE": [
+        [
+          4,
+          -404
+        ]
+      ],
+      "City_Ming_Wks_T2_Sugar_2x2_SW": [
+        [
+          206,
+          -299
+        ]
+      ],
+      "City_Ming_Wks_T2_Tool_2x2_SE": [
+        [
+          -136,
+          -301
+        ]
+      ],
+      "City_Ming_Wks_T2_Tool_2x2_SW": [
+        [
+          11,
+          -363
+        ]
+      ],
+      "City_Ming_Wks_T2_Weapons_2x2_SE": [
+        [
+          -101,
+          -392
+        ]
+      ],
+      "City_Ming_Wks_T2_Weapons_2x2_SW": [
+        [
+          101,
+          -392
+        ]
+      ],
+      "City_Ming_Wks_T2_Wine_2x2_SE": [
+        [
+          -9,
+          -372
+        ]
+      ],
+      "City_Ming_Wks_T2_Wine_2x2_SW": [
+        [
+          197,
+          -278
+        ]
+      ],
+      "City_Ming_Wks_T3_Cannons_2x2_SE": [
+        [
+          -56,
+          -370
+        ]
+      ],
+      "City_Ming_Wks_T3_Cannons_2x2_SW": [
+        [
+          56,
+          -370
+        ]
+      ],
+      "City_Ming_Wks_T3_Porcelain_2x2_SE": [
+        [
+          -166,
+          -378
+        ]
+      ],
+      "City_Ming_Wks_T3_Porcelain_2x2_SW": [
+        [
+          29,
+          -447
+        ]
+      ]
     }
   },
   "breeze": {
@@ -179,6 +760,11 @@
     "cloth_region_y_min_permille": 410,
     "cloth_region_y_max_permille": 570,
     "cloth_asset_key": "City_Ming_Wks_T2_Cloth_2x2",
+    "cloth_asset_keys": [
+      "City_Ming_Wks_T2_Cloth_2x2_SW",
+      "City_Ming_Wks_T2_Cloth_2x2_SE",
+      "City_Ming_Wks_T2_Cloth_2x2"
+    ],
     "foliage_asset_keys": [
       "City_Ming_Infra_Foliage_Pine_1x1",
       "City_Ming_Infra_Foliage_WillowBamboo_1x1"

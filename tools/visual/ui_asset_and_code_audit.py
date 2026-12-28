@@ -195,6 +195,9 @@ def analyze_asset_basic(png_path: Path, assets_root: Path) -> dict[str, Any]:
         or png_path.name.startswith("Naval_FX_BowWave_")
         or png_path.name in ("Naval_FX_GunSmoke.png", "Naval_FX_WaterSplash.png")
     )
+    exempt_city_white_fx = subdir in ("City", "art/City") and (
+        png_path.name in ("foam_01.png", "foam_02.png", "foam_03.png", "foam_04.png", "City_Ming_VFX_CloudShadow.png")
+    )
 
     semi_avg_hex: str | None = None
     semi_avg_luma: float | None = None
@@ -203,7 +206,7 @@ def analyze_asset_basic(png_path: Path, assets_root: Path) -> dict[str, Any]:
         semi_rgb = rgb[semi_mask].mean(axis=0)
         semi_avg_hex = rgb_to_hex(semi_rgb)
         semi_avg_luma = round(float(luma_arr(semi_rgb)), 2)
-        if not exempt_naval_white_fx and semi_pct >= 0.5 and semi_avg_luma >= BRIGHT_FRINGE_LUMA_THRESHOLD:
+        if not exempt_naval_white_fx and not exempt_city_white_fx and semi_pct >= 0.5 and semi_avg_luma >= BRIGHT_FRINGE_LUMA_THRESHOLD:
             white_fringe_warning = True
 
     opaque_avg_hex: str | None = None

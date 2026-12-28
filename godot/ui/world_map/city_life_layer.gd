@@ -1,13 +1,16 @@
 class_name CityLifeLayer
 extends RefCounted
-## G23/G32B 城內景動態生命力模組：
+## G35A 城內景動態生命力模組：
 ## 1. 純 Shader 水墨動態水面（city_ink_water.gdshader）＋ 拍岸白沫 ＋ 停泊船底同心波紋；
-## 2. 真實 Y-Sort 建築／城牆／樹木深度層（Sprite2D 物件池）＋ 微風擺動 Shader（city_breeze_sway.gdshader）；
-## 3. 行走市民物件池（25～60 位）＋ 撐傘雅士／對語商賈／叫賣小販（City_Ming_Anim_Citizens_Rich_Sheet）；
-## 4. 道路雙向車夫／獨輪車／挑夫（City_Ming_Anim_Vehicles_Sheet）；
-## 5. 港灣搖櫓舢舨（City_Ming_Anim_Sampan_Sheet，避開大船泊位）；
-## 6. 高空飛鳥群（City_Ming_Anim_Birds_Sheet）、緩移雲影（City_Ming_VFX_CloudShadow）與四季落花飛葉（City_Ming_VFX_PetalsLeaves_Sheet）；
-## 7. 窯爐／灶火建築煙囪淡煙粒子池（掛點偏移統一讀自純整數 city_interior_vfx.json）。
+## 2. 真實 Y-Sort 建築／城牆／樹木深度層（Sprite2D 物件池，相容 1×1 靜態與 4×1 原位烘焙微動態長條圖）＋ 微風擺動 Shader；
+## 3. 12 組 4×4 雙軸四向生態層（全程 flip_h = false，依港階 1..5 動態解鎖）：
+##    - 基礎平民（港階 1..5）：平民／挑夫／村婦／行商
+##    - 市鎮繁榮（港階 >= 2）：掌櫃／市井婦人／手推貨車
+##    - 商港士紳（港階 >= 3）：撐傘仕女
+##    - 名城巨埠（港階 >= 4）：錦衣巨賈／四人抬轎
+##    - 水面與高空（港階 1..5）：搖櫓舢舨（避開大船泊位）／高空海鳥群
+## 4. 緩移雲影（City_Ming_VFX_CloudShadow）與四季落花飛葉（City_Ming_VFX_PetalsLeaves_Sheet）；
+## 5. 雙朝向窯爐／灶火建築煙囪淡煙粒子池（掛點偏移統一讀自純整數 city_interior_vfx.json）。
 
 const StrictJson = preload("res://core/io/strict_json.gd")
 const AssetProvider = preload("res://ui/services/asset_provider.gd")
@@ -20,10 +23,25 @@ const BREEZE_SHADER_PATH: String = "res://ui/shaders/city_breeze_sway.gdshader"
 const WORLD_W: float = 3200.0
 const WORLD_H: float = 2400.0
 const DEFAULT_MONTH: int = 3
+const DEFAULT_PORT_TIER: int = 1
+const MIN_PORT_TIER: int = 1
+const MAX_PORT_TIER: int = 5
+const DEFAULT_CELL_PX: int = 256
+const SHEET_FRAMES_PER_AXIS: int = 4
 const CLOUD_INSTANT_POS: Vector2 = Vector2(1420.0, 1080.0)
 const SAMPAN_MOORED_CLEARANCE_PX: float = 135.0
-const RICH_ROW_FEET_Y: Array = [307, 304, 301]
-const VEHICLE_ROW_FEET_Y: Array = [308, 305, 293]
+const ANIM_STRIP_SUFFIX: String = "_anim_4x1"
+
+const CITIZEN_ROLE_ORDER: Array[String] = [
+	"commoner",
+	"porter",
+	"woman",
+	"merchant",
+	"shopkeeper",
+	"townswoman",
+	"lady",
+	"tycoon",
+]
 
 var _cfg: Dictionary = {}
 var _assets: AssetProvider = null
@@ -37,8 +55,12 @@ var _smoke_root: Node2D = null
 var _atmosphere_root: Node2D = null
 var _flag_breeze_mat: ShaderMaterial = null
 
+var _port_tier: int = DEFAULT_PORT_TIER
+var _life_sheets_loaded_count: int = 0
+
 var _bldg_pool: Array[Sprite2D] = []
 var _bldg_item_ids: Array[String] = []
+var _bldg_start_frames: PackedInt32Array = PackedInt32Array()
 var _bldg_anchors: PackedVector2Array = PackedVector2Array()
 var _bldg_scales: PackedFloat32Array = PackedFloat32Array()
 var _bldg_ax: PackedFloat32Array = PackedFloat32Array()
@@ -47,9 +69,11 @@ var _bldg_subs: PackedInt32Array = PackedInt32Array()
 var _bldg_sort_y: PackedFloat32Array = PackedFloat32Array()
 var _bldg_ranks: PackedInt32Array = PackedInt32Array()
 var _cached_draw_items: Array = []
+
 var _foliage_mats: Dictionary = {}
 var _cloth_mats: Dictionary = {}
 var _foliage_key_set: Dictionary = {}
+var _cloth_key_set: Dictionary = {}
 var _cloth_asset_key: String = ""
 var _smoke_emitters_cfg: Dictionary = {}
 
@@ -57,12 +81,11 @@ var _smoke_pool: Array[CPUParticles2D] = []
 var _smoke_tex: ImageTexture = null
 var _active_smoke_count: int = 0
 
+# 4×4 行走市民共用物件池（涵蓋 8 種人類角色貼圖）
+# 每筆 def: { role, tex, cell_px, half_w, feet_y, row_feet_y: [4], scale_base, min_tier }
+var _citizen_role_defs: Array[Dictionary] = []
+var _citizen_role_idx_by_id: Dictionary = {}
 var _citizen_pool: Array[Sprite2D] = []
-var _citizen_frames: Array = [] # [role][frame_idx] -> AtlasTexture
-var _citizen_feet_offset_y: float = -260.0
-var _citizen_half_w: float = -128.0
-var _citizen_scale_base: float = 0.21
-var _cur_cit_scale: float = 0.13125
 var _cit_pos: PackedVector2Array = PackedVector2Array()
 var _cit_target: PackedVector2Array = PackedVector2Array()
 var _cit_cur_cell: PackedInt32Array = PackedInt32Array()
@@ -70,45 +93,16 @@ var _cit_prev_cell: PackedInt32Array = PackedInt32Array()
 var _cit_target_cell: PackedInt32Array = PackedInt32Array()
 var _cit_speed: PackedFloat32Array = PackedFloat32Array()
 var _cit_role: PackedInt32Array = PackedInt32Array()
+var _cit_dir_row: PackedInt32Array = PackedInt32Array()
 var _cit_phase: PackedFloat32Array = PackedFloat32Array()
 var _cit_active: int = 0
 var _cit_anim_fps: float = 6.0
 var _cit_time_accum: float = 0.0
 var _cit_rng_state: int = 20260423
+var _last_g_scale: float = 0.625
 
-# G32B 士商行人／對語商賈／小販物件池
-var _rich_frames: Array = [] # [0]=parasol walker, [1]=chat pair, [2]=peddler
-var _rich_cell_w: float = 256.0
-var _rich_cell_h: float = 341.0
-var _rich_scale_base: float = 0.17
-var _cur_rich_scale: float = 0.10625
-var _rich_anim_fps: float = 5.0
-var _rich_walker_ratio_pct: int = 28
-var _rich_walker_pool: Array[Sprite2D] = []
-var _rich_w_pos: PackedVector2Array = PackedVector2Array()
-var _rich_w_target: PackedVector2Array = PackedVector2Array()
-var _rich_w_cur_cell: PackedInt32Array = PackedInt32Array()
-var _rich_w_prev_cell: PackedInt32Array = PackedInt32Array()
-var _rich_w_target_cell: PackedInt32Array = PackedInt32Array()
-var _rich_w_speed: PackedFloat32Array = PackedFloat32Array()
-var _rich_w_phase: PackedFloat32Array = PackedFloat32Array()
-var _rich_w_active: int = 0
-var _chat_pool: Array[Sprite2D] = []
-var _chat_cell: PackedInt32Array = PackedInt32Array()
-var _chat_phase: PackedFloat32Array = PackedFloat32Array()
-var _chat_active: int = 0
-var _peddler_pool: Array[Sprite2D] = []
-var _peddler_cell: PackedInt32Array = PackedInt32Array()
-var _peddler_phase: PackedFloat32Array = PackedFloat32Array()
-var _peddler_active: int = 0
-
-# G32B 道路車夫／獨輪車／挑夫物件池
-var _veh_frames: Array = [] # [row][frame_idx] -> AtlasTexture
-var _veh_cell_w: float = 256.0
-var _veh_cell_h: float = 341.0
-var _veh_scale_base: float = 0.193
-var _cur_veh_scale: float = 0.12
-var _veh_anim_fps: float = 6.0
+# 4×4 道路手推貨車／四人抬轎物件池（港階 1 關閉、港階 >= 2 啟用手推貨車、港階 >= 4 分流四人抬轎）
+var _veh_defs: Dictionary = {} # "handcart" / "sedan_chair" -> def Dictionary
 var _veh_pool: Array[Sprite2D] = []
 var _veh_pos: PackedVector2Array = PackedVector2Array()
 var _veh_target: PackedVector2Array = PackedVector2Array()
@@ -116,12 +110,23 @@ var _veh_cur_cell: PackedInt32Array = PackedInt32Array()
 var _veh_prev_cell: PackedInt32Array = PackedInt32Array()
 var _veh_target_cell: PackedInt32Array = PackedInt32Array()
 var _veh_speed: PackedFloat32Array = PackedFloat32Array()
-var _veh_role: PackedInt32Array = PackedInt32Array()
+var _veh_speed_is_sedan: PackedByteArray = PackedByteArray()
+var _veh_kind: Array[String] = []
+var _veh_dir_row: PackedInt32Array = PackedInt32Array()
 var _veh_phase: PackedFloat32Array = PackedFloat32Array()
 var _veh_active: int = 0
+var _handcart_active: int = 0
+var _sedan_active: int = 0
+var _veh_anim_fps: float = 6.0
+var _veh_spd_min: float = 26.0
+var _veh_spd_max: float = 42.0
+var _sedan_spd_min: float = 20.0
+var _sedan_spd_max: float = 30.0
 
-# G32B 港灣舢舨物件池
-var _sampan_frames: Array = []
+# 4×4 港灣搖櫓舢舨物件池（避開大船泊位）
+var _sampan_tex: Texture2D = null
+var _sampan_hf: int = SHEET_FRAMES_PER_AXIS
+var _sampan_vf: int = SHEET_FRAMES_PER_AXIS
 var _sampan_pool: Array[Sprite2D] = []
 var _sampan_base_pos: PackedVector2Array = PackedVector2Array()
 var _sampan_origin: PackedVector2Array = PackedVector2Array()
@@ -137,14 +142,18 @@ var _sampan_bob_amp: float = 2.2
 var _sampan_bob_spd: float = 1.7
 var _sampan_draw_px: float = 74.0
 
-# G32B 高空飛鳥、雲影與四季粒子
-var _bird_frames: Array = []
+# 4×4 高空海鳥群物件池
+var _bird_tex: Texture2D = null
+var _bird_hf: int = SHEET_FRAMES_PER_AXIS
+var _bird_vf: int = SHEET_FRAMES_PER_AXIS
 var _bird_pool: Array[Sprite2D] = []
 var _bird_pos: PackedVector2Array = PackedVector2Array()
 var _bird_vel: PackedVector2Array = PackedVector2Array()
 var _bird_phase: PackedFloat32Array = PackedFloat32Array()
 var _bird_active: int = 0
 var _bird_fps: float = 6.0
+
+# 雲影與四季落花飛葉
 var _cloud_shadow_sprite: Sprite2D = null
 var _cloud_pos: Vector2 = CLOUD_INSTANT_POS
 var _cloud_speed: Vector2 = Vector2(20.0, 8.0)
@@ -173,6 +182,29 @@ func _init() -> void:
 	_load_shaders()
 
 
+static func _direction_row_for_vec(d: Vector2) -> int:
+	## 依實測 12 張 4×4 精靈圖像素朝向（與 city_v2_manifest.json 之 SE／SW 標籤順序對調，實機以視覺方向為準）：
+	##   r0 = 朝螢幕左下（d.x < 0, d.y >= 0，視覺 SW）
+	##   r1 = 朝螢幕右下（d.x >= 0, d.y >= 0，視覺 SE）
+	##   r2 = 朝螢幕左上（d.x < 0, d.y < 0，視覺 NW）
+	##   r3 = 朝螢幕右上（d.x >= 0, d.y < 0，視覺 NE）
+	if d.y >= 0.0:
+		return 0 if d.x < 0.0 else 1
+	return 2 if d.x < 0.0 else 3
+
+
+static func _strip_anim_suffix(k: String) -> String:
+	if k.ends_with(ANIM_STRIP_SUFFIX):
+		return k.substr(0, k.length() - ANIM_STRIP_SUFFIX.length())
+	return k
+
+
+static func _strip_facing_suffix(k: String) -> String:
+	if k.ends_with("_SW") or k.ends_with("_SE") or k.ends_with("_NW") or k.ends_with("_NE"):
+		return k.substr(0, k.length() - 3)
+	return k
+
+
 func _load_config() -> void:
 	var f: FileAccess = FileAccess.open(VFX_CONFIG_PATH, FileAccess.READ)
 	if f == null:
@@ -188,6 +220,12 @@ func _load_config() -> void:
 
 	var breeze_cfg: Dictionary = _cfg.get("breeze", {}) as Dictionary
 	_cloth_asset_key = String(breeze_cfg.get("cloth_asset_key", "City_Ming_Wks_T2_Cloth_2x2"))
+	_cloth_key_set.clear()
+	for ck_v in (breeze_cfg.get("cloth_asset_keys", []) as Array):
+		_cloth_key_set[String(ck_v)] = true
+	if not _cloth_asset_key.is_empty():
+		_cloth_key_set[_cloth_asset_key] = true
+
 	_foliage_key_set.clear()
 	for fk_v in (breeze_cfg.get("foliage_asset_keys", []) as Array):
 		_foliage_key_set[String(fk_v)] = true
@@ -244,7 +282,7 @@ func setup(p_assets: AssetProvider, water_parent: Node, ysort_parent: Node, smok
 	_smoke_root.add_to_group("ui_decorative")
 	smoke_parent.add_child(_smoke_root)
 
-	# 3b. 高空飛鳥／雲影／四季落花飛葉層（位於屋脊與淡煙之上）
+	# 3b. 高空海鳥／雲影／四季落花飛葉層（位於屋脊與淡煙之上）
 	_atmosphere_root = Node2D.new()
 	_atmosphere_root.name = "CityAtmosphereLayer"
 	_atmosphere_root.add_to_group("ui_decorative")
@@ -261,14 +299,30 @@ func setup(p_assets: AssetProvider, water_parent: Node, ysort_parent: Node, smok
 		_flag_breeze_mat.set_shader_parameter("root_pin_y", 0.92)
 		_flag_breeze_mat.set_shader_parameter("time_override", 1.4 if UIMotion.is_instant() else -1.0)
 
+	_life_sheets_loaded_count = 0
 	_init_smoke_pool()
 	_init_citizen_pool()
-	_init_rich_citizen_pools()
 	_init_vehicle_pool()
 	_init_sampan_pool()
 	_init_birds_pool()
 	_init_cloud_shadow()
 	_init_petals_leaves()
+
+
+func set_port_tier(tier: int) -> void:
+	## 依港階（1..5）原地切換市民各階層比重、手推貨車／四人抬轎解鎖與舢舨／海鳥數量（絕不重建節點）。
+	var new_tier: int = clampi(tier, MIN_PORT_TIER, MAX_PORT_TIER)
+	if new_tier == _port_tier and not _last_tpl.is_empty():
+		return
+	_port_tier = new_tier
+	if _cit_active > 0:
+		_assign_citizen_roles_for_tier(_cit_active)
+		_refresh_citizen_visuals()
+	if not _last_tpl.is_empty():
+		var has_cells: bool = not _cell_world_pos.is_empty()
+		_sync_vehicles(_last_population, _last_g_scale, has_cells)
+		_sync_sampans(_last_tpl, _last_ship_centers, _last_population)
+		_sync_birds(_last_population)
 
 
 func _make_soft_smoke_texture(px: int) -> ImageTexture:
@@ -330,35 +384,63 @@ func _init_smoke_pool() -> void:
 		_smoke_pool.append(cp)
 
 
+func _build_sprite_def(sheet_key: String, meta: Dictionary) -> Dictionary:
+	var tex: Texture2D = _assets.get_texture(sheet_key) if _assets != null else null
+	if tex == null:
+		return {}
+	_life_sheets_loaded_count += 1
+	var hf: int = maxi(1, int(meta.get("hframes", SHEET_FRAMES_PER_AXIS)))
+	var vf: int = maxi(1, int(meta.get("vframes", SHEET_FRAMES_PER_AXIS)))
+	var cell_px: int = maxi(1, int(meta.get("cell_px", DEFAULT_CELL_PX)))
+	var feet_y: int = clampi(int(meta.get("feet_y_px", cell_px - 20)), 1, cell_px)
+	var row_feet_raw: Array = meta.get("row_feet_y_px", []) as Array
+	var row_feet := PackedInt32Array()
+	row_feet.resize(vf)
+	for r in range(vf):
+		row_feet[r] = clampi(int(row_feet_raw[r]), 1, cell_px) if r < row_feet_raw.size() else feet_y
+	var draw_h: float = float(maxi(1, int(meta.get("draw_height_base_px", 56))))
+	return {
+		"key": sheet_key,
+		"role": String(meta.get("role", "")),
+		"category": String(meta.get("category", "")),
+		"min_tier": clampi(int(meta.get("min_port_tier", MIN_PORT_TIER)), MIN_PORT_TIER, MAX_PORT_TIER),
+		"tex": tex,
+		"hframes": hf,
+		"vframes": vf,
+		"cell_px": cell_px,
+		"half_w": -float(cell_px) * 0.5,
+		"feet_y": feet_y,
+		"row_feet_y": row_feet,
+		"scale_base": draw_h / maxf(1.0, float(feet_y)),
+	}
+
+
 func _init_citizen_pool() -> void:
 	var cc: Dictionary = _cfg.get("citizens", {}) as Dictionary
-	var pool_max: int = int(cc.get("pool_max", 60))
-	var sheet_key: String = String(cc.get("sheet_key", "City_Ming_Anim_Citizens_Sheet"))
-	var frame_w: int = int(cc.get("frame_width", 256))
-	var crop_h: int = int(cc.get("row_crop_height", 272))
-	var col_cnt: int = int(cc.get("col_count", 4))
-	var base_h: float = float(int(cc.get("sprite_draw_height_base_px", 56)))
+	var ls: Dictionary = _cfg.get("life_sprites", {}) as Dictionary
+	var pool_max: int = maxi(1, int(cc.get("pool_max", 60)))
 	var spd_min: float = float(int(cc.get("speed_world_px_per_sec_min", 22)))
 	var spd_max: float = float(int(cc.get("speed_world_px_per_sec_max", 36)))
 	_cit_anim_fps = float(maxi(1, int(cc.get("anim_fps", 6))))
-	_citizen_scale_base = base_h / maxf(1.0, float(crop_h))
-	_citizen_feet_offset_y = -float(crop_h) * 0.96
-	_citizen_half_w = -float(frame_w) * 0.5
 
-	_citizen_frames.clear()
-	var sheet_tex: Texture2D = _assets.get_texture(sheet_key) if _assets != null else null
-	var row_defs: Array = cc.get("row_defs", []) as Array
-	if sheet_tex != null:
-		for r_v in row_defs:
-			var rd: Dictionary = r_v
-			var y_top: int = int(rd.get("y_top", 0))
-			var row_arr: Array = []
-			for c in range(col_cnt):
-				var at := AtlasTexture.new()
-				at.atlas = sheet_tex
-				at.region = Rect2(float(c * frame_w), float(y_top), float(frame_w), float(crop_h))
-				row_arr.append(at)
-			_citizen_frames.append(row_arr)
+	_citizen_role_defs.clear()
+	_citizen_role_idx_by_id.clear()
+	var key_by_role: Dictionary = {}
+	for sk_v in ls.keys():
+		var sk: String = String(sk_v)
+		var meta: Dictionary = ls[sk] as Dictionary
+		if String(meta.get("category", "")) == "citizen":
+			key_by_role[String(meta.get("role", ""))] = sk
+
+	for role_id in CITIZEN_ROLE_ORDER:
+		if not key_by_role.has(role_id):
+			continue
+		var sk_c: String = String(key_by_role[role_id])
+		var def: Dictionary = _build_sprite_def(sk_c, ls[sk_c] as Dictionary)
+		if def.is_empty():
+			continue
+		_citizen_role_idx_by_id[role_id] = _citizen_role_defs.size()
+		_citizen_role_defs.append(def)
 
 	_cit_pos.resize(pool_max)
 	_cit_target.resize(pool_max)
@@ -367,6 +449,7 @@ func _init_citizen_pool() -> void:
 	_cit_target_cell.resize(pool_max)
 	_cit_speed.resize(pool_max)
 	_cit_role.resize(pool_max)
+	_cit_dir_row.resize(pool_max)
 	_cit_phase.resize(pool_max)
 	_citizen_pool.clear()
 
@@ -375,27 +458,327 @@ func _init_citizen_pool() -> void:
 		var sp := Sprite2D.new()
 		sp.name = "CitizenWalker_%d" % i
 		sp.centered = false
-		sp.offset = Vector2(-float(frame_w) * 0.5, _citizen_feet_offset_y)
+		sp.flip_h = false
+		sp.hframes = SHEET_FRAMES_PER_AXIS
+		sp.vframes = SHEET_FRAMES_PER_AXIS
 		sp.visible = false
 		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		sp.add_to_group("ui_decorative")
 		_ysort_root.add_child(sp)
 		_citizen_pool.append(sp)
-		# 依權重決定角色列（平民 50 / 商賈 30 / 挑夫 20）
-		var role_mod: int = i % 10
-		var role_idx: int = 0
-		if role_mod >= 8:
-			role_idx = 2
-		elif role_mod >= 5:
-			role_idx = 1
-		if not _citizen_frames.is_empty():
-			role_idx = role_idx % _citizen_frames.size()
-		_cit_role[i] = role_idx
+		_cit_role[i] = 0
+		_cit_dir_row[i] = 0
 		_cit_speed[i] = spd_min + float((i * 37) % 100) / 100.0 * spd_span
 		_cit_phase[i] = float(i) * 0.618
 		_cit_cur_cell[i] = -1
 		_cit_prev_cell[i] = -1
 		_cit_target_cell[i] = -1
+
+	_assign_citizen_roles_for_tier(pool_max)
+
+
+func _assign_citizen_roles_for_tier(active_count: int) -> void:
+	if _citizen_role_defs.is_empty():
+		return
+	var cc: Dictionary = _cfg.get("citizens", {}) as Dictionary
+	var tier_weights_map: Dictionary = cc.get("tier_role_weights", {}) as Dictionary
+	var w_dict: Dictionary = tier_weights_map.get(str(_port_tier), tier_weights_map.get("1", {})) as Dictionary
+
+	# 建立確定性加權表（總權重 100），使任意啟用人數皆精準貼近該港階社會階層比例
+	var role_indices: Array[int] = []
+	var weights: Array[int] = []
+	var total_w: int = 0
+	for def_i in range(_citizen_role_defs.size()):
+		var def: Dictionary = _citizen_role_defs[def_i]
+		if int(def["min_tier"]) > _port_tier:
+			continue
+		var rid: String = String(def["role"])
+		var w: int = maxi(0, int(w_dict.get(rid, 0)))
+		if w > 0:
+			role_indices.append(def_i)
+			weights.append(w)
+			total_w += w
+	if total_w <= 0:
+		for i in range(_citizen_pool.size()):
+			_cit_role[i] = 0
+		return
+
+	# 以黃金步長分散打散角色索引，避免畫面左上角清一色平民
+	var n_active: int = clampi(active_count, 0, _citizen_pool.size())
+	var counts: Array[int] = []
+	counts.resize(role_indices.size())
+	var assigned: int = 0
+	for k in range(role_indices.size()):
+		var c: int = int(floor(float(n_active * weights[k]) / float(total_w)))
+		counts[k] = c
+		assigned += c
+	# 將整除餘數依權重由大到小補齊
+	var rem: int = n_active - assigned
+	var order: Array[int] = []
+	for k in range(role_indices.size()):
+		order.append(k)
+	order.sort_custom(func(a: int, b: int) -> bool:
+		var fa: int = (n_active * weights[a]) % total_w
+		var fb: int = (n_active * weights[b]) % total_w
+		if fa != fb:
+			return fa > fb
+		return weights[a] > weights[b]
+	)
+	for r_i in range(rem):
+		counts[order[r_i % order.size()]] += 1
+
+	var bag: Array[int] = []
+	for k in range(role_indices.size()):
+		for _j in range(counts[k]):
+			bag.append(role_indices[k])
+	var bag_len: int = bag.size()
+	var stride: int = 1
+	if bag_len > 1:
+		for cand in [7, 11, 13, 17, 19, 23, 29, 31, 37]:
+			if _gcd(cand, bag_len) == 1:
+				stride = cand
+				break
+	for i in range(n_active):
+		var pick: int = (i * stride + 3) % bag_len if bag_len > 0 else 0
+		_cit_role[i] = bag[pick] if bag_len > 0 else 0
+	for i in range(n_active, _citizen_pool.size()):
+		_cit_role[i] = role_indices[i % role_indices.size()]
+
+
+static func _gcd(a: int, b: int) -> int:
+	var x: int = absi(a)
+	var y: int = absi(b)
+	while y != 0:
+		var t: int = x % y
+		x = y
+		y = t
+	return x
+
+
+func _apply_citizen_sprite_frame(ci: int, is_instant: bool) -> void:
+	var sp: Sprite2D = _citizen_pool[ci]
+	if _citizen_role_defs.is_empty():
+		sp.visible = false
+		return
+	var r_idx: int = clampi(_cit_role[ci], 0, _citizen_role_defs.size() - 1)
+	var def: Dictionary = _citizen_role_defs[r_idx]
+	var tex: Texture2D = def["tex"] as Texture2D
+	if tex == null:
+		sp.visible = false
+		return
+	var hf: int = int(def["hframes"])
+	var vf: int = int(def["vframes"])
+	var sc: float = maxf(0.001, float(def["scale_base"]) * _last_g_scale)
+	var dir_row: int = clampi(_cit_dir_row[ci], 0, vf - 1)
+	var row_feet: PackedInt32Array = def["row_feet_y"] as PackedInt32Array
+	var feet_y: float = float(row_feet[dir_row]) if dir_row < row_feet.size() else float(def["feet_y"])
+	var pos_c: Vector2 = _cit_pos[ci]
+	var cell_cnt: int = _cell_sort_y.size()
+	var cit_sort_y: float = pos_c.y
+	var cur_i: int = _cit_cur_cell[ci]
+	var tgt_i: int = _cit_target_cell[ci]
+	if cur_i >= 0 and cur_i < cell_cnt:
+		cit_sort_y = _cell_sort_y[cur_i]
+		if tgt_i >= 0 and tgt_i < cell_cnt:
+			cit_sort_y = maxf(cit_sort_y, _cell_sort_y[tgt_i])
+	var dy_c: float = cit_sort_y - pos_c.y
+	var anim_col: int = 0 if is_instant else (int(floorf(_cit_phase[ci])) % hf)
+	sp.texture = tex
+	sp.hframes = hf
+	sp.vframes = vf
+	sp.flip_h = false
+	sp.frame_coords = Vector2i(anim_col, dir_row)
+	sp.scale = Vector2(sc, sc)
+	sp.position = Vector2(pos_c.x, cit_sort_y)
+	sp.offset = Vector2(float(def["half_w"]), -feet_y - dy_c / sc)
+
+
+func _refresh_citizen_visuals() -> void:
+	if _cell_world_pos.is_empty():
+		return
+	var is_instant: bool = UIMotion.is_instant()
+	for ci in range(_citizen_pool.size()):
+		if ci >= _cit_active:
+			_citizen_pool[ci].visible = false
+			continue
+		_apply_citizen_sprite_frame(ci, is_instant)
+		_citizen_pool[ci].visible = true
+
+
+func _init_vehicle_pool() -> void:
+	var vc: Dictionary = _cfg.get("vehicles", {}) as Dictionary
+	var ls: Dictionary = _cfg.get("life_sprites", {}) as Dictionary
+	var pool_max: int = maxi(1, int(vc.get("pool_max", vc.get("max_active", 8))))
+	_veh_anim_fps = float(maxi(1, int(vc.get("anim_fps", 6))))
+	_veh_spd_min = float(int(vc.get("speed_world_px_per_sec_min", 26)))
+	_veh_spd_max = float(int(vc.get("speed_world_px_per_sec_max", 42)))
+	_sedan_spd_min = float(int(vc.get("sedan_speed_world_px_per_sec_min", 20)))
+	_sedan_spd_max = float(int(vc.get("sedan_speed_world_px_per_sec_max", 30)))
+
+	_veh_defs.clear()
+	for sk_v in ls.keys():
+		var sk: String = String(sk_v)
+		var meta: Dictionary = ls[sk] as Dictionary
+		if String(meta.get("category", "")) == "vehicle":
+			var def: Dictionary = _build_sprite_def(sk, meta)
+			if not def.is_empty():
+				_veh_defs[String(def["role"])] = def
+
+	_veh_pool.clear()
+	_veh_pos.resize(pool_max)
+	_veh_target.resize(pool_max)
+	_veh_cur_cell.resize(pool_max)
+	_veh_prev_cell.resize(pool_max)
+	_veh_target_cell.resize(pool_max)
+	_veh_speed.resize(pool_max)
+	_veh_speed_is_sedan.resize(pool_max)
+	_veh_kind.resize(pool_max)
+	_veh_dir_row.resize(pool_max)
+	_veh_phase.resize(pool_max)
+
+	var spd_span: float = maxf(1.0, _veh_spd_max - _veh_spd_min)
+	for i in range(pool_max):
+		var sp := Sprite2D.new()
+		sp.name = "RoadVehicle_%d" % i
+		sp.centered = false
+		sp.flip_h = false
+		sp.hframes = SHEET_FRAMES_PER_AXIS
+		sp.vframes = SHEET_FRAMES_PER_AXIS
+		sp.visible = false
+		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		sp.add_to_group("ui_decorative")
+		_ysort_root.add_child(sp)
+		_veh_pool.append(sp)
+		_veh_kind[i] = "handcart"
+		_veh_speed_is_sedan[i] = 0
+		_veh_speed[i] = _veh_spd_min + float((i * 43 + 7) % 100) / 100.0 * spd_span
+		_veh_dir_row[i] = 0
+		_veh_phase[i] = float(i) * 0.83
+		_veh_cur_cell[i] = -1
+		_veh_prev_cell[i] = -1
+		_veh_target_cell[i] = -1
+
+
+func _init_sampan_pool() -> void:
+	var sc: Dictionary = _cfg.get("sampans", {}) as Dictionary
+	var ls: Dictionary = _cfg.get("life_sprites", {}) as Dictionary
+	var sheet_key: String = String(sc.get("sheet_key", "Sprite_Ming_Water_Sampan_4x4"))
+	var meta: Dictionary = ls.get(sheet_key, {}) as Dictionary
+	_sampan_hf = maxi(1, int(sc.get("hframes", meta.get("hframes", SHEET_FRAMES_PER_AXIS))))
+	_sampan_vf = maxi(1, int(sc.get("vframes", meta.get("vframes", SHEET_FRAMES_PER_AXIS))))
+	var pool_max: int = maxi(1, int(sc.get("max_active", 5)))
+	_sampan_fps = float(maxi(1, int(sc.get("anim_fps", 4))))
+	_sampan_draw_px = float(int(sc.get("draw_px", meta.get("draw_px", 74))))
+	_sampan_bob_amp = float(int(sc.get("bob_amp_tenths_px", 22))) / 10.0
+	_sampan_bob_spd = float(int(sc.get("bob_speed_permille", 1700))) / 1000.0
+	var spd_min: float = float(int(sc.get("speed_world_px_per_sec_min", 14)))
+	var spd_max: float = float(int(sc.get("speed_world_px_per_sec_max", 24)))
+	var spd_span: float = maxf(1.0, spd_max - spd_min)
+
+	_sampan_tex = _assets.get_texture(sheet_key) if _assets != null else null
+	if _sampan_tex != null:
+		_life_sheets_loaded_count += 1
+	var cell_w: float = float(maxi(1, int(meta.get("cell_px", DEFAULT_CELL_PX))))
+	if _sampan_tex != null:
+		cell_w = maxf(1.0, float(_sampan_tex.get_width()) / float(_sampan_hf))
+	var s_sc: float = _sampan_draw_px / cell_w
+
+	_sampan_pool.clear()
+	_sampan_base_pos.resize(pool_max)
+	_sampan_origin.resize(pool_max)
+	_sampan_dir.resize(pool_max)
+	_sampan_dist.resize(pool_max)
+	_sampan_span.resize(pool_max)
+	_sampan_dir_sign.resize(pool_max)
+	_sampan_speed.resize(pool_max)
+	_sampan_phase.resize(pool_max)
+	if _sampan_root == null:
+		return
+	for i in range(pool_max):
+		var sp := Sprite2D.new()
+		sp.name = "HarborSampan_%d" % i
+		sp.centered = true
+		sp.flip_h = false
+		sp.scale = Vector2(s_sc, s_sc)
+		sp.visible = false
+		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		sp.add_to_group("ui_decorative")
+		if _sampan_tex != null:
+			sp.texture = _sampan_tex
+			sp.hframes = _sampan_hf
+			sp.vframes = _sampan_vf
+			sp.frame_coords = Vector2i(0, 0)
+		_sampan_root.add_child(sp)
+		_sampan_pool.append(sp)
+		_sampan_speed[i] = spd_min + float((i * 31 + 5) % 100) / 100.0 * spd_span
+		_sampan_phase[i] = float(i) * 1.31
+		_sampan_dir_sign[i] = 1.0 if (i % 2 == 0) else -1.0
+		_sampan_dist[i] = 0.0
+		_sampan_span[i] = 240.0
+
+
+func _init_birds_pool() -> void:
+	var bc: Dictionary = _cfg.get("birds", {}) as Dictionary
+	var ls: Dictionary = _cfg.get("life_sprites", {}) as Dictionary
+	var sheet_key: String = String(bc.get("sheet_key", "Sprite_Ming_Sky_Seabird_4x4"))
+	var meta: Dictionary = ls.get(sheet_key, {}) as Dictionary
+	_bird_hf = maxi(1, int(bc.get("hframes", meta.get("hframes", SHEET_FRAMES_PER_AXIS))))
+	_bird_vf = maxi(1, int(bc.get("vframes", meta.get("vframes", SHEET_FRAMES_PER_AXIS))))
+	var max_flocks: int = maxi(1, int(bc.get("max_flocks", 3)))
+	_bird_fps = float(maxi(1, int(bc.get("anim_fps", 6))))
+	var draw_px: float = float(int(bc.get("draw_px", meta.get("draw_px", 64))))
+	var alpha_v: float = float(int(bc.get("alpha_permille", 760))) / 1000.0
+	var spd_min: float = float(int(bc.get("speed_world_px_per_sec_min", 42)))
+	var spd_max: float = float(int(bc.get("speed_world_px_per_sec_max", 68)))
+	var spd_span: float = maxf(1.0, spd_max - spd_min)
+
+	_bird_tex = _assets.get_texture(sheet_key) if _assets != null else null
+	if _bird_tex != null:
+		_life_sheets_loaded_count += 1
+	var cell_w: float = float(maxi(1, int(meta.get("cell_px", DEFAULT_CELL_PX))))
+	if _bird_tex != null:
+		cell_w = maxf(1.0, float(_bird_tex.get_width()) / float(_bird_hf))
+	var b_sc: float = draw_px / cell_w
+
+	_bird_pool.clear()
+	_bird_pos.resize(max_flocks)
+	_bird_vel.resize(max_flocks)
+	_bird_phase.resize(max_flocks)
+	if _atmosphere_root == null:
+		return
+	var seeded_pts: Array[Vector2] = [
+		Vector2(980.0, 680.0),
+		Vector2(2040.0, 960.0),
+		Vector2(1540.0, 1520.0),
+	]
+	var seeded_dirs: Array[Vector2] = [
+		Vector2(1.0, -0.32).normalized(),
+		Vector2(-1.0, 0.28).normalized(),
+		Vector2(1.0, 0.34).normalized(),
+	]
+	for i in range(max_flocks):
+		var sp := Sprite2D.new()
+		sp.name = "BirdFlock_%d" % i
+		sp.centered = true
+		sp.flip_h = false
+		sp.scale = Vector2(b_sc, b_sc)
+		sp.modulate = Color(1.0, 1.0, 1.0, alpha_v)
+		sp.visible = false
+		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		sp.add_to_group("ui_decorative")
+		var spd: float = spd_min + float((i * 47 + 13) % 100) / 100.0 * spd_span
+		var dir_v: Vector2 = seeded_dirs[i % seeded_dirs.size()]
+		_bird_vel[i] = dir_v * spd
+		_bird_pos[i] = seeded_pts[i % seeded_pts.size()]
+		_bird_phase[i] = float(i) * 1.15
+		sp.position = _bird_pos[i]
+		if _bird_tex != null:
+			sp.texture = _bird_tex
+			sp.hframes = _bird_hf
+			sp.vframes = _bird_vf
+			sp.frame_coords = Vector2i(0, _direction_row_for_vec(_bird_vel[i]))
+		_atmosphere_root.add_child(sp)
+		_bird_pool.append(sp)
 
 
 func _slice_uniform_sheet(sheet_key: String, hframes: int, vframes: int) -> Dictionary:
@@ -420,240 +803,6 @@ func _slice_uniform_sheet(sheet_key: String, hframes: int, vframes: int) -> Dict
 	out["cell_w"] = cw
 	out["cell_h"] = ch
 	return out
-
-
-func _init_rich_citizen_pools() -> void:
-	var rc: Dictionary = _cfg.get("citizens_rich", {}) as Dictionary
-	var cc: Dictionary = _cfg.get("citizens", {}) as Dictionary
-	var sheet_key: String = String(rc.get("sheet_key", "City_Ming_Anim_Citizens_Rich_Sheet"))
-	var hf: int = maxi(1, int(rc.get("hframes", 4)))
-	var vf: int = maxi(1, int(rc.get("vframes", 3)))
-	_rich_anim_fps = float(maxi(1, int(rc.get("anim_fps", 5))))
-	_rich_walker_ratio_pct = clampi(int(rc.get("walker_ratio_pct", 28)), 0, 100)
-	var base_h: float = float(int(rc.get("sprite_draw_height_base_px", 58)))
-	var sliced: Dictionary = _slice_uniform_sheet(sheet_key, hf, vf)
-	_rich_frames = sliced["rows"] as Array
-	_rich_cell_w = float(maxi(1, int(sliced["cell_w"]))) if int(sliced["cell_w"]) > 0 else 256.0
-	_rich_cell_h = float(maxi(1, int(sliced["cell_h"]))) if int(sliced["cell_h"]) > 0 else 341.0
-	_rich_scale_base = base_h / maxf(1.0, float(RICH_ROW_FEET_Y[0]))
-
-	var max_cit: int = int(cc.get("max_active", 60))
-	var walker_pool_max: int = maxi(2, int(ceil(float(max_cit * _rich_walker_ratio_pct) / 100.0)))
-	var spd_min: float = float(int(cc.get("speed_world_px_per_sec_min", 22))) * 0.90
-	var spd_max: float = float(int(cc.get("speed_world_px_per_sec_max", 36))) * 0.85
-	var spd_span: float = maxf(1.0, spd_max - spd_min)
-
-	_rich_walker_pool.clear()
-	_rich_w_pos.resize(walker_pool_max)
-	_rich_w_target.resize(walker_pool_max)
-	_rich_w_cur_cell.resize(walker_pool_max)
-	_rich_w_prev_cell.resize(walker_pool_max)
-	_rich_w_target_cell.resize(walker_pool_max)
-	_rich_w_speed.resize(walker_pool_max)
-	_rich_w_phase.resize(walker_pool_max)
-	for i in range(walker_pool_max):
-		var sp := Sprite2D.new()
-		sp.name = "RichCitizenWalker_%d" % i
-		sp.centered = false
-		sp.offset = Vector2(-_rich_cell_w * 0.5, -float(RICH_ROW_FEET_Y[0]))
-		sp.visible = false
-		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		sp.add_to_group("ui_decorative")
-		_ysort_root.add_child(sp)
-		_rich_walker_pool.append(sp)
-		_rich_w_speed[i] = spd_min + float((i * 29 + 11) % 100) / 100.0 * spd_span
-		_rich_w_phase[i] = float(i) * 0.75
-		_rich_w_cur_cell[i] = -1
-		_rich_w_prev_cell[i] = -1
-		_rich_w_target_cell[i] = -1
-
-	var chat_max: int = maxi(0, int(rc.get("static_chat_pairs_max", 6)))
-	_chat_pool.clear()
-	_chat_cell.resize(chat_max)
-	_chat_phase.resize(chat_max)
-	for ci in range(chat_max):
-		var csp := Sprite2D.new()
-		csp.name = "ChatMerchantPair_%d" % ci
-		csp.centered = false
-		csp.offset = Vector2(-_rich_cell_w * 0.5, -float(RICH_ROW_FEET_Y[1]))
-		csp.visible = false
-		csp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		csp.add_to_group("ui_decorative")
-		_ysort_root.add_child(csp)
-		_chat_pool.append(csp)
-		_chat_cell[ci] = -1
-		_chat_phase[ci] = float(ci) * 0.91
-
-	var ped_max: int = maxi(0, int(rc.get("peddler_spots_max", 4)))
-	_peddler_pool.clear()
-	_peddler_cell.resize(ped_max)
-	_peddler_phase.resize(ped_max)
-	for pi in range(ped_max):
-		var psp := Sprite2D.new()
-		psp.name = "StreetPeddler_%d" % pi
-		psp.centered = false
-		psp.offset = Vector2(-_rich_cell_w * 0.5, -float(RICH_ROW_FEET_Y[2]))
-		psp.visible = false
-		psp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		psp.add_to_group("ui_decorative")
-		_ysort_root.add_child(psp)
-		_peddler_pool.append(psp)
-		_peddler_cell[pi] = -1
-		_peddler_phase[pi] = float(pi) * 1.13
-
-
-func _init_vehicle_pool() -> void:
-	var vc: Dictionary = _cfg.get("vehicles", {}) as Dictionary
-	var sheet_key: String = String(vc.get("sheet_key", "City_Ming_Anim_Vehicles_Sheet"))
-	var hf: int = maxi(1, int(vc.get("hframes", 4)))
-	var vf: int = maxi(1, int(vc.get("vframes", 3)))
-	var pool_max: int = maxi(1, int(vc.get("max_active", 8)))
-	_veh_anim_fps = float(maxi(1, int(vc.get("anim_fps", 6))))
-	var base_h: float = float(int(vc.get("sprite_draw_height_base_px", 66)))
-	var spd_min: float = float(int(vc.get("speed_world_px_per_sec_min", 28)))
-	var spd_max: float = float(int(vc.get("speed_world_px_per_sec_max", 44)))
-	var spd_span: float = maxf(1.0, spd_max - spd_min)
-
-	var sliced: Dictionary = _slice_uniform_sheet(sheet_key, hf, vf)
-	_veh_frames = sliced["rows"] as Array
-	_veh_cell_w = float(maxi(1, int(sliced["cell_w"]))) if int(sliced["cell_w"]) > 0 else 256.0
-	_veh_cell_h = float(maxi(1, int(sliced["cell_h"]))) if int(sliced["cell_h"]) > 0 else 341.0
-	_veh_scale_base = base_h / maxf(1.0, float(VEHICLE_ROW_FEET_Y[0]))
-
-	_veh_pool.clear()
-	_veh_pos.resize(pool_max)
-	_veh_target.resize(pool_max)
-	_veh_cur_cell.resize(pool_max)
-	_veh_prev_cell.resize(pool_max)
-	_veh_target_cell.resize(pool_max)
-	_veh_speed.resize(pool_max)
-	_veh_role.resize(pool_max)
-	_veh_phase.resize(pool_max)
-	for i in range(pool_max):
-		var role_idx: int = i % VEHICLE_ROW_FEET_Y.size()
-		var sp := Sprite2D.new()
-		sp.name = "RoadVehicle_%d" % i
-		sp.centered = false
-		sp.offset = Vector2(-_veh_cell_w * 0.5, -float(VEHICLE_ROW_FEET_Y[role_idx]))
-		sp.visible = false
-		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		sp.add_to_group("ui_decorative")
-		_ysort_root.add_child(sp)
-		_veh_pool.append(sp)
-		_veh_role[i] = role_idx
-		_veh_speed[i] = spd_min + float((i * 43 + 7) % 100) / 100.0 * spd_span
-		_veh_phase[i] = float(i) * 0.83
-		_veh_cur_cell[i] = -1
-		_veh_prev_cell[i] = -1
-		_veh_target_cell[i] = -1
-
-
-func _init_sampan_pool() -> void:
-	var sc: Dictionary = _cfg.get("sampans", {}) as Dictionary
-	var sheet_key: String = String(sc.get("sheet_key", "City_Ming_Anim_Sampan_Sheet"))
-	var hf: int = maxi(1, int(sc.get("hframes", 2)))
-	var vf: int = maxi(1, int(sc.get("vframes", 2)))
-	var pool_max: int = maxi(1, int(sc.get("max_active", 5)))
-	_sampan_fps = float(maxi(1, int(sc.get("anim_fps", 4))))
-	_sampan_draw_px = float(int(sc.get("draw_px", 74)))
-	_sampan_bob_amp = float(int(sc.get("bob_amp_tenths_px", 22))) / 10.0
-	_sampan_bob_spd = float(int(sc.get("bob_speed_permille", 1700))) / 1000.0
-	var spd_min: float = float(int(sc.get("speed_world_px_per_sec_min", 14)))
-	var spd_max: float = float(int(sc.get("speed_world_px_per_sec_max", 24)))
-	var spd_span: float = maxf(1.0, spd_max - spd_min)
-
-	var sliced: Dictionary = _slice_uniform_sheet(sheet_key, hf, vf)
-	var rows: Array = sliced["rows"] as Array
-	_sampan_frames.clear()
-	for r_arr in rows:
-		for t in (r_arr as Array):
-			_sampan_frames.append(t)
-	var cw: float = float(maxi(1, int(sliced["cell_w"]))) if int(sliced["cell_w"]) > 0 else 512.0
-	var s_sc: float = _sampan_draw_px / cw
-
-	_sampan_pool.clear()
-	_sampan_base_pos.resize(pool_max)
-	_sampan_origin.resize(pool_max)
-	_sampan_dir.resize(pool_max)
-	_sampan_dist.resize(pool_max)
-	_sampan_span.resize(pool_max)
-	_sampan_dir_sign.resize(pool_max)
-	_sampan_speed.resize(pool_max)
-	_sampan_phase.resize(pool_max)
-	if _sampan_root == null:
-		return
-	for i in range(pool_max):
-		var sp := Sprite2D.new()
-		sp.name = "HarborSampan_%d" % i
-		sp.centered = true
-		sp.scale = Vector2(s_sc, s_sc)
-		sp.visible = false
-		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		sp.add_to_group("ui_decorative")
-		if not _sampan_frames.is_empty():
-			sp.texture = _sampan_frames[0] as Texture2D
-		_sampan_root.add_child(sp)
-		_sampan_pool.append(sp)
-		_sampan_speed[i] = spd_min + float((i * 31 + 5) % 100) / 100.0 * spd_span
-		_sampan_phase[i] = float(i) * 1.31
-		_sampan_dir_sign[i] = 1.0 if (i % 2 == 0) else -1.0
-		_sampan_dist[i] = 0.0
-		_sampan_span[i] = 240.0
-
-
-func _init_birds_pool() -> void:
-	var bc: Dictionary = _cfg.get("birds", {}) as Dictionary
-	var sheet_key: String = String(bc.get("sheet_key", "City_Ming_Anim_Birds_Sheet"))
-	var hf: int = maxi(1, int(bc.get("hframes", 2)))
-	var vf: int = maxi(1, int(bc.get("vframes", 2)))
-	var max_flocks: int = maxi(1, int(bc.get("max_flocks", 3)))
-	_bird_fps = float(maxi(1, int(bc.get("anim_fps", 6))))
-	var draw_px: float = float(int(bc.get("draw_px", 64)))
-	var alpha_v: float = float(int(bc.get("alpha_permille", 760))) / 1000.0
-	var spd_min: float = float(int(bc.get("speed_world_px_per_sec_min", 42)))
-	var spd_max: float = float(int(bc.get("speed_world_px_per_sec_max", 68)))
-	var spd_span: float = maxf(1.0, spd_max - spd_min)
-
-	var sliced: Dictionary = _slice_uniform_sheet(sheet_key, hf, vf)
-	var rows: Array = sliced["rows"] as Array
-	_bird_frames.clear()
-	for r_arr in rows:
-		for t in (r_arr as Array):
-			_bird_frames.append(t)
-	var cw: float = float(maxi(1, int(sliced["cell_w"]))) if int(sliced["cell_w"]) > 0 else 512.0
-	var b_sc: float = draw_px / cw
-
-	_bird_pool.clear()
-	_bird_pos.resize(max_flocks)
-	_bird_vel.resize(max_flocks)
-	_bird_phase.resize(max_flocks)
-	if _atmosphere_root == null:
-		return
-	var seeded_pts: Array[Vector2] = [
-		Vector2(980.0, 680.0),
-		Vector2(2040.0, 960.0),
-		Vector2(1540.0, 1520.0),
-	]
-	for i in range(max_flocks):
-		var sp := Sprite2D.new()
-		sp.name = "BirdFlock_%d" % i
-		sp.centered = true
-		sp.scale = Vector2(b_sc, b_sc)
-		sp.modulate = Color(1.0, 1.0, 1.0, alpha_v)
-		sp.visible = false
-		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		sp.add_to_group("ui_decorative")
-		if not _bird_frames.is_empty():
-			sp.texture = _bird_frames[0] as Texture2D
-		_atmosphere_root.add_child(sp)
-		_bird_pool.append(sp)
-		var spd: float = spd_min + float((i * 47 + 13) % 100) / 100.0 * spd_span
-		var dir_v := Vector2(1.0, -0.32 if (i % 2 == 0) else 0.28).normalized()
-		_bird_vel[i] = dir_v * spd
-		_bird_pos[i] = seeded_pts[i % seeded_pts.size()]
-		_bird_phase[i] = float(i) * 1.15
-		sp.position = _bird_pos[i]
-		sp.flip_h = (_bird_vel[i].x < 0.0)
 
 
 func _init_cloud_shadow() -> void:
@@ -817,10 +966,12 @@ func update_water_ship_ripples(ship_centers: Array) -> void:
 func _breeze_material_for(asset_key: String, phase_seed: float) -> ShaderMaterial:
 	if _breeze_shader == null:
 		return null
+	var clean_key: String = _strip_anim_suffix(asset_key)
+	var base_no_face: String = _strip_facing_suffix(clean_key)
 	var bc: Dictionary = _cfg.get("breeze", {}) as Dictionary
 	var is_instant: bool = UIMotion.is_instant()
 	var t_ovr: float = 1.4 if is_instant else -1.0
-	if _foliage_key_set.has(asset_key):
+	if _foliage_key_set.has(clean_key) or _foliage_key_set.has(base_no_face):
 		var bucket: int = int(absf(phase_seed * 10.0)) % 6
 		var mkey: String = "f_%d_%s" % [bucket, "i" if is_instant else "l"]
 		if not _foliage_mats.has(mkey):
@@ -834,7 +985,10 @@ func _breeze_material_for(asset_key: String, phase_seed: float) -> ShaderMateria
 			sm.set_shader_parameter("time_override", t_ovr)
 			_foliage_mats[mkey] = sm
 		return _foliage_mats[mkey] as ShaderMaterial
-	if asset_key == _cloth_asset_key:
+	var is_cloth: bool = _cloth_key_set.has(clean_key) or _cloth_key_set.has(base_no_face)
+	if not is_cloth and not _cloth_asset_key.is_empty():
+		is_cloth = clean_key == _cloth_asset_key or clean_key.begins_with(_cloth_asset_key + "_")
+	if is_cloth:
 		var cb: int = int(absf(phase_seed * 10.0)) % 4
 		var ckey: String = "c_%d_%s" % [cb, "i" if is_instant else "l"]
 		if not _cloth_mats.has(ckey):
@@ -856,6 +1010,25 @@ func _breeze_material_for(asset_key: String, phase_seed: float) -> ShaderMateria
 			_cloth_mats[ckey] = csm
 		return _cloth_mats[ckey] as ShaderMaterial
 	return null
+
+
+func _resolve_smoke_offsets(item: Dictionary, key: String) -> Array:
+	var candidates: Array[String] = []
+	var base_k: String = String(item.get("base_key", ""))
+	if not base_k.is_empty():
+		candidates.append(base_k)
+	var no_anim: String = _strip_anim_suffix(key)
+	if not candidates.has(no_anim):
+		candidates.append(no_anim)
+	if not candidates.has(key):
+		candidates.append(key)
+	var base_no_face: String = _strip_facing_suffix(no_anim)
+	if not candidates.has(base_no_face):
+		candidates.append(base_no_face)
+	for ck in candidates:
+		if _smoke_emitters_cfg.has(ck):
+			return _smoke_emitters_cfg[ck] as Array
+	return []
 
 
 static func compute_kahn_dag_sort_ranks(static_rects: Array, cell_rects: Array) -> Dictionary:
@@ -1036,6 +1209,7 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 		_bldg_pool.append(sp)
 		_bldg_item_ids.append("")
 
+	_bldg_start_frames.resize(needed)
 	_bldg_anchors.resize(needed)
 	_bldg_scales.resize(needed)
 	_bldg_ax.resize(needed)
@@ -1050,11 +1224,17 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 	for i in range(needed):
 		var item: Dictionary = draw_items[i] as Dictionary
 		var key: String = String(item["key"])
+		var base_key: String = String(item.get("base_key", ""))
+		var lookup_key: String = base_key if not base_key.is_empty() else _strip_anim_suffix(key)
 		var t: Texture2D = _assets.get_texture(key)
 		var sp: Sprite2D = _bldg_pool[i]
 		if t == null:
 			sp.visible = false
+			sp.hframes = 1
+			sp.vframes = 1
+			sp.frame = 0
 			_bldg_item_ids[i] = ""
+			_bldg_start_frames[i] = 0
 			_bldg_scales[i] = 0.0
 			continue
 		var cfg: Dictionary = item["cfg"] as Dictionary
@@ -1065,7 +1245,15 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 		var anchor: Vector2 = item["anchor"] as Vector2
 		var sub_ord: int = int(item.get("sub", 10))
 		var bid: String = String(item.get("bldg_id", ""))
+		var hf: int = maxi(1, int(item.get("hframes", 1)))
+		var vf: int = maxi(1, int(item.get("vframes", 1)))
+		var total_f: int = maxi(1, hf * vf)
+		var frame_val: int = clampi(int(item.get("frame", 0)), 0, total_f - 1)
+		var tx: int = int(item.get("gx0", item.get("gx", 0)))
+		var ty: int = int(item.get("gy0", item.get("gy", 0)))
+		var start_f: int = frame_val if item.has("frame") else ((((tx * 73856093) ^ (ty * 19349663)) & 3) % total_f)
 
+		_bldg_start_frames[i] = start_f
 		_bldg_anchors[i] = anchor
 		_bldg_scales[i] = sc
 		_bldg_ax[i] = ax
@@ -1075,17 +1263,20 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 		_bldg_ranks[i] = i
 
 		sp.texture = t
+		sp.hframes = hf
+		sp.vframes = vf
+		sp.frame = frame_val
 		sp.offset = Vector2(-ax, -ay)
 		sp.position = Vector2(anchor.x, anchor.y + float(sub_ord) * 0.01)
 		sp.scale = Vector2(-sc if flip_h else sc, sc)
 		sp.modulate = Color(1.06, 1.04, 0.96, 1.0) if (not bid.is_empty() and bid == hovered_bldg_id) else Color(1.0, 1.0, 1.0, 1.0)
-		sp.material = _breeze_material_for(key, anchor.x * 0.013 + anchor.y * 0.017)
+		sp.material = _breeze_material_for(lookup_key, anchor.x * 0.013 + anchor.y * 0.017)
 		sp.visible = true
 		_bldg_item_ids[i] = bid
 
 		# 掛載窯爐／灶火建築煙囪淡煙（嚴格錨定真實世界座標 anchor，不受 Y-Sort 偏移影響）
-		if smoke_idx < max_smoke and _smoke_emitters_cfg.has(key):
-			var offsets: Array = _smoke_emitters_cfg[key] as Array
+		if smoke_idx < max_smoke:
+			var offsets: Array = _resolve_smoke_offsets(item, key)
 			for off_v in offsets:
 				if smoke_idx >= max_smoke:
 					break
@@ -1103,7 +1294,11 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 				smoke_idx += 1
 
 	for j in range(needed, _bldg_pool.size()):
-		_bldg_pool[j].visible = false
+		var sp_off: Sprite2D = _bldg_pool[j]
+		sp_off.visible = false
+		sp_off.hframes = 1
+		sp_off.vframes = 1
+		sp_off.frame = 0
 		_bldg_item_ids[j] = ""
 
 	_active_smoke_count = smoke_idx
@@ -1111,6 +1306,25 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 		var cp_off: CPUParticles2D = _smoke_pool[s_i]
 		cp_off.emitting = false
 		cp_off.visible = false
+
+
+func get_anim_building_sprites() -> Array:
+	## 供 S1 BuildingOverlayController 驅動 4×1 原位烘焙建築微動態長條圖影格。
+	var out: Array = []
+	var cnt: int = mini(_bldg_pool.size(), _cached_draw_items.size())
+	for i in range(cnt):
+		var sp: Sprite2D = _bldg_pool[i]
+		if sp == null or not is_instance_valid(sp):
+			continue
+		if sp.visible and sp.hframes == SHEET_FRAMES_PER_AXIS:
+			var sf: int = _bldg_start_frames[i] if i < _bldg_start_frames.size() else 0
+			var bid: String = _bldg_item_ids[i] if i < _bldg_item_ids.size() else ""
+			out.append({
+				"sprite": sp,
+				"start_frame": sf,
+				"bldg_id": bid,
+			})
+	return out
 
 
 func _apply_static_sort_y(i: int, sort_y: float) -> void:
@@ -1143,15 +1357,18 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 		return
 	_last_tpl = tpl
 	_last_population = population
+	var g_scale: float = float(sprite_scale_permille) / 1000.0
+	_last_g_scale = g_scale
 	var cc: Dictionary = _cfg.get("citizens", {}) as Dictionary
 	var min_act: int = int(cc.get("min_active", 25))
 	var max_act: int = int(cc.get("max_active", 60))
 	var pop_per: int = maxi(1, int(cc.get("pop_per_citizen", 65)))
 	var desired: int = clampi(int(population / pop_per), min_act, mini(max_act, _citizen_pool.size()))
 	_cit_active = desired
+	_assign_citizen_roles_for_tier(_cit_active)
 	_last_origin_y = float(tpl.get("origin_y", -488))
 
-	# 建置可步行路網圖（道路＋廣場＋駁岸；G25 排除古井／松柳等 1×1 實體景觀格）
+	# 建置可步行路網圖（道路＋廣場＋駁岸；排除古井／松柳等 1×1 實體景觀格）
 	var walkable: Dictionary = {}
 	var plaza_map: Dictionary = tpl.get("plaza_reserved", {}) as Dictionary
 	var quay_map: Dictionary = tpl.get("quay_cells", {}) as Dictionary
@@ -1161,7 +1378,6 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 		walkable[int(pk_v)] = true
 	for qk_v in quay_map.keys():
 		walkable[int(qk_v)] = true
-	# 排除廣場與道路上之實體景觀物件格（避免市民穿過古井或樹幹）
 	for pp_v in (tpl.get("plaza_props", []) as Array):
 		var pp: Dictionary = pp_v
 		var px0: int = int(pp.get("gx", 0))
@@ -1204,7 +1420,7 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 		_cell_world_pos[i] = _grid_to_world_tpl(tpl, float(gx) + 0.5, float(gy) + 0.5)
 		cell_rects[i] = [gx, gy, gx + 1, gy + 1]
 
-	# G25：靜態建築/城牆/景觀與所有步行格一次性 Kahn DAG 拓撲排序＋零像素位移補償
+	# 靜態建築/城牆/景觀與所有步行格一次性 Kahn DAG 拓撲排序＋零像素位移補償
 	var stat_rects: Array = []
 	var n_stat: int = _cached_draw_items.size()
 	stat_rects.resize(n_stat)
@@ -1252,16 +1468,9 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 		_road_neighbors[i] = rnbrs
 	_road_cell_indices = road_only_list
 
-	var g_scale: float = float(sprite_scale_permille) / 1000.0
-	var c_sc: float = _citizen_scale_base * g_scale
-	_cur_cit_scale = maxf(0.001, c_sc)
-	_cur_rich_scale = maxf(0.001, _rich_scale_base * g_scale)
-	_cur_veh_scale = maxf(0.001, _veh_scale_base * g_scale)
-
 	if cell_cnt == 0:
 		for ci in range(_citizen_pool.size()):
 			_citizen_pool[ci].visible = false
-		_sync_rich_citizens(g_scale, false)
 		_sync_vehicles(population, g_scale, false)
 		_sync_sampans(tpl, _last_ship_centers, population)
 		_sync_birds(population)
@@ -1284,24 +1493,10 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 			var next_i: int = _pick_next_cell(cur_i, -1)
 			_cit_target_cell[ci] = next_i
 			_cit_target[ci] = _cell_world_pos[next_i]
-		sp.scale = Vector2(_cur_cit_scale, _cur_cit_scale)
-		var tgt_i: int = _cit_target_cell[ci]
-		var cit_sort_y: float = _cell_sort_y[cur_i]
-		if tgt_i >= 0 and tgt_i < cell_cnt:
-			cit_sort_y = maxf(cit_sort_y, _cell_sort_y[tgt_i])
-		var pos_c: Vector2 = _cit_pos[ci]
-		var dy_c: float = cit_sort_y - pos_c.y
-		sp.position = Vector2(pos_c.x, cit_sort_y)
-		sp.offset = Vector2(_citizen_half_w, _citizen_feet_offset_y - dy_c / _cur_cit_scale)
-		var target_dx: float = _cit_target[ci].x - pos_c.x
-		sp.flip_h = (target_dx < -0.1)
-		if not _citizen_frames.is_empty():
-			var role_arr: Array = _citizen_frames[_cit_role[ci]] as Array
-			var frame_idx: int = 0 if is_instant else (int(floorf(_cit_phase[ci] * 4.0)) % role_arr.size())
-			sp.texture = role_arr[frame_idx] as Texture2D
+		_cit_dir_row[ci] = _direction_row_for_vec(_cit_target[ci] - _cit_pos[ci])
+		_apply_citizen_sprite_frame(ci, is_instant)
 		sp.visible = true
 
-	_sync_rich_citizens(g_scale, true)
 	_sync_vehicles(population, g_scale, true)
 	_sync_sampans(tpl, _last_ship_centers, population)
 	_sync_birds(population)
@@ -1309,160 +1504,6 @@ func sync_citizens(tpl: Dictionary, road_map: Dictionary, population: int, sprit
 		_cloud_pos = CLOUD_INSTANT_POS
 		_cloud_shadow_sprite.position = _cloud_pos
 	set_month(_current_month)
-
-
-func _collect_landmark_adjacent_cells(target_kinds: Array, occupied: Dictionary) -> Array[int]:
-	var preferred: Array[int] = []
-	for it_v in _cached_draw_items:
-		var it: Dictionary = it_v as Dictionary
-		var kind: String = String(it.get("kind", ""))
-		if not target_kinds.has(kind):
-			continue
-		var gx0: int = int(it.get("gx0", 0))
-		var gy0: int = int(it.get("gy0", 0))
-		var gx1: int = int(it.get("gx1", gx0 + 1))
-		var gy1: int = int(it.get("gy1", gy0 + 1))
-		for gy in range(gy0 - 2, gy1 + 2):
-			for gx in range(gx0 - 2, gx1 + 2):
-				if gx >= gx0 and gx < gx1 and gy >= gy0 and gy < gy1:
-					continue
-				var ck: int = (gy << 16) | (gx & 0xFFFF)
-				if _cell_key_to_idx.has(ck):
-					var idx: int = int(_cell_key_to_idx[ck])
-					if not occupied.has(idx) and not preferred.has(idx):
-						preferred.append(idx)
-	return preferred
-
-
-func _sync_rich_citizens(_g_scale: float, has_cells: bool) -> void:
-	var cell_cnt: int = _cell_world_pos.size()
-	if not has_cells or cell_cnt == 0 or _rich_frames.is_empty():
-		_rich_w_active = 0
-		_chat_active = 0
-		_peddler_active = 0
-		for sp in _rich_walker_pool:
-			sp.visible = false
-		for csp in _chat_pool:
-			csp.visible = false
-		for psp in _peddler_pool:
-			psp.visible = false
-		return
-
-	var is_instant: bool = UIMotion.is_instant()
-	var inv_sc: float = 1.0 / _cur_rich_scale
-
-	# Row 0: parasol walkers
-	var desired_w: int = clampi(int(round(float(_cit_active * _rich_walker_ratio_pct) / 100.0)), 2, _rich_walker_pool.size())
-	_rich_w_active = desired_w
-	var walker_row: Array = _rich_frames[0] as Array
-	for i in range(_rich_walker_pool.size()):
-		var sp: Sprite2D = _rich_walker_pool[i]
-		if i >= _rich_w_active:
-			sp.visible = false
-			continue
-		var cur_i: int = _rich_w_cur_cell[i]
-		if is_instant or cur_i < 0 or cur_i >= cell_cnt:
-			cur_i = (i * 23 + 9) % cell_cnt
-			_rich_w_cur_cell[i] = cur_i
-			_rich_w_prev_cell[i] = -1
-			_rich_w_pos[i] = _cell_world_pos[cur_i]
-			var nxt_i: int = _pick_next_cell(cur_i, -1)
-			_rich_w_target_cell[i] = nxt_i
-			_rich_w_target[i] = _cell_world_pos[nxt_i]
-		var tgt_i: int = _rich_w_target_cell[i]
-		var sort_y: float = _cell_sort_y[cur_i]
-		if tgt_i >= 0 and tgt_i < cell_cnt:
-			sort_y = maxf(sort_y, _cell_sort_y[tgt_i])
-		var pos_w: Vector2 = _rich_w_pos[i]
-		sp.scale = Vector2(_cur_rich_scale, _cur_rich_scale)
-		sp.position = Vector2(pos_w.x, sort_y)
-		sp.offset = Vector2(-_rich_cell_w * 0.5, -float(RICH_ROW_FEET_Y[0]) - (sort_y - pos_w.y) * inv_sc)
-		sp.flip_h = (_rich_w_target[i].x - pos_w.x < -0.1)
-		sp.texture = walker_row[0 if is_instant else (int(_rich_w_phase[i]) % walker_row.size())] as Texture2D
-		sp.visible = true
-
-	var occupied: Dictionary = {}
-	var market_spots: Array[int] = _collect_landmark_adjacent_cells(["market", "tavern", "broker"], occupied)
-
-	# Row 1: static chatting merchant pairs
-	_chat_active = 0
-	if _rich_frames.size() >= 2:
-		var chat_row: Array = _rich_frames[1] as Array
-		var target_chat: int = mini(_chat_pool.size(), mini(cell_cnt, maxi(2, int(_cit_active / 8))))
-		for ci in range(_chat_pool.size()):
-			var csp: Sprite2D = _chat_pool[ci]
-			if ci >= target_chat:
-				csp.visible = false
-				continue
-			var chosen: int = -1
-			if not market_spots.is_empty():
-				var m_idx: int = (ci * 5 + 2) % market_spots.size()
-				for step in range(market_spots.size()):
-					var cand: int = market_spots[(m_idx + step) % market_spots.size()]
-					if not occupied.has(cand):
-						chosen = cand
-						break
-			if chosen < 0:
-				var f_idx: int = (ci * 31 + 13) % cell_cnt
-				for step2 in range(cell_cnt):
-					var cand2: int = (f_idx + step2) % cell_cnt
-					if not occupied.has(cand2):
-						chosen = cand2
-						break
-			if chosen < 0:
-				csp.visible = false
-				continue
-			occupied[chosen] = true
-			_chat_cell[ci] = chosen
-			var cp: Vector2 = _cell_world_pos[chosen]
-			var csy: float = _cell_sort_y[chosen]
-			csp.scale = Vector2(_cur_rich_scale, _cur_rich_scale)
-			csp.position = Vector2(cp.x, csy)
-			csp.offset = Vector2(-_rich_cell_w * 0.5, -float(RICH_ROW_FEET_Y[1]) - (csy - cp.y) * inv_sc)
-			csp.flip_h = (ci % 2 == 1)
-			csp.texture = chat_row[0 if is_instant else (int(_chat_phase[ci]) % chat_row.size())] as Texture2D
-			csp.visible = true
-			_chat_active += 1
-
-	# Row 2: static peddlers near market/tavern
-	_peddler_active = 0
-	if _rich_frames.size() >= 3:
-		var ped_row: Array = _rich_frames[2] as Array
-		var target_ped: int = mini(_peddler_pool.size(), mini(cell_cnt, maxi(2, int(_cit_active / 10))))
-		for pi in range(_peddler_pool.size()):
-			var psp: Sprite2D = _peddler_pool[pi]
-			if pi >= target_ped:
-				psp.visible = false
-				continue
-			var chosen_p: int = -1
-			if not market_spots.is_empty():
-				var p_idx: int = (pi * 7 + 1) % market_spots.size()
-				for step_p in range(market_spots.size()):
-					var cand_p: int = market_spots[(p_idx + step_p) % market_spots.size()]
-					if not occupied.has(cand_p):
-						chosen_p = cand_p
-						break
-			if chosen_p < 0:
-				var pf_idx: int = (pi * 41 + 19) % cell_cnt
-				for step_p2 in range(cell_cnt):
-					var cand_p2: int = (pf_idx + step_p2) % cell_cnt
-					if not occupied.has(cand_p2):
-						chosen_p = cand_p2
-						break
-			if chosen_p < 0:
-				psp.visible = false
-				continue
-			occupied[chosen_p] = true
-			_peddler_cell[pi] = chosen_p
-			var pp_pos: Vector2 = _cell_world_pos[chosen_p]
-			var psy: float = _cell_sort_y[chosen_p]
-			psp.scale = Vector2(_cur_rich_scale, _cur_rich_scale)
-			psp.position = Vector2(pp_pos.x, psy)
-			psp.offset = Vector2(-_rich_cell_w * 0.5, -float(RICH_ROW_FEET_Y[2]) - (psy - pp_pos.y) * inv_sc)
-			psp.flip_h = (pi % 2 == 1)
-			psp.texture = ped_row[0 if is_instant else (int(_peddler_phase[pi]) % ped_row.size())] as Texture2D
-			psp.visible = true
-			_peddler_active += 1
 
 
 func _pick_next_road_cell(cur_idx: int, prev_idx: int) -> int:
@@ -1482,28 +1523,97 @@ func _pick_next_road_cell(cur_idx: int, prev_idx: int) -> int:
 	return rnbrs[0]
 
 
+func _apply_vehicle_sprite_frame(vi: int, is_instant: bool) -> void:
+	var sp: Sprite2D = _veh_pool[vi]
+	var kind: String = _veh_kind[vi]
+	var def: Dictionary = _veh_defs.get(kind, _veh_defs.get("handcart", {})) as Dictionary
+	if def.is_empty():
+		sp.visible = false
+		return
+	var tex: Texture2D = def["tex"] as Texture2D
+	if tex == null:
+		sp.visible = false
+		return
+	var hf: int = int(def["hframes"])
+	var vf: int = int(def["vframes"])
+	var sc: float = maxf(0.001, float(def["scale_base"]) * _last_g_scale)
+	var dir_row: int = clampi(_veh_dir_row[vi], 0, vf - 1)
+	var row_feet: PackedInt32Array = def["row_feet_y"] as PackedInt32Array
+	var feet_y: float = float(row_feet[dir_row]) if dir_row < row_feet.size() else float(def["feet_y"])
+	var pos_v: Vector2 = _veh_pos[vi]
+	var cell_cnt: int = _cell_sort_y.size()
+	var sort_y: float = pos_v.y
+	var cur_i: int = _veh_cur_cell[vi]
+	var tgt_i: int = _veh_target_cell[vi]
+	if cur_i >= 0 and cur_i < cell_cnt:
+		sort_y = _cell_sort_y[cur_i]
+		if tgt_i >= 0 and tgt_i < cell_cnt:
+			sort_y = maxf(sort_y, _cell_sort_y[tgt_i])
+	var anim_col: int = 0 if is_instant else (int(floorf(_veh_phase[vi])) % hf)
+	sp.texture = tex
+	sp.hframes = hf
+	sp.vframes = vf
+	sp.flip_h = false
+	sp.frame_coords = Vector2i(anim_col, dir_row)
+	sp.scale = Vector2(sc, sc)
+	sp.position = Vector2(pos_v.x, sort_y)
+	sp.offset = Vector2(float(def["half_w"]), -feet_y - (sort_y - pos_v.y) / sc)
+
+
 func _sync_vehicles(population: int, _g_scale: float, has_cells: bool) -> void:
 	var cell_cnt: int = _cell_world_pos.size()
-	if not has_cells or cell_cnt == 0 or _veh_frames.is_empty():
+	if not has_cells or cell_cnt == 0 or _veh_defs.is_empty():
 		_veh_active = 0
+		_handcart_active = 0
+		_sedan_active = 0
 		for sp in _veh_pool:
 			sp.visible = false
 		return
+
 	var vc: Dictionary = _cfg.get("vehicles", {}) as Dictionary
-	var min_v: int = int(vc.get("min_active", 3))
-	var max_v: int = int(vc.get("max_active", 8))
+	var tier_map: Dictionary = vc.get("tier_config", {}) as Dictionary
+	var t_cfg: Dictionary = tier_map.get(str(_port_tier), {}) as Dictionary
+	var min_v: int = int(t_cfg.get("min_active", vc.get("min_active", 3)))
+	var max_v: int = int(t_cfg.get("max_active", vc.get("max_active", 8)))
 	var pop_per_v: int = maxi(1, int(vc.get("pop_per_vehicle", 180)))
+	if max_v <= 0 or _port_tier < 2:
+		_veh_active = 0
+		_handcart_active = 0
+		_sedan_active = 0
+		for sp in _veh_pool:
+			sp.visible = false
+		return
+
 	_veh_active = clampi(int(population / pop_per_v), min_v, mini(max_v, _veh_pool.size()))
+	var has_sedan: bool = _veh_defs.has("sedan_chair") and _port_tier >= 4
+	var desired_sedan: int = mini(int(t_cfg.get("sedan_count", 0)), _veh_active) if has_sedan else 0
+	var sedan_span: float = maxf(1.0, _sedan_spd_max - _sedan_spd_min)
+	var cart_span: float = maxf(1.0, _veh_spd_max - _veh_spd_min)
 
 	var use_roads: bool = not _road_cell_indices.is_empty()
 	var pool_cnt: int = _road_cell_indices.size() if use_roads else cell_cnt
 	var is_instant: bool = UIMotion.is_instant()
-	var inv_sc: float = 1.0 / _cur_veh_scale
+
+	_handcart_active = 0
+	_sedan_active = 0
 	for i in range(_veh_pool.size()):
 		var sp: Sprite2D = _veh_pool[i]
 		if i >= _veh_active:
 			sp.visible = false
 			continue
+		var want_sedan: bool = has_sedan and (i < desired_sedan)
+		_veh_kind[i] = "sedan_chair" if want_sedan else "handcart"
+		if want_sedan:
+			_sedan_active += 1
+			if _veh_speed_is_sedan[i] == 0:
+				_veh_speed[i] = _sedan_spd_min + float((i * 29 + 11) % 100) / 100.0 * sedan_span
+				_veh_speed_is_sedan[i] = 1
+		else:
+			_handcart_active += 1
+			if _veh_speed_is_sedan[i] == 1:
+				_veh_speed[i] = _veh_spd_min + float((i * 43 + 7) % 100) / 100.0 * cart_span
+				_veh_speed_is_sedan[i] = 0
+
 		var cur_i: int = _veh_cur_cell[i]
 		if is_instant or cur_i < 0 or cur_i >= cell_cnt:
 			var pick_slot: int = (i * 19 + 3) % pool_cnt
@@ -1514,32 +1624,23 @@ func _sync_vehicles(population: int, _g_scale: float, has_cells: bool) -> void:
 			var nxt_i: int = _pick_next_road_cell(cur_i, -1) if use_roads else _pick_next_cell(cur_i, -1)
 			_veh_target_cell[i] = nxt_i
 			_veh_target[i] = _cell_world_pos[nxt_i]
-		var tgt_i: int = _veh_target_cell[i]
-		var sort_y: float = _cell_sort_y[cur_i]
-		if tgt_i >= 0 and tgt_i < cell_cnt:
-			sort_y = maxf(sort_y, _cell_sort_y[tgt_i])
-		var pos_v: Vector2 = _veh_pos[i]
-		var r_idx: int = _veh_role[i] % _veh_frames.size()
-		var feet_y: float = float(VEHICLE_ROW_FEET_Y[r_idx % VEHICLE_ROW_FEET_Y.size()])
-		sp.scale = Vector2(_cur_veh_scale, _cur_veh_scale)
-		sp.position = Vector2(pos_v.x, sort_y)
-		sp.offset = Vector2(-_veh_cell_w * 0.5, -feet_y - (sort_y - pos_v.y) * inv_sc)
-		sp.flip_h = (_veh_target[i].x - pos_v.x < -0.1)
-		var r_arr: Array = _veh_frames[r_idx] as Array
-		sp.texture = r_arr[0 if is_instant else (int(_veh_phase[i]) % r_arr.size())] as Texture2D
+		_veh_dir_row[i] = _direction_row_for_vec(_veh_target[i] - _veh_pos[i])
+		_apply_vehicle_sprite_frame(i, is_instant)
 		sp.visible = true
 
 
 func _sync_sampans(tpl: Dictionary, ship_centers: Array, population: int) -> void:
-	if _sampan_root == null or tpl.is_empty() or _sampan_frames.is_empty():
+	if _sampan_root == null or tpl.is_empty() or _sampan_tex == null:
 		_sampan_active = 0
 		for sp in _sampan_pool:
 			sp.visible = false
 		return
 	var sc: Dictionary = _cfg.get("sampans", {}) as Dictionary
-	var min_s: int = int(sc.get("min_active", 2))
-	var max_s: int = int(sc.get("max_active", 5))
-	_sampan_active = clampi(min_s + int(population / 1200), min_s, mini(max_s, _sampan_pool.size()))
+	var tier_mins: Dictionary = sc.get("tier_min_active", {}) as Dictionary
+	var tier_maxs: Dictionary = sc.get("tier_max_active", {}) as Dictionary
+	var min_s: int = int(tier_mins.get(str(_port_tier), sc.get("min_active", 2)))
+	var max_s: int = int(tier_maxs.get(str(_port_tier), sc.get("max_active", 5)))
+	_sampan_active = clampi(min_s + int(population / 1800), min_s, mini(max_s, _sampan_pool.size()))
 
 	var cols: int = int(tpl.get("cols", 74))
 	var rows: int = int(tpl.get("rows", 74))
@@ -1584,21 +1685,31 @@ func _sync_sampans(tpl: Dictionary, ship_centers: Array, population: int) -> voi
 			_sampan_dist[i] = clampf(seg_len * (0.18 + float(i) * 0.16), 0.0, seg_len)
 		_sampan_base_pos[i] = origin + seg_dir * _sampan_dist[i]
 		sp.position = _sampan_base_pos[i]
-		sp.flip_h = (seg_dir.x * _sampan_dir_sign[i] < 0.0)
-		sp.texture = _sampan_frames[0 if is_instant else (int(_sampan_phase[i]) % _sampan_frames.size())] as Texture2D
+		sp.flip_h = false
+		var heading: Vector2 = seg_dir * _sampan_dir_sign[i]
+		var dir_row: int = _direction_row_for_vec(heading)
+		var anim_col: int = 0 if is_instant else (int(floorf(_sampan_phase[i])) % _sampan_hf)
+		sp.texture = _sampan_tex
+		sp.hframes = _sampan_hf
+		sp.vframes = _sampan_vf
+		sp.frame_coords = Vector2i(anim_col, dir_row)
 		sp.visible = true
 
 
 func _sync_birds(population: int) -> void:
-	if _atmosphere_root == null or _bird_frames.is_empty():
+	if _atmosphere_root == null or _bird_tex == null:
 		_bird_active = 0
 		for sp in _bird_pool:
 			sp.visible = false
 		return
 	var bc: Dictionary = _cfg.get("birds", {}) as Dictionary
+	var tier_flocks: Dictionary = bc.get("tier_flocks", {}) as Dictionary
 	var min_f: int = int(bc.get("min_flocks", 2))
 	var max_f: int = int(bc.get("max_flocks", 3))
-	_bird_active = clampi(max_f if population >= 1800 else min_f, min_f, mini(max_f, _bird_pool.size()))
+	var base_f: int = int(tier_flocks.get(str(_port_tier), min_f))
+	if _port_tier >= 3 and population >= 1800:
+		base_f = maxi(base_f, max_f)
+	_bird_active = clampi(base_f, min_f, mini(max_f, _bird_pool.size()))
 	var is_instant: bool = UIMotion.is_instant()
 	var seeded_pts: Array[Vector2] = [
 		Vector2(980.0, 680.0),
@@ -1613,8 +1724,13 @@ func _sync_birds(population: int) -> void:
 		if is_instant:
 			_bird_pos[i] = seeded_pts[i % seeded_pts.size()]
 		sp.position = _bird_pos[i]
-		sp.flip_h = (_bird_vel[i].x < 0.0)
-		sp.texture = _bird_frames[0 if is_instant else (int(_bird_phase[i]) % _bird_frames.size())] as Texture2D
+		sp.flip_h = false
+		var dir_row: int = _direction_row_for_vec(_bird_vel[i])
+		var anim_col: int = 0 if is_instant else (int(floorf(_bird_phase[i])) % _bird_hf)
+		sp.texture = _bird_tex
+		sp.hframes = _bird_hf
+		sp.vframes = _bird_vf
+		sp.frame_coords = Vector2i(anim_col, dir_row)
 		sp.visible = true
 
 
@@ -1638,7 +1754,7 @@ func _pick_next_cell(cur_idx: int, prev_idx: int) -> int:
 
 func update_citizens(delta: float) -> void:
 	if UIMotion.is_instant():
-		# 確定性定格：所有精靈圖鎖定於 frame 0，雲影與季節粒子停在靜止態
+		# 確定性定格：所有精靈圖鎖定於初始幀，雲影與季節粒子停在靜止態
 		if _petal_particles != null:
 			_petal_particles.speed_scale = 0.0
 			_petal_particles.emitting = false
@@ -1646,11 +1762,9 @@ func update_citizens(delta: float) -> void:
 	var dt: float = minf(delta, 0.08)
 	_cit_time_accum += dt
 
-	# 1. 一般行走市民
-	if _cit_active > 0 and not _cell_world_pos.is_empty() and not _citizen_frames.is_empty():
+	# 1. 四向行走市民（8 種角色貼圖，全程 flip_h = false）
+	if _cit_active > 0 and not _cell_world_pos.is_empty() and not _citizen_role_defs.is_empty():
 		var frame_step: float = _cit_anim_fps * dt
-		var cell_cnt: int = _cell_sort_y.size()
-		var inv_c_sc: float = 1.0 / _cur_cit_scale
 		for i in range(_cit_active):
 			var sp: Sprite2D = _citizen_pool[i]
 			if not sp.visible:
@@ -1671,97 +1785,19 @@ func update_citizens(delta: float) -> void:
 				_cit_target_cell[i] = nxt_c
 				tgt = _cell_world_pos[nxt_c]
 				_cit_target[i] = tgt
-				dx = tgt.x - pos.x
-				sp.flip_h = (dx < -0.1)
+				_cit_dir_row[i] = _direction_row_for_vec(tgt - pos)
 			else:
 				var inv_d: float = 1.0 / sqrt(dist_sq)
 				pos.x += dx * inv_d * step_dist
 				pos.y += dy * inv_d * step_dist
-				sp.flip_h = (dx < -0.1)
+				_cit_dir_row[i] = _direction_row_for_vec(Vector2(dx, dy))
 			_cit_pos[i] = pos
-			var ci_now: int = _cit_cur_cell[i]
-			var ci_tgt: int = _cit_target_cell[i]
-			var cit_sort_y: float = pos.y
-			if ci_now >= 0 and ci_now < cell_cnt:
-				cit_sort_y = _cell_sort_y[ci_now]
-				if ci_tgt >= 0 and ci_tgt < cell_cnt:
-					cit_sort_y = maxf(cit_sort_y, _cell_sort_y[ci_tgt])
-			var delta_y: float = cit_sort_y - pos.y
-			sp.position = Vector2(pos.x, cit_sort_y)
-			sp.offset = Vector2(_citizen_half_w, _citizen_feet_offset_y - delta_y * inv_c_sc)
-			var ph: float = _cit_phase[i] + frame_step
-			_cit_phase[i] = ph
-			var role_arr: Array = _citizen_frames[_cit_role[i]] as Array
-			sp.texture = role_arr[int(ph) % role_arr.size()] as Texture2D
+			_cit_phase[i] = _cit_phase[i] + frame_step
+			_apply_citizen_sprite_frame(i, false)
 
-	# 2. 撐傘雅士／對語商賈／叫賣小販
-	if not _rich_frames.is_empty():
-		var r_step: float = _rich_anim_fps * dt
-		var r_cell_cnt: int = _cell_sort_y.size()
-		var inv_r_sc: float = 1.0 / _cur_rich_scale
-		var w_row: Array = _rich_frames[0] as Array
-		for wi in range(_rich_w_active):
-			var wsp: Sprite2D = _rich_walker_pool[wi]
-			if not wsp.visible:
-				continue
-			var wp: Vector2 = _rich_w_pos[wi]
-			var wt: Vector2 = _rich_w_target[wi]
-			var wdx: float = wt.x - wp.x
-			var wdy: float = wt.y - wp.y
-			var wd2: float = wdx * wdx + wdy * wdy
-			var w_sd: float = _rich_w_speed[wi] * dt
-			if wd2 <= w_sd * w_sd:
-				wp = wt
-				var wprev: int = _rich_w_cur_cell[wi]
-				var wcur: int = _rich_w_target_cell[wi]
-				var wnxt: int = _pick_next_cell(wcur, wprev)
-				_rich_w_prev_cell[wi] = wprev
-				_rich_w_cur_cell[wi] = wcur
-				_rich_w_target_cell[wi] = wnxt
-				wt = _cell_world_pos[wnxt]
-				_rich_w_target[wi] = wt
-				wdx = wt.x - wp.x
-			else:
-				var inv_wd: float = 1.0 / sqrt(wd2)
-				wp.x += wdx * inv_wd * w_sd
-				wp.y += wdy * inv_wd * w_sd
-			_rich_w_pos[wi] = wp
-			wsp.flip_h = (wdx < -0.1)
-			var w_sy: float = wp.y
-			var wc_now: int = _rich_w_cur_cell[wi]
-			var wc_tgt: int = _rich_w_target_cell[wi]
-			if wc_now >= 0 and wc_now < r_cell_cnt:
-				w_sy = _cell_sort_y[wc_now]
-				if wc_tgt >= 0 and wc_tgt < r_cell_cnt:
-					w_sy = maxf(w_sy, _cell_sort_y[wc_tgt])
-			wsp.position = Vector2(wp.x, w_sy)
-			wsp.offset = Vector2(-_rich_cell_w * 0.5, -float(RICH_ROW_FEET_Y[0]) - (w_sy - wp.y) * inv_r_sc)
-			var wph: float = _rich_w_phase[wi] + r_step
-			_rich_w_phase[wi] = wph
-			wsp.texture = w_row[int(wph) % w_row.size()] as Texture2D
-
-		if _rich_frames.size() >= 2:
-			var c_row: Array = _rich_frames[1] as Array
-			for ci in range(_chat_active):
-				var csp: Sprite2D = _chat_pool[ci]
-				if csp.visible:
-					var cph: float = _chat_phase[ci] + r_step * 0.55
-					_chat_phase[ci] = cph
-					csp.texture = c_row[int(cph) % c_row.size()] as Texture2D
-		if _rich_frames.size() >= 3:
-			var p_row: Array = _rich_frames[2] as Array
-			for pi in range(_peddler_active):
-				var psp: Sprite2D = _peddler_pool[pi]
-				if psp.visible:
-					var pph: float = _peddler_phase[pi] + r_step * 0.70
-					_peddler_phase[pi] = pph
-					psp.texture = p_row[int(pph) % p_row.size()] as Texture2D
-
-	# 3. 道路雙向車馬／獨輪車／挑夫
-	if _veh_active > 0 and not _cell_world_pos.is_empty() and not _veh_frames.is_empty():
+	# 2. 道路手推貨車／四人抬轎（港階 >= 2／>= 4，全程 flip_h = false）
+	if _veh_active > 0 and not _cell_world_pos.is_empty() and not _veh_defs.is_empty():
 		var v_step: float = _veh_anim_fps * dt
-		var v_cell_cnt: int = _cell_sort_y.size()
-		var inv_v_sc: float = 1.0 / _cur_veh_scale
 		var has_roads: bool = not _road_cell_indices.is_empty()
 		for vi in range(_veh_active):
 			var vsp: Sprite2D = _veh_pool[vi]
@@ -1783,31 +1819,18 @@ func update_citizens(delta: float) -> void:
 				_veh_target_cell[vi] = vnxt
 				vt = _cell_world_pos[vnxt]
 				_veh_target[vi] = vt
-				vdx = vt.x - vp.x
+				_veh_dir_row[vi] = _direction_row_for_vec(vt - vp)
 			else:
 				var inv_vd: float = 1.0 / sqrt(vd2)
 				vp.x += vdx * inv_vd * v_sd
 				vp.y += vdy * inv_vd * v_sd
+				_veh_dir_row[vi] = _direction_row_for_vec(Vector2(vdx, vdy))
 			_veh_pos[vi] = vp
-			vsp.flip_h = (vdx < -0.1)
-			var v_sy: float = vp.y
-			var vc_now: int = _veh_cur_cell[vi]
-			var vc_tgt: int = _veh_target_cell[vi]
-			if vc_now >= 0 and vc_now < v_cell_cnt:
-				v_sy = _cell_sort_y[vc_now]
-				if vc_tgt >= 0 and vc_tgt < v_cell_cnt:
-					v_sy = maxf(v_sy, _cell_sort_y[vc_tgt])
-			var r_idx: int = _veh_role[vi] % _veh_frames.size()
-			var v_feet: float = float(VEHICLE_ROW_FEET_Y[r_idx % VEHICLE_ROW_FEET_Y.size()])
-			vsp.position = Vector2(vp.x, v_sy)
-			vsp.offset = Vector2(-_veh_cell_w * 0.5, -v_feet - (v_sy - vp.y) * inv_v_sc)
-			var vph: float = _veh_phase[vi] + v_step
-			_veh_phase[vi] = vph
-			var v_arr: Array = _veh_frames[r_idx] as Array
-			vsp.texture = v_arr[int(vph) % v_arr.size()] as Texture2D
+			_veh_phase[vi] = _veh_phase[vi] + v_step
+			_apply_vehicle_sprite_frame(vi, false)
 
-	# 4. 港灣搖櫓舢舨
-	if _sampan_active > 0 and not _sampan_frames.is_empty():
+	# 3. 港灣搖櫓舢舨（四向切換，全程 flip_h = false）
+	if _sampan_active > 0 and _sampan_tex != null:
 		var s_step: float = _sampan_fps * dt
 		for si in range(_sampan_active):
 			var ssp: Sprite2D = _sampan_pool[si]
@@ -1825,13 +1848,15 @@ func update_citizens(delta: float) -> void:
 			var bp: Vector2 = _sampan_origin[si] + _sampan_dir[si] * d_now
 			var bob_y: float = sin(_cit_time_accum * _sampan_bob_spd + float(si) * 1.7) * _sampan_bob_amp
 			ssp.position = Vector2(bp.x, bp.y + bob_y)
-			ssp.flip_h = (_sampan_dir[si].x * _sampan_dir_sign[si] < 0.0)
+			ssp.flip_h = false
+			var heading: Vector2 = _sampan_dir[si] * _sampan_dir_sign[si]
+			var s_row: int = _direction_row_for_vec(heading)
 			var sph: float = _sampan_phase[si] + s_step
 			_sampan_phase[si] = sph
-			ssp.texture = _sampan_frames[int(sph) % _sampan_frames.size()] as Texture2D
+			ssp.frame_coords = Vector2i(int(floorf(sph)) % _sampan_hf, s_row)
 
-	# 5. 高空飛鳥群
-	if _bird_active > 0 and not _bird_frames.is_empty():
+	# 4. 高空海鳥群（四向切換，全程 flip_h = false）
+	if _bird_active > 0 and _bird_tex != null:
 		var b_step: float = _bird_fps * dt
 		for bi in range(_bird_active):
 			var bsp: Sprite2D = _bird_pool[bi]
@@ -1848,11 +1873,13 @@ func update_citizens(delta: float) -> void:
 				bpos.y = WORLD_H + 100.0
 			_bird_pos[bi] = bpos
 			bsp.position = bpos
+			bsp.flip_h = false
+			var b_row: int = _direction_row_for_vec(_bird_vel[bi])
 			var bph: float = _bird_phase[bi] + b_step
 			_bird_phase[bi] = bph
-			bsp.texture = _bird_frames[int(bph) % _bird_frames.size()] as Texture2D
+			bsp.frame_coords = Vector2i(int(floorf(bph)) % _bird_hf, b_row)
 
-	# 6. 雲影與四季粒子
+	# 5. 雲影與四季粒子
 	if _cloud_shadow_sprite != null:
 		_cloud_pos += _cloud_speed * dt
 		if _cloud_pos.x > WORLD_W + 640.0:
@@ -1942,15 +1969,32 @@ func get_vfx_config() -> Dictionary:
 
 
 func get_stats() -> Dictionary:
+	var role_counts: Dictionary = {}
+	var rich_cnt: int = 0
+	for i in range(_cit_active):
+		if i >= _citizen_pool.size() or not _citizen_pool[i].visible:
+			continue
+		var r_idx: int = clampi(_cit_role[i], 0, maxi(0, _citizen_role_defs.size() - 1))
+		if r_idx < _citizen_role_defs.size():
+			var rid: String = String(_citizen_role_defs[r_idx]["role"])
+			role_counts[rid] = int(role_counts.get(rid, 0)) + 1
+			if rid == "lady" or rid == "tycoon":
+				rich_cnt += 1
+	var anim_bldg_cnt: int = get_anim_building_sprites().size()
 	return {
+		"port_tier": _port_tier,
+		"life_sprite_sheet_count": _life_sheets_loaded_count,
 		"citizen_pool_size": _citizen_pool.size(),
 		"citizen_active_count": _cit_active,
-		"citizen_frame_rows": _citizen_frames.size(),
-		"rich_walker_active_count": _rich_w_active,
-		"chat_pair_active_count": _chat_active,
-		"peddler_active_count": _peddler_active,
+		"citizen_frame_rows": _citizen_role_defs.size(),
+		"citizen_role_counts": role_counts,
+		"rich_walker_active_count": rich_cnt,
+		"chat_pair_active_count": 0,
+		"peddler_active_count": 0,
 		"vehicle_pool_size": _veh_pool.size(),
 		"vehicle_active_count": _veh_active,
+		"handcart_active_count": _handcart_active,
+		"sedan_chair_active_count": _sedan_active,
 		"sampan_pool_size": _sampan_pool.size(),
 		"sampan_active_count": _sampan_active,
 		"bird_flock_pool_size": _bird_pool.size(),
@@ -1962,6 +2006,7 @@ func get_stats() -> Dictionary:
 		"smoke_pool_size": _smoke_pool.size(),
 		"smoke_active_count": _active_smoke_count,
 		"bldg_pool_size": _bldg_pool.size(),
+		"anim_building_count": anim_bldg_cnt,
 		"walkable_cell_count": _cell_world_pos.size(),
 		"water_shader_ready": _water_shader != null and _water_mat != null,
 		"breeze_shader_ready": _breeze_shader != null,

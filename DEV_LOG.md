@@ -2473,3 +2473,35 @@
 - **10 支 Godot 無頭煙霧測試全綠**：`g30b`、`g34c`（27/27）、`g34b`（49/49）、`g32b`（40/40）、`g24`（88/88）、`g11`（44/44）、`g7a_batch2`、`g6b_batch2`、`m6_ui_smoke_runner.gd`（`day=29 redlines=0`）、`g23_city_interior_visuals_and_life_smoke.gd`（364/364）。
 - **靜態與資產稽核**：`check_strict_json.gd`（`20/20 PASS`）、`ui_asset_and_code_audit.py`（`387` 張 PNG、缺失 `.import` `0` 張）。
 - **未完成／交雲端把關**：其餘未改動場景於 `2560×1440` 之全庫快照、`golden_runner.gd` 黃金回歸及未觸及之舊煙霧測試，於本次單一 `git push` 時交由 `.github/workflows/godot-visual-ci.yml` 雲端自動把關。
+
+---
+
+## 2026-12-28｜G35A 總收官：城內景美術全面翻新 v2 純表現層接線、五級對三階港貌演進、12 組 4×4 雙軸市民生態與浮卡去 AI 感精修
+
+### 實際進度
+- 接手預推美術分支 `G35A-CityOverhaulV2-And-DeAI-Polish`（`84febeb`，淘汰 79 張舊城景圖、保留 5 張現役樹井／天象圖、匯入 241 張 v2 新圖，全庫 `549` 張 PNG），全程嚴守凍結區零改動（`src/silver_sim/**`、`godot/core/**`、`data/**`、`godot/tests/golden/**`、`docs/reports/**`、`.github/**` 共 `0` 檔案修改）。
+- **貼圖總帳、零浮點與審計工具接線**：
+  - 生成全部 241 張新圖 `.import` 並更新 `godot/ui/config/ui_theme_palette.json`（移除 79 筆舊 City、保留 5 筆、註冊 241 筆新 City，雙向精準對齊 `549/549`、零浮點數）。
+  - 擴充 `tools/visual/check_strict_json.gd`（納入 `res://ui/config/city_v2_meta`）與 `tools/visual/ui_asset_and_code_audit.py`（豁免 `foam_01..04.png` 與 `City_Ming_VFX_CloudShadow.png` 半透明白霧誤報）。
+- **城景主畫布 v2 與浮卡去 AI 感精修（S1）**：
+  - 新建零浮點 `godot/ui/config/city_regional_biomes.json`，將全 18 港映射至 4 張地域無縫陸地底圖（`City_BaseMap_01..04`），並以純整數儲存 `road_dirt` / `road_bluestone` / `plaza` / `quay` 頂面與立面真實不透明 UV 座標。
+  - 重構 `godot/ui/world_map/city_interior_view.gd`：改用無縫平鋪海陸與拍岸浪沫（支援 `SW/SE/NW/NE` 四向海岸）、2:1 等距菱形 `draw_polygon` 蒙版拼接（零直角露邊）、五級港階對 `T0 ➔ T1 ➔ T2` 核心建築／廣場地標／道路／駁岸演進、正交等角精確錨點比例、真 `_SW/_SE` 雙朝向零 `flip_h`、原位烘焙 `4×1` 微動態長條播放（殘影與縮圖一律用 `1024×1024` 靜態圖）、`water_cells` / `quay_cells` 雙重護欄，以及浮卡拆除 `make_recessed_card_stylebox` 套盒、換裝 `UI_Icon_Close_Bronze` 方扣、`R` 鍵轉向與四字明代禁建提示。
+- **12 組 4×4 雙軸市民生態層與雙朝向窯煙掛點（S2）**：
+  - 更新零浮點 `godot/ui/config/city_interior_vfx.json`（`schema_version: 2`，移除舊版 30 筆 `building_overlays` 與 5 張舊精靈圖，寫入 12 張新 `4×4` 精靈圖規格與自 `city_v2_meta/*.json` 萃取之 36 筆雙朝向窯煙／爐口整數偏移）。
+  - 重構 `godot/ui/world_map/city_life_layer.gd`：全面啟用 `hframes=4, vframes=4` 與 `flip_h=false` 四向切換、依港階 1..5 動態解鎖掌櫃／市井婦人／手推貨車／撐傘仕女／錦衣巨賈／四人抬轎，並支援 `4×1` 建築微動態共用 Y-Sort 節點池。
+- **視覺審美參考色票更新與測試同步**：
+  - 依 v2 四大地域底圖、無縫海面與 `#FBF3DE` 宣紙營建底欄更新 `tools/visual/aesthetic_linter.py` 內之 `city_bg_pal`（未放寬 `25%～72% / 75%` 留白門檻）。
+  - 更新 `godot/tests/g23_city_interior_visuals_and_life_smoke.gd` 與 `godot/tests/g25_city_road_depth_housing_and_livelihood_smoke.gd` 對齊 G35A v2 規格，並修潤 `city_interior_view.gd` 內 3 處黑名單字串（「庫銀不足」→「餘銀未足」、「港口未就緒」→「港口尚未開放」）。
+  - 已重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 同步更新 `docs/REPO_MAP.md`。
+
+### 踩坑與實測發現
+- **S2 目視對照捉出精靈圖列序標籤對調**：`city_v2_manifest.json` 標記 `directions_order: ["SE", "SW", "NW", "NE"]`，但 S2 以 PIL 拼出 12 張 `4×4` 第 0 欄對照圖並經 Lead 親眼核實後，實測 12 張像素朝向全部為 `r0=SW、r1=SE、r2=NW、r3=NE`（且部分角色如 `Tier1_Woman` 的 SW 與 NE 列腳底相差 `30px`）；已於 `city_life_layer.gd` 與 `city_interior_vfx.json` 按實測朝向與逐列 `row_feet_y_px` 精準對位，避免倒退滑行與轉向跳動。
+- **`aesthetic_linter.py` 舊版單圖米黃底色票誤殺新底圖留白率**：初跑 `city_interior` 閘門時 X 光幾何零缺陷且零黑名單，但留白率僅 `8%～20%`，經查係 `city_bg_pal` 仍硬寫舊版 `#D7BB90` 單圖色票；更新為 v2 四大地域與無縫海面及 `#FBF3DE` 實測底色後，`1920×1080` 與 `2560×1440` 三態全數 `6/6 PASS`。
+- **S1 暫存腳本超時排查**：S1 完成編輯後於暫存 `verify_s1.gd` 重試卡住，Lead 確認 `StrictJson 125/125` 通過後通知提前交接並終止遺留進程，避免無謂等待。
+
+### 已執行並通過的驗證
+- **零浮點 JSON**：`check_strict_json.gd` PASS（`125/125` 檔，含 `city_v2_manifest.json`、`city_regional_biomes.json` 與全部 103 份 `city_v2_meta/*_meta.json`）。
+- **貼圖與靜態審計**：`ui_asset_and_code_audit.py` 確認 `total_png_count=549`、`missing_import_count=0`、`white_fringe_warnings=0`。
+- **7 支城景與 UI 無頭煙霧測試全綠**：`g23`（481/481，零腳本錯誤）、`g25`（285/285）、`g17a`（PASS）、`g17b`（PASS）、`g22`（668/668）、`g27b`（49/49）、`m6_ui_smoke_runner.gd`（`day=29 redlines=0`）。
+- **視覺 X 光與審美體檢**：`city_interior` 於 `1920×1080`、`2560×1440` × `empty/normal/stress` **6/6 PASS（6/6）**（留白 `43.2%～49.4%`、`min_contrast=5.18:1`、`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`），已以 `view_file` 親眼檢視截圖與 `_xray.png`；`1280×800` 三態幾何 `0/0/0/0`、黑名單 `0`，僅 `Q3` 受 `project.godot` 16:9 `keep` 縮放取樣偏移影響（實圖清晰）。
+- **未完成／交雲端把關**：全庫 36 場景 216 張視覺大滿貫、全部其餘無頭回歸與 `405,696` 項 `golden_runner.gd` 黃金對照，於本次單次 `git push` 交由 GitHub Actions 雲端自動把關。

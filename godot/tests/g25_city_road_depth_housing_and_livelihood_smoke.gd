@@ -94,13 +94,16 @@ func _test_templates_plaza_single_road_and_zero_shear_masks() -> void:
 			_assert_true(rset.has((40 << 16) | 40) and rset.has((40 << 16) | 44), "%s 衙門東西夾道應接通" % tid)
 
 	for style in ["bluestone", "suburb"]:
-		var prefix: String = "City_Ming_Infra_Road_Bluestone" if style == "bluestone" else "City_Ming_Infra_Road_Suburb"
+		var prefix: String = "road_bluestone_" if style == "bluestone" else "road_dirt_"
 		for mask in range(16):
 			var sp: Dictionary = CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, mask)
+			var rk: String = String(sp.get("key", ""))
+			_assert_true(rk.begins_with(prefix), "%s mask=%d 應回傳 v2 道路切片鍵名（實測='%s'）" % [style, mask, rk])
 			_assert_eq_int(int(sp["rot_steps"]), 0, "%s mask=%d 嚴禁剪切旋轉" % [style, mask])
+			_assert_true(not bool(sp.get("flip_h", false)), "%s mask=%d v2 道路菱形蒙版不翻轉" % [style, mask])
 		var sp7: Dictionary = CityInteriorView.CityWorldCanvas.resolve_road_tile_for_mask(style, 7)
-		_assert_eq_str(String(sp7["key"]), "%s_TJunc_1x1" % prefix, "%s mask=7 應對映 TJunc" % style)
-		_assert_true(bool(sp7["flip_h"]), "%s mask=7 應水平鏡像 flip_h=true" % style)
+		_assert_true(String(sp7["key"]).begins_with(prefix), "%s mask=7 應對映 v2 %s 切片" % [style, prefix])
+		_assert_true(not bool(sp7["flip_h"]), "%s mask=7 v2 不使用水平鏡像 flip_h=false" % style)
 
 
 func _test_kahn_dag_depth_sort_unit_and_zero_pixel_error() -> void:
