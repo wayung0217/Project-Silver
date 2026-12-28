@@ -1037,9 +1037,9 @@ func _render_page_build(ov: Dictionary) -> void:
 		(cr["nm_lbl"] as Label).text = String(r2.get("name_zh", stid2)).replace("／", "、").replace("/", "、")
 		(cr["draft_seal"] as UISealBadge).set_seal_text("深水" if String(r2.get("draft_class", "")) == "deep" else "淺水")
 		(cr["sp_cap"] as Label).text = "%s 格" % String(r2.get("cargo_cap_text", "0"))
-		var spd_s: String = String(r2.get("speed_text", "每日 0 格"))
+		var spd_s: String = String(r2.get("speed_text", "日航 0 格"))
 		if spd_s.contains("格/日"):
-			spd_s = "每日 " + spd_s.replace(" 格/日", " 格").replace("格/日", "格")
+			spd_s = "日航 " + spd_s.replace(" 格/日", " 格").replace("格/日", "格")
 		(cr["sp_spd"] as Label).text = spd_s
 		(cr["sp_crew"] as Label).text = "%d-%d 人" % [int(r2.get("min_crew", 0)), int(r2.get("max_crew", 0))]
 		(cr["sp_hull"] as Label).text = String(r2.get("max_hull_text", "0"))

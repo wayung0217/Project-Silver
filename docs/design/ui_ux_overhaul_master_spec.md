@@ -1,5 +1,7 @@
 # 《白銀世紀》（Project-Silver）UI/UX 全面診斷、六大通用鐵律與器物母圖整合總規格書（G8D 試玩定案版）
 
+> **【歷史歸檔封存聲明】**：本文件為早期 G8D 階段一次性翻修總表，保留供歷史溯源，**AI 新對話開工無須讀取本檔**；現行唯一有效之 UI 器物組裝、去 AI 感、零斜線格式與視覺閘門契約，一律以精簡版 `docs/design/ui_assembly_contract.md` 與 `AGENTS.md` 第五節為準。
+
 > **文件定位**：專案 UI/UX 器物化組裝、資訊減法、數值格式統一、會計報表結構與「玩家非全知」介面邊界之單一真相來源（Single Source of Truth）。
 > **版本更新**：2026-12-20（融合首輪 G8A～G8C 實裝成果與製作人 Windows 實機試玩審定之【六大通用鐵律】、【全庫剩餘畫面總體檢】及【`v9.7` 總帳擴充器物母圖體系】）。
 > **對齊基準**：`AGENTS.md` 第 18～23 條、`docs/design/Project-Silver-Image-v2_1.md`、「淡底重器」雙軌媒材法則、專案合併字體 `MingTradeKai`（寒蟬正楷體 ＋ `EB Garamond`）及 Google Sheets 美術資產總帳 `v9.7`（共 132 項資產）。

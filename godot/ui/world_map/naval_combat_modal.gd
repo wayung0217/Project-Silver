@@ -431,7 +431,7 @@ func _build_top_left_toolbar() -> void:
 	arm_hb.add_theme_constant_override("separation", 5)
 	arm_chip.add_child(arm_hb)
 	arm_hb.add_child(Kit.icon_rect(_assets, "UI_Icon_Naval_Armory", 22))
-	_armory_lbl = Kit.make_label("0/0", 14, Kit.INK_DARK, _tb, true)
+	_armory_lbl = Kit.make_label("0（0）", 14, Kit.INK_DARK, _tb, true)
 	_armory_lbl.name = "CombatArmoryLabel"
 	_tb.apply_numeric_font(_armory_lbl)
 	arm_hb.add_child(_armory_lbl)
@@ -854,7 +854,7 @@ func refresh() -> void:
 			return
 		_plaque.set_title("海戰實景", "海域靜待接戰")
 		_info_lbl.text = "目前無進行中之海戰"
-		_armory_lbl.text = "0/0"
+		_armory_lbl.text = "0（0）"
 		_sea_overlay.view = {}
 		_sea_overlay.queue_redraw()
 		_empty_placard.visible = true
@@ -871,10 +871,10 @@ func refresh() -> void:
 
 	var cur_round: int = int(v["rounds"])
 	var max_rounds: int = int(v.get("max_rounds", 96))
-	_plaque.set_title("海戰實景", "%s · 第 %d / %d 刻" % [String(v["location_label"]), cur_round, max_rounds])
+	_plaque.set_title("海戰實景", "%s · 第 %d 刻（限 %d）" % [String(v["location_label"]), cur_round, max_rounds])
 	var dist: int = int(v["nearest_distance"])
 	_info_lbl.text = "第 %d 刻 · 最近海距 %d 海丈" % [cur_round, maxi(0, dist)]
-	_armory_lbl.text = "%d/%d" % [int(v["armory_pts"]), int(v["armory_cap"])]
+	_armory_lbl.text = "%d（%d）" % [int(v["armory_pts"]), int(v["armory_cap"])]
 	_btn_auto.set_pressed_no_signal(bool(v["auto_delegate"]))
 	Kit.set_btn_enabled(_btn_ransom, not bool(v["ransom_pending"]), "已提出議和")
 
@@ -1212,8 +1212,8 @@ func _update_ship_card(cd: Dictionary, s: Dictionary, is_player: bool) -> void:
 	(cd["hull_lbl"] as Label).text = "%d" % hull_cur
 	(cd["sail_bar"] as MiniMeterBar).set_pct(clampi(sail_cur * 100 / sail_max, 0, 100), Color("#3B7CA8"))
 	(cd["sail_lbl"] as Label).text = "%d" % sail_cur
-	(cd["crew_lbl"] as Label).text = "%d/%d" % [crew_cur, crew_max]
-	(cd["cannon_lbl"] as Label).text = "%d/%d" % [can_cur, can_max]
+	(cd["crew_lbl"] as Label).text = "%d（%d）" % [crew_cur, crew_max]
+	(cd["cannon_lbl"] as Label).text = "%d（%d）" % [can_cur, can_max]
 	var no_cannon: bool = (can_max <= 0)
 	(cd["cannon_ico"] as TextureRect).modulate.a = 0.35 if no_cannon else 1.0
 	(cd["cannon_lbl"] as Label).modulate.a = 0.35 if no_cannon else 1.0
@@ -1244,7 +1244,7 @@ func _update_ship_card(cd: Dictionary, s: Dictionary, is_player: bool) -> void:
 			sprite_n.modulate = Color.WHITE
 		card_root.modulate = Color.WHITE
 
-	var tip_core: String = "%s　船體 %d/%d · 帆 %d/%d · 水手 %d/%d · 火炮 %d/%d" % [
+	var tip_core: String = "%s　船體 %d（滿 %d） · 帆 %d（滿 %d） · 水手 %d（滿 %d） · 火炮 %d（滿 %d）" % [
 		String(s.get("name_zh", "")), hull_cur, hull_max, sail_cur, sail_max, crew_cur, crew_max, can_cur, can_max
 	]
 	var tip_line: String = "%s\n%s" % [status_tip, tip_core] if not status_tip.is_empty() else tip_core

@@ -944,7 +944,7 @@ func _build_tab_firm_page() -> HBoxContainer:
 		var spd_txt: String = _strip_trailing_dot_zero(String(sd["speed_per_day_text"]))
 		_add_icon_stat_cell(stat_grid, "UI_Icon_Stat_Cargo", "%s 格" % cargo_txt, "艙容：%s 格" % cargo_txt)
 		_add_icon_stat_cell(stat_grid, "UI_Icon_Stat_Crew", "%d 人" % int(sd["standard_crew"]), "標準水手：%d 人" % int(sd["standard_crew"]))
-		_add_icon_stat_cell(stat_grid, "UI_Icon_Stat_Sail", "%s 格/日" % spd_txt, "日航程：%s 格/日" % spd_txt)
+		_add_icon_stat_cell(stat_grid, "UI_Icon_Stat_Sail", "日航 %s 格" % spd_txt, "日航程：日航 %s 格" % spd_txt)
 		_add_icon_stat_cell(stat_grid, "UI_Icon_Stat_Armory", "%d 門" % int(sd.get("cannons", 0)), "火砲：%d 門" % int(sd.get("cannons", 0)))
 
 		var pick_btn := Button.new()
@@ -1790,7 +1790,7 @@ func _refresh_shallow_warning() -> void:
 		_tab2_warning_panel.modulate.a = 1.0 if show_warn else 0.0
 	if show_warn:
 		var ship_short: String = String(sd.get("name_zh", _selected_ship_id)).split("（")[0]
-		var full_txt: String = "注意：%s屬深吃水大船，進出淺水母港每次須額外停泊 %d 小時並繳納淺港駁船費（%s 兩/艙格）" % [
+		var full_txt: String = "注意：%s屬深吃水大船，進出淺水母港每次須額外停泊 %d 小時並繳納淺港駁船費（每艙格 %s 兩）" % [
 			ship_short,
 			_lighterage_extra_ticks,
 			_lighterage_fee_text,
@@ -1798,7 +1798,7 @@ func _refresh_shallow_warning() -> void:
 		if _shallow_warning_lbl != null:
 			_shallow_warning_lbl.text = full_txt
 		if _tab2_warning_lbl != null:
-			_tab2_warning_lbl.text = "駁船提醒：%s進淺水港須多停 %d 小時，另繳 %s 兩/艙格" % [
+			_tab2_warning_lbl.text = "駁船提醒：%s進淺水港須多停 %d 小時，另繳每艙格 %s 兩" % [
 				ship_short,
 				_lighterage_extra_ticks,
 				_lighterage_fee_text,

@@ -586,6 +586,7 @@ func _build_city_view_slot(hud_root: Control, top_h: float, sb_w: float) -> void
 	_city_interior.docked_fleet_clicked.connect(_on_city_docked_fleet_clicked)
 	_city_interior.world_state_mutated.connect(_on_drawer_world_mutated)
 	_city_interior.open_broker_acquisition_requested.connect(_on_city_open_broker_acquisition)
+	_city_interior.build_mode_changed.connect(func(_enabled: bool) -> void: _sync_hud_overlay_positions())
 
 
 func _build_danger_warning_plaque(stage: Control) -> void:
@@ -1311,10 +1312,13 @@ func _sync_hud_overlay_positions() -> void:
 		var st_dh: float = float(int(st_cfg.get("steward_drawer_height", NotificationFeed.DEFAULT_DRAWER_H_PX)))
 		var feed_w: float = maxf(st_dw, st_bsz + st_gap + st_tw)
 		var feed_h: float = st_bsz + st_gap + st_dh
+		var bottom_pad: float = st_mb
+		if _view_mode == VIEW_CITY and _city_interior != null and _city_interior.is_build_mode():
+			bottom_pad = maxf(bottom_pad, _city_interior.get_build_toolbar_clearance_px() + st_gap)
 		_notice_feed.offset_left = st_mx
 		_notice_feed.offset_right = st_mx + feed_w
-		_notice_feed.offset_top = -(st_mb + feed_h)
-		_notice_feed.offset_bottom = -st_mb
+		_notice_feed.offset_top = -(bottom_pad + feed_h)
+		_notice_feed.offset_bottom = -bottom_pad
 
 
 func enter_city_view(city_id: String) -> void:

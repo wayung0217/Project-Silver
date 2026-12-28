@@ -508,7 +508,7 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 	sb_v.add_child(bar_hull_red)
 
 	var bar_cargo := UIPhysicalBar.new()
-	bar_cargo.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 / 100 格", "", 18, true, 76)
+	bar_cargo.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 格（限 100）", "", 18, true, 76)
 	bar_cargo.set_cargo_ints(0 if is_empty else (100 if is_stress else 42), 100, "0.00" if is_empty else "41.60")
 	sb_v.add_child(bar_cargo)
 
@@ -541,11 +541,11 @@ func build_gallery(assets: AssetProvider, tb: ThemeBuilder, state_tag: String = 
 	var inc_stmt := UIIncomeStatement.new()
 	inc_stmt.setup(_assets, _tb, true)
 	if is_empty:
-		inc_stmt.update_values("0.00 兩", "0.00 兩", "0.00 兩", "0.00 兩", "尚無費用", "0.00 兩", 0, "20.00 兩／日", 0)
+		inc_stmt.update_values("0.00 兩", "0.00 兩", "0.00 兩", "0.00 兩", "尚無費用", "0.00 兩", 0, "每日 20.00 兩", 0)
 	elif is_stress:
-		inc_stmt.update_values("984,250.00 兩", "612,100.50 兩", "+372,149.50 兩", "48,920.25 兩", "貿易港稅：12,000.00 兩", "+323,229.25 兩", 1, "240.00 兩／日", 1)
+		inc_stmt.update_values("984,250.00 兩", "612,100.50 兩", "+372,149.50 兩", "48,920.25 兩", "貿易港稅：12,000.00 兩", "+323,229.25 兩", 1, "每日 240.00 兩", 1)
 	else:
-		inc_stmt.update_values("12,480.00 兩", "7,820.00 兩", "+4,660.00 兩", "640.00 兩", "水手薪資：640.00 兩", "+4,020.00 兩", 1, "20.00 兩／日", 1)
+		inc_stmt.update_values("12,480.00 兩", "7,820.00 兩", "+4,660.00 兩", "640.00 兩", "水手薪資：640.00 兩", "+4,020.00 兩", 1, "每日 20.00 兩", 1)
 	sb_v.add_child(inc_stmt)
 
 	var sb_div3 := UIInkDivider.new()

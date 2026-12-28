@@ -2107,7 +2107,7 @@ func build_accounting_report_data() -> Dictionary:
 	sum_bucket_obj.add_from(nf_b)
 	player_rows.append({
 		"row_kind": "non_fleet",
-		"label": "商棧／造船／非船隊",
+		"label": "商棧、造船與非船隊",
 		"sublabel": "未歸屬單船隊之商務損益",
 		"has_activity": nf_b.has_any_activity(),
 		"bucket": nf_b.to_exact_dict(m_scale, true),
@@ -2599,7 +2599,7 @@ func format_chinese_tier(level: int) -> String:
 func format_speed_per_day(speed_if: PackedInt64Array) -> String:
 	var tpd: int = maxi(1, int(_world.config().get("ticks_per_day", 24))) if _world != null else 24
 	var bf: Array = BigFrac.mul(BigFrac.from_int_frac(speed_if), BigFrac.from_int(tpd))
-	return "%s 格/日" % _format_trimmed_big_frac(bf, 1)
+	return "日航 %s 格" % _format_trimmed_big_frac(bf, 1)
 
 
 func fleet_status_badge(fl: Fleet.FleetInstance) -> Dictionary:
@@ -2995,7 +2995,7 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 		"deterrence_int": tot_det_int,
 		"deterrence_text": str(tot_det_int),
 		"captain_text": "尚未指派",
-		"crew_daily_wage_text": format_frac_decimal(BigFrac.from_int_frac(fl.crew_wage_per_day), HUD_SILVER_DECIMALS) + " 兩／日",
+		"crew_daily_wage_text": format_frac_decimal(BigFrac.from_int_frac(fl.crew_wage_per_day), HUD_SILVER_DECIMALS) + " 兩（每日）",
 		"ship_rows": ship_rows,
 		"cargo_rows": cargo_rows,
 		"auto_route_configured": auto_route_configured,
@@ -3176,7 +3176,7 @@ func player_circle_standing_info(city_id: String) -> Dictionary:
 	var short_tier_names: Array[String] = ["無階", "一階", "二階", "三階"]
 	var t_idx: int = clampi(tier, 0, STANDING_TIER_NAMES_ZH.size() - 1)
 	var short_tier_zh: String = short_tier_names[t_idx]
-	var progress_txt: String = ("%s（%s／%s）" % [short_tier_zh, format_int_comma(pts), format_int_comma(next_pts)]) if next_pts >= 0 else ("%s（%s）" % [short_tier_zh, format_int_comma(pts)])
+	var progress_txt: String = ("%s（%s 晉階 %s）" % [short_tier_zh, format_int_comma(pts), format_int_comma(next_pts)]) if next_pts >= 0 else ("%s（%s）" % [short_tier_zh, format_int_comma(pts)])
 	var prop_tier: int = int(cfg.get("min_tier_for_property", 2))
 	var gov_tier: int = int(cfg.get("min_tier_for_governor", 3))
 	var tip_lines: PackedStringArray = PackedStringArray()
@@ -3240,7 +3240,7 @@ func get_focused_polity_standing_summary(focus_city_id: String = "") -> Dictiona
 	var pts: int = int(cur_info.get("reputation_points", 0))
 	var nxt: int = int(cur_info.get("next_tier_points", -1))
 	var disp_txt: String = (
-		"%s商引：%s（%s／%s）" % [c_zh, t_zh, format_int_comma(pts), format_int_comma(nxt)]
+		"%s商引：%s（%s 晉階 %s）" % [c_zh, t_zh, format_int_comma(pts), format_int_comma(nxt)]
 		if nxt >= 0
 		else "%s商引：%s（%s 點）" % [c_zh, t_zh, format_int_comma(pts)]
 	)
@@ -3264,7 +3264,7 @@ func get_focused_polity_standing_summary(focus_city_id: String = "") -> Dictiona
 		var ci_pts: int = int(ci.get("reputation_points", 0))
 		var ci_nxt: int = int(ci.get("next_tier_points", -1))
 		var ci_disc: String = String(ci.get("tax_discount_zh", "原稅"))
-		var ci_prog: String = ("%s／%s" % [format_int_comma(ci_pts), format_int_comma(ci_nxt)]) if ci_nxt >= 0 else ("%s 點" % format_int_comma(ci_pts))
+		var ci_prog: String = ("%s 晉階 %s" % [format_int_comma(ci_pts), format_int_comma(ci_nxt)]) if ci_nxt >= 0 else ("%s 點" % format_int_comma(ci_pts))
 		var gov_holder_txt: String = "官府直轄"
 		if _world != null and is_polity_governance_active():
 			var pg_ref: RefCounted = _world.polity_governance()
@@ -3524,9 +3524,9 @@ func format_port_tax_summary(city_id: String) -> Dictionary:
 		else "實質 %s（原稅）" % eff_txt
 	)
 	var tip_txt: String = (
-		"本港現行基礎港稅 %s（商首核定／預設 2%%），本號於%s商圈達%s商引享%s，實質買賣港稅 %s" % [base_txt, circle_zh, short_tier_zh, disc_zh, eff_txt]
+		"本港現行基礎港稅 %s（商首核定或預設 2%%），本號於%s商圈達%s商引享%s，實質買賣港稅 %s" % [base_txt, circle_zh, short_tier_zh, disc_zh, eff_txt]
 		if disc_zh != "原稅" and base_txt != eff_txt
-		else "本港現行基礎港稅 %s（商首核定／預設 2%%），目前無商引折扣，實質買賣港稅 %s" % [base_txt, eff_txt]
+		else "本港現行基礎港稅 %s（商首核定或預設 2%%），目前無商引折扣，實質買賣港稅 %s" % [base_txt, eff_txt]
 	)
 	return {
 		"short_text": short_txt,
@@ -3727,7 +3727,7 @@ func port_urgent_hover_card_data(city_id: String) -> Dictionary:
 		rows.append({
 			"good_id": gid,
 			"name_zh": good_name_zh(gid),
-			"unit_price_text": "%s 兩/件" % format_frac_decimal(eff_bf, HUD_SILVER_DECIMALS),
+			"unit_price_text": "每件 %s 兩" % format_frac_decimal(eff_bf, HUD_SILVER_DECIMALS),
 			"qty_text": "尚缺 %s 件" % format_qty_raw(rem_raw, 0),
 			"issuer_text": String(meta["issuer"]),
 			"standing_mult_text": String(meta["mult_label"]),
@@ -4029,7 +4029,7 @@ func build_merchant_ranking_data(period_id: String = MERCHANT_PERIOD_YEAR, sort_
 			"name_zh": player_display_name() if is_player else trader_short_name(oid2),
 			"home_port_zh": node_name_zh(home_pid) if not home_pid.is_empty() else NO_VALUE_DASH,
 			"circle_zh": city_trade_circle_name_zh(home_pid) if not home_pid.is_empty() else NO_VALUE_DASH,
-			"home_zh": ("%s／%s" % [node_name_zh(home_pid), city_trade_circle_name_zh(home_pid)]) if not home_pid.is_empty() else NO_VALUE_DASH,
+			"home_zh": ("%s（%s）" % [node_name_zh(home_pid), city_trade_circle_name_zh(home_pid)]) if not home_pid.is_empty() else NO_VALUE_DASH,
 			"wealth_raw": wealth_raw,
 			"wealth_liquid_raw": wealth_liquid_raw,
 			"wealth_cip_raw": wealth_cip_raw,
@@ -5497,7 +5497,7 @@ func build_player_housing_data(city_id: String, buildings_override: Variant = nu
 			"used_text": "%s 床" % format_int_comma(used_b),
 			"capacity_text": cap_txt,
 			"remaining_beds_text": rem_txt,
-			"land_rent_text": "%s 兩/棟·日" % format_frac_decimal(lr_unit_bf, HUD_SILVER_DECIMALS),
+			"land_rent_text": "每棟每日 %s 兩" % format_frac_decimal(lr_unit_bf, HUD_SILVER_DECIMALS),
 		})
 
 	var rent_schedule: Array = []
@@ -5505,7 +5505,7 @@ func build_player_housing_data(city_id: String, buildings_override: Variant = nu
 		rent_schedule.append({
 			"name_zh": String(WORKER_CLASS_NAMES.get(cls_i, "居民")),
 			"color_key": String(RESIDENT_CLASS_COLOR_KEYS.get(cls_i, "class_poor")),
-			"rate_text": "%s 兩/人·日" % format_frac_decimal(rents_by_class.get(cls_i, BigFrac.zero()), HUD_SILVER_DECIMALS),
+			"rate_text": "每人每日 %s 兩" % format_frac_decimal(rents_by_class.get(cls_i, BigFrac.zero()), HUD_SILVER_DECIMALS),
 		})
 
 	var ring_counts: Dictionary = {
@@ -5545,7 +5545,7 @@ func build_player_housing_data(city_id: String, buildings_override: Variant = nu
 		"total_land_rent_raw": tot_lr_raw,
 		"total_land_rent_text": "-%s 兩" % format_money_raw(tot_lr_raw, HUD_SILVER_DECIMALS),
 		"total_net_noi_raw": tot_noi_raw,
-		"total_net_noi_text": "%s 兩/日" % format_signed_money_raw(tot_noi_raw, HUD_SILVER_DECIMALS),
+		"total_net_noi_text": "每日 %s 兩" % format_signed_money_raw(tot_noi_raw, HUD_SILVER_DECIMALS),
 		"buildings": owned_buildings,
 		"ring_counts": ring_counts,
 		"summary_by_class": summary_breakdown,
@@ -5649,11 +5649,11 @@ func build_player_workshop_data(city_id: String, workshops_override: Variant = n
 		var total_cost_raw: int = mat_cost_raw + wage_raw + lr_raw
 
 		var unit_cost_text: String = "停產無產出"
-		var out_qty_text: String = "0 件/日"
+		var out_qty_text: String = "日產 0 件"
 		if not BigFrac.is_zero(out_qty_bf):
 			var uc_bf: Array = BigFrac.div(total_cost_bf, out_qty_bf)
-			unit_cost_text = "%s 兩/件" % format_frac_decimal(uc_bf, HUD_SILVER_DECIMALS)
-			out_qty_text = "+%s 件/日" % _format_trimmed_big_frac(out_qty_bf, 1)
+			unit_cost_text = "每件 %s 兩" % format_frac_decimal(uc_bf, HUD_SILVER_DECIMALS)
+			out_qty_text = "日產 %s 件" % _format_trimmed_big_frac(out_qty_bf, 1)
 
 		var out_px_bf: Array = BigFrac.from_int_frac(mkt.current_price(ws.output_good_id))
 		var est_rev_bf: Array = BigFrac.mul(out_qty_bf, out_px_bf)
@@ -5705,7 +5705,7 @@ func build_player_workshop_data(city_id: String, workshops_override: Variant = n
 		tier_lr_refs.append({
 			"tier": t_i,
 			"tier_label": "%s工坊" % String(WORKSHOP_TIER_LABELS.get(t_i, "初階")),
-			"land_rent_text": "%s 兩/日" % format_frac_decimal(tlr_bf, HUD_SILVER_DECIMALS),
+			"land_rent_text": "每日 %s 兩" % format_frac_decimal(tlr_bf, HUD_SILVER_DECIMALS),
 		})
 
 	var pir: Dictionary = _world.player_industry_rules()
@@ -5732,9 +5732,9 @@ func build_player_workshop_data(city_id: String, workshops_override: Variant = n
 		"hire_ratio_bp": tot_hire_bp,
 		"hire_summary_text": "全數聘滿" if (ws_rows.size() > 0 and tot_missing_w == 0) else ("尚缺 %d 名匠人" % tot_missing_w),
 		"total_daily_cost_raw": tot_cost_raw,
-		"total_daily_cost_text": "%s 兩/日" % format_money_raw(tot_cost_raw, HUD_SILVER_DECIMALS),
+		"total_daily_cost_text": "每日 %s 兩" % format_money_raw(tot_cost_raw, HUD_SILVER_DECIMALS),
 		"total_est_margin_raw": tot_margin_raw,
-		"total_est_margin_text": "%s 兩/日" % format_signed_money_raw(tot_margin_raw, HUD_SILVER_DECIMALS),
+		"total_est_margin_text": "每日 %s 兩" % format_signed_money_raw(tot_margin_raw, HUD_SILVER_DECIMALS),
 		"workshops": ws_rows,
 		"workshop_groups": ws_groups,
 		"capacity_tiers_pct": cap_tiers,
@@ -5776,7 +5776,7 @@ func _format_recipe_inputs_text(full_input_demands: Array, q_scale: int) -> Stri
 		var gid: String = String(row[0])
 		var q_raw: int = int(row[1])
 		var bf: Array = BigFrac.make_ints(q_raw, maxi(1, q_scale))
-		parts.append("%s %s/日" % [good_name_zh(gid), _format_trimmed_big_frac(bf, 2)])
+		parts.append("%s 日耗 %s" % [good_name_zh(gid), _format_trimmed_big_frac(bf, 2)])
 	return "、".join(parts)
 
 
@@ -5876,7 +5876,7 @@ func _build_enriched_construction_sites(city_id: String, kind_filter: String) ->
 				"required_raw": req_q,
 				"delivered_raw": deliv_q,
 				"shortfall_raw": short_q,
-				"progress_text": "%s / %s" % [format_qty_raw(deliv_q, 0), format_qty_raw(req_q, 0)],
+				"progress_text": "%s（需 %s）" % [format_qty_raw(deliv_q, 0), format_qty_raw(req_q, 0)],
 				"warehouse_stock_raw": wh_stk,
 				"warehouse_stock_text": format_qty_raw(wh_stk, 0),
 				"buy_order_remaining_raw": bo_rem,
@@ -5902,7 +5902,7 @@ func _build_enriched_construction_sites(city_id: String, kind_filter: String) ->
 
 		var status_lbl: String = "籌料中"
 		if st_s == Construction.STATUS_BUILDING:
-			status_lbl = "施工中 · 剩 %d / %d 天" % [rem_days, tot_days]
+			status_lbl = "施工中 · 剩 %d 天（共 %d 天）" % [rem_days, tot_days]
 
 		out.append({
 			"project_id": String(s.get("project_id", "")),
@@ -5972,7 +5972,7 @@ func _build_housing_quote_view(city_id: String) -> Dictionary:
 		"cash_cost_raw": cash_raw,
 		"cash_cost_text": "%s 兩" % format_money_raw(cash_raw, HUD_SILVER_DECIMALS),
 		"daily_land_rent_raw": lr_raw,
-		"daily_land_rent_text": "%s 兩/日" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
+		"daily_land_rent_text": "每日 %s 兩" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
 		"material_rows": m_rows_out,
 		"materials_summary_text": _format_material_requirements_text(m_rows_out, wh),
 		"can_build": can_b_h,
@@ -6035,13 +6035,13 @@ func _build_buildable_workshops_view(city_id: String) -> Array:
 			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "平民")),
 			"max_workers": int(q.get("max_workers", DEFAULT_WORKSHOP_WORKERS)),
 			"full_output_qty_raw": out_raw,
-			"full_output_text": "+%s 件/日" % _format_trimmed_big_frac(out_bf, 2),
+			"full_output_text": "日產 %s 件" % _format_trimmed_big_frac(out_bf, 2),
 			"inputs_summary_text": _format_recipe_inputs_text(q.get("full_input_demands", []) as Array, qs),
 			"build_days": int(q.get("build_days", 14)),
 			"cash_cost_raw": cash_raw,
 			"cash_cost_text": "%s 兩" % format_money_raw(cash_raw, HUD_SILVER_DECIMALS),
 			"daily_land_rent_raw": lr_raw,
-			"daily_land_rent_text": "%s 兩/日" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
+			"daily_land_rent_text": "每日 %s 兩" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
 			"material_rows": m_rows_out,
 			"materials_summary_text": _format_material_requirements_text(m_rows_out, wh),
 			"can_build": can_b_opt,
@@ -6155,7 +6155,7 @@ func _build_workshop_groups_view(city_id: String, sim: SingleCitySimulation) -> 
 			var d_bf: Array = demand_bf_by_good.get(in_gid, BigFrac.zero())
 			var f_bf: Array = full_demand_bf_by_good.get(in_gid, BigFrac.zero())
 			var show_bf: Array = f_bf if is_moth else d_bf
-			in_parts.append("%s %s/日（棧存 %s）" % [
+			in_parts.append("%s 日耗 %s（棧存 %s）" % [
 				good_name_zh(in_gid),
 				_format_trimmed_big_frac(show_bf, 2),
 				format_qty_raw(stk_raw, 0),
@@ -6172,7 +6172,7 @@ func _build_workshop_groups_view(city_id: String, sim: SingleCitySimulation) -> 
 				"good_id": in_gid,
 				"name_zh": good_name_zh(in_gid),
 				"daily_demand_bf": d_bf,
-				"daily_demand_text": "%s/日" % _format_trimmed_big_frac(show_bf, 2),
+				"daily_demand_text": "日耗 %s" % _format_trimmed_big_frac(show_bf, 2),
 				"warehouse_stock_raw": stk_raw,
 				"warehouse_stock_text": format_qty_raw(stk_raw, 0),
 			})
@@ -6227,10 +6227,10 @@ func _build_workshop_groups_view(city_id: String, sim: SingleCitySimulation) -> 
 			"effective_max_workers_sum": eff_w,
 			"max_workers_sum": max_w,
 			"daily_land_rent_raw": lr_raw,
-			"daily_land_rent_text": "%s 兩/日" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
+			"daily_land_rent_text": "每日 %s 兩" % format_money_raw(lr_raw, HUD_SILVER_DECIMALS),
 			"warehouse_output_stock_raw": out_stk_raw,
 			"warehouse_output_stock_text": "%s 件" % format_qty_raw(out_stk_raw, 0),
-			"est_daily_output_text": "+%s 件/日" % _format_trimmed_big_frac(est_out_bf, 1) if not is_moth else "0 件/日",
+			"est_daily_output_text": "日產 %s 件" % _format_trimmed_big_frac(est_out_bf, 1) if not is_moth else "日產 0 件",
 			"spot_price_text": "%s 兩" % format_frac_decimal(spot_bf, HUD_SILVER_DECIMALS),
 			"inputs_detail": inputs_detail,
 			"inputs_summary_text": inputs_summary_txt,
@@ -6418,10 +6418,10 @@ func build_warehouse_modal_data(city_id: String, selected_fleet_id: String = "")
 			"total_value_text": ("%s 兩" % format_money_raw(val_raw, HUD_SILVER_DECIMALS)) if p_has_wh else "—",
 			"housing_done_count": h_done,
 			"housing_building_count": h_bld,
-			"housing_text": "%d / %d" % [h_done, h_bld],
+			"housing_text": "%d（共 %d）" % [h_done, h_bld],
 			"workshop_done_count": w_done,
 			"workshop_building_count": w_bld,
-			"workshop_text": "%d / %d" % [w_done, w_bld],
+			"workshop_text": "%d（共 %d）" % [w_done, w_bld],
 			"keeper_active_count": int(_world.warehouse_keeper().call("active_rule_count", cid_p)) if (_world != null and _world.warehouse_keeper() != null) else 0,
 		})
 
@@ -7074,7 +7074,7 @@ func shipyard_tier_specs_summary() -> Dictionary:
 	return {
 		"tiers": tiers_out,
 		"lighterage_extra_hours": hl_extra,
-		"lighterage_fee_text": "%s 兩/格" % format_frac_decimal(hl_fee_bf, HUD_SILVER_DECIMALS),
+		"lighterage_fee_text": "每格 %s 兩" % format_frac_decimal(hl_fee_bf, HUD_SILVER_DECIMALS),
 	}
 
 
@@ -7142,7 +7142,7 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 		elif not warship_pg_ok:
 			block_reason = warship_pg_rsn
 		elif free_slots <= 0:
-			block_reason = "本港訂單槽位已滿（%d/%d），擴建船塢或待竣工後再試" % [active_slots, max_slots]
+			block_reason = "本港訂單槽位已滿（%d 座，限 %d），擴建船塢或待竣工後再試" % [active_slots, max_slots]
 		elif not can_afford:
 			block_reason = "庫銀不足，訂造須預付 %s 兩" % format_money_raw(prepaid_raw, HUD_SILVER_DECIMALS)
 
@@ -7181,7 +7181,7 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 			"draft_class": draft_c,
 			"draft_zh": "深吃水" if draft_c == Fleet.DRAFT_DEEP else "淺吃水",
 			"cargo_cap_text": format_frac_decimal(cap_bf, 0),
-			"speed_text": "%s 格/日" % _format_trimmed_big_frac(spd_day_bf, 1),
+			"speed_text": "日航 %s 格" % _format_trimmed_big_frac(spd_day_bf, 1),
 			"min_crew": int(st.get("min_crew", 0)),
 			"max_crew": int(st.get("max_crew", 0)),
 			"cannons": int(st.get("cannons", 0)),
@@ -7911,9 +7911,9 @@ func _project_benefit_summary(project_type: String, specs_sum: Dictionary) -> St
 	var md: Dictionary = tiers.get(Shipbuilding.TIER_MEDIUM, {}) as Dictionary
 	var lg: Dictionary = tiers.get(Shipbuilding.TIER_LARGE, {}) as Dictionary
 	if project_type == PortProjects.TYPE_HARBOR_DREDGE:
-		return "消除深吃水船 +%dh / %s駁船負擔；解鎖深水大船造船與大型船塢前置" % [
+		return "消除深吃水船 +%dh 與 %s 駁船負擔；解鎖深水大船造船與大型船塢前置" % [
 			int(specs_sum.get("lighterage_extra_hours", 8)),
-			String(specs_sum.get("lighterage_fee_text", "0.25 兩/格")),
+			String(specs_sum.get("lighterage_fee_text", "每格 0.25 兩")),
 		]
 	if project_type == PortProjects.TYPE_SHIPYARD_TO_MEDIUM:
 		return "船台 %d→%d 座、活躍訂單上限 %d→%d 單；解鎖大型船塢擴建前置" % [
@@ -8387,7 +8387,7 @@ func execute_dev_add_ship_to_fleet(fleet_id: String, ship_type_id: String) -> Di
 		return {"ok": false, "message": "船隊須停泊於港口才能加船"}
 	var max_ships: int = int(_world.naval_combat().config().get("max_ships_per_fleet", 0))
 	if fl.ships.size() >= max_ships:
-		return {"ok": false, "message": "艦隊已滿（%d/%d）" % [fl.ships.size(), max_ships]}
+		return {"ok": false, "message": "艦隊已滿（%d 艦，限 %d）" % [fl.ships.size(), max_ships]}
 	var spec: Dictionary = _dev_ship_type_spec(ship_type_id)
 	if spec.is_empty():
 		return {"ok": false, "message": "未知船型"}
@@ -8407,7 +8407,7 @@ func execute_dev_add_ship_to_fleet(fleet_id: String, ship_type_id: String) -> Di
 	var integrity: Dictionary = WorldSave.verify_world_integrity(_world)
 	if not bool(integrity.get("ok", false)):
 		return {"ok": false, "message": "加船後守恆驗算異常", "redlines": integrity.get("redlines", {})}
-	return {"ok": true, "message": "已加入 %s（艦數 %d/%d）" % [strip_ship_name_parens(String(spec.get("name_zh_tw", ship_type_id))), fl.ships.size(), max_ships]}
+	return {"ok": true, "message": "已加入 %s（艦數 %d，限 %d）" % [strip_ship_name_parens(String(spec.get("name_zh_tw", ship_type_id))), fl.ships.size(), max_ships]}
 
 
 ## 沙盒：一鍵補滿所選船隊全船水手至 max_crew、軍械點數至上限（免扣銀兩）。
@@ -9474,7 +9474,7 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 		"cargo_used_int": c_used_int,
 		"cargo_cap_int": c_cap_int,
 		"cargo_used_exact_text": _format_trimmed_big_frac(c_used_bf, 2),
-		"cargo_text": "%d / %d 格" % [c_used_int, c_cap_int],
+		"cargo_text": "%d 格（限 %d）" % [c_used_int, c_cap_int],
 		"crew_count": fl.total_crew,
 		"min_crew": fl.total_min_crew,
 		"max_crew": fl.total_max_crew,
@@ -12605,7 +12605,7 @@ func _poll_daily_steward_notices(completed_day_index: int, daily_settlement: Var
 				_push_notice(
 					NOTICE_KIND_STOCK_CAP,
 					"囤倉已達上限",
-					"%s商棧「%s」庫存已達上限（%d／%d 件），掌櫃暫停自動補貨。" % [node_name_zh(cn_cid), good_name_zh(cn_gid), cn_have, cn_cap],
+					"%s商棧「%s」庫存已達上限（%d 件，限 %d 件），掌櫃暫停自動補貨。" % [node_name_zh(cn_cid), good_name_zh(cn_gid), cn_have, cn_cap],
 					"warehouse",
 					cn_cid
 				)
@@ -12637,7 +12637,7 @@ func _poll_daily_steward_notices(completed_day_index: int, daily_settlement: Var
 		_push_notice(
 			NOTICE_KIND_MONTHLY_REPORT,
 			"第 %d 月結財報" % month_no,
-			"近 %d 日淨利 %s 兩（船隊 %s／實業 %s），期末庫銀 %s 兩，總身家 %s 兩（天下榜第 %d 名）。" % [
+			"近 %d 日淨利 %s 兩（船隊 %s、實業 %s），期末庫銀 %s 兩，總身家 %s 兩（天下榜第 %d 名）。" % [
 				interval,
 				format_signed_money_raw(d_t, HUD_SILVER_DECIMALS),
 				format_signed_money_raw(d_f, HUD_SILVER_DECIMALS),
@@ -12989,7 +12989,7 @@ const G9C_REPUTATION_TIERS_ZH: PackedStringArray = [
 
 ## G12：單件體積文字（例：`1.4 格/件`；整數 `1 格/件`，嚴禁 `.0`）。
 func format_cargo_space_per_unit_text(good_id: String) -> String:
-	return "%s/件" % format_cargo_space_text(good_id)
+	return "每件 %s" % format_cargo_space_text(good_id)
 
 
 ## G12：堆疊實際佔艙格數（無條件進位純整數）；`qty_raw` 為內部精度數量。
@@ -13442,7 +13442,7 @@ func build_macro_stats_ui_data(
 	var cov_text: String = ""
 	var hint_text: String = ""
 	if use_player:
-		cov_text = "私簿親歷：已知 %d／%d 港（即時據點 %d 港・親訪留存 %d 港）" % [
+		cov_text = "私簿親歷：已知 %d 港（共 %d 港，即時據點 %d 港・親訪留存 %d 港）" % [
 			int(pl_cov["known_ports"]),
 			total_ports,
 			int(pl_cov["live_ports"]),
@@ -13450,13 +13450,13 @@ func build_macro_stats_ui_data(
 		]
 		hint_text = "本號私簿僅錄自家商棧駐守與船隊親訪之一手實帳，絕不混入外人轉述舊聞；未曾親歷之海港皆留白待拓。"
 	else:
-		cov_text = "公簿收錄：已知 %d／%d 港（船訊平均延遲 %d 日）" % [
+		cov_text = "公簿收錄：已知 %d 港（共 %d 港，船訊平均延遲 %d 日）" % [
 			int(p_cov["known_ports"]),
 			total_ports,
 			int(p_cov["avg_age_days"]),
 		]
 		if is_diff:
-			cov_text += "　｜　私簿親歷：已知 %d／%d 港" % [int(pl_cov["known_ports"]), total_ports]
+			cov_text += "　私簿親歷：已知 %d 港（共 %d 港）" % [int(pl_cov["known_ports"]), total_ports]
 		hint_text = "牙行公簿所載，悉數彙自往來抵港商船所攜之各埠行情快照；海路迢遞，外港商訊或有數日延遲，惟本號親訪或設棧者可得即時真帳。"
 
 	# ── 20 項活躍貨品選擇器清單 ──
@@ -13519,7 +13519,7 @@ func build_macro_stats_ui_data(
 			if p_known or pl_known:
 				var p_ps: String = ("%s" % format_money_raw(int(p_rec["price_raw"]), HUD_SILVER_DECIMALS)) if p_known else "—"
 				var pl_ps: String = ("%s" % format_money_raw(int(pl_rec["price_raw"]), HUD_SILVER_DECIMALS)) if pl_known else "—"
-				px_txt = "公 %s ／ 私 %s 兩" % [p_ps, pl_ps]
+				px_txt = "公 %s　私 %s 兩" % [p_ps, pl_ps]
 				px_col = G9C_INK_DARK
 				sort_price = int(p_rec["price_raw"]) if p_known else int(pl_rec["price_raw"])
 		elif is_known:
@@ -13536,14 +13536,14 @@ func build_macro_stats_ui_data(
 			var d_cons: int = int(pr["daily_cons_raw"]) / qs
 			var d_net: int = d_prod - d_cons
 			sort_net = d_net
-			pc_txt = "%d ／ %d（淨 %s%d）" % [d_prod, d_cons, "+" if d_net > 0 else "", d_net]
+			pc_txt = "產 %d 耗 %d（淨 %s%d）" % [d_prod, d_cons, "+" if d_net > 0 else "", d_net]
 			net_col = G9C_INK_POS if d_net >= 0 else G9C_INK_NEG
 			var u_qty: int = int(pr["urgent_shortfall_raw"]) / qs
 			urg_txt = ("%d 件" % u_qty) if u_qty > 0 else "無"
 			urg_col = G9C_INK_NEG if u_qty > 0 else G9C_INK_SUB
 			sort_age = age_days
 			if src_kind == "live":
-				src_txt = "即時（本港／商棧）"
+				src_txt = "即時（本港與商棧）"
 				src_col = G9C_INK_POS
 			elif src_kind == "visited":
 				src_txt = "%d 日前（本號親訪）" % age_days
@@ -13557,7 +13557,7 @@ func build_macro_stats_ui_data(
 			var d_cons2: int = int(pl_rec2["daily_cons_raw"]) / qs
 			var d_net2: int = d_prod2 - d_cons2
 			sort_net = d_net2
-			pc_txt = "%d ／ %d（淨 %s%d）" % [d_prod2, d_cons2, "+" if d_net2 > 0 else "", d_net2]
+			pc_txt = "產 %d 耗 %d（淨 %s%d）" % [d_prod2, d_cons2, "+" if d_net2 > 0 else "", d_net2]
 			net_col = G9C_INK_POS if d_net2 >= 0 else G9C_INK_NEG
 			src_txt = "僅私簿有錄"
 			src_col = G9C_INK_BRONZE
@@ -13662,7 +13662,7 @@ func build_macro_stats_ui_data(
 		var buy_age_s: String = _format_intel_age_text(int(port_age_by_id.get(buy_pid, 0)))
 		var sell_age_s: String = _format_intel_age_text(int(port_age_by_id.get(sell_pid, 0)))
 		# G12：價差另起一行並使用「兩/格」，避免卡片窄寬時「兩/格」被拆斷成兩行
-		arb_txt = "%s（%s）→ %s（%s）\n%s 兩/格" % [
+		arb_txt = "%s（%s）→ %s（%s）\n每格 %s 兩" % [
 			node_name_zh(buy_pid),
 			buy_age_s,
 			node_name_zh(sell_pid),
@@ -13672,15 +13672,15 @@ func build_macro_stats_ui_data(
 
 	var is_full_map: bool = (known_cnt >= total_ports and total_ports > 0)
 	var oldest_txt: String = "皆為今日" if oldest_age_days <= 0 else ("最舊 %d 日前" % oldest_age_days)
-	var cov_cell_sub: String = "覆蓋 %d／%d 港 · 平均延遲 %d 日 · %s" % [known_cnt, total_ports, avg_age_disp, oldest_txt]
-	var cell2_lbl: String = "全海圖已知總日產／總日耗" if is_full_map else ("已知 %d 港日產／日耗" % known_cnt)
+	var cov_cell_sub: String = "覆蓋 %d 港（共 %d 港） · 平均延遲 %d 日 · %s" % [known_cnt, total_ports, avg_age_disp, oldest_txt]
+	var cell2_lbl: String = "全海圖已知總產耗" if is_full_map else ("已知 %d 港產耗" % known_cnt)
 	var cell3_lbl: String = "全圖有效均價" if is_full_map else "已知港有效均價"
 
 	var summary_card: Dictionary = {
 		"cell1_label": "貨品與基準價",
 		"cell1_value": "%s（基準 %s 兩）" % [good_name_zh(eff_gid), format_money_raw(base_px_raw, HUD_SILVER_DECIMALS)],
 		"cell2_label": cell2_lbl,
-		"cell2_value": ("%d ／ %d（淨 %s%d）" % [sum_prod_u, sum_cons_u, "+" if sum_net_u > 0 else "", sum_net_u]) if known_cnt > 0 else "尚無商訊",
+		"cell2_value": ("產 %d 耗 %d（淨 %s%d）" % [sum_prod_u, sum_cons_u, "+" if sum_net_u > 0 else "", sum_net_u]) if known_cnt > 0 else "尚無商訊",
 		"cell2_sub": cov_cell_sub,
 		"cell3_label": cell3_lbl,
 		"cell3_value": cur_avg_txt,
@@ -13694,17 +13694,17 @@ func build_macro_stats_ui_data(
 		var pl_cnt: int = int(pl_det["known_port_count"])
 		var pl_prod_u: int = int(pl_det["sum_daily_prod_raw"]) / qs
 		var pl_cons_u: int = int(pl_det["sum_daily_cons_raw"]) / qs
-		summary_card["cell2_value"] = "公 %d／%d　私 %d／%d" % [sum_prod_u, sum_cons_u, pl_prod_u, pl_cons_u]
-		summary_card["cell2_sub"] = "公簿 %d／%d 港（%s）· 私簿 %d 港" % [known_cnt, total_ports, oldest_txt, pl_cnt]
+		summary_card["cell2_value"] = "公產 %d 耗 %d　私產 %d 耗 %d" % [sum_prod_u, sum_cons_u, pl_prod_u, pl_cons_u]
+		summary_card["cell2_sub"] = "公簿 %d 港（共 %d 港，%s）· 私簿 %d 港" % [known_cnt, total_ports, oldest_txt, pl_cnt]
 		var pl_avg_r: int = int(pl_det["avg_price_raw"])
 		var pl_avg_s: String = ("%s 兩" % format_money_raw(pl_avg_r, HUD_SILVER_DECIMALS)) if pl_cnt > 0 and pl_avg_r >= 0 else "—"
 		var p_avg_s: String = ("%s 兩" % format_money_raw(cur_avg_raw, HUD_SILVER_DECIMALS)) if known_cnt > 0 and cur_avg_raw >= 0 else "—"
-		summary_card["cell3_label"] = "公簿有效均價 ／ 私簿均價"
+		summary_card["cell3_label"] = "公簿與私簿均價"
 		summary_card["cell3_value"] = "公 %s　私 %s" % [p_avg_s, pl_avg_s]
 
 	var footer_avg_s: String = ("%s 兩" % format_money_raw(cur_avg_raw, HUD_SILVER_DECIMALS)) if known_cnt > 0 and cur_avg_raw >= 0 else "—"
 	var footer_scope_lbl: String = "全圖有效均價" if is_full_map else "已知港均價"
-	var reconcile_footer: String = "已知 %d／%d 港合計：日產 %d ／ 日耗 %d（淨 %s%d）　%s %s（%s）" % [
+	var reconcile_footer: String = "已知 %d 港（共 %d 港）合計：日產 %d 日耗 %d（淨 %s%d）　%s %s（%s）" % [
 		known_cnt,
 		total_ports,
 		sum_prod_u,
@@ -14370,7 +14370,7 @@ func city_workshop_policy_label_zh(city_id: String) -> String:
 		return "工坊：城內外皆可"
 	var pol: String = String(g.rules.get("workshop_zone_policy", "all_zones"))
 	if pol == "split_by_industry":
-		return "工坊：輕工入城／重工郊外"
+		return "工坊：輕工入城、重工郊外"
 	if pol == "outside_walls_only":
 		return "工坊：限城外興建"
 	return "工坊：城內外皆可"
@@ -14795,7 +14795,7 @@ func inspect_city_construction_site(port_id: String, site_id: String) -> Diction
 				"ratio_bp": (dq * BASIS_POINTS_DEN) / rq if rq > 0 else BASIS_POINTS_DEN,
 				"warehouse_avail_raw": wh_av,
 				"fleet_avail_raw": fl_av,
-				"progress_text": "%s / %s" % [format_qty_raw(dq, 0), format_qty_raw(rq, 0)],
+				"progress_text": "%s（需 %s）" % [format_qty_raw(dq, 0), format_qty_raw(rq, 0)],
 			})
 		var is_gathering: bool = (wp_st == PortProjects.STATUS_GATHERING_MATERIALS)
 		var can_wh: bool = is_live and is_gathering and (not is_treasury) and wh != null and wh_sup_tot > 0
@@ -14874,7 +14874,7 @@ func inspect_city_construction_site(port_id: String, site_id: String) -> Diction
 			"ratio_bp": (dq2 * BASIS_POINTS_DEN) / rq2 if rq2 > 0 else BASIS_POINTS_DEN,
 			"warehouse_avail_raw": wh_av2,
 			"fleet_avail_raw": fl_av2,
-			"progress_text": "%s / %s" % [format_qty_raw(dq2, 0), format_qty_raw(rq2, 0)],
+			"progress_text": "%s（需 %s）" % [format_qty_raw(dq2, 0), format_qty_raw(rq2, 0)],
 		})
 
 	var can_wh2: bool = is_live and is_mine and p_gathering and wh != null and wh_sup2 > 0
@@ -14971,7 +14971,7 @@ func inspect_city_wall_projects(port_id: String) -> Dictionary:
 				"required_raw": rq,
 				"received_raw": dq,
 				"remaining_raw": rem,
-				"progress_text": "%s / %s" % [format_qty_raw(dq, 0), format_qty_raw(rq, 0)],
+				"progress_text": "%s（需 %s）" % [format_qty_raw(dq, 0), format_qty_raw(rq, 0)],
 				"ratio_bp": (dq * BASIS_POINTS_DEN) / rq if rq > 0 else BASIS_POINTS_DEN,
 			})
 		var best_fl: Fleet.FleetInstance = _pick_best_supply_fleet_at(port_id, needed_g)
@@ -15146,7 +15146,7 @@ func _format_acq_quote_dict(
 				break
 		var tier_zh: String = String(ACQ_TIER_ZH.get(tier, "一階"))
 		title_zh = "%s工坊（%s）" % [good_name_zh(good_id), tier_zh]
-		status_lbl = "停工封存" if is_moth else ("在職熟工 %d / %d 人" % [act_w, max_w])
+		status_lbl = "停工封存" if is_moth else ("在職熟工 %d 人（編制 %d 人）" % [act_w, max_w])
 	else:
 		for hb_v in (sim.call("housing_buildings") as Array):
 			var hb: Object = hb_v as Object
@@ -15697,7 +15697,7 @@ func get_workshop_cross_port_preview(city_id: String, good_id: String) -> Dictio
 		"ok": true,
 		"daily_profit_raw": net_raw,
 		"cross_port_daily_profit_raw": net_raw,
-		"cross_port_est_profit_str": "%s 兩/日" % signed_txt,
+		"cross_port_est_profit_str": "每日 %s 兩" % signed_txt,
 		"best_export_port_id": best_port_id,
 		"best_export_port_name": node_name_zh(best_port_id),
 		"target_port_name_zh": node_name_zh(best_port_id),
@@ -16059,7 +16059,7 @@ func estimate_workshop_build_profitability(city_id: String, good_id: String) -> 
 	var wcls_zh: String = String(WORKER_CLASS_NAMES.get(wcls, "平民"))
 	var has_enough: bool = (idle_w >= req_workers)
 	var sum_txt: String = (
-		"本地現價日淨利：約 +%s 兩／日" % abs_txt
+		"本地現價日淨利：約每日 +%s 兩" % abs_txt
 		if is_prof
 		else "本地現價日虧 -%s 兩（須外運或待漲）" % abs_txt
 	)

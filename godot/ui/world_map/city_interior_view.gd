@@ -10,6 +10,7 @@ signal building_route_requested(modal_id: String, context: Dictionary)
 signal docked_fleet_clicked(fleet_id: String)
 signal world_state_mutated(status_msg: String)
 signal open_broker_acquisition_requested(port_id: String, target_kind: String, target_id: String)
+signal build_mode_changed(enabled: bool)
 
 const Fleet = preload("res://core/shipping/fleet.gd")
 const StrictJson = preload("res://core/io/strict_json.gd")
@@ -1741,7 +1742,7 @@ func refresh() -> void:
 	if is_live_b and not liv_b.is_empty():
 		var t_pop_b: int = int(liv_b.get("total_pop", ci.get("total_population", 0)))
 		var t_bed_b: int = int(liv_b.get("total_beds", 0))
-		pop_bed_txt = "%s／%s 床" % [_session.format_int_comma(t_pop_b), _session.format_int_comma(t_bed_b)]
+		pop_bed_txt = "%s 人（%s 床）" % [_session.format_int_comma(t_pop_b), _session.format_int_comma(t_bed_b)]
 		liv_state_txt = String(liv_b.get("banner_state_text", "安穩"))
 		var tone_b: String = String(liv_b.get("banner_state_tone", "normal"))
 		if tone_b == "danger":
@@ -1755,7 +1756,7 @@ func refresh() -> void:
 	elif int(ci.get("fog_tier", 3)) == 2:
 		var t_pop_2: int = int(ci.get("total_population", 0))
 		var t_bed_2: int = int(ci.get("total_beds", 0))
-		pop_bed_txt = "%s／%s 床" % [_session.format_int_comma(t_pop_2), _session.format_int_comma(t_bed_2)] if t_bed_2 > 0 else _session.format_int_comma(t_pop_2)
+		pop_bed_txt = "%s 人（%s 床）" % [_session.format_int_comma(t_pop_2), _session.format_int_comma(t_bed_2)] if t_bed_2 > 0 else ("%s 人" % _session.format_int_comma(t_pop_2))
 		liv_state_txt = String(liv_b.get("banner_state_text", "歷史情報"))
 	_banner_sub.text = "%s · %s · 港稅 %s · 人口 %s · 民心 %s" % [
 		wall_lbl,
@@ -2679,7 +2680,7 @@ func _build_g17b_site_card() -> void:
 		var pbar := UIPhysicalBar.new()
 		pbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pbar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		pbar.setup(_assets, _tb, UIPhysicalBar.MODE_PROGRESS, 0, "0 / 0", "建材進度", 14, false, 0)
+		pbar.setup(_assets, _tb, UIPhysicalBar.MODE_PROGRESS, 0, "0（限 0）", "建材進度", 14, false, 0)
 		row_hb.add_child(pbar)
 		var ql := Label.new()
 		ql.custom_minimum_size = Vector2(68.0, 0.0)
@@ -3090,7 +3091,7 @@ func _refresh_site_card() -> void:
 	var st_lbl: String = String(info.get("status_label_zh", "籌料備建中"))
 	var rem_d: int = int(info.get("remaining_days", 0))
 	var tot_d: int = int(info.get("total_days", 1))
-	_site_status_lbl.text = "%s · 剩餘 %d / %d 日" % [st_lbl, rem_d, tot_d]
+	_site_status_lbl.text = "%s · 剩餘 %d 日（共 %d 日）" % [st_lbl, rem_d, tot_d]
 	var mats: Array = info.get("materials", []) as Array
 	for i in range(_site_mat_rows.size()):
 		var mr_ui: Dictionary = _site_mat_rows[i]
@@ -3101,7 +3102,7 @@ func _refresh_site_card() -> void:
 			(mr_ui["name"] as Label).text = String(m.get("name_zh", ""))
 			var pbar: UIPhysicalBar = mr_ui["bar"] as UIPhysicalBar
 			pbar.set_value(int(m.get("ratio_bp", 0)) / 100, "")
-			(mr_ui["qty"] as Label).text = String(m.get("progress_text", "0 / 0"))
+			(mr_ui["qty"] as Label).text = String(m.get("progress_text", "0（限 0）"))
 		else:
 			row_c.hide()
 	var can_wh: bool = bool(info.get("can_supply_warehouse", false))
@@ -3336,6 +3337,18 @@ func set_build_mode(enabled: bool) -> void:
 		if _build_toolbar_panel != null:
 			_build_toolbar_panel.remove_meta(UIMotion.META_BASE_POS)
 			UIMotion.close_drawer(_build_toolbar_panel, false)
+	build_mode_changed.emit(enabled)
+
+
+func get_build_toolbar_clearance_px() -> float:
+	if not _build_mode or _build_toolbar_panel == null:
+		return 0.0
+	var bar_h: float = _build_toolbar_panel.size.y
+	if bar_h <= 1.0:
+		bar_h = _build_toolbar_panel.custom_minimum_size.y
+	if bar_h <= 1.0:
+		bar_h = 224.0
+	return bar_h + 24.0
 
 
 func _sync_rotate_button_label() -> void:

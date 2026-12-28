@@ -2447,3 +2447,29 @@
 - **16 場景雙解析度（`1920×1080`、`2560×1440`）× 三態（`empty / normal / stress`）合計 96 張快照 X 光與審美閘門（分批收斂至 96/96 全數 PASS）**：`breaches=0`、`overlaps=0`、`clips=0`、`vp_overflows=0`、`flat=0`、`dark_hdr=0`、`blacklist=0`、`kv_gt3=0`、`off_palette=0.00%`、`min_contrast>=4.77:1`，並經 `view_file` 親眼確認 `trade_circle_permit`、`yamen_treasury`、`broker_guild_prices`、`broker_guild_circles`（含 `_xray.png`）、`city_info`、`player_housing`（empty＋Tab 1 normal）、`player_workshop`（empty）、`battle_report`、`auto_route` 實機渲染品質。
 - **靜態與資產稽核**：`check_strict_json.gd`（`20/20 PASS`）、`ui_asset_and_code_audit.py`（`387` 張 PNG、缺失 `.import` `0` 張）。
 - **未完成／交雲端把關**：未修改場景之其餘全庫視覺快照、`golden_runner.gd` 黃金回歸與未觸及之舊煙霧測試，於本次單一 `git push` 時交由 `.github/workflows/godot-visual-ci.yml` 把關；既有凍結區 `property_acquisition.gd:223` 日誌與 `test_auto_route.py::test_g21` 舊門檻維持原狀未動。
+
+---
+
+## 2026-12-28｜G34D 總收官：UI 憲章減法換血、缺圖必報機制、全庫「零斜線・零管道符」必殺閘門與城內營建欄遮擋修復
+
+### 實際進度
+- 由雲端全綠 `G34C-TradeCircleModal-And-FullUI-DeAI-Polish`（`7847335`）切出 `G34D-UIGovernance-DeAI-And-ZeroSlashGate`，維持所有凍結保護區（`data/`、`src/`、`godot/core/`、`docs/reports/`、`.github/`、`godot/assets/art/`）`git diff = 0` 行。
+- **五大規範文件刪舊換新・減法換血**：
+  - 重鑄 `docs/design/ui_assembly_contract.md` 為精煉 **70 行** G34D 實機定案版（`<= 95` 行），納入「以圖代字・缺圖必報（Art Gap Escalation）」、`UIPaperGridFrame` 滿格紅方格紙唯二折線圖特例、素宣紙內禁套灰底凹陷盒（頂部摘要微卡 `<= 4` 格）、`UIPlaqueHeader` 禁目錄副標與統一懸停 `關閉（Esc 或右鍵）`、空態極簡契約、全遊戲零斜線／零管道符格式（`日航 X 格`、`日產 X 件`、`每件 X.XX 兩`）、素宣呼吸留白率 `25%～72%`（`empty <= 75%`）與全域右鍵五層退出。
+  - 就地同步 `AGENTS.md` 第 18～22 條、`Gemini Agents.md`（新增開工前器物盤點與生圖主動提報及第四節對齊）、`docs/design/ui_visual_toolchain_spec.md`（留白與黑名單對齊），並於 `docs/design/ui_ux_overhaul_master_spec.md` 頂部加入歷史歸檔封存聲明。
+- **自動審美檢測器「零斜線・零管道符」必殺升級**：
+  - 於 `tools/visual/aesthetic_thresholds.json` 之 `blacklist.literal_forbidden` 正式納入 `"|"`、`"｜"`、`"/"`、`"／"`（維持 `normal_max=72.0`、`stress_max=72.0`、`empty_max=75.0`）。
+- **全庫可見斜線／管道符清零與測試同步**：
+  - 清理 `godot/ui/services/game_session.gd`（65 處格式字串）、`new_game_setup_modal.gd`、`shipyard_modal.gd`、`naval_combat_modal.gd`、`city_interior_view.gd`、`livelihood_ui_helper.gd` 與 `tools/visual/widget_gallery_scene.gd` 之全部可見 `/`, `／`, `|`, `｜`（未動 `res://` 資源路徑與內部鍵值）。
+  - 同步更新 `godot/tests/g30b_standing_and_city_guide_smoke.gd` 之 `晉階 350` 與 `每件` 無斜線斷言。
+- **目視抽檢捉出並順手修復之實機重疊缺陷**：
+  - 於 `2560×1440` `city_interior` stress 截圖與審美閘門抓出左下掌櫃泡泡／交戰警示牌（`#3A1810`）在營建模式下壓蓋底部 `CityBuildToolbar`（`本號民居` 標籤對比度降至 `1.07:1`）；新增 `city_interior_view.gd` 之 `build_mode_changed` 信號與 `get_build_toolbar_clearance_px()`，於 `world_map_screen.gd` `_sync_hud_overlay_positions()` 自動將掌櫃泡泡／交戰警示上移避開營建列，複測雙解析度全綠。
+- 已重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py` 同步更新 `docs/REPO_MAP.md`。
+
+### 已執行並通過的驗證
+- **全庫 36 場景真渲染視覺閘門（`1920×1080` × `empty / normal / stress`）**：`snapshots=108 pass=108 fail=0 xray_defects=0 flat=0(dark_hdr=0) blacklist=0 kv_gt3=0`（零斜線、零管道符必殺通過）。
+- **改動場景 `2560×1440` × 三態視覺閘門**：11 場景 33 張快照初跑 `32/33`（僅 `city_interior_2560x1440_stress` 抓出上述營建列遮擋），修復後重跑 `city_interior` 雙解析度（`1920×1080` ＋ `2560×1440` × 三態）`6/6 PASS`（`min_contrast=5.18:1`、`xray_defects=0`、`flat=0`、`blacklist=0`、`kv_gt3=0`）。
+- **實機截圖目視抽檢（`view_file`）**：已確認 `new_game_setup`、`fleet_sidebar`、`naval_combat`、`shipyard`、`widget_gallery`、`city_info`、`city_interior`（修復前後 `2560×1440` stress）版面整潔無擠壓、無遮擋。
+- **10 支 Godot 無頭煙霧測試全綠**：`g30b`、`g34c`（27/27）、`g34b`（49/49）、`g32b`（40/40）、`g24`（88/88）、`g11`（44/44）、`g7a_batch2`、`g6b_batch2`、`m6_ui_smoke_runner.gd`（`day=29 redlines=0`）、`g23_city_interior_visuals_and_life_smoke.gd`（364/364）。
+- **靜態與資產稽核**：`check_strict_json.gd`（`20/20 PASS`）、`ui_asset_and_code_audit.py`（`387` 張 PNG、缺失 `.import` `0` 張）。
+- **未完成／交雲端把關**：其餘未改動場景於 `2560×1440` 之全庫快照、`golden_runner.gd` 黃金回歸及未觸及之舊煙霧測試，於本次單一 `git push` 時交由 `.github/workflows/godot-visual-ci.yml` 雲端自動把關。

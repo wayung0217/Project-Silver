@@ -78,7 +78,7 @@ func _run() -> void:
 	_assert_eq_str(String(st_hk.get("standing_points_divisor_taels_text", "")), "6", "standing_points_divisor_taels 應校準為 6")
 	_assert_eq_int(int(st_hk.get("trade_taels_per_point_int", 0)), 300, "2% 基礎港稅下每 300 兩應獲 +1 點商引")
 	var prog_txt: String = String(st_hk.get("progress_text", ""))
-	_assert_true("一階（" in prog_txt and "／350）" in prog_txt, "progress_text 應呈一階（X／350）: %s" % prog_txt)
+	_assert_true("一階（" in prog_txt and "晉階 350" in prog_txt, "progress_text 應呈無斜線晉階格式: %s" % prog_txt)
 	var st_tip: String = String(st_hk.get("standing_formula_tooltip", ""))
 	_assert_true("350" in st_tip and "700" in st_tip and "300" in st_tip, "商引 Tooltip 應含門檻與換算: %s" % st_tip)
 	_assert_true("1.5 倍" in st_tip and "2.0 倍" in st_tip and "4.0 倍" in st_tip, "商引 Tooltip 應含動態急單倍率: %s" % st_tip)
@@ -93,7 +93,7 @@ func _run() -> void:
 		var st_lbl: Label = popup.find_child("StandingLabel", true, false) as Label
 		_assert_true(st_lbl != null, "PortInfoPopup 應含 StandingLabel")
 		if st_lbl != null:
-			_assert_true("／350）" in st_lbl.text, "PortInfoPopup 商引格應顯示進度: %s" % st_lbl.text)
+			_assert_true("晉階 350" in st_lbl.text and not ("／" in st_lbl.text) and not ("/" in st_lbl.text), "PortInfoPopup 商引格應顯示無斜線進度: %s" % st_lbl.text)
 			_assert_true("300" in st_lbl.tooltip_text and "4.0 倍" in st_lbl.tooltip_text, "PortInfoPopup 商引 Tooltip 應含動態換算與救荒倍率")
 		popup.close_popup()
 
@@ -139,7 +139,7 @@ func _run() -> void:
 	_assert_true(not urows.is_empty(), "新增急單後應回傳列資料")
 	if not urows.is_empty():
 		var ur0: Dictionary = urows[0] as Dictionary
-		_assert_true("兩/件" in String(ur0.get("unit_price_text", "")), "急單單價應含「兩/件」")
+		_assert_true("每件" in String(ur0.get("unit_price_text", "")) and not ("/" in String(ur0.get("unit_price_text", ""))), "急單單價應含無斜線「每件」格式: %s" % String(ur0.get("unit_price_text", "")))
 		_assert_true("尚缺" in String(ur0.get("qty_text", "")), "急單數量應含「尚缺」")
 		_assert_true("商引 1.5 倍" in String(ur0.get("standing_mult_text", "")), "城建急單應標註「商引 1.5 倍」: %s" % String(ur0.get("standing_mult_text", "")))
 

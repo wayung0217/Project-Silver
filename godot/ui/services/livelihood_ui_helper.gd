@@ -270,15 +270,15 @@ static func build_class_livelihood_rows(
 				else:
 					status_tag = "匱乏下滑"
 				status_tone = "danger"
-				line3_text = "必需缺：%s · 消費（%d／%d）" % ["、".join(missing_nec_names), bon_ok_cnt, bon_tot]
+				line3_text = "必需缺：%s · 消費 %d（共 %d）" % ["、".join(missing_nec_names), bon_ok_cnt, bon_tot]
 			elif sat_score >= mig_th:
 				status_tag = "遷入晉升"
 				status_tone = "good"
-				line3_text = "必需（%d／%d）全齊 · 消費（%d／%d） · 上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
+				line3_text = "必需 %d（共 %d）全齊 · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
 			else:
 				status_tag = "安穩"
 				status_tone = "normal"
-				line3_text = "必需（%d／%d）全齊 · 消費（%d／%d） · 上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
+				line3_text = "必需 %d（共 %d）全齊 · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
 		elif fog_tier == 2:
 			status_tag = "%d 日前" % maxi(0, age_days)
 			status_tone = "muted"
@@ -593,7 +593,7 @@ static func build_city_growth_action_guide(
 			phase_parts.append("待料 %d" % pend_gather)
 		if pend_build > 0:
 			phase_parts.append("施工中 %d" % pend_build)
-		pend_txt = "在建民居 %d 棟（%s，竣工後 +%d 床）" % [pend_tot, "／".join(phase_parts), pend_beds]
+		pend_txt = "在建民居 %d 棟（%s，竣工後 +%d 床）" % [pend_tot, "、".join(phase_parts), pend_beds]
 
 	# 2. 收集各階層未滿足之必需品與晉升消費品，動態計算全城日耗、15 日補給量、公開產地與已知最低價情報（嚴守迷霧）
 	var cons_root: Dictionary = bundle.get("consumption", {}) as Dictionary
@@ -679,10 +679,10 @@ static func build_city_growth_action_guide(
 				if not best_px_bf.is_empty() and session != null:
 					var best_nm: String = String(session.call("node_name_zh", best_cid)) if session.has_method("node_name_zh") else best_cid
 					var px_fmt: String = String(session.call("format_frac_decimal", best_px_bf, 2)) if session.has_method("format_frac_decimal") else ""
-					best_intel_txt = "｜已知低價：%s %s 兩（%d日前）" % [best_nm, px_fmt, best_age]
+					best_intel_txt = "　已知低價：%s %s 兩（%d日前）" % [best_nm, px_fmt, best_age]
 
 				var g_zh: String = good_name_fallback(session, gid)
-				var line_txt: String = "%s：全城日耗 %s 件（%d 日補給約 %d 件）｜特產產地：%s%s" % [
+				var line_txt: String = "%s：全城日耗 %s 件（%d 日補給約 %d 件）　特產產地：%s%s" % [
 					g_zh,
 					_format_raw_1dec(tot_daily_raw, qs_i),
 					SUPPLY_GUIDE_DAYS,
@@ -727,17 +727,17 @@ static func build_city_growth_action_guide(
 		var leave_note: String = ("（已及外逃線 %d）" % leave_th) if any_below_leave else ""
 		headline = "民生緊缺%s：自%s運補%s入市，民心達 %d 即止外流" % [leave_note, o_part, g_part, mig_th]
 		if not pend_txt.is_empty():
-			headline = "%s｜%s" % [headline, pend_txt]
+			headline = "%s　%s" % [headline, pend_txt]
 	elif t_beds > 0 and t_pop * 100 >= t_beds * BED_SATURATION_WARN_PCT:
 		tone = "amber"
 		headline = "床位趨近飽和：進城開啟「營建 → 立民居」（需二階商引，備齊磚瓦與木材竣工後生效）即可擴增床位上限、吸納外埠移民"
 		if not pend_txt.is_empty():
-			headline = "%s｜%s" % [headline, pend_txt]
+			headline = "%s　%s" % [headline, pend_txt]
 	else:
 		tone = "good"
 		headline = "民生安穩遷入中：持續供應高階消費品（滿意度達 %d）並興建高階工坊提供職缺，即可帶動居民階層晉升" % sat_max
 		if not pend_txt.is_empty():
-			headline = "%s｜%s" % [headline, pend_txt]
+			headline = "%s　%s" % [headline, pend_txt]
 
 	return {
 		"tone": tone,
