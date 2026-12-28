@@ -604,9 +604,9 @@ class CityWorldCanvas extends Control:
 			for dy in range(bh):
 				for dx in range(bw):
 					occ_set[((by + dy) << 16) | ((bx + dx) & 0xFFFF)] = true
-		var c_zone_a := Color(0.84, 0.70, 0.38, 0.10)
-		var c_zone_b := Color(0.38, 0.62, 0.60, 0.08)
-		var c_blocked := Color(0.70, 0.24, 0.20, 0.14)
+		var c_zone_a := Color(0.84, 0.70, 0.38, 0.14)
+		var c_zone_b := Color(0.38, 0.62, 0.60, 0.12)
+		var c_blocked := Color(0.70, 0.24, 0.20, 0.26)
 		for gy in range(_rows):
 			for gx in range(_cols):
 				var k: int = (gy << 16) | (gx & 0xFFFF)
@@ -1445,8 +1445,8 @@ class CityWorldCanvas extends Control:
 				draw_line(grid_to_world(0.0, float(j)), grid_to_world(float(_cols), float(j)), gc, 1.0)
 
 		if not _valid_cell_set.is_empty():
-			var valid_fill := Color(0.32, 0.62, 0.50, 0.09)
-			var valid_edge := Color(0.28, 0.56, 0.40, 0.80)
+			var valid_fill := Color(0.18, 0.72, 0.44, 0.24)
+			var valid_edge := Color(0.14, 0.56, 0.34, 0.92)
 			for ck_v in _valid_cell_set.keys():
 				var ck: int = int(ck_v)
 				var vgx: int = ck & 0xFFFF
@@ -1457,13 +1457,13 @@ class CityWorldCanvas extends Control:
 				var p3: Vector2 = grid_to_world(float(vgx), float(vgy + 1))
 				draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), valid_fill)
 				if not _valid_cell_set.has(((vgy - 1) << 16) | (vgx & 0xFFFF)):
-					draw_line(p0, p1, valid_edge, 1.8, true)
+					draw_line(p0, p1, valid_edge, 2.2, true)
 				if not _valid_cell_set.has((vgy << 16) | ((vgx + 1) & 0xFFFF)):
-					draw_line(p1, p2, valid_edge, 1.8, true)
+					draw_line(p1, p2, valid_edge, 2.2, true)
 				if not _valid_cell_set.has(((vgy + 1) << 16) | (vgx & 0xFFFF)):
-					draw_line(p2, p3, valid_edge, 1.8, true)
+					draw_line(p2, p3, valid_edge, 2.2, true)
 				if not _valid_cell_set.has((vgy << 16) | ((vgx - 1) & 0xFFFF)):
-					draw_line(p3, p0, valid_edge, 1.8, true)
+					draw_line(p3, p0, valid_edge, 2.2, true)
 
 		if not _preview_plan.is_empty():
 			var ok_p: bool = bool(_preview_plan.get("ok", false))
@@ -2821,10 +2821,11 @@ func _gui_input(event: InputEvent) -> void:
 				accept_event()
 			else:
 				if _dragging and not _drag_moved:
-					if _build_mode and not _armed_kind.is_empty() and _world_canvas != null:
-						var wp: Vector2 = _pan_center + (mb.position - size * 0.5) / _zoom
-						var gp: Vector2i = _world_canvas.world_to_grid(wp)
-						confirm_build_placement_at_grid(gp.x, gp.y)
+					if _build_mode:
+						if not _armed_kind.is_empty() and _world_canvas != null:
+							var wp: Vector2 = _pan_center + (mb.position - size * 0.5) / _zoom
+							var gp: Vector2i = _world_canvas.world_to_grid(wp)
+							confirm_build_placement_at_grid(gp.x, gp.y)
 					else:
 						var ship_hit: Dictionary = _moored_ship_at_local_pos(mb.position)
 						if not ship_hit.is_empty():
@@ -2853,13 +2854,16 @@ func _gui_input(event: InputEvent) -> void:
 			if _ghost_tooltip_card != null:
 				_ghost_tooltip_card.hide()
 			accept_event()
-		elif _build_mode and not _armed_kind.is_empty() and _world_canvas != null:
+		elif _build_mode:
 			_hover_card.hide()
-			var wp2: Vector2 = _pan_center + (mm.position - size * 0.5) / _zoom
-			var gp2: Vector2i = _world_canvas.world_to_grid(wp2)
-			if gp2 != _last_hover_cell or _last_preview_plan.is_empty():
-				preview_grid_cell(gp2.x, gp2.y)
-			_position_ghost_tooltip(mm.position)
+			if not _armed_kind.is_empty() and _world_canvas != null:
+				var wp2: Vector2 = _pan_center + (mm.position - size * 0.5) / _zoom
+				var gp2: Vector2i = _world_canvas.world_to_grid(wp2)
+				if gp2 != _last_hover_cell or _last_preview_plan.is_empty():
+					preview_grid_cell(gp2.x, gp2.y)
+				_position_ghost_tooltip(mm.position)
+			elif _ghost_tooltip_card != null:
+				_ghost_tooltip_card.hide()
 		else:
 			if _ghost_tooltip_card != null:
 				_ghost_tooltip_card.hide()
@@ -3087,7 +3091,7 @@ func _build_g17b_toolbar() -> void:
 	_build_house_card_btn = hs_pair["btn"] as Button
 	_build_house_sub_lbl = hs_pair["sub"] as Label
 	_build_house_tier_badge = hs_pair["tier_badge"] as Label
-	_build_house_card_btn.pressed.connect(func() -> void: select_build_item("housing", ""))
+	_build_house_card_btn.pressed.connect(func() -> void: _on_build_card_clicked("housing", ""))
 	var hs_note := Label.new()
 	hs_note.text = "甲區內城建為大院，乙區外城建為商宅，丙區鄉郊建為瓦舍；點選空地立即立起竹棚，道路免費相連。"
 	hs_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -3571,6 +3575,10 @@ func _refresh_build_toolbar() -> void:
 		req_prop_tier = int(pg_cfg.get("min_tier_for_property", 2))
 		lacks_prop_tier = int(st_info.get("tier", 0)) < req_prop_tier
 	var tier_zh_lbl: String = "需二階商引" if req_prop_tier == 2 else ("需%d階商引" % req_prop_tier)
+	var cur_pts_i: int = int(st_info.get("reputation_points", 0))
+	var tier_thrs: Dictionary = st_info.get("tier_thresholds_points", {}) as Dictionary
+	var req_pts_i: int = int(tier_thrs.get(str(req_prop_tier), 350))
+	var tier_detail_zh: String = "需商引二階解鎖（目前 %d，需 %d）" % [cur_pts_i, req_pts_i] if req_prop_tier == 2 else ("需商引 %d 階解鎖（目前 %d，需 %d）" % [req_prop_tier, cur_pts_i, req_pts_i])
 
 	var wh: Dictionary = _last_build_catalog.get("warehouse", {}) as Dictionary
 	var has_wh: bool = bool(wh.get("already_exists", false))
@@ -3579,14 +3587,14 @@ func _refresh_build_toolbar() -> void:
 
 	var hs: Dictionary = _last_build_catalog.get("housing", {}) as Dictionary
 	var st_tip: String = String(st_info.get("standing_formula_tooltip", ""))
-	_build_house_sub_lbl.text = "規費 %s　%d 日" % [String(hs.get("cash_cost_text", "—")), int(hs.get("build_days", 10))]
-	_build_house_card_btn.disabled = false
-	var hs_base_tip: String = String(hs.get("reason", "")) if not bool(hs.get("can_build", false)) else "選擇後點擊城內空地規劃民居"
+	_build_house_sub_lbl.text = tier_detail_zh if lacks_prop_tier else ("規費 %s　%d 日" % [String(hs.get("cash_cost_text", "—")), int(hs.get("build_days", 10))])
+	_build_house_card_btn.disabled = lacks_prop_tier
+	var hs_base_tip: String = tier_detail_zh if lacks_prop_tier else (String(hs.get("reason", "")) if not bool(hs.get("can_build", false)) else "選擇後點擊城內空地規劃民居")
 	_build_house_card_btn.tooltip_text = ("%s\n\n%s" % [hs_base_tip, st_tip]) if (lacks_prop_tier and not st_tip.is_empty()) else hs_base_tip
 	if _build_house_tier_badge != null:
 		_build_house_tier_badge.text = tier_zh_lbl
 		_build_house_tier_badge.visible = lacks_prop_tier
-	_build_house_card_btn.modulate = Color(1.0, 1.0, 1.0, 0.82 if lacks_prop_tier else (1.0 if bool(hs.get("can_build", false)) else 0.72))
+	_build_house_card_btn.modulate = Color(1.0, 1.0, 1.0, 0.58 if lacks_prop_tier else (1.0 if bool(hs.get("can_build", false)) else 0.72))
 
 	# M7-3 池化更新工坊卡片
 	var ws_arr: Array = _last_build_catalog.get("workshops", []) as Array
@@ -3622,7 +3630,7 @@ func _refresh_build_toolbar() -> void:
 				var b_ws: Button = pair["btn"] as Button
 				b_ws.custom_minimum_size = Vector2(316.0, 114.0)
 				var cap_gid: String = gid
-				b_ws.pressed.connect(func() -> void: select_build_item("workshop", cap_gid))
+				b_ws.pressed.connect(func() -> void: _on_build_card_clicked("workshop", cap_gid))
 				_build_ws_cards[gid] = pair
 		for w_v3 in ws_arr:
 			var wd3: Dictionary = w_v3
@@ -3661,10 +3669,12 @@ func _refresh_build_toolbar() -> void:
 			if ws_tier_badge != null:
 				ws_tier_badge.text = tier_zh_lbl
 				ws_tier_badge.visible = lacks_prop_tier
-			var ws_base_tip: String = _sanitize_ui_text(String(wd3.get("reason", ""))) if not bool(wd3.get("can_build", false)) else "選擇後點擊城內合法空地落位"
+			if lacks_prop_tier:
+				(rec["sub"] as Label).text = tier_detail_zh
+			var ws_base_tip: String = tier_detail_zh if lacks_prop_tier else (_sanitize_ui_text(String(wd3.get("reason", ""))) if not bool(wd3.get("can_build", false)) else "選擇後點擊城內合法空地落位")
 			b3.tooltip_text = ("%s\n\n%s" % [ws_base_tip, _sanitize_ui_text(st_tip)]) if (lacks_prop_tier and not st_tip.is_empty()) else ws_base_tip
 			var sel_ok: bool = (_armed_kind == "workshop" and _armed_sub_id == gid3)
-			b3.modulate = Color(1.06, 1.04, 0.92, 1.0) if sel_ok else Color(1.0, 1.0, 1.0, 0.82 if lacks_prop_tier else (1.0 if bool(wd3.get("can_build", false)) else 0.65))
+			b3.modulate = Color(1.06, 1.04, 0.92, 1.0) if sel_ok else Color(1.0, 1.0, 1.0, 0.58 if lacks_prop_tier else (1.0 if bool(wd3.get("can_build", false)) else 0.65))
 
 	# 城防築城分頁
 	_last_wall_data = _session.inspect_city_wall_projects(_city_id)
@@ -4138,6 +4148,22 @@ func set_build_tab(tab_idx: int) -> void:
 
 func get_build_tab() -> int:
 	return _build_tab
+
+
+func _on_build_card_clicked(kind: String, sub_id: String = "") -> void:
+	if (kind == "housing" or kind == "workshop") and _session != null and not _city_id.is_empty():
+		var st_info: Dictionary = _session.player_circle_standing_info(_city_id)
+		if bool(st_info.get("enabled", false)) and _session.world() != null and _session.world().polity_governance() != null:
+			var pg_cfg: Dictionary = _session.world().polity_governance().call("config") as Dictionary
+			var req_t: int = int(pg_cfg.get("min_tier_for_property", 2))
+			var cur_t: int = int(st_info.get("tier", 0))
+			if cur_t < req_t:
+				var cur_p: int = int(st_info.get("reputation_points", 0))
+				var req_p: int = int((st_info.get("tier_thresholds_points", {}) as Dictionary).get(str(req_t), 350))
+				AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+				world_state_mutated.emit("需商引二階解鎖（目前 %d，需 %d），可透過跨港成交、完成急單與自動航線結算累積" % [cur_p, req_p])
+				return
+	select_build_item(kind, sub_id)
 
 
 func select_build_item(kind: String, sub_id: String = "") -> void:

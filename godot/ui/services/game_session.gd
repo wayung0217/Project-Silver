@@ -6936,6 +6936,8 @@ func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -
 		"ok": true,
 		"header": hdr,
 		"redlines": load_res["redlines"],
+		"integrity_ok": bool(load_res.get("integrity_ok", true)),
+		"integrity_warning_zh": String(load_res.get("integrity_warning_zh", "")),
 		"ui_view_state": view_state_hints(),
 	}
 
@@ -9197,9 +9199,9 @@ func describe_auto_route_pause_reason(fl: Fleet.FleetInstance, ar_d: Dictionary)
 	if reason_s.is_empty():
 		return ""
 	if reason_s == AutoRoute.PAUSE_REASON_STUCK_CREW:
-		return "水手不足且無法募齊"
+		return "水手不足且無法募齊，請於酒館補員後再啟航"
 	if reason_s == AutoRoute.PAUSE_REASON_STUCK_HULL:
-		return "船體損壞過重待修"
+		return "船體損壞過重待修，請先入塢修繕後再啟航"
 	if reason_s == AutoRoute.PAUSE_REASON_EMPTY_LOOPS:
 		var stops: Array = ar_d.get("stops", []) as Array
 		var m_scale: int = maxi(1, money_scale())
@@ -9225,12 +9227,69 @@ func describe_auto_route_pause_reason(fl: Fleet.FleetInstance, ar_d: Dictionary)
 								format_money_raw(spot_r, HUD_SILVER_DECIMALS),
 							]
 					if sim != null and sim.market().max_buyable_quantity(gid) <= 0:
-						return "%s「%s」港內無貨" % [p_zh, g_zh]
+						return "%s「%s」港內無貨可買" % [p_zh, g_zh]
 				elif atype == AutoRoute.ACTION_SELL_TO_MARKET and bool(act.get("protect_cost_basis", false)):
 					if fl != null and fl.cargo_hold.quantity_of(gid) > 0:
 						return "%s賣出「%s」疑被保本保護擋住" % [p_zh, g_zh]
-		return "連續空跑未成交"
+		return "連續空跑未成交，請調整限價或出清壓艙餘貨"
+	var low_r: String = reason_s.to_lower()
+	if low_r.begins_with("auto_route error") or low_r.begins_with("auto_route depart error"):
+		if "hull" in low_r:
+			return "船體損壞過重無法離港，請先入塢修繕"
+		if "crew" in low_r:
+			return "水手不足無法離港，請先至酒館補員"
+		if "valueerror" in low_r:
+			return "排程數量零頭不足 1 整件或參數異常，請重新儲存航線"
+		return "排程執行遇到異常，請檢視各站買賣設定與船艙餘貨後重新啟用"
 	return reason_s
+
+
+func build_auto_route_diagnostic_zh(fleet_id: String = "") -> String:
+	if _world == null or not is_ready():
+		return "尚未進入航海世界，無法進行航線診斷。"
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null:
+		return "找不到指定船隊，請先於右側船隊欄選取船隊。"
+	var insp: Dictionary = _world.inspect_player_auto_route(fl.fleet_id)
+	if not bool(insp.get("ok", false)) or not bool(insp.get("has_route", false)):
+		return "此船隊尚未建立自動航線：請先加入至少 2 座停靠港並排入買進與賣出或卸棧動作。"
+	var ar_d: Dictionary = insp.get("auto_route", {}) as Dictionary
+	var lines: PackedStringArray = PackedStringArray()
+	var pause_zh: String = describe_auto_route_pause_reason(fl, ar_d)
+	if not pause_zh.is_empty():
+		lines.append("停航原因：%s" % pause_zh)
+	var stops: Array = ar_d.get("stops", []) as Array
+	var scheduled_goods: Dictionary = {}
+	var has_sell_or_unload: bool = false
+	for i in range(stops.size()):
+		var st: Dictionary = stops[i] as Dictionary
+		var p_zh: String = node_name_zh(String(st.get("port_id", "")))
+		var acts: Array = st.get("actions", []) as Array
+		if acts.is_empty():
+			lines.append("第 %d 站「%s」未設定任何買賣或裝卸動作，建議補齊排程。" % [i + 1, p_zh])
+		for a_v in acts:
+			var act: Dictionary = a_v as Dictionary
+			var gid: String = String(act.get("good_id", ""))
+			var atype: String = String(act.get("action_type", ""))
+			if not gid.is_empty():
+				scheduled_goods[gid] = true
+			if atype == AutoRoute.ACTION_SELL_TO_MARKET or atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+				has_sell_or_unload = true
+	if not has_sell_or_unload:
+		lines.append("整條航線未設定任何賣出或卸棧動作，船艙裝滿後將無限空轉，請於目的港新增賣出或卸棧。")
+	var non_route_names: PackedStringArray = PackedStringArray()
+	for gid_k in fl.cargo_hold.list_active_goods():
+		var gs: String = String(gid_k)
+		if int(fl.cargo_hold.quantity_of(gs)) > 0 and not scheduled_goods.has(gs):
+			non_route_names.append(good_name_zh(gs))
+	if not non_route_names.is_empty():
+		lines.append("船艙尚有非排程餘貨（%s），可能佔滿艙容導致無法採買；建議先卸入商棧或市價出清。" % "、".join(non_route_names))
+	var e_loops: int = int(ar_d.get("consecutive_empty_loops", 0))
+	if e_loops >= empty_loop_warn_threshold():
+		lines.append("已連續 %d 圈未成交，建議放寬限價、檢查港內庫存或出清壓艙餘貨。" % e_loops)
+	if lines.is_empty():
+		lines.append("目前航線結構正常，未發現明顯缺漏或阻塞。")
+	return "；".join(lines)
 
 
 func _format_effective_tax_pct_text(port_id: String) -> String:
@@ -9898,6 +9957,12 @@ func execute_save_player_auto_route(fleet_id: String, ui_spec: Dictionary) -> Di
 		var old_idx: int = existing_ctrl.current_stop_index()
 		if old_idx >= 0 and old_idx < core_stops.size():
 			start_idx = old_idx
+		if (not existing_ctrl.enabled()) and enabled and fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null:
+			var dock_pid_re: String = String(fl.current_port_id)
+			for kr in range(pid_list.size()):
+				if pid_list[kr] == dock_pid_re:
+					start_idx = kr
+					break
 	elif fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null:
 		var dock_pid: String = String(fl.current_port_id)
 		for k in range(pid_list.size()):
@@ -10077,6 +10142,77 @@ func execute_unload_non_route_cargo_to_warehouse(fleet_id: String, port_id: Stri
 		"unloaded_goods": unloaded,
 		"total_raw": total_raw,
 		"message": "已將 %s 免稅卸入%s商棧" % ["、".join(parts), node_name_zh(cid)],
+	}
+
+
+func execute_sell_non_route_cargo_at_port(fleet_id: String, port_id: String = "") -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false, "error": "世界尚未初始化"}
+	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
+	if fl == null:
+		return {"ok": false, "error": "找不到指定船隊"}
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return {"ok": false, "error": "船隊未停泊於港口，無法市價出清餘貨"}
+	var cid: String = String(fl.current_port_id) if port_id.is_empty() else port_id
+	if String(fl.current_port_id) != cid:
+		return {"ok": false, "error": "船隊未停泊於指定港口"}
+	if fl.is_repairing(_world.current_tick()):
+		return {"ok": false, "error": "船隊正在船塢維修中，暫不可交易貨物"}
+
+	var scheduled_goods: Dictionary = {}
+	var insp: Dictionary = _world.inspect_player_auto_route(fl.fleet_id)
+	if bool(insp.get("ok", false)) and bool(insp.get("has_route", false)):
+		var ar_d: Dictionary = insp.get("auto_route", {}) as Dictionary
+		for st_v in (ar_d.get("stops", []) as Array):
+			if not (st_v is Dictionary):
+				continue
+			for act_v in ((st_v as Dictionary).get("actions", []) as Array):
+				if not (act_v is Dictionary):
+					continue
+				var gid_s: String = String((act_v as Dictionary).get("good_id", ""))
+				if not gid_s.is_empty():
+					scheduled_goods[gid_s] = true
+
+	var held_goods: Array = []
+	for gid_k in fl.cargo_hold.list_active_goods():
+		var gs: String = String(gid_k)
+		if int(fl.cargo_hold.quantity_of(gs)) > 0 and not scheduled_goods.has(gs):
+			held_goods.append(gs)
+	held_goods.sort()
+	if held_goods.is_empty():
+		return {"ok": true, "sold_goods": [], "total_raw": 0, "net_cash_raw": 0, "message": "船艙內無非排程餘貨可出售"}
+
+	var sold: Array = []
+	var total_raw: int = 0
+	var total_net_raw: int = 0
+	var qs: int = qty_scale()
+	for gs_v in held_goods:
+		var gs: String = String(gs_v)
+		var q_raw: int = int(fl.cargo_hold.quantity_of(gs))
+		if q_raw <= 0:
+			continue
+		var res_s: Dictionary = _world.sell_fleet_cargo_at_port(fl.fleet_id, gs, q_raw, null)
+		if bool(res_s.get("ok", false)):
+			var exec_q: int = int(res_s.get("total_sold_qty_raw", 0))
+			var net_c: int = int(res_s.get("total_net_cash_delta_raw", 0))
+			if exec_q > 0:
+				total_raw += exec_q
+				total_net_raw += net_c
+				sold.append({"good_id": gs, "name_zh": good_name_zh(gs), "qty_raw": exec_q, "net_cash_raw": net_c})
+
+	if sold.is_empty():
+		return {"ok": false, "error": "市價出清餘貨失敗，請確認本港市集狀態"}
+	var parts: Array = []
+	for s_item in sold:
+		var sd: Dictionary = s_item as Dictionary
+		var sr: int = int(sd["qty_raw"])
+		parts.append("%s（%s）" % [String(sd["name_zh"]), format_qty_raw(sr, 0 if (sr % qs) == 0 else 1)])
+	return {
+		"ok": true,
+		"sold_goods": sold,
+		"total_raw": total_raw,
+		"net_cash_raw": total_net_raw,
+		"message": "已於%s市價出清 %s，實收 %s 兩" % [node_name_zh(cid), "、".join(parts), format_money_raw(total_net_raw, HUD_SILVER_DECIMALS)],
 	}
 
 

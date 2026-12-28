@@ -1964,7 +1964,7 @@ func _on_diagnose_autoroute_pressed(fid: String) -> void:
 	if fid.is_empty():
 		return
 	select_fleet(fid, false)
-	open_modal_requested.emit("dispatch_autoroute")
+	open_modal_requested.emit("dispatch_autoroute_diagnose")
 
 
 func _on_cancel_queue_pressed(fid: String) -> void:

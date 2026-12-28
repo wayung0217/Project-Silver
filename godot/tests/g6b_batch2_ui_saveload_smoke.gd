@@ -302,7 +302,8 @@ func _run_all() -> void:
 	_assert_true(bool(save_res.get("ok", false)), "手動存檔至 slot_01 應成功: %s" % String(save_res.get("error", "")))
 	_assert_true(not save_modal.visible and not sys_modal.visible, "存檔完成後應關閉覆蓋彈窗")
 	_assert_eq_int(session.sim_speed(), 2, "存檔完成後應恢復原本 2x 流速")
-	_assert_true("slot_01" in String(screen.call("last_toast_message")), "存檔完成應出現 slot_01 提示")
+	var save_toast: String = String(screen.call("last_toast_message"))
+	_assert_true(("手動卷宗 01" in save_toast) or ("slot_01" in save_toast), "存檔完成應出現手動卷宗 01 提示（actual=%s）" % save_toast)
 
 	var sav_txt: String = _read_text_file(save_mgr.slot_sav_path("slot_01"))
 	var meta_txt: String = _read_text_file(save_mgr.slot_meta_path("slot_01"))
@@ -353,14 +354,19 @@ func _run_all() -> void:
 	await process_frame
 	var p_load: Dictionary = save_modal.execute_load_slot("slot_02", false)
 	_assert_true(bool(p_load.get("pending_confirm", false)), "遊戲中讀檔應先出現二次確認提示")
-	var fail_load: Dictionary = save_modal.confirm_pending_action()
-	_assert_true(not bool(fail_load.get("ok", true)), "篡改 +1 raw 的 slot_02 必須被安全攔截拒絕")
-	_assert_true(not save_modal.last_error_message().is_empty(), "讀檔失敗應顯示明確錯誤橫幅")
-	_assert_eq_str(session.player_display_name(), "四海通商號", "讀檔失敗後商號名不得受污染")
-	_assert_eq_int(session.player_silver_raw(), orig_silver, "讀檔失敗後現役庫銀不得受污染")
-	_assert_eq_int(session.world().current_day(), orig_day, "讀檔失敗後現役日數不得受污染")
-	_assert_eq_int(session.world().current_tick(), orig_tick, "讀檔失敗後現役時鐘不得受污染")
+	var warn_load: Dictionary = save_modal.confirm_pending_action()
+	_assert_true(bool(warn_load.get("ok", false)), "G36A 防鎖死策略下守恆告警存檔仍應可還原")
+	_assert_true(not bool(warn_load.get("integrity_ok", true)), "篡改 +1 raw 的 slot_02 必須被守恆檢核標記為異常")
+	_assert_true(not String(warn_load.get("integrity_warning_zh", "")).is_empty(), "篡改 +1 raw 讀檔應回傳中文診斷告警")
+	_assert_eq_str(session.player_display_name(), "四海通商號", "讀檔後商號名應正確還原")
+	_assert_eq_int(session.world().current_day(), orig_day, "讀檔後日數應一致")
+	_assert_eq_int(session.world().current_tick(), orig_tick, "讀檔後時鐘應一致")
 
+	# 重新打開存讀檔彈窗進行刪除確認與返回系統選單流速驗證
+	session.set_sim_speed(2)
+	screen.call("open_system_menu")
+	screen.call("open_save_load_modal", SaveLoadModal.MODE_LOAD)
+	await process_frame
 	var p_del: Dictionary = save_modal.execute_delete_slot("slot_02", false)
 	_assert_true(bool(p_del.get("pending_confirm", false)), "刪除手動存檔應先出現二次確認提示")
 	var ok_del: Dictionary = save_modal.confirm_pending_action()

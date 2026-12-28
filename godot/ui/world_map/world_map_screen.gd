@@ -331,6 +331,7 @@ func _build_scene_nodes() -> void:
 	_auto_route_modal.world_state_mutated.connect(_on_drawer_world_mutated)
 	_auto_route_modal.fleet_selection_sync_requested.connect(_on_shipyard_fleet_sync)
 	_auto_route_modal.unload_non_route_cargo_requested.connect(_on_auto_route_unload_non_route_cargo)
+	_auto_route_modal.sell_non_route_cargo_requested.connect(_on_auto_route_sell_non_route_cargo)
 
 	_yamen_modal = YamenTreasuryModal.new()
 	_yamen_modal.name = "YamenTreasuryModal"
@@ -1450,6 +1451,24 @@ func _on_auto_route_unload_non_route_cargo(fleet_id: String, port_id: String) ->
 			show_toast(msg)
 
 
+func _on_auto_route_sell_non_route_cargo(fleet_id: String, port_id: String) -> void:
+	if _session == null or not _session.is_ready():
+		return
+	var res: Dictionary = _session.execute_sell_non_route_cargo_at_port(fleet_id, port_id)
+	var msg: String = String(res.get("message", res.get("error", "")))
+	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Coin_Chime")
+		if not msg.is_empty():
+			show_toast(msg)
+		refresh_ui()
+		if _auto_route_modal != null and _auto_route_modal.visible:
+			_auto_route_modal.refresh()
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		if not msg.is_empty():
+			show_toast(msg)
+
+
 func _on_popup_market_requested(port_id: String) -> void:
 	if port_id.is_empty():
 		return
@@ -1674,7 +1693,7 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		_active_modal_id = MODAL_SHIPYARD
 		_shipyard_modal.open_modal(sy_pid, sy_fid, sy_tab)
 		return
-	if modal_id == MODAL_DISPATCH_AUTOROUTE:
+	if modal_id == MODAL_DISPATCH_AUTOROUTE or modal_id == "dispatch_autoroute_diagnose":
 		if _auto_route_modal == null:
 			return
 		_auto_pause_for_trade_planning()
@@ -1682,7 +1701,10 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		if ar_fid.is_empty() and _fleet_sidebar != null:
 			ar_fid = _fleet_sidebar.selected_fleet_id()
 		_active_modal_id = MODAL_DISPATCH_AUTOROUTE
-		_auto_route_modal.open_modal(ar_fid)
+		if modal_id == "dispatch_autoroute_diagnose" or bool(opts.get("diagnose", false)):
+			_auto_route_modal.open_for_diagnose(ar_fid)
+		else:
+			_auto_route_modal.open_modal(ar_fid)
 		return
 	if modal_id == MODAL_CITY_YAMEN:
 		if _yamen_modal == null:
@@ -2433,7 +2455,10 @@ func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictio
 		}
 
 	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
-		return {"ok": false, "action": "noop"}
+		var st_msg: String = "%s目前不在港內停泊，無法立即派船前往%s" % [_session.fleet_display_name(fl), dest_zh]
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		show_toast(st_msg)
+		return {"ok": false, "action": "blocked_not_docked", "message": st_msg}
 
 	var cur_node: String = String(fl.current_port_id)
 	# M1：右鍵點擊目前駐留節點
@@ -2450,6 +2475,12 @@ func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictio
 		var cp_msg: String = "目前駐留於此要衝，右鍵其他港口或要衝即可拔錨"
 		show_toast(cp_msg)
 		return {"ok": false, "action": "chokepoint_current", "node_id": node_id, "message": cp_msg}
+
+	if not fl.has_min_crew_to_depart:
+		var crew_msg: String = "%s水手不足，無法出航前往%s，請先至酒館補齊水手" % [_session.fleet_display_name(fl), dest_zh]
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		show_toast(crew_msg)
+		return {"ok": false, "action": "blocked_crew", "port_id": node_id, "fleet_id": fl.fleet_id, "message": crew_msg}
 
 	var cur_tick: int = world.current_tick()
 	# 船體損毀禁航（未在修繕中）
@@ -2642,7 +2673,9 @@ func confirm_pending_departure() -> Dictionary:
 	if not fl.is_repairing(cur_tick) and world.fleet_requires_mandatory_repair(fl):
 		cancel_pending_departure()
 		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
-		return {"ok": false, "action": "blocked_red_hull", "message": "船體損毀過重，須先入塢修繕"}
+		var rh_msg: String = "船體損毀過重，須先入塢修繕"
+		show_toast(rh_msg)
+		return {"ok": false, "action": "blocked_red_hull", "message": rh_msg}
 	var stay_c: Dictionary = _fleet_effective_stay_info(fl)
 	var stay_k: String = String(stay_c.get("state_key", "ready"))
 	if stay_k != "ready":
@@ -2828,14 +2861,27 @@ func _on_save_load_modal_closed() -> void:
 		_system_menu_modal.open_modal()
 
 
-func _on_in_game_save_completed(slot_id: String, _res: Dictionary) -> void:
-	if _save_load_modal != null:
+func _format_slot_zh(slot_id: String) -> String:
+	if slot_id.begins_with("auto_"):
+		return "自動卷宗 %s" % slot_id.trim_prefix("auto_")
+	if slot_id.begins_with("slot_"):
+		return "手動卷宗 %s" % slot_id.trim_prefix("slot_")
+	return slot_id
+
+
+func _on_in_game_save_completed(slot_id: String, res: Dictionary) -> void:
+	if _save_load_modal != null and bool(res.get("integrity_ok", true)):
 		_save_load_modal.visible = false
-	close_system_menu(true)
-	show_toast("已儲存進度至 %s" % slot_id)
+		close_system_menu(true)
+	var slot_zh: String = _format_slot_zh(slot_id)
+	if not bool(res.get("integrity_ok", true)):
+		var warn_zh: String = String(res.get("integrity_warning_zh", "五大守恆與會計紅線告警"))
+		show_toast("已寫入%s，但偵測到帳務異常：%s" % [slot_zh, warn_zh], OPENING_TOAST_DURATION_SEC * 1.2)
+	else:
+		show_toast("已儲存進度至%s" % slot_zh)
 
 
-func _on_in_game_load_completed(slot_id: String, _res: Dictionary) -> void:
+func _on_in_game_load_completed(slot_id: String, res: Dictionary) -> void:
 	if _save_load_modal != null:
 		_save_load_modal.visible = false
 	if _system_menu_modal != null:
@@ -2851,7 +2897,12 @@ func _on_in_game_load_completed(slot_id: String, _res: Dictionary) -> void:
 	_apply_loaded_view_state()
 	if _top_bar != null:
 		_top_bar.refresh(_session)
-	show_toast("已讀取存檔：%s" % slot_id)
+	var slot_zh: String = _format_slot_zh(slot_id)
+	if not bool(res.get("integrity_ok", true)):
+		var warn_zh: String = String(res.get("integrity_warning_zh", "五大守恆與會計紅線告警"))
+		show_toast("已讀取%s（帳務提醒：%s）" % [slot_zh, warn_zh], OPENING_TOAST_DURATION_SEC * 1.2)
+	else:
+		show_toast("已讀取存檔：%s" % slot_zh)
 
 
 func _format_tick_warning_zh(raw_warn: String) -> String:
@@ -2878,6 +2929,15 @@ func _format_tick_warning_zh(raw_warn: String) -> String:
 				if "insufficient crew" in body:
 					return "%s 預約前往%s已取消：水手不足，無法啟航" % [fl_name, dest_zh]
 				return "%s 預約前往%s已取消，請重新指派航向" % [fl_name, dest_zh]
+			var low_b: String = body.to_lower()
+			if low_b.begins_with("auto_route error") or low_b.begins_with("auto_route depart error"):
+				if "hull" in low_b:
+					return "%s 航務提醒：船體損壞過重無法離港，請先入塢修繕" % fl_name
+				if "crew" in low_b:
+					return "%s 航務提醒：水手不足無法離港，請先至酒館補員" % fl_name
+				if "valueerror" in low_b:
+					return "%s 航務提醒：自動航線零頭數量或參數異常，請點擊「診斷改線」檢視" % fl_name
+				return "%s 航務提醒：自動航線執行異常已暫停，請點擊「診斷改線」檢視" % fl_name
 			return "%s 航務提醒：%s" % [fl_name, body]
 	return ""
 
@@ -3313,6 +3373,12 @@ func _refresh_first_voyage_guide() -> void:
 		"3. 設定「自動航線」或交付急單累積商引",
 		"4. 達二階商引（%s 點）進城興建工坊或民居" % _session.format_int_comma(t2_pts),
 	]
+	var step_tips: Array[String] = [
+		"於母港點擊「港市交易」購入本地特產，以便航運至他港賺取價差",
+		"選取外港點擊「派船前往」或右鍵外港即可出航",
+		"商引獲取途徑：跨港成交納稅、完成港口急單、自動航線結算",
+		"商引獲取途徑：跨港成交、完成急單、自動航線結算；達二階（%s 點）即可興建工坊與民居" % _session.format_int_comma(t2_pts),
+	]
 	var all_done: bool = true
 	for i in range(mini(_guide_step_lbls.size(), 4)):
 		var lbl: Label = _guide_step_lbls[i] as Label
@@ -3320,6 +3386,8 @@ func _refresh_first_voyage_guide() -> void:
 		if not done:
 			all_done = false
 		lbl.text = "%s %s" % ["●" if done else "○", step_texts[i]]
+		lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+		lbl.tooltip_text = step_tips[i]
 		lbl.add_theme_color_override("font_color", GUIDE_DONE_COLOR if done else GUIDE_TODO_COLOR)
 
 	if all_done:

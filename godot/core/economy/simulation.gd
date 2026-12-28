@@ -2297,7 +2297,8 @@ func _execute_shipyard_direct_buy_any_account(
 		buyer_idx: int,
 		good_id: String,
 		qty_raw: int,
-		memo: String) -> int:
+		memo: String,
+		accounting_events_out: Array = []) -> int:
 	var btype: int = _ledger.account_type_of(buyer_idx)
 	if (
 		btype == Ledger.AccountType.DOCKYARD
@@ -2308,16 +2309,18 @@ func _execute_shipyard_direct_buy_any_account(
 		var receipt: Dictionary = _market.execute_shipyard_direct_buy(round_index, buyer_idx, good_id, qty_raw, memo)
 		if receipt.is_empty():
 			return -1
+		for ev_v in receipt.get("accounting_events", []):
+			accounting_events_out.append(ev_v)
 		var rq: Dictionary = receipt["quote"] as Dictionary
 		return int(rq["trade_amount_raw"])
 	var stock_before_raw: int = _market.city_warehouse.quantity_of(good_id)
 	if qty_raw > stock_before_raw:
 		return -1
-	var ref_rate: Array = _to_big_frac(_market.pricing_reference_rate.get(good_id, IntFrac.zero()))
+	var ref_rate: PackedInt64Array = _market.pricing_reference_rate.get(good_id, IntFrac.zero())
 	var tv: Array = _market.price_model.call(
 		"trade_value_big", good_id,
-		BigFrac.make_ints(stock_before_raw, _market.city_warehouse.qty_scale),
-		BigFrac.make_ints(stock_before_raw - qty_raw, _market.city_warehouse.qty_scale),
+		stock_before_raw,
+		stock_before_raw - qty_raw,
 		ref_rate, _market.is_specialty(good_id)
 	)
 	var trade_amount_raw: int = Pricing.big_frac_to_money_raw(tv, _ledger.money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
@@ -2340,6 +2343,18 @@ func _execute_shipyard_direct_buy_any_account(
 	var wd: Array = _market.city_warehouse.withdraw_with_accounting(good_id, qty_raw)
 	if wd.is_empty():
 		return -1
+	var buyer_ref: Array = [
+		Ledger.ACCOUNT_TYPE_VALUES[_ledger.account_type_of(buyer_idx)],
+		_ledger.entity_id_of(buyer_idx),
+	]
+	accounting_events_out.append({
+		"kind": Market.EVENT_SHIPYARD_DIRECT_BUY,
+		"round": round_index,
+		"city_account": _city_account.duplicate(),
+		"buyer_account": buyer_ref,
+		"trade_amount_raw": trade_amount_raw,
+		"city_cogs_raw": int(wd[1]),
+	})
 	return trade_amount_raw
 
 
@@ -2348,7 +2363,8 @@ func _execute_shipyard_direct_buy_any_account(
 func settle_excess_market_direct_buys(
 		day_index: int,
 		max_base_ratio_v: Variant = null,
-		safety_reserve_raw: int = 0) -> Dictionary:
+		safety_reserve_raw: int = 0,
+		accounting_events_out: Array = []) -> Dictionary:
 	if _buy_order_book.is_empty():
 		return {}
 	if _market.price_model == null or not _market.price_model.has_method("clamped_days_knots_big"):
@@ -2425,12 +2441,11 @@ func settle_excess_market_direct_buys(
 			var avail_cash_raw: int = _ledger.balance_of(buyer_idx) - maxi(0, safety_reserve_raw)
 			if avail_cash_raw <= 0:
 				continue
-			var ref_rate: Array = _to_big_frac(_market.pricing_reference_rate.get(gid, IntFrac.zero()))
+			var ref_rate: PackedInt64Array = _market.pricing_reference_rate.get(gid, IntFrac.zero())
 			var is_spec: bool = _market.is_specialty(gid)
-			var sb_bf: Array = BigFrac.make_ints(stock_before_raw, qty_scale)
 			var tv_full: Array = _market.price_model.call(
-				"trade_value_big", gid, sb_bf,
-				BigFrac.make_ints(stock_before_raw - max_buy_raw, qty_scale),
+				"trade_value_big", gid, stock_before_raw,
+				stock_before_raw - max_buy_raw,
 				ref_rate, is_spec
 			)
 			var full_cost_raw: int = Pricing.big_frac_to_money_raw(tv_full, money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
@@ -2441,8 +2456,8 @@ func settle_excess_market_direct_buys(
 				while lo <= hi:
 					var mid: int = lo + ((hi - lo) >> 1)
 					var tv: Array = _market.price_model.call(
-						"trade_value_big", gid, sb_bf,
-						BigFrac.make_ints(stock_before_raw - mid, qty_scale),
+						"trade_value_big", gid, stock_before_raw,
+						stock_before_raw - mid,
 						ref_rate, is_spec
 					)
 					var cost_r: int = Pricing.big_frac_to_money_raw(tv, money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
@@ -2464,11 +2479,13 @@ func settle_excess_market_direct_buys(
 			)
 			if receipt_c.is_empty():
 				continue
+			for ev_c in receipt_c.get("accounting_events", []):
+				accounting_events_out.append(ev_c)
 			_buy_order_book.reduce_order(oid, max_buy_raw)
 			c_cb.call(String(order["target_id"]), gid, max_buy_raw)
 		else:
 			var paid_raw: int = _execute_shipyard_direct_buy_any_account(
-				day_index, buyer_idx, gid, max_buy_raw, memo
+				day_index, buyer_idx, gid, max_buy_raw, memo, accounting_events_out
 			)
 			if paid_raw < 0:
 				continue

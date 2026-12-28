@@ -1544,9 +1544,11 @@ func select_rival_aggression(agg_id: String) -> void:
 
 
 func select_rival_difficulty(preset_id: String) -> void:
+	var kept_rc: int = _selected_rival_count
 	if preset_id == "custom":
 		_selected_rival_difficulty = "custom"
 		_custom_dims_expanded = true
+		_selected_rival_count = kept_rc
 		_refresh_selections()
 		return
 	if DIFFICULTY_PRESET_MAP.has(preset_id):
@@ -1555,6 +1557,7 @@ func select_rival_difficulty(preset_id: String) -> void:
 		_selected_trade_fleet_profile = String(dims["trade_fleet"])
 		_selected_industry_profile = String(dims["industry"])
 		_selected_politics_profile = String(dims["politics"])
+		_selected_rival_count = kept_rc
 		_sync_legacy_aggression_from_tf()
 		_refresh_selections()
 

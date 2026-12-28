@@ -2657,6 +2657,8 @@ static func execute_player_auto_route_at_port(
 
 	var records: Array = []
 	var sold_goods_this_call: Dictionary = {}
+	var err_box := PackedStringArray([""])
+	var qty_scale: int = fleet.cargo_hold.qty_scale
 	var run_action: Callable = func(
 			action: Dictionary,
 			plan_v: Variant = null,
@@ -2673,6 +2675,7 @@ static func execute_player_auto_route_at_port(
 				return true
 			var max_space_raw: int = max_loadable_units_raw(fleet, gid, per_good_spaces, default_good_cargo_space)
 			if max_space_raw < 0:
+				err_box[0] = "計算剩餘艙容失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
 				return false
 			var stock_raw: int = market.max_buyable_quantity(gid)
 			var eff_buy_px: Variant = action["price_limit"]
@@ -2693,20 +2696,30 @@ static func execute_player_auto_route_at_port(
 			if cap_raw > 0 and eff_buy_px != null:
 				cap_raw = max_buy_qty_within_price_limit(market, gid, eff_buy_px, cap_raw)
 				if cap_raw < 0:
+					err_box[0] = "限價買量求解失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
 					return false
 			if cap_raw > 0:
 				var bal_raw: int = resolved_ledger.balance_of(fleet.owner_account_idx)
 				if Int128Math.last_error != "":
+					err_box[0] = "讀取商號餘額失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
 					return false
 				var usable_raw: int = maxi(0, bal_raw - reserve_floor_raw)
 				cap_raw = max_affordable_buy_qty(market, gid, cap_raw, usable_raw)
 				if cap_raw < 0:
+					err_box[0] = "可負擔買量求解失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
 					return false
+			# 零頭不足 1 整件時略過採買，避免觸發 Fleet.fleet_buy_from_market 整件檢核之 ValueError
+			cap_raw = Fleet.floor_to_whole_units_raw(cap_raw, qty_scale)
 			if cap_raw > 0:
 				var rcpt: Dictionary = Fleet.fleet_buy_from_market(
 					fleet, market, round_index, current_tick, gid, cap_raw,
 					per_good_spaces, default_good_cargo_space)
 				if rcpt.is_empty():
+					var buy_err: String = Int128Math.take_error()
+					if buy_err == Ledger.ERR_INSUFFICIENT or buy_err == Fleet.ERR_INSUFFICIENT_STOCK or buy_err == Fleet.ERR_CARGO_CAPACITY:
+						records.append(_make_record(port_id, atype, gid, 0, 0))
+						return true
+					err_box[0] = "市場買入失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, buy_err]
 					return false
 				all_events.append_array(rcpt.get("accounting_events", []))
 				auto_route.record_loop_trade_qty(cap_raw)
@@ -2741,9 +2754,11 @@ static func execute_player_auto_route_at_port(
 			if sell_unified.is_valid() and cap_s > 0:
 				var su_res: Variant = sell_unified.call(fleet, gid, cap_s, eff_px)
 				if Int128Math.last_error != "" or not (su_res is Dictionary):
+					err_box[0] = "市場售出失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
 					return false
 				var sud: Dictionary = su_res
 				if sud.has("ok") and not sud["ok"]:
+					err_box[0] = "市場售出失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, String(sud.get("error", ""))]
 					return false
 				all_events.append_array(sud.get("accounting_events", []))
 				var exec_q: int = int(sud["executed_qty_raw"])
@@ -2755,10 +2770,14 @@ static func execute_player_auto_route_at_port(
 				if cap_s > 0 and eff_px != null:
 					cap_s = max_sell_qty_within_price_limit(market, gid, eff_px, cap_s)
 					if cap_s < 0:
+						err_box[0] = "限價賣量求解失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
 						return false
+				if cap_s > 0 and cap_s < in_hold_raw:
+					cap_s = Fleet.floor_to_whole_units_raw(cap_s, qty_scale)
 				if cap_s > 0:
 					var rcpt_s: Dictionary = Fleet.fleet_sell_to_market(fleet, market, round_index, gid, cap_s)
 					if rcpt_s.is_empty():
+						err_box[0] = "市場直售失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
 						return false
 					all_events.append_array(rcpt_s.get("accounting_events", []))
 					sold_goods_this_call[gid] = true
@@ -2779,6 +2798,7 @@ static func execute_player_auto_route_at_port(
 					wh_avail = maxi(0, wh_avail - int(keep_floor_v))
 			var max_sp_l: int = max_loadable_units_raw(fleet, gid, per_good_spaces, default_good_cargo_space)
 			if max_sp_l < 0:
+				err_box[0] = "計算裝載艙容失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
 				return false
 			var desired_l: int = 0
 			if eff_mode == ACTION_MODE_AUTO and has_plan:
@@ -2789,12 +2809,13 @@ static func execute_player_auto_route_at_port(
 				desired_l = wh_avail
 			else:
 				desired_l = wh_avail if action["quantity_raw"] == null else action["quantity_raw"]
-			var load_raw: int = mini(wh_avail, mini(max_sp_l, desired_l))
+			var load_raw: int = Fleet.floor_to_whole_units_raw(mini(wh_avail, mini(max_sp_l, desired_l)), qty_scale)
 			if load_raw > 0:
 				var res_l: int = Fleet.transfer_warehouse_to_fleet(
 					fleet, player_warehouse, current_tick, gid, load_raw,
 					per_good_spaces, default_good_cargo_space)
 				if res_l < 0:
+					err_box[0] = "商棧裝船失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
 					return false
 				loaded_wh[gid] = int(loaded_wh.get(gid, 0)) + load_raw
 				auto_route.record_loop_trade_qty(load_raw)
@@ -2821,9 +2842,12 @@ static func execute_player_auto_route_at_port(
 					var need_fill: int = maxi(0, int(fill_target_v) - wh_now)
 					desired_u = need_fill if action["quantity_raw"] == null else mini(need_fill, int(action["quantity_raw"]))
 			var unload_raw: int = mini(in_hold_u, desired_u)
+			if unload_raw > 0 and unload_raw < in_hold_u:
+				unload_raw = Fleet.floor_to_whole_units_raw(unload_raw, qty_scale)
 			if unload_raw > 0:
 				var res_u: int = Fleet.transfer_fleet_to_warehouse(fleet, player_warehouse, gid, unload_raw)
 				if res_u < 0:
+					err_box[0] = "卸入商棧失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
 					return false
 				auto_route.record_loop_trade_qty(unload_raw)
 				records.append(_make_record(port_id, atype, gid, unload_raw, 0))
@@ -2848,7 +2872,7 @@ static func execute_player_auto_route_at_port(
 		if auto_route.last_executed_arrived_tick() != arrived:
 			for act in stop_actions:
 				if not run_action.call(act):
-					return {"ok": false, "records": records, "next_port_id": null, "accounting_events": all_events}
+					return {"ok": false, "error": err_box[0], "records": records, "next_port_id": null, "accounting_events": all_events}
 			auto_route.mark_sell_executed_for_arrival(arrived)
 			auto_route.mark_buy_executed_for_arrival(arrived)
 			auto_route.mark_executed_for_arrival(arrived)
@@ -2869,13 +2893,13 @@ static func execute_player_auto_route_at_port(
 				if String(act_u["action_type"]) == ACTION_UNLOAD_TO_WAREHOUSE:
 					var pv_u: Variant = sell_plans[a_i] if dynamic_active else null
 					if not run_action.call(act_u, pv_u, reserved_map):
-						return {"ok": false, "records": records, "next_port_id": null, "accounting_events": all_events}
+						return {"ok": false, "error": err_box[0], "records": records, "next_port_id": null, "accounting_events": all_events}
 			for a_i in range(stop_actions.size()):
 				var act_s: Dictionary = stop_actions[a_i] as Dictionary
 				if String(act_s["action_type"]) == ACTION_SELL_TO_MARKET:
 					var pv_s: Variant = sell_plans[a_i] if dynamic_active else null
 					if not run_action.call(act_s, pv_s, reserved_map):
-						return {"ok": false, "records": records, "next_port_id": null, "accounting_events": all_events}
+						return {"ok": false, "error": err_box[0], "records": records, "next_port_id": null, "accounting_events": all_events}
 			auto_route.mark_sell_executed_for_arrival(arrived)
 
 		if auto_route.last_buy_executed_arrived_tick() != arrived:
@@ -2887,7 +2911,7 @@ static func execute_player_auto_route_at_port(
 					var is_red: bool = IntFrac.cmp(fleet.min_hull_ratio, hull_cfg2["red_zone_mandatory_ratio"]) <= 0
 					if is_red or bal_now > reserve_floor_raw:
 						if not _run_auto_repair(fleet, auto_route, port_id, resolved_ledger, round_index, current_tick, port_min_stay_ticks, hull_repair_manager, all_events):
-							return {"ok": false, "records": records, "next_port_id": null, "accounting_events": all_events}
+							return {"ok": false, "error": "自動進塢修繕失敗（站點=%s，原因=%s）" % [port_id, Int128Math.last_error], "records": records, "next_port_id": null, "accounting_events": all_events}
 				if fleet.is_repairing(current_tick):
 					return {"ok": true, "records": records, "next_port_id": null, "accounting_events": all_events}
 				if IntFrac.cmp(fleet.min_hull_ratio, hull_cfg2["red_zone_mandatory_ratio"]) <= 0:
@@ -2912,7 +2936,7 @@ static func execute_player_auto_route_at_port(
 				if String(act_l["action_type"]) == ACTION_LOAD_FROM_WAREHOUSE:
 					var pv_l: Variant = buy_plans[a_i] if dynamic_active else null
 					if not run_action.call(act_l, pv_l, null, loaded_wh_map):
-						return {"ok": false, "records": records, "next_port_id": null, "accounting_events": all_events}
+						return {"ok": false, "error": err_box[0], "records": records, "next_port_id": null, "accounting_events": all_events}
 			var exec_buy_indices: Array = []
 			var seen_buy_idx: Dictionary = {}
 			for g_idx_v in greedy_buy_order:
@@ -2929,7 +2953,7 @@ static func execute_player_auto_route_at_port(
 				var act_b: Dictionary = stop_actions[bi] as Dictionary
 				var pv_b: Variant = buy_plans[bi] if dynamic_active else null
 				if not run_action.call(act_b, pv_b, null, loaded_wh_map):
-					return {"ok": false, "records": records, "next_port_id": null, "accounting_events": all_events}
+					return {"ok": false, "error": err_box[0], "records": records, "next_port_id": null, "accounting_events": all_events}
 			auto_route.mark_buy_executed_for_arrival(arrived)
 			auto_route.mark_executed_for_arrival(arrived)
 

@@ -2603,6 +2603,8 @@ def execute_player_auto_route_at_port(
                     available_balance=Money(raw=usable_raw, scale=money_scale),
                 )
 
+            whole_buy_raw = (cap_qty.raw // qty_scale) * qty_scale
+            cap_qty = Quantity(raw=whole_buy_raw, scale=qty_scale)
             if cap_qty.raw > 0:
                 rcpt = fleet_buy_from_market(
                     fleet=fleet,
@@ -2700,6 +2702,8 @@ def execute_player_auto_route_at_port(
                         min_marginal_price=eff_price_limit,
                         max_qty=cap_qty,
                     )
+                if cap_qty.raw > 0 and cap_qty.raw < in_hold_raw:
+                    cap_qty = Quantity(raw=(cap_qty.raw // qty_scale) * qty_scale, scale=qty_scale)
                 if cap_qty.raw > 0:
                     rcpt = fleet_sell_to_market(
                         fleet=fleet,
@@ -2764,7 +2768,7 @@ def execute_player_auto_route_at_port(
                 desired_raw = (
                     wh_avail if action.quantity is None else action.quantity.raw
                 )
-            load_raw = min(wh_avail, max_space_raw, desired_raw)
+            load_raw = (min(wh_avail, max_space_raw, desired_raw) // qty_scale) * qty_scale
             if load_raw > 0:
                 load_qty = Quantity(raw=load_raw, scale=qty_scale)
                 transfer_warehouse_to_fleet(
@@ -2831,6 +2835,8 @@ def execute_player_auto_route_at_port(
                     in_hold_raw if action.quantity is None else action.quantity.raw
                 )
             unload_raw = min(in_hold_raw, desired_raw)
+            if unload_raw > 0 and unload_raw < in_hold_raw:
+                unload_raw = (unload_raw // qty_scale) * qty_scale
             if unload_raw > 0:
                 unload_qty = Quantity(raw=unload_raw, scale=qty_scale)
                 transfer_fleet_to_warehouse(

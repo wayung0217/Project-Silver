@@ -29,6 +29,7 @@ const ACTION_NONE: String = ""
 const ACTION_OVERWRITE: String = "overwrite"
 const ACTION_DELETE: String = "delete"
 const ACTION_LOAD_INGAME: String = "load_ingame"
+const ACTION_CLEANUP_INVALID: String = "cleanup_invalid"
 
 const SLOT_ROW_H: int = 66
 const SLOT_ROW_SEP: int = 6
@@ -51,6 +52,7 @@ var _active_tab: int = TAB_MANUAL
 var _manual_slots: Array = []
 var _auto_slots: Array = []
 var _last_error: String = ""
+var _show_invalid_slots: bool = false
 var _pending_action: String = ACTION_NONE
 var _pending_slot_id: String = ""
 var _pending_label: String = ""
@@ -65,6 +67,7 @@ var _label_bar: HBoxContainer = null
 var _label_edit: LineEdit = null
 var _error_panel: PanelContainer = null
 var _error_lbl: Label = null
+var _error_close_btn: Button = null
 var _scroll: ScrollContainer = null
 var _rows_box: VBoxContainer = null
 var _row_widgets: Dictionary = {}
@@ -191,6 +194,18 @@ func _build_ui() -> void:
 	_error_lbl.add_theme_font_size_override("font_size", 13)
 	_error_lbl.add_theme_color_override("font_color", INK_LOSS)
 	err_hb.add_child(_error_lbl)
+
+	_error_close_btn = Button.new()
+	_error_close_btn.name = "BtnDismissSaveError"
+	_error_close_btn.text = "關閉"
+	_error_close_btn.custom_minimum_size = Vector2(68.0, 28.0)
+	_error_close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_error_close_btn.focus_mode = Control.FOCUS_NONE
+	_error_close_btn.add_theme_font_size_override("font_size", 13)
+	_tb.style_compact_secondary_button(_error_close_btn, [8, 2])
+	UIMotion.attach_button_feedback(_error_close_btn)
+	_error_close_btn.pressed.connect(_clear_error)
+	err_hb.add_child(_error_close_btn)
 
 	var list_frame := UIPaperGridFrame.new()
 	list_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -368,10 +383,60 @@ func _render_tabs_and_rows() -> void:
 	_row_widgets.clear()
 
 	var list: Array = _manual_slots if _active_tab == TAB_MANUAL else _auto_slots
-	for i in range(list.size()):
-		var rec: Dictionary = list[i] as Dictionary
-		_build_slot_row(i, rec)
-	_update_scroll_snap(list.size())
+	if _active_tab == TAB_MANUAL:
+		var normal_list: Array = []
+		var invalid_list: Array = []
+		for rec_v in list:
+			var rec_d: Dictionary = rec_v as Dictionary
+			var ex: bool = bool(rec_d.get("exists", false))
+			var ok_c: bool = bool(rec_d.get("compatible", false))
+			var bad_c: bool = bool(rec_d.get("corrupt", false))
+			if ex and (bad_c or not ok_c):
+				invalid_list.append(rec_d)
+			else:
+				normal_list.append(rec_d)
+		for i in range(normal_list.size()):
+			_build_slot_row(i, normal_list[i] as Dictionary)
+		var shown_count: int = normal_list.size()
+		if not invalid_list.is_empty():
+			var grp_bar := HBoxContainer.new()
+			grp_bar.name = "InvalidSavesHeaderBar"
+			grp_bar.add_theme_constant_override("separation", 10)
+			_rows_box.add_child(grp_bar)
+			var toggle_btn := Button.new()
+			toggle_btn.name = "BtnToggleInvalidSaves"
+			toggle_btn.text = "%s 損毀或版本不符存檔（%d）" % ["收合" if _show_invalid_slots else "展開", invalid_list.size()]
+			toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			toggle_btn.custom_minimum_size = Vector2(0.0, 32.0)
+			toggle_btn.focus_mode = Control.FOCUS_NONE
+			toggle_btn.add_theme_font_size_override("font_size", 13)
+			_tb.style_secondary_button(toggle_btn, [10, 4], "regular")
+			UIMotion.attach_button_feedback(toggle_btn)
+			toggle_btn.pressed.connect(func() -> void:
+				_show_invalid_slots = not _show_invalid_slots
+				_render_tabs_and_rows())
+			grp_bar.add_child(toggle_btn)
+			var clean_btn := Button.new()
+			clean_btn.name = "BtnCleanupInvalidSaves"
+			clean_btn.text = "一鍵清理過期存檔"
+			clean_btn.custom_minimum_size = Vector2(156.0, 32.0)
+			clean_btn.focus_mode = Control.FOCUS_NONE
+			clean_btn.add_theme_font_size_override("font_size", 13)
+			_tb.style_danger_button(clean_btn, [10, 4], "regular")
+			UIMotion.attach_button_feedback(clean_btn)
+			clean_btn.pressed.connect(func() -> void: execute_cleanup_invalid_slots())
+			grp_bar.add_child(clean_btn)
+			shown_count += 1
+			if _show_invalid_slots:
+				for j in range(invalid_list.size()):
+					_build_slot_row(normal_list.size() + j, invalid_list[j] as Dictionary)
+				shown_count += invalid_list.size()
+		_update_scroll_snap(shown_count)
+	else:
+		for i in range(list.size()):
+			var rec: Dictionary = list[i] as Dictionary
+			_build_slot_row(i, rec)
+		_update_scroll_snap(list.size())
 
 
 func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
@@ -581,6 +646,8 @@ func confirm_pending_action() -> Dictionary:
 		return execute_delete_slot(sid, true)
 	if act == ACTION_LOAD_INGAME:
 		return execute_load_slot(sid, true)
+	if act == ACTION_CLEANUP_INVALID:
+		return execute_cleanup_invalid_slots(true)
 	return {"ok": false, "error": "無待確認操作"}
 
 
@@ -617,9 +684,42 @@ func execute_save_to_slot(slot_id: String, custom_label: String = "", skip_confi
 		return res
 	AudioSvc.play_sfx_static("SFX_Stamp_Seal")
 	refresh_slots()
+	if not bool(res.get("integrity_ok", true)):
+		var warn_zh: String = String(res.get("integrity_warning_zh", "五大守恆與會計紅線告警"))
+		_set_error("存檔已寫入成功，但偵測到帳務不平告警：%s（可按右側「關閉」繼續遊玩）" % warn_zh)
 	slots_changed.emit()
 	save_completed.emit(slot_id, res)
 	return res
+
+
+func execute_cleanup_invalid_slots(skip_confirm: bool = false) -> Dictionary:
+	_clear_error()
+	if _save_mgr == null:
+		_set_error("存檔管理服務尚未就緒")
+		return {"ok": false, "error": _last_error}
+	var bad_cnt: int = 0
+	for rec_v in _manual_slots:
+		var rec_d: Dictionary = rec_v as Dictionary
+		if bool(rec_d.get("exists", false)) and (bool(rec_d.get("corrupt", false)) or not bool(rec_d.get("compatible", false))):
+			bad_cnt += 1
+	if bad_cnt <= 0:
+		return {"ok": true, "removed_count": 0}
+	if not skip_confirm:
+		_show_confirm(
+			ACTION_CLEANUP_INVALID,
+			"",
+			"確認清理過期存檔",
+			"確定要永久清除 %d 個損毀或版本不符的手動存檔嗎？正常存檔與自動存檔不受影響。" % bad_cnt,
+			"確認清理"
+		)
+		return {"ok": false, "pending_confirm": true}
+	var cr: Dictionary = _save_mgr.cleanup_invalid_manual_slots()
+	_show_invalid_slots = false
+	refresh_slots()
+	slots_changed.emit()
+	if not bool(cr.get("ok", false)):
+		_set_error("部分過期存檔清理失敗，請確認檔案權限")
+	return cr
 
 
 func execute_load_slot(slot_id: String, skip_confirm: bool = false) -> Dictionary:

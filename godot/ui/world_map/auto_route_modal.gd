@@ -10,6 +10,7 @@ signal modal_closed()
 signal world_state_mutated(status_msg: String)
 signal fleet_selection_sync_requested(fleet_id: String)
 signal unload_non_route_cargo_requested(fleet_id: String, port_id: String)
+signal sell_non_route_cargo_requested(fleet_id: String, port_id: String)
 
 const AutoRoute = preload("res://core/shipping/auto_route.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
@@ -159,6 +160,8 @@ var _ballast_warn_bar: PanelContainer = null
 var _lbl_ballast_warn: Label = null
 var _btn_fill_unsold_sell: Button = null
 var _btn_unload_ballast: Button = null
+var _btn_sell_ballast: Button = null
+var _btn_pause_manual: Button = null
 var _chain_scroll: ScrollContainer = null
 var _schedule_scroll: ScrollContainer = null
 
@@ -414,9 +417,8 @@ func _build_ui() -> void:
 	_error_banner_lbl.name = "AutoRouteErrorBannerLabel"
 	_error_banner_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_error_banner_lbl.custom_minimum_size = Vector2(0.0, 22.0)
-	_error_banner_lbl.clip_text = true
-	_error_banner_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_error_banner_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_error_banner_lbl.clip_text = false
+	_error_banner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	err_hb.add_child(_error_banner_lbl)
 	var btn_err_ok := _make_btn("BtnDismissErrorBanner", "知道了", 76.0, 26.0, false, func() -> void:
 		if _error_banner != null:
@@ -923,16 +925,40 @@ func _build_tab_schedule(host: Control) -> void:
 	_btn_fill_unsold_sell.tooltip_text = "將全航線尚無對應賣出或卸棧之來貨，以及船艙現有尚未排程賣出之餘貨，自動補入本站賣出排程"
 	bw_hb.add_child(_btn_fill_unsold_sell)
 
+	var ballast_act_hb := HBoxContainer.new()
+	ballast_act_hb.name = "BallastQuickActionsRow"
+	ballast_act_hb.add_theme_constant_override("separation", 8)
+	ch_vb.add_child(ballast_act_hb)
+
 	_btn_unload_ballast = _make_btn(
 		"BtnUnloadBallastToWarehouse",
-		"一鍵將非排程壓艙雜貨卸入商棧",
-		260.0, 30.0, false,
+		"卸入本港商棧",
+		160.0, 30.0, false,
 		_on_unload_ballast_to_warehouse_pressed
 	)
 	_btn_unload_ballast.visible = false
-	_btn_unload_ballast.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_btn_unload_ballast.tooltip_text = "本隊停泊於設有本號商棧之港口，可將非本航線排程之壓艙雜貨一次免稅卸入商棧"
-	ch_vb.add_child(_btn_unload_ballast)
+	_btn_unload_ballast.tooltip_text = "本隊停泊於設有本號商棧之港口，可將非本航線排程之餘貨一次免稅卸入商棧"
+	ballast_act_hb.add_child(_btn_unload_ballast)
+
+	_btn_sell_ballast = _make_btn(
+		"BtnSellBallastToMarket",
+		"市價出清非排程餘貨",
+		186.0, 30.0, false,
+		_on_sell_ballast_to_market_pressed
+	)
+	_btn_sell_ballast.visible = false
+	_btn_sell_ballast.tooltip_text = "於本港市集一次賣出非本航線排程之壓艙餘貨，騰出艙位恢復周轉"
+	ballast_act_hb.add_child(_btn_sell_ballast)
+
+	_btn_pause_manual = _make_btn(
+		"BtnPauseRouteToManual",
+		"暫停航線轉手動",
+		160.0, 30.0, false,
+		_on_pause_to_manual_pressed
+	)
+	_btn_pause_manual.visible = false
+	_btn_pause_manual.tooltip_text = "暫停自動循環巡航，改由玩家手動派船調度"
+	ballast_act_hb.add_child(_btn_pause_manual)
 
 	var top_sched_div := UIInkDivider.new()
 	top_sched_div.setup(_assets, 8, 2)
@@ -1256,6 +1282,19 @@ func open_modal(p_fleet_id: String = "") -> void:
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 
 
+func open_for_diagnose(p_fleet_id: String = "") -> void:
+	open_modal(p_fleet_id)
+	show_diagnostic_summary()
+
+
+func show_diagnostic_summary() -> String:
+	var diag_msg: String = "尚未找到可診斷的航線資訊。"
+	if _session != null and _session.has_method("build_auto_route_diagnostic_zh"):
+		diag_msg = String(_session.call("build_auto_route_diagnostic_zh", _fleet_id))
+	_set_status("【航線診斷】%s" % diag_msg, true)
+	return diag_msg
+
+
 func close_modal(force: bool = false) -> void:
 	if not force and _dirty and _unsaved_overlay != null:
 		_unsaved_overlay.visible = true
@@ -1468,10 +1507,35 @@ func _collect_draft_warnings() -> PackedStringArray:
 	return warns
 
 
+func _validate_route_before_enable() -> String:
+	if _draft_stops.size() < AutoRoute.MIN_ROUTE_STOPS:
+		return "待完成設定：請至少排入 2 個停靠港"
+	var has_any_act: bool = false
+	var has_exit_act: bool = false
+	var empty_stops: PackedStringArray = PackedStringArray()
+	for i in range(_draft_stops.size()):
+		var st: Dictionary = _draft_stops[i] as Dictionary
+		var acts: Array = st.get("actions", []) as Array
+		var p_zh: String = _session.node_name_zh(String(st.get("port_id", ""))) if _session != null else String(st.get("port_id", ""))
+		if acts.is_empty():
+			empty_stops.append("第 %d 站（%s）" % [i + 1, p_zh])
+			continue
+		has_any_act = true
+		for a_v in acts:
+			var atype: String = String((a_v as Dictionary).get("action_type", ""))
+			if atype == AutoRoute.ACTION_SELL_TO_MARKET or atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+				has_exit_act = true
+	if not has_any_act:
+		return "待完成設定：請至少在任一站點設定 1 項買賣或裝卸動作"
+	if not empty_stops.is_empty():
+		return "待完成設定：%s尚未排入任何動作，請補齊後再啟用" % "、".join(empty_stops)
+	if not has_exit_act:
+		return "待完成設定：整條航線皆無賣出或卸棧動作，啟用後將會空轉，請先補齊賣出或卸棧"
+	return ""
+
+
 func _sync_toggle_guard_and_pause_status(data: Dictionary) -> void:
-	var enough_stops: bool = _draft_stops.size() >= AutoRoute.MIN_ROUTE_STOPS
-	var enough_acts: bool = _draft_total_action_count() > 0
-	var guardrail_msg: String = ""
+	var guardrail_msg: String = _validate_route_before_enable()
 	if _btn_toggle != null:
 		if _draft_enabled:
 			_btn_toggle.text = "暫停巡航"
@@ -1479,19 +1543,9 @@ func _sync_toggle_guard_and_pause_status(data: Dictionary) -> void:
 			_btn_toggle.tooltip_text = "暫停本船隊自動循環巡航"
 		else:
 			_btn_toggle.text = "啟用自動巡航"
-			var can_en: bool = enough_stops and enough_acts
+			var can_en: bool = guardrail_msg.is_empty()
 			_btn_toggle.disabled = not can_en
-			if not enough_stops and not enough_acts:
-				guardrail_msg = "待完成設定：請至少排入 2 個停靠港，並於任一站點加入買賣或裝卸動作"
-				_btn_toggle.tooltip_text = guardrail_msg
-			elif not enough_stops:
-				guardrail_msg = "待完成設定：請至少排入 2 個停靠港"
-				_btn_toggle.tooltip_text = guardrail_msg
-			elif not enough_acts:
-				guardrail_msg = "待完成設定：請至少在任一站點設定 1 項買賣或裝卸動作"
-				_btn_toggle.tooltip_text = guardrail_msg
-			else:
-				_btn_toggle.tooltip_text = "儲存設定並啟用自動循環巡航"
+			_btn_toggle.tooltip_text = "儲存設定並啟用自動循環巡航" if can_en else guardrail_msg
 	var pause_zh: String = String(data.get("last_pause_reason_zh", "")).strip_edges()
 	var is_actually_enabled: bool = bool(data.get("enabled", false))
 	if not _draft_enabled and not guardrail_msg.is_empty():
@@ -2066,6 +2120,18 @@ func _fleet_moored_warehouse_port_id() -> String:
 	return docked_pid if _session.player_has_warehouse_at(docked_pid) else ""
 
 
+func _fleet_moored_port_id() -> String:
+	if _session == null or not _session.is_ready() or _fleet_id.is_empty():
+		return ""
+	var w = _session.world()
+	if w == null:
+		return ""
+	var fl = w.fleet_registry().get_fleet(_fleet_id)
+	if fl == null or fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
+		return ""
+	return String(fl.current_port_id)
+
+
 func _on_unload_ballast_to_warehouse_pressed() -> void:
 	var docked_pid: String = _fleet_moored_warehouse_port_id()
 	if docked_pid.is_empty() or _fleet_id.is_empty():
@@ -2073,22 +2139,50 @@ func _on_unload_ballast_to_warehouse_pressed() -> void:
 	unload_non_route_cargo_requested.emit(_fleet_id, docked_pid)
 
 
+func _on_sell_ballast_to_market_pressed() -> void:
+	var docked_pid: String = _fleet_moored_port_id()
+	if docked_pid.is_empty() or _fleet_id.is_empty():
+		return
+	sell_non_route_cargo_requested.emit(_fleet_id, docked_pid)
+
+
+func _on_pause_to_manual_pressed() -> void:
+	if _session == null or _fleet_id.is_empty():
+		return
+	var r: Dictionary = _session.execute_toggle_player_auto_route(_fleet_id, false)
+	if bool(r.get("ok", false)):
+		_draft_enabled = false
+		_reload_from_session(true)
+		_set_status("已暫停自動巡航，改由手動調度", false)
+		world_state_mutated.emit("已暫停自動巡航轉手動")
+
+
 func _update_ballast_warning() -> void:
+	var wh_pid: String = _fleet_moored_warehouse_port_id()
+	var moored_pid: String = _fleet_moored_port_id()
+	var info: Dictionary = _analyze_unsold_ballast_goods() if not _draft_stops.is_empty() else {"route_unsold": [], "cargo_unsold": [], "addable_at_cur": []}
+	var route_unsold: Array = info.get("route_unsold", []) as Array
+	var cargo_unsold: Array = info.get("cargo_unsold", []) as Array
+	var addable_at_cur: Array = info.get("addable_at_cur", []) as Array
+	var e_loops: int = int(_last_data.get("consecutive_empty_loops", 0))
+	var warn_thr: int = _session.empty_loop_warn_threshold() if (_session != null and _session.has_method("empty_loop_warn_threshold")) else 3
+	var needs_rescue: bool = (not cargo_unsold.is_empty()) or (e_loops >= warn_thr)
 	if _btn_unload_ballast != null:
-		var wh_pid: String = _fleet_moored_warehouse_port_id()
-		_btn_unload_ballast.visible = not wh_pid.is_empty()
-		if not wh_pid.is_empty() and _session != null:
-			_btn_unload_ballast.tooltip_text = "本隊停泊於「%s」（設有本號商棧），可將非排程壓艙雜貨免稅卸入商棧" % _session.node_name_zh(wh_pid)
+		_btn_unload_ballast.visible = (not wh_pid.is_empty()) and (needs_rescue or not route_unsold.is_empty())
+		if _btn_unload_ballast.visible and _session != null:
+			_btn_unload_ballast.tooltip_text = "本隊停泊於「%s」（設有本號商棧），可將非排程餘貨免稅卸入商棧" % _session.node_name_zh(wh_pid)
+	if _btn_sell_ballast != null:
+		_btn_sell_ballast.visible = (not moored_pid.is_empty()) and needs_rescue
+		if _btn_sell_ballast.visible and _session != null:
+			_btn_sell_ballast.tooltip_text = "於「%s」市集一次出清非排程餘貨，騰出艙容恢復周轉" % _session.node_name_zh(moored_pid)
+	if _btn_pause_manual != null:
+		_btn_pause_manual.visible = bool(_last_data.get("enabled", false)) and needs_rescue
 	if _ballast_warn_bar == null or _lbl_ballast_warn == null or _btn_fill_unsold_sell == null:
 		return
 	if _draft_stops.is_empty():
 		_ballast_warn_bar.visible = false
 		return
-	var info: Dictionary = _analyze_unsold_ballast_goods()
-	var route_unsold: Array = info.get("route_unsold", []) as Array
-	var cargo_unsold: Array = info.get("cargo_unsold", []) as Array
-	var addable_at_cur: Array = info.get("addable_at_cur", []) as Array
-	if route_unsold.is_empty() and cargo_unsold.is_empty():
+	if route_unsold.is_empty() and cargo_unsold.is_empty() and e_loops < warn_thr:
 		_ballast_warn_bar.visible = false
 		return
 	var r_names: PackedStringArray = PackedStringArray()
@@ -2097,14 +2191,14 @@ func _update_ballast_warning() -> void:
 	var c_names: PackedStringArray = PackedStringArray()
 	for gid_v in cargo_unsold:
 		c_names.append(_session.good_name_zh(String(gid_v)) if _session != null else String(gid_v))
-	var msg: String = ""
-	if not r_names.is_empty() and not c_names.is_empty():
-		msg = "防壓艙警示：他站無賣出或卸棧（%s）；艙內餘貨未排賣（%s）" % ["、".join(r_names), "、".join(c_names)]
-	elif not r_names.is_empty():
-		msg = "防壓艙警示：全線尚無對應賣出或卸棧之來貨（%s）" % "、".join(r_names)
-	else:
-		msg = "防壓艙警示：船艙現有餘貨尚未排入賣出或卸棧（%s）" % "、".join(c_names)
-	_lbl_ballast_warn.text = msg
+	var parts: PackedStringArray = PackedStringArray()
+	if e_loops >= warn_thr:
+		parts.append("已連續 %d 圈未成交" % e_loops)
+	if not r_names.is_empty():
+		parts.append("他站無賣出或卸棧（%s）" % "、".join(r_names))
+	if not c_names.is_empty():
+		parts.append("艙內有非排程餘貨（%s）" % "、".join(c_names))
+	_lbl_ballast_warn.text = "防壓艙警示：%s" % "；".join(parts)
 	_btn_fill_unsold_sell.disabled = addable_at_cur.is_empty()
 	_btn_fill_unsold_sell.tooltip_text = (
 		"將以上 %d 項未排程賣出之貨品自動補入本站賣出排程" % addable_at_cur.size()
@@ -2943,6 +3037,12 @@ func remove_action(stop_idx: int, action_idx: int) -> void:
 
 func save_draft(force_enable: Variant = null, preserve_pnl: bool = true) -> Dictionary:
 	var target_en: bool = _draft_enabled if force_enable == null else bool(force_enable)
+	if target_en:
+		var block_msg: String = _validate_route_before_enable()
+		if not block_msg.is_empty():
+			AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+			_set_status(block_msg, true)
+			return {"ok": false, "error": block_msg}
 	var warns: PackedStringArray = _collect_draft_warnings()
 	var spec: Dictionary = get_draft_snapshot()
 	spec["enabled"] = target_en
@@ -3090,4 +3190,6 @@ func get_controls() -> Dictionary:
 		"lbl_ballast_warn": _lbl_ballast_warn,
 		"btn_fill_unsold_sell": _btn_fill_unsold_sell,
 		"btn_unload_ballast": _btn_unload_ballast,
+		"btn_sell_ballast": _btn_sell_ballast,
+		"btn_pause_manual": _btn_pause_manual,
 	}

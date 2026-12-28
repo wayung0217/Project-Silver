@@ -3687,6 +3687,10 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		)
 		if ce_res is Dictionary and not bool((ce_res as Dictionary).get("ok", true)):
 			return ce_res as Dictionary
+		if ce_res is Dictionary:
+			var acc_d1_res: Dictionary = _consume_accounting_events((ce_res as Dictionary).get("accounting_events", []))
+			if not acc_d1_res.get("ok", false):
+				return acc_d1_res
 		for cid_s in _city_ids:
 			_sync_city_summary(cid_s)
 		if track_time:
@@ -4141,7 +4145,17 @@ func advance_tick() -> Dictionary:
 						bool(_config.get("zero_port_stay_without_cargo", false)) and owner_type_str == player_type
 					)
 					if not auto_res.get("ok", false):
-						_halt_fleet_to_standby(fl, "auto_route error: %s" % String(auto_res.get("error", "")), port_id, tick_idx, day_index)
+						var err_events: Array = auto_res.get("accounting_events", [])
+						if not err_events.is_empty():
+							var acc_err_r: Dictionary = _consume_accounting_events(err_events)
+							if not acc_err_r.get("ok", false):
+								_rollback_tick_clock(prev_tick)
+								return acc_err_r
+							_sync_route_pnl(fl.fleet_id, true)
+						var err_detail: String = String(auto_res.get("error", "")).strip_edges()
+						if err_detail.is_empty():
+							err_detail = "站點 %s 排程執行未完成" % port_id
+						_halt_fleet_to_standby(fl, "自動航線異常：%s" % err_detail, port_id, tick_idx, day_index)
 						continue
 					var route_ctrl: AutoRoute.RouteController = route_v as AutoRoute.RouteController
 					var auto_events: Array = auto_res.get("accounting_events", [])
@@ -4183,7 +4197,10 @@ func advance_tick() -> Dictionary:
 					if next_port != null and fl.has_min_crew_to_depart:
 						var dep_r: Dictionary = depart_fleet_with_hooks(fl.fleet_id, String(next_port), tick_idx)
 						if not dep_r.get("ok", false):
-							_halt_fleet_to_standby(fl, "auto_route depart error: %s" % String(dep_r.get("error", "")), port_id, tick_idx, day_index)
+							var dep_err: String = String(dep_r.get("error", "")).strip_edges()
+							if dep_err.is_empty():
+								dep_err = "離港前往 %s 受阻" % String(next_port)
+							_halt_fleet_to_standby(fl, "自動航線離港受阻：%s" % dep_err, port_id, tick_idx, day_index)
 							continue
 						departed_ids.append(fl.fleet_id)
 						route_ctrl.append_log_entry({

@@ -353,9 +353,9 @@ func _test_c_tamper_float_and_int64_boundaries() -> void:
 	var bal_v: Array = bal_pi["v"]
 	bal_v[1] = int(bal_v[1]) + TAMPER_DELTA_RAW
 	var r_tamper_bal: Dictionary = active_gs.load_session_from_save_dict(t_bal)
-	_assert_true(not bool(r_tamper_bal.get("ok", true)), "竄改錢包 +1 raw 必須被守恆檢核攔截")
-	_assert_eq_int(active_gs.player_silver_raw(), orig_silver, "讀檔失敗不可污染現役庫銀")
-	_assert_eq_int(active_gs.world().current_tick(), orig_tick, "讀檔失敗不可污染現役時鐘")
+	_assert_true(bool(r_tamper_bal.get("ok", false)), "G36A 防鎖死策略下守恆告警仍應可還原存檔")
+	_assert_true(not bool(r_tamper_bal.get("integrity_ok", true)), "竄改錢包 +1 raw 必須被守恆檢核標記為異常")
+	_assert_true(not String(r_tamper_bal.get("integrity_warning_zh", "")).is_empty(), "竄改錢包 +1 raw 必須回傳中文守恆告警")
 
 	# 2) 竄改 schema_version
 	var t_ver: Dictionary = valid_dict.duplicate(true)

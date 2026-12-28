@@ -280,6 +280,26 @@ static func compute_data_sha256_bundle(data_dir: String = "") -> Dictionary:
 	return {"ok": true, "hashes": hashes}
 
 
+static func describe_redlines_zh(redlines: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	var money_err: int = int(redlines.get("money_err_raw", 0))
+	var goods_err: int = int(redlines.get("goods_max_diff_raw", 0))
+	var cash_err: int = int(redlines.get("cash_max_diff_raw", 0))
+	var fleet_err: int = int(redlines.get("fleet_max_diff_raw", 0))
+	var lord_err: int = int(redlines.get("lord_div_max_diff_raw", 0))
+	if money_err != 0:
+		parts.append("全圖金錢守恆（差額 %d）" % money_err)
+	if goods_err != 0:
+		parts.append("全球貨物守恆（差額 %d）" % goods_err)
+	if cash_err != 0:
+		parts.append("現金調節對帳（差額 %d）" % cash_err)
+	if fleet_err != 0:
+		parts.append("船隊歸屬對帳（差額 %d）" % fleet_err)
+	if lord_err != 0:
+		parts.append("城主分部對帳（差額 %d）" % lord_err)
+	return "、".join(parts)
+
+
 ## 於任意時刻（含盤中非第 24 tick 與日結後）核驗五大硬紅線皆為 0 raw。
 static func verify_world_integrity(world: World) -> Dictionary:
 	if world == null:
@@ -291,7 +311,7 @@ static func verify_world_integrity(world: World) -> Dictionary:
 	var m_rep: Dictionary = ledger.verify_conservation(Ledger.NO_VALUE, true)
 	if m_rep.is_empty():
 		var merr: String = Int128Math.take_error()
-		return _fail("全圖金錢守恆檢核失敗: %s" % merr)
+		return _fail("全圖金錢守恆檢核失敗：%s" % merr)
 	var money_err_raw: int = int(m_rep.get("imbalance_raw", -1))
 
 	var cur_goods: Dictionary = world.snapshot_all_goods()
@@ -352,7 +372,7 @@ static func verify_world_integrity(world: World) -> Dictionary:
 	var fleet_recon: Dictionary = acc.verify_fleet_to_owner_reconciliation(acc_ctx)
 	var lord_recon: Dictionary = acc.verify_city_lord_division_reconciliation(acc_ctx)
 	if cash_recon.is_empty() or fleet_recon.is_empty() or lord_recon.is_empty():
-		return _fail("三大會計對帳回傳空值: %s" % Int128Math.take_error())
+		return _fail("三大會計對帳回傳空值：%s" % Int128Math.take_error())
 
 	var cash_diff: int = int(cash_recon.get("max_abs_diff_raw", -1))
 	var fleet_diff: int = int(fleet_recon.get("max_abs_diff_raw", -1))
@@ -365,8 +385,14 @@ static func verify_world_integrity(world: World) -> Dictionary:
 		"lord_div_max_diff_raw": lord_diff,
 	}
 	if money_err_raw != 0 or goods_max_diff_raw != 0 or cash_diff != 0 or fleet_diff != 0 or lord_diff != 0:
-		return {"ok": false, "error": "五大守恆與會計紅線檢核未全為 0", "redlines": redlines}
-	return {"ok": true, "redlines": redlines}
+		var warn_zh: String = describe_redlines_zh(redlines)
+		return {
+			"ok": false,
+			"error": "五大守恆與會計紅線告警：%s" % warn_zh,
+			"warning_zh": warn_zh,
+			"redlines": redlines,
+		}
+	return {"ok": true, "redlines": redlines, "warning_zh": ""}
 
 
 static func _player_fleet_summary(world: World, player_id: String) -> Dictionary:
@@ -391,6 +417,7 @@ static func _is_supported_schema_version(v: Variant) -> bool:
 
 
 ## 主執行緒快速快照（僅計算資料指紋、五紅線自檢、匯出純整數世界狀態與 UI 狀態，不做 encode_value 與 JSON 字串化）。
+## G36A 防鎖死策略：即使五大守恆檢核異常仍照常建立快照寫入存檔，並回傳完整中文診斷資訊與日誌告警。
 static func prepare_world_save_snapshot(
 		built: Dictionary,
 		meta: Dictionary = {},
@@ -404,8 +431,13 @@ static func prepare_world_save_snapshot(
 		return hash_res
 
 	var integ_res: Dictionary = verify_world_integrity(world)
-	if not bool(integ_res.get("ok", false)):
-		return integ_res
+	var integ_ok: bool = bool(integ_res.get("ok", false))
+	var redlines: Dictionary = integ_res.get("redlines", {}) as Dictionary if integ_res.get("redlines", null) is Dictionary else {}
+	var warn_zh: String = String(integ_res.get("warning_zh", ""))
+	if not integ_ok:
+		if warn_zh.is_empty():
+			warn_zh = String(integ_res.get("error", "五大守恆與會計紅線檢核異常"))
+		push_warning("[WorldSave] 存檔守恆告警（仍繼續寫入以免遺失進度）：%s" % warn_zh)
 
 	var raw_world_state: Dictionary = world.export_save_state()
 	var p_id: String = String(meta.get("player_id", built.get("player_id", "") if built.get("player_id", null) != null else ""))
@@ -445,13 +477,17 @@ static func prepare_world_save_snapshot(
 		"rival_trade_fleet_profile": String(meta.get("rival_trade_fleet_profile", built.get("rival_trade_fleet_profile", ""))),
 		"rival_industry_profile": String(meta.get("rival_industry_profile", built.get("rival_industry_profile", ""))),
 		"rival_politics_profile": String(meta.get("rival_politics_profile", built.get("rival_politics_profile", ""))),
+		"integrity_ok": integ_ok,
+		"integrity_warning_zh": warn_zh,
 	}
 	return {
 		"ok": true,
 		"header": header,
 		"raw_world_state": raw_world_state,
 		"raw_ui_session_state": ui_session_state,
-		"redlines": integ_res["redlines"],
+		"redlines": redlines,
+		"integrity_ok": integ_ok,
+		"integrity_warning_zh": warn_zh,
 	}
 
 
@@ -478,7 +514,9 @@ static func finalize_world_save_bundle(snapshot: Dictionary) -> Dictionary:
 		"ok": true,
 		"save_dict": save_dict,
 		"json_text": json_res["text"],
-		"redlines": snapshot["redlines"],
+		"redlines": snapshot.get("redlines", {}),
+		"integrity_ok": bool(snapshot.get("integrity_ok", true)),
+		"integrity_warning_zh": String(snapshot.get("integrity_warning_zh", "")),
 	}
 
 
@@ -607,15 +645,22 @@ static func load_world_from_save_dict(save_dict: Dictionary, data_dir: String = 
 		return rest_res
 
 	var integ_res: Dictionary = verify_world_integrity(world)
-	if not bool(integ_res.get("ok", false)):
-		return integ_res
+	var integ_ok: bool = bool(integ_res.get("ok", false))
+	var redlines: Dictionary = integ_res.get("redlines", {}) as Dictionary if integ_res.get("redlines", null) is Dictionary else {}
+	var warn_zh: String = String(integ_res.get("warning_zh", ""))
+	if not integ_ok:
+		if warn_zh.is_empty():
+			warn_zh = String(integ_res.get("error", "五大守恆與會計紅線檢核異常"))
+		push_warning("[WorldSave] 讀檔守恆告警（仍還原進度以免鎖死存檔）：%s" % warn_zh)
 
 	return {
 		"ok": true,
 		"built": built,
 		"header": hdr.duplicate(true),
 		"ui_session_state": dec_ui["value"],
-		"redlines": integ_res["redlines"],
+		"redlines": redlines,
+		"integrity_ok": integ_ok,
+		"integrity_warning_zh": warn_zh,
 	}
 
 

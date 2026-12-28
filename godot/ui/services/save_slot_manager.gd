@@ -354,6 +354,9 @@ func _prepare_slot_bundle(
 	snap_job.erase("snapshot")
 	snap_job["sav_text"] = String(fin_res["json_text"])
 	snap_job["meta_text"] = String(meta_json_res["text"])
+	snap_job["integrity_ok"] = bool(fin_res.get("integrity_ok", true))
+	snap_job["integrity_warning_zh"] = String(fin_res.get("integrity_warning_zh", ""))
+	snap_job["redlines"] = fin_res.get("redlines", {})
 	return snap_job
 
 
@@ -381,17 +384,26 @@ func _write_slot_bundle(
 		"meta": prep["meta"],
 		"sav_path": prep["sav_path"],
 		"meta_path": prep["meta_path"],
+		"integrity_ok": bool(prep.get("integrity_ok", true)),
+		"integrity_warning_zh": String(prep.get("integrity_warning_zh", "")),
+		"redlines": prep.get("redlines", {}),
 	}
 
 
 func _bg_write_autosave_job(job: Dictionary) -> Dictionary:
 	var sav_text: String = ""
 	var meta_text: String = ""
+	var integ_ok: bool = bool(job.get("integrity_ok", true))
+	var integ_warn: String = String(job.get("integrity_warning_zh", ""))
+	var redlines: Dictionary = job.get("redlines", {}) as Dictionary if job.get("redlines", null) is Dictionary else {}
 	if job.has("snapshot"):
 		var fin_res: Dictionary = WorldSave.finalize_world_save_bundle(job["snapshot"] as Dictionary)
 		if not bool(fin_res.get("ok", false)):
 			return fin_res
 		sav_text = String(fin_res["json_text"])
+		integ_ok = bool(fin_res.get("integrity_ok", integ_ok))
+		integ_warn = String(fin_res.get("integrity_warning_zh", integ_warn))
+		redlines = fin_res.get("redlines", redlines) as Dictionary if fin_res.get("redlines", null) is Dictionary else redlines
 		var meta_js: Dictionary = StrictJson.stringify(job["meta"] as Dictionary)
 		if not bool(meta_js.get("ok", false)):
 			return meta_js
@@ -419,6 +431,9 @@ func _bg_write_autosave_job(job: Dictionary) -> Dictionary:
 		"meta": job["meta"],
 		"sav_path": String(job["sav_path"]),
 		"meta_path": String(job["meta_path"]),
+		"integrity_ok": integ_ok,
+		"integrity_warning_zh": integ_warn,
+		"redlines": redlines,
 	}
 
 
@@ -758,6 +773,31 @@ func delete_slot(slot_id: String) -> Dictionary:
 		if e2 != OK:
 			return {"ok": false, "error": "刪除存檔表頭失敗（錯誤碼 %d）" % e2}
 	return {"ok": true, "slot_id": slot_id}
+
+
+func cleanup_invalid_manual_slots(data_dir: String = "") -> Dictionary:
+	wait_for_pending_autosave()
+	var slots: Array = list_manual_slots(data_dir)
+	var removed: PackedStringArray = PackedStringArray()
+	var failed: PackedStringArray = PackedStringArray()
+	for sv in slots:
+		var rec: Dictionary = sv as Dictionary
+		var exists: bool = bool(rec.get("exists", false))
+		var compat: bool = bool(rec.get("compatible", false))
+		var corrupt: bool = bool(rec.get("corrupt", false))
+		if exists and (corrupt or not compat):
+			var sid: String = String(rec.get("slot_id", ""))
+			var dr: Dictionary = delete_slot(sid)
+			if bool(dr.get("ok", false)):
+				removed.append(sid)
+			else:
+				failed.append(sid)
+	return {
+		"ok": failed.is_empty(),
+		"removed_count": removed.size(),
+		"removed_slots": removed,
+		"failed_slots": failed,
+	}
 
 
 func clear_all_saves_for_test() -> Dictionary:

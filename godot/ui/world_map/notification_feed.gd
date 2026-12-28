@@ -609,8 +609,9 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 
 	var b := Kit.make_label(String(n.get("body", "")), BODY_FS_PX, _assets.color_of(BODY_INK_KEY, Color("#EAD09E")), _tb)
 	b.name = "NoticeBody"
-	b.clip_text = true
-	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	b.clip_text = false
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(b)
 

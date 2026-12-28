@@ -2238,6 +2238,7 @@ func on_daily_settlement_step9(
 	if bool(_config.get("city_wallet_gate_enabled", false)):
 		safety_reserve_raw = _bf_to_scaled_int(_config["city_wallet_safety_reserve"], money_scale, true)
 
+	var step9_events: Array = []
 	for cid_v in city_ids:
 		var cid: String = String(cid_v)
 		var city: SingleCitySimulation = _resolve_city_sim(world_ctx, cid)
@@ -2246,14 +2247,15 @@ func on_daily_settlement_step9(
 			city.settle_excess_market_direct_buys(
 				day_index,
 				_config.get("excess_market_direct_buy_max_base_ratio", BigFrac.one()),
-				safety_reserve_raw
+				safety_reserve_raw,
+				step9_events
 			)
 		if bool(_config.get("band4_glut_throttle_enabled", false)):
 			apply_band4_glut_auto_throttle(city, day_index)
 
 	if not bool(_config["enabled"]):
 		_d1_elapsed_usec_total += maxi(0, Time.get_ticks_usec() - t_start)
-		return {"ok": true}
+		return {"ok": true, "accounting_events": step9_events}
 
 	var interval: int = int(_config["decision_interval_days"])
 	var due_cities: Array = []
@@ -2263,7 +2265,7 @@ func on_daily_settlement_step9(
 			due_cities.append(cid)
 	if due_cities.is_empty():
 		_d1_elapsed_usec_total += maxi(0, Time.get_ticks_usec() - t_start)
-		return {"ok": true}
+		return {"ok": true, "accounting_events": step9_events}
 
 	var ticks_per_day: int = int(world_ctx.get("ticks_per_day", (world_ctx.get("config", {}) as Dictionary).get("ticks_per_day", DEFAULT_TICKS_PER_DAY)))
 	var current_tick: int = int(world_ctx.get("current_tick", 0))
@@ -2329,7 +2331,7 @@ func on_daily_settlement_step9(
 		_run_step9_4_workshop_expansion(city, day_index, ext_views)
 
 	_d1_elapsed_usec_total += maxi(0, Time.get_ticks_usec() - t_start)
-	return {"ok": true}
+	return {"ok": true, "accounting_events": step9_events}
 
 
 static func _ce_pack_bf(bf: Array) -> Array:

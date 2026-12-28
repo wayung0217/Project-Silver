@@ -970,6 +970,14 @@ func _build_fin_sub_statements(parent: Control) -> void:
 
 	_make_section_title(rv, "全號資產結構摘要", "截至今刻之本號現銀、存貨、固定與在建資產估值")
 
+	var inv_basis_lbl := Label.new()
+	inv_basis_lbl.name = "InventoryValuationBasisNote"
+	inv_basis_lbl.text = "存貨估值口徑：全船隊貨艙與各港商棧存貨皆依持有成本（未稅移動平均帳面成本）計價"
+	inv_basis_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	inv_basis_lbl.add_theme_font_size_override("font_size", 12)
+	inv_basis_lbl.add_theme_color_override("font_color", INK_SUB)
+	rv.add_child(inv_basis_lbl)
+
 	var asset_grid := GridContainer.new()
 	asset_grid.columns = 2
 	asset_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
