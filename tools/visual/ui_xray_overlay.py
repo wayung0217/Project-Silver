@@ -268,19 +268,30 @@ def analyze_snapshot(
 
         if cls == "ScrollContainer":
             sr = rect_tuple(c["global_rect"], 1.0, 1.0)
+            c_path = c["path"]
             # 掃描 ScrollContainer 下方所有文字節點是否跨越下緣被切半
-            st_nodes = list(children_map.get(c["path"], []))
+            # 先以內層 ScrollContainer / clip_contents 裁切可見範圍，避免誤報已完全捲出視野的內層列
+            st_nodes = list(children_map.get(c_path, []))
             while st_nodes:
                 sn = st_nodes.pop()
                 if sn.get("text"):
                     nr = rect_tuple(sn["global_rect"], 1.0, 1.0)
-                    if nr[1] < sr[3] - 1.0 and nr[3] > sr[3] + 2.0:
+                    vis_top, vis_bot = nr[1], nr[3]
+                    anc_path = sn.get("parent_path", "")
+                    while anc_path and anc_path != c_path:
+                        anc = by_path.get(anc_path)
+                        if anc and (anc.get("class") == "ScrollContainer" or anc.get("clip_contents")):
+                            ar = rect_tuple(anc["global_rect"], 1.0, 1.0)
+                            vis_top = max(vis_top, ar[1])
+                            vis_bot = min(vis_bot, ar[3])
+                        anc_path = anc.get("parent_path", "") if anc else ""
+                    if vis_bot > vis_top + 1.0 and vis_top < sr[3] - 1.0 and vis_bot > sr[3] + 2.0:
                         clips.append({
                             "node": sn["name"],
                             "path": sn["path"],
                             "reason": "scroll_bottom_half_clip",
                             "text": str(sn.get("text", ""))[:40],
-                            "node_bottom": round(nr[3], 1),
+                            "node_bottom": round(vis_bot, 1),
                             "scroll_bottom": round(sr[3], 1),
                         })
                         np_px = rect_tuple(sn["global_rect"], sx, sy)

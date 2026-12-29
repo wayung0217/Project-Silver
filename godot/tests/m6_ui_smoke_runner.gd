@@ -585,7 +585,7 @@ func _phase_b1_popup_toast_and_market() -> void:
 	_assert_true(bool(rc_hk.get("ok", false)) and String(_map_screen.call("active_modal_id")) == "market_trade", "右鍵停泊港香港應開市場")
 	var m_ctrls: Dictionary = mkt_modal.get_controls()
 	_assert_eq_int(mkt_modal.listed_good_ids().size(), EXPECTED_ACTIVE_GOODS, "市場僅能顯示 18 項啟用貨物")
-	_assert_true((m_ctrls["trend_chart"] as PriceTrendChart).point_count() == 1, "Day 0 走勢圖應有 1 點無除零")
+	_assert_true((m_ctrls["trend_chart"] as PriceTrendChart).point_count() == 30, "G37 Day 0 走勢圖經無狀態預熱應有 30 點無除零")
 
 	# 2a. 切到 market_wh：驗證 2A 直購直售寫入 non_fleet 帳本
 	mkt_modal.set_channel(GameSession.CHANNEL_MARKET_WH)
@@ -764,13 +764,9 @@ func _phase_b1_popup_toast_and_market() -> void:
 	_assert_true((m_ctrls["btn_channel_market_wh"] as Button).disabled, "無商棧港口廣州必須將 market_wh 置灰")
 	_assert_true((m_ctrls["btn_channel_wh_ship"] as Button).disabled, "無商棧港口廣州必須將 wh_ship 置灰")
 	var arr_day_pts: Array = session.get_price_history("yazhou", "rice")
-	var pre_arrival_pts: int = 0
-	for pt_v in arr_day_pts:
-		if int((pt_v as Dictionary).get("day", -1)) < world.current_day():
-			pre_arrival_pts += 1
-	_assert_eq_int(pre_arrival_pts, 0, "[A5] 未駐留期間不得偷錄崖州歷史走勢（arrival_day=%d, pts=%d）" % [world.current_day(), arr_day_pts.size()])
-	_assert_true((m_ctrls["trend_chart"] as PriceTrendChart).point_count() <= 1, "[A5] 首抵當下崖州走勢圖至多含當日結算 1 點（實際=%d）" % (m_ctrls["trend_chart"] as PriceTrendChart).point_count())
-	_assert_true(session.get_price_history("hongkong", "rice").size() >= 2, "[A5] 已設商棧之母港香港跨日後應累積多點歷史走勢")
+	_assert_eq_int(arr_day_pts.size(), 30, "[G37 REQ-37.3] 首抵崖州當下應立即讀得本地牙行完整 30 日公開歷史（arrival_day=%d, pts=%d）" % [world.current_day(), arr_day_pts.size()])
+	_assert_eq_int((m_ctrls["trend_chart"] as PriceTrendChart).point_count(), 30, "[G37 REQ-37.3] 首抵當下崖州走勢圖應顯示完整 30 日公開報價（實際=%d）" % (m_ctrls["trend_chart"] as PriceTrendChart).point_count())
+	_assert_true(session.get_price_history("hongkong", "rice").size() == 30, "[G37 REQ-37.3] 已設商棧之母港香港應維持 30 日公開歷史走勢")
 	var snap: Dictionary = mkt_modal.last_intel_snapshot()
 	_assert_eq_str(String(snap.get("broker_source_tag", "")), "owner_external_rank_no_self", "牙行情報應標記 owner_external_rank_no_self")
 	_assert_eq_str(String(snap.get("owner_source_tag", "")), "owner_ledger_snapshot", "私簿情報應標記 owner_ledger_snapshot")

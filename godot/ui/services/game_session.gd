@@ -10,6 +10,7 @@ const BigInt = preload("res://core/num/big_int.gd")
 const BigFrac = preload("res://core/num/big_frac.gd")
 const FixedPoint = preload("res://core/num/fixed_point.gd")
 const StrictJson = preload("res://core/io/strict_json.gd")
+const AIAuditLogger = preload("res://ui/services/ai_audit_logger.gd")
 const Ledger = preload("res://core/economy/ledger.gd")
 const Accounting = preload("res://core/economy/accounting.gd")
 const Pricing = preload("res://core/economy/pricing.gd")
@@ -202,11 +203,14 @@ var _starting_silver_str: String = "50000"
 var _city_expansion_max_events: int = 500
 var _port_tier_ratchet: Dictionary = {}
 var _price_history_by_city: Dictionary = {}
+var _price_history_copied_by_city: Dictionary = {}
 var _last_price_history_day: int = -1
 var _visited_port_ids: Dictionary = {}
 
 var _sim_speed: int = 1
 var _accum_ms: int = 0
+var _ai_audit_logger: AIAuditLogger = AIAuditLogger.new()
+var _ai_audit_enabled_override: int = -1 # -1: 依 user://settings.json，0: 強制關，1: 強制開
 var _last_error: String = ""
 var _selected_fleet_id_hint: String = ""
 var _focused_port_id_hint: String = ""
@@ -697,12 +701,15 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 	_port_tier_ratchet.clear()
 	_refresh_port_tiers()
 	_price_history_by_city.clear()
+	_price_history_copied_by_city.clear()
 	_last_price_history_day = -1
 	_visited_port_ids.clear()
 	_fleet_custom_names.clear()
 	_refresh_visited_ports()
 	_notice_restore_state(null)
+	_warmup_initial_30day_price_history()
 	record_daily_price_snapshot()
+	_ai_audit_logger.attach_session(_resolve_ai_audit_enabled(), _world, _ledger, _build_ai_audit_meta(), 0)
 	_sim_speed = 1
 	_accum_ms = 0
 	_selected_fleet_id_hint = _player_initial_fleet_id
@@ -878,6 +885,8 @@ func step_tick() -> Dictionary:
 	_refresh_visited_ports()
 	if day_done:
 		_on_day_finished(completed_day, res.get("daily_settlement", null))
+	elif _ai_audit_logger.is_enabled():
+		_ai_audit_logger.drain_ledger(_world, _ledger, _built.get("broker_intel", null), completed_day, _world.current_tick(), ticks_per_day(), qty_scale())
 	var new_notice_count: int = _poll_notices()
 	return {
 		"ok": true,
@@ -889,11 +898,69 @@ func step_tick() -> Dictionary:
 	}
 
 
+func _resolve_ai_audit_enabled() -> bool:
+	if _ai_audit_enabled_override == 1:
+		return true
+	if _ai_audit_enabled_override == 0:
+		return false
+	return AIAuditLogger.load_enabled_setting()
+
+
+func _build_ai_audit_meta() -> Dictionary:
+	var rival_meta_map: Dictionary = {}
+	var r_meta_raw: Variant = _built.get("rival_meta", null)
+	if r_meta_raw is Dictionary:
+		rival_meta_map = (r_meta_raw as Dictionary).duplicate(true)
+	for tid_v in _npc_trader_name_map:
+		var tid: String = String(tid_v)
+		if not rival_meta_map.has(tid):
+			rival_meta_map[tid] = {"firm_name": String(_npc_trader_name_map[tid_v])}
+	return {
+		"world_seed": _effective_seed,
+		"money_scale": money_scale(),
+		"qty_scale": qty_scale(),
+		"player_id": _player_id,
+		"difficulty_preset": _rival_difficulty_preset,
+		"trade_fleet_profile": _rival_trade_fleet_profile,
+		"industry_profile": _rival_industry_profile,
+		"politics_profile": _rival_politics_profile,
+		"player_home_port": _player_home_port_id,
+		"rival_meta_by_id": rival_meta_map,
+	}
+
+
+func ai_audit_logger() -> AIAuditLogger:
+	return _ai_audit_logger
+
+
+func is_ai_audit_logger_enabled() -> bool:
+	return _ai_audit_logger.is_enabled()
+
+
+func set_ai_audit_logger_enabled(enabled: bool, persist_setting: bool = true) -> void:
+	_ai_audit_enabled_override = 1 if enabled else 0
+	if persist_setting:
+		AIAuditLogger.save_enabled_setting(enabled)
+	if enabled:
+		if _world != null and _ledger != null:
+			_ai_audit_logger.enable_mid_session(_world, _ledger, _build_ai_audit_meta())
+		else:
+			_ai_audit_logger.set_enabled(true)
+	else:
+		_ai_audit_logger.disable_mid_session()
+
+
+func flush_ai_audit_logger() -> void:
+	_ai_audit_logger.flush()
+
+
 func _on_day_finished(completed_day_index: int, daily_settlement: Variant = null) -> void:
 	_refresh_port_tiers()
 	_record_merchant_ring_and_port_pops()
 	record_daily_price_snapshot()
 	_poll_daily_steward_notices(completed_day_index, daily_settlement)
+	if _ai_audit_logger.is_enabled():
+		_ai_audit_logger.on_day_finished(_world, _ledger, _built.get("broker_intel", null), completed_day_index, _world.current_tick(), ticks_per_day(), qty_scale())
 	var retain_days: int = int(_defaults.get("ledger_retain_days", 30))
 	if _bundle != null and _bundle.get("rules", null) is Dictionary:
 		var sr_v: Variant = (_bundle["rules"] as Dictionary).get("save_retention", null)
@@ -2905,8 +2972,8 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 			"qty_text": format_qty_raw(q_raw, 0),
 			"avg_cost_text": format_frac_decimal(avg_bf, HUD_SILVER_DECIMALS) + " 兩",
 			"space_cells": cargo_stack_cells_raw(gid, q_raw),
-			"space_text": "佔 %d 格" % cargo_stack_cells_raw(gid, q_raw),
-			"unit_space_text": "單件 %s" % format_cargo_space_per_unit_text(gid),
+			"space_text": "",
+			"unit_space_text": "",
 		})
 
 	var acct_eng: Accounting = _world.accounting_engine()
@@ -4315,6 +4382,60 @@ const BAND_DISPLAY_LABELS: PackedStringArray = [
 ]
 
 
+static func _fnv1a_31(s: String, seed_val: int) -> int:
+	var h: int = (2166136261 ^ (seed_val & 0x7FFFFFFF)) & 0x7FFFFFFF
+	var bs: PackedByteArray = s.to_utf8_buffer()
+	for b in bs:
+		h = ((h ^ int(b)) * 16777619) & 0x7FFFFFFF
+	h = ((h ^ (h >> 15)) * 2246822519) & 0x7FFFFFFF
+	h = ((h ^ (h >> 13)) * 3266489917) & 0x7FFFFFFF
+	h = (h ^ (h >> 16)) & 0x7FFFFFFF
+	return h
+
+
+func _warmup_initial_30day_price_history() -> void:
+	if _world == null:
+		return
+	var max_pre_days: int = maxi(1, PRICE_HISTORY_MAX_DAYS - 1)
+	var m_scale: int = money_scale()
+	var seed_v: int = _effective_seed
+	for cid_s in _world.list_city_ids():
+		var cid: String = String(cid_s)
+		var sim: SingleCitySimulation = _world.get_city(cid)
+		if sim == null:
+			continue
+		var mkt: Market = sim.market()
+		var city_hist: Dictionary = {}
+		for g_v in _active_goods_list:
+			var gid: String = String((g_v as Dictionary)["good_id"])
+			var mkt_bf: Array = BigFrac.from_int_frac(mkt.current_price(gid))
+			var day0_raw: int = maxi(1, BigFrac.round_half_to_even_int(BigFrac.mul(mkt_bf, BigFrac.from_int(m_scale))))
+			var amp_bp: int = 400 + (_fnv1a_31("%s:%s:amp" % [cid, gid], seed_v) % 801)
+			var max_dev_raw: int = maxi(1, (day0_raw * amp_bp) / 10000)
+			var lo_raw: int = maxi(1, day0_raw - max_dev_raw)
+			var hi_raw: int = day0_raw + max_dev_raw
+			var step_cap: int = maxi(1, (max_dev_raw * 35) / 100)
+			var rev_pts: Array = []
+			var cur_raw: int = day0_raw
+			for back_step in range(1, max_pre_days + 1):
+				var day_idx: int = -back_step
+				var h_val: int = _fnv1a_31("%s:%s:%d" % [cid, gid, day_idx], seed_v)
+				var delta: int = (h_val % (step_cap * 2 + 1)) - step_cap
+				if cur_raw > day0_raw + (max_dev_raw / 2) and delta > 0:
+					delta = -delta
+				elif cur_raw < day0_raw - (max_dev_raw / 2) and delta < 0:
+					delta = -delta
+				cur_raw = clampi(cur_raw + delta, lo_raw, hi_raw)
+				rev_pts.append({
+					"day": day_idx,
+					"market_price_raw": cur_raw,
+					"owner_price_raw": -1,
+				})
+			rev_pts.reverse()
+			city_hist[gid] = rev_pts
+		_price_history_by_city[cid] = city_hist
+
+
 func record_daily_price_snapshot() -> void:
 	if _world == null:
 		return
@@ -4331,13 +4452,11 @@ func record_daily_price_snapshot() -> void:
 
 	for cid_s in _world.list_city_ids():
 		var cid: String = String(cid_s)
-		# [A5] 僅記錄當下滿足 Tier 1（有我方船隊停泊或已設本號商棧）之港口每日價格快照
-		if not has_live_port_access(cid):
-			continue
 		var sim: SingleCitySimulation = _world.get_city(cid)
 		if sim == null:
 			continue
 		var mkt: Market = sim.market()
+		var is_live: bool = has_live_port_access(cid)
 		var own_intel: TraderIntel.CityMarketIntel = own_snap_map.get(cid, null) as TraderIntel.CityMarketIntel
 		if not _price_history_by_city.has(cid):
 			_price_history_by_city[cid] = {}
@@ -4361,14 +4480,26 @@ func record_daily_price_snapshot() -> void:
 			})
 			while pts.size() > max_days:
 				pts.remove_at(0)
+		# G37 REQ-37.3：嚴格解耦寫入與讀取——僅在擁有即時駐守/商棧權限時同步玩家已抄錄副本
+		if is_live:
+			_price_history_copied_by_city[cid] = city_hist.duplicate(true)
 
 
 func get_price_history(city_id: String, good_id: String) -> Array:
 	if _world != null and _world.current_day() != _last_price_history_day:
 		record_daily_price_snapshot()
-	var city_hist: Dictionary = _price_history_by_city.get(city_id, {})
-	var pts: Array = city_hist.get(good_id, [])
-	return pts.duplicate(true)
+	if has_live_port_access(city_id):
+		var live_city_hist: Dictionary = _price_history_by_city.get(city_id, {})
+		if not live_city_hist.is_empty():
+			_price_history_copied_by_city[city_id] = live_city_hist.duplicate(true)
+			var live_pts: Array = live_city_hist.get(good_id, [])
+			return live_pts.duplicate(true)
+		return []
+	var copied_hist: Dictionary = _price_history_copied_by_city.get(city_id, {})
+	if copied_hist.is_empty():
+		return []
+	var copied_pts: Array = copied_hist.get(good_id, [])
+	return copied_pts.duplicate(true)
 
 
 func good_base_price_bf(good_id: String) -> Array:
@@ -5119,14 +5250,41 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 	for sp_v in spec_origins:
 		spec_origin_names.append(String((sp_v as Dictionary).get("name_zh", "")))
 
+	var ws_consumer_names: PackedStringArray = PackedStringArray()
+	var ws_consumer_seen: Dictionary = {}
+	if liv_ws_raw > 0:
+		for ws_v in sim.workshops():
+			if ws_v == null or bool(ws_v.get("is_mothballed")):
+				continue
+			if int(ws_v.get("active_workers")) <= 0:
+				continue
+			var in_dem_v: Variant = ws_v.get("full_input_demands")
+			var uses_it: bool = false
+			if in_dem_v is Array:
+				for pair_v in (in_dem_v as Array):
+					if pair_v is Array and (pair_v as Array).size() >= 2 and String((pair_v as Array)[0]) == good_id and int((pair_v as Array)[1]) > 0:
+						uses_it = true
+						break
+			elif in_dem_v is Dictionary and int((in_dem_v as Dictionary).get(good_id, 0)) > 0:
+				uses_it = true
+			if uses_it:
+				var out_gid_c: String = String(ws_v.get("output_good_id"))
+				if not out_gid_c.is_empty() and not ws_consumer_seen.has(out_gid_c):
+					ws_consumer_seen[out_gid_c] = true
+					ws_consumer_names.append(good_name_zh(out_gid_c))
+	var full_role_txt: String = good_industry_role_text(good_id)
+	var concise_role_txt: String = full_role_txt.split("（")[0]
+
 	return {
 		"port_id": port_id,
 		"good_id": good_id,
 		"name_zh": good_name_zh(good_id),
 		"is_specialty": is_spec,
 		"cargo_space_text": format_cargo_space_text(good_id),
-		"unit_space_text": format_cargo_space_per_unit_text(good_id),
-		"industry_role_text": good_industry_role_text(good_id),
+		"unit_space_text": "",
+		"industry_role_text": full_role_txt,
+		"concise_role_text": concise_role_txt,
+		"workshop_consumers_text": "、".join(ws_consumer_names),
 		"base_price_raw": base_price_raw,
 		"base_price_text": "%s 兩" % format_frac_decimal(base_bf, HUD_SILVER_DECIMALS),
 		"spot_price_text": "%s 兩" % format_frac_decimal(spot_bf, HUD_SILVER_DECIMALS),
@@ -5160,7 +5318,7 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 		"owner_lowest": broker_top_buy[0] if not broker_top_buy.is_empty() else {},
 		"holdings": holdings,
 		"specialty_origin_ports": spec_origins,
-		"specialty_origin_text": "、".join(spec_origin_names) if not spec_origin_names.is_empty() else "無特產港",
+		"specialty_origin_text": "、".join(spec_origin_names) if not spec_origin_names.is_empty() else "各港工坊加工品",
 		"owner_source_tag": "owner_ledger_snapshot",
 	}
 
@@ -6785,6 +6943,7 @@ func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
 		"city_expansion_max_events": _city_expansion_max_events,
 		"port_tier_ratchet": _port_tier_ratchet.duplicate(true),
 		"price_history_by_city": _price_history_by_city.duplicate(true),
+		"price_history_copied_by_city": _price_history_copied_by_city.duplicate(true),
 		"last_price_history_day": _last_price_history_day,
 		"sim_speed": _sim_speed,
 		"accum_ms": _accum_ms,
@@ -6807,6 +6966,7 @@ func prepare_session_save_snapshot(
 		data_dir: String = "") -> Dictionary:
 	if _world == null or _built.is_empty():
 		return {"ok": false, "error": "尚無進行中的遊戲可存檔"}
+	_ai_audit_logger.flush()
 	var meta: Dictionary = {
 		"save_label": save_label,
 		"save_kind": save_kind,
@@ -6925,6 +7085,15 @@ func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -
 	_port_tier_ratchet = (ui_st.get("port_tier_ratchet", {}) as Dictionary).duplicate(true)
 	_refresh_port_tiers()
 	_price_history_by_city = (ui_st.get("price_history_by_city", {}) as Dictionary).duplicate(true)
+	var copied_v: Variant = ui_st.get("price_history_copied_by_city", null)
+	if copied_v is Dictionary:
+		_price_history_copied_by_city = (copied_v as Dictionary).duplicate(true)
+	else:
+		_price_history_copied_by_city.clear()
+		for cid_c in _world.list_city_ids():
+			var cid_s: String = String(cid_c)
+			if has_live_port_access(cid_s) and _price_history_by_city.has(cid_s):
+				_price_history_copied_by_city[cid_s] = (_price_history_by_city[cid_s] as Dictionary).duplicate(true)
 	_last_price_history_day = int(ui_st.get("last_price_history_day", _world.current_day()))
 	_sim_speed = clampi(int(ui_st.get("sim_speed", 1)), 0, MAX_SIM_SPEED)
 	_accum_ms = maxi(0, int(ui_st.get("accum_ms", 0)))
@@ -6932,6 +7101,7 @@ func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -
 	_focused_port_id_hint = String(ui_st.get("focused_port_id", _player_home_port_id))
 	var cam_v: Variant = ui_st.get("camera", {})
 	_camera_save_state = (cam_v as Dictionary).duplicate(true) if cam_v is Dictionary else {}
+	_ai_audit_logger.attach_session(_resolve_ai_audit_enabled(), _world, _ledger, _build_ai_audit_meta(), _world.current_day() + 1)
 	return {
 		"ok": true,
 		"header": hdr,
@@ -13308,9 +13478,10 @@ func build_market_batch_preview(
 	var transfer_line: String = ""
 	if channel == CHANNEL_WH_SHIP:
 		var tr_units: int = b_eff if b_eff > 0 else s_eff
-		transfer_line = "免稅調撥（批量 %d）：移轉艙容 %s（原均價無損結轉）" % [
+		var tr_dir: String = "商棧往船艙" if b_eff > 0 else "船艙往商棧"
+		transfer_line = "移倉 %d 件：%s" % [
 			tr_units if tr_units > 0 else maxi(1, batch_size),
-			"%d 格" % cargo_stack_cells_units(good_id, tr_units if tr_units > 0 else maxi(0, batch_size)),
+			tr_dir,
 		]
 	else:
 		if b_eff > 0:
@@ -13332,30 +13503,13 @@ func build_market_batch_preview(
 		else:
 			sell_line = "賣出：%s" % String(quotes.get("right_disable_reason", "尚待備貨"))
 
-	# G12：本批佔艙格數（無條件進位純整數）與裝後／買後餘艙（無條件捨去純整數）
 	var space_text: String = ""
-	if fl_ok and channel != CHANNEL_MARKET_WH:
-		var load_units: int = 0
-		var verb_after: String = "買後"
-		if channel == CHANNEL_MARKET_SHIP:
-			load_units = b_eff
-		else:
-			load_units = b_eff
-			verb_after = "裝後"
-		if load_units > 0:
-			var rem_bf: Array = fleet_remaining_cargo_space_big(fl)
-			var used_bf2: Array = BigFrac.mul(BigFrac.from_int_frac(good_cargo_space(good_id)), BigFrac.from_int(load_units))
-			var left_bf: Array = BigFrac.sub(rem_bf, used_bf2)
-			var left_cells: int = maxi(0, BigFrac.floor_int(left_bf)) if BigFrac.sign_of(left_bf) > 0 else 0
-			space_text = "本批佔 %d 格 · %s餘 %d 格" % [cargo_stack_cells_units(good_id, load_units), verb_after, left_cells]
 	var sell_space_text: String = ""
-	if s_eff > 0 and channel != CHANNEL_WH_SHIP:
-		sell_space_text = "本批騰出 %d 格" % cargo_stack_cells_units(good_id, s_eff)
 
 	return {
 		"channel": channel,
 		"batch_size": batch_size,
-		"unit_space_text": format_cargo_space_per_unit_text(good_id),
+		"unit_space_text": "",
 		"buy_space_text": space_text,
 		"sell_space_text": sell_space_text,
 		"has_docked_fleet": fl_ok,

@@ -186,10 +186,10 @@ func _initialize() -> void:
 	await process_frame
 	_assert(_count_hsliders(main_menu) == 0, "MainMenu 零原生 HSlider")
 	var opts_btn: Button = (main_menu.call("get_menu_buttons") as Dictionary).get("options", null) as Button
-	_assert(opts_btn != null and not opts_btn.disabled and opts_btn.text == "音訊設定", "MainMenu 音訊設定按鈕啟用")
+	_assert(opts_btn != null and not opts_btn.disabled and opts_btn.text == "選項設定", "MainMenu 選項設定按鈕啟用")
 	main_menu.call("open_audio_modal")
 	var mm_modal: Control = main_menu.call("get_audio_modal") as Control
-	_assert(mm_modal != null and mm_modal.visible, "MainMenu 音訊設定彈窗可開啟")
+	_assert(mm_modal != null and mm_modal.visible, "MainMenu 選項設定彈窗可開啟")
 	main_menu.queue_free()
 
 	# 清理測試暫存

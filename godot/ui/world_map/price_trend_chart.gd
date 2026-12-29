@@ -155,8 +155,8 @@ func _gui_input(event: InputEvent) -> void:
 	var n: int = _points.size()
 	var idx: int = 0 if n <= 1 else clampi(int(roundf((rel_x / pw) * float(n - 1))), 0, n - 1)
 	var pt: Dictionary = _points[idx] as Dictionary
-	var day_num: int = int(pt.get("day", idx)) + 1
-	var lines: PackedStringArray = PackedStringArray(["第 %d 日" % day_num])
+	var day_idx: int = int(pt.get("day", idx))
+	var lines: PackedStringArray = PackedStringArray([_format_day_axis_label(day_idx)])
 	var p1: Array = _extract_primary(pt)
 	if bool(p1[0]):
 		var mp_lbl: String = _primary_label if not _primary_label.is_empty() else "市價"
@@ -381,9 +381,15 @@ func _draw() -> void:
 			draw_circle(p_last, 3.5, _primary_node_color)
 			draw_arc(p_last, 3.5, 0.0, TAU, 12, _primary_color, 1.2, true)
 
-	# X 軸天數標籤
+	# X 軸天數標籤（支援開局前 30 日友善標記，零英文 Day / 斜線）
 	var d_first: int = int((_points[0] as Dictionary).get("day", 0))
 	var d_last: int = int((_points[n - 1] as Dictionary).get("day", 0))
-	draw_string(num_font, Vector2(PAD_LEFT, size.y - 6.0), "第%d日" % (d_first + 1), HORIZONTAL_ALIGNMENT_LEFT, -1.0, AXIS_FONT_SIZE, ink_sub)
+	draw_string(num_font, Vector2(PAD_LEFT, size.y - 6.0), _format_day_axis_label(d_first), HORIZONTAL_ALIGNMENT_LEFT, -1.0, AXIS_FONT_SIZE, ink_sub)
 	if n > 1:
-		draw_string(num_font, Vector2(PAD_LEFT + pw - 74.0, size.y - 6.0), "第%d日" % (d_last + 1), HORIZONTAL_ALIGNMENT_RIGHT, 74.0, AXIS_FONT_SIZE, ink_sub)
+		draw_string(num_font, Vector2(PAD_LEFT + pw - 86.0, size.y - 6.0), _format_day_axis_label(d_last), HORIZONTAL_ALIGNMENT_RIGHT, 86.0, AXIS_FONT_SIZE, ink_sub)
+
+
+static func _format_day_axis_label(day_idx: int) -> String:
+	if day_idx >= 0:
+		return "第%d日" % (day_idx + 1)
+	return "開局前%d日" % (absi(day_idx) + 1)

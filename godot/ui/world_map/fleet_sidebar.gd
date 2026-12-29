@@ -179,9 +179,9 @@ func _init_shared_styles() -> void:
 	_card_sb_normal.texture_margin_right = 8.0
 	_card_sb_normal.texture_margin_bottom = 8.0
 	_card_sb_normal.content_margin_left = 10.0
-	_card_sb_normal.content_margin_top = 8.0
+	_card_sb_normal.content_margin_top = 6.0
 	_card_sb_normal.content_margin_right = 10.0
-	_card_sb_normal.content_margin_bottom = 8.0
+	_card_sb_normal.content_margin_bottom = 6.0
 
 	_card_sb_selected = _card_sb_normal.duplicate() as StyleBoxTexture
 	_card_sb_selected.modulate_color = Color(1.03, 0.99, 0.90, 1.0)
@@ -407,7 +407,7 @@ func _build_status_page(parent: Control) -> void:
 	var sessions_vb := VBoxContainer.new()
 	sessions_vb.name = "SessionsVBox"
 	sessions_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sessions_vb.add_theme_constant_override("separation", 8)
+	sessions_vb.add_theme_constant_override("separation", 4)
 	_tb.wrap_scroll_content(_status_scroll, sessions_vb, SCROLL_GUTTER_PX)
 
 	_build_session_1_mgmt(sessions_vb)
@@ -419,11 +419,11 @@ func _build_status_page(parent: Control) -> void:
 func _make_session_box(parent: Node, title_txt: String, accent_key: String, trailing_ctrl: Control = null) -> VBoxContainer:
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 6)
+	vb.add_theme_constant_override("separation", 4)
 	parent.add_child(vb)
 
 	var div := UIInkDivider.new()
-	div.setup(_assets, 8, 2)
+	div.setup(_assets, 4, 1)
 	vb.add_child(div)
 
 	var hdr := HBoxContainer.new()
@@ -469,7 +469,7 @@ func _build_session_1_mgmt(parent: Node) -> void:
 
 	_mgmt_info_box = VBoxContainer.new()
 	_mgmt_info_box.name = "MgmtInfoBox"
-	_mgmt_info_box.add_theme_constant_override("separation", 6)
+	_mgmt_info_box.add_theme_constant_override("separation", 5)
 	vb.add_child(_mgmt_info_box)
 
 	_mgmt_ships_box = VBoxContainer.new()
@@ -603,7 +603,7 @@ func _build_session_3_cargo(parent: Node) -> void:
 
 	_cargo_rows_box = VBoxContainer.new()
 	_cargo_rows_box.name = "CargoRowsVBox"
-	_cargo_rows_box.add_theme_constant_override("separation", 4)
+	_cargo_rows_box.add_theme_constant_override("separation", 2)
 	vb.add_child(_cargo_rows_box)
 
 
@@ -1683,9 +1683,10 @@ func _render_session_3_cargo(detail: Dictionary) -> void:
 		(cc["qty_lbl"] as Label).text = "%s 件" % String(cr2["qty_text"])
 		var sp_l: Label = cc["space_lbl"] as Label
 		sp_l.name = "CargoSpace_%s" % gid2
-		sp_l.text = String(cr2.get("space_text", ""))
-		sp_l.tooltip_text = String(cr2.get("unit_space_text", ""))
-		(cc["btn_g"] as Button).tooltip_text = String(cr2.get("unit_space_text", ""))
+		sp_l.text = ""
+		sp_l.visible = false
+		sp_l.tooltip_text = ""
+		(cc["btn_g"] as Button).tooltip_text = ""
 
 
 func _create_cargo_row_slot() -> Dictionary:
@@ -1727,6 +1728,7 @@ func _create_cargo_row_slot() -> Dictionary:
 	name_vb.add_child(btn_g)
 
 	var space_lbl := Label.new()
+	space_lbl.visible = false
 	space_lbl.add_theme_font_size_override("font_size", 12)
 	space_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
 	space_lbl.mouse_filter = Control.MOUSE_FILTER_PASS

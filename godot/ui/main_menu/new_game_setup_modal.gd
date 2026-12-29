@@ -518,6 +518,7 @@ func _build_tab_port_page() -> HBoxContainer:
 	map_frame.name = "HomePortMapFrame"
 	map_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	map_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_frame.clip_contents = true
 	map_frame.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(6, 6, Color(0.89, 0.84, 0.74, 0.78)))
 	left_col.add_child(map_frame)
 
@@ -525,7 +526,7 @@ func _build_tab_port_page() -> HBoxContainer:
 	_port_map_canvas.name = "HomePortMapCanvas"
 	_port_map_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_port_map_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_port_map_canvas.custom_minimum_size = Vector2(0.0, 320.0)
+	_port_map_canvas.custom_minimum_size = Vector2(0.0, 240.0)
 	_port_map_canvas.setup_static_catalog(_assets, _tb, _map_layout_cfg, _world_map_cfg, _ports)
 	_port_map_canvas.set_port_select_mode(true)
 	_port_map_canvas.port_selected.connect(select_port)
@@ -535,6 +536,8 @@ func _build_tab_port_page() -> HBoxContainer:
 	port_grid.name = "PortSelectionList"
 	port_grid.columns = PORT_CHIP_COLS
 	port_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	port_grid.size_flags_vertical = Control.SIZE_SHRINK_END
+	port_grid.custom_minimum_size = Vector2(0.0, PORT_CHIP_HEIGHT * 2.0 + 12.0)
 	port_grid.add_theme_constant_override("h_separation", 4)
 	port_grid.add_theme_constant_override("v_separation", 4)
 	left_col.add_child(port_grid)
@@ -739,10 +742,14 @@ func _build_tab_port_page() -> HBoxContainer:
 	return page
 
 
-func _build_tab_firm_page() -> HBoxContainer:
-	var page := HBoxContainer.new()
+func _build_tab_firm_page() -> Control:
+	var page := GridContainer.new()
 	page.name = "TabFirmPage"
-	page.add_theme_constant_override("separation", 16)
+	page.columns = 2
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("h_separation", 16)
+	page.add_theme_constant_override("v_separation", 0)
 
 	# 左欄 50%：商號名諱、起步規模、起始庫銀、世局種子
 	var left_frame := UIPaperGridFrame.new()
@@ -779,9 +786,12 @@ func _build_tab_firm_page() -> HBoxContainer:
 	firm_row.add_child(firm_hint)
 
 	_add_section_header(l_vb, "起步規模")
-	var preset_hb := HBoxContainer.new()
+	var preset_hb := GridContainer.new()
 	preset_hb.name = "StartingPresetsRow"
-	preset_hb.add_theme_constant_override("separation", 8)
+	preset_hb.columns = 3
+	preset_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preset_hb.add_theme_constant_override("h_separation", 8)
+	preset_hb.add_theme_constant_override("v_separation", 0)
 	l_vb.add_child(preset_hb)
 
 	var p_idx: int = 0
@@ -794,14 +804,16 @@ func _build_tab_firm_page() -> HBoxContainer:
 		var btn_p := Button.new()
 		btn_p.name = "BtnPreset_%s" % pid
 		btn_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn_p.custom_minimum_size = Vector2(0.0, 52.0)
-		btn_p.text = "%s\n%s 兩　%s" % [String(pr["name_zh"]), pr_silver_txt, s_short]
+		btn_p.custom_minimum_size = Vector2(150.0, 74.0)
+		btn_p.clip_text = true
+		btn_p.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		btn_p.text = "%s\n%s 兩\n%s" % [String(pr["name_zh"]), pr_silver_txt, s_short]
 		btn_p.add_theme_font_size_override("font_size", 14)
 		var emblem_key: String = String(START_PRESET_EMBLEM_KEYS.get(pid, ""))
 		if emblem_key.is_empty() and p_idx < START_PRESET_EMBLEM_FALLBACK_ORDER.size():
 			emblem_key = String(START_PRESET_EMBLEM_FALLBACK_ORDER[p_idx])
 		if not emblem_key.is_empty():
-			btn_p.icon = _assets.get_scaled_icon_texture(emblem_key, 32)
+			btn_p.icon = _assets.get_scaled_icon_texture(emblem_key, 20)
 			btn_p.expand_icon = false
 		_tb.apply_numeric_font(btn_p)
 		UIMotion.attach_button_feedback(btn_p)
@@ -1065,6 +1077,13 @@ func _build_tab_firm_page() -> HBoxContainer:
 	rc_row.add_child(rc_lbl)
 
 	var count_opts_raw: Array = _defaults.get("rival_count_options", RIVAL_COUNT_OPTIONS_FALLBACK) as Array
+	var rc_grid := GridContainer.new()
+	rc_grid.name = "RivalCountButtonsGrid"
+	rc_grid.columns = maxi(1, count_opts_raw.size())
+	rc_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rc_grid.add_theme_constant_override("h_separation", 6)
+	rc_grid.add_theme_constant_override("v_separation", 0)
+	rc_row.add_child(rc_grid)
 	for cv in count_opts_raw:
 		var c_int: int = int(cv)
 		var b_rc := Button.new()
@@ -1074,9 +1093,11 @@ func _build_tab_firm_page() -> HBoxContainer:
 		b_rc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b_rc.custom_minimum_size = Vector2(0.0, 30.0)
 		b_rc.add_theme_font_size_override("font_size", 14)
+		b_rc.clip_text = true
+		b_rc.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		UIMotion.attach_button_feedback(b_rc)
 		b_rc.pressed.connect(select_rival_count.bind(c_int))
-		rc_row.add_child(b_rc)
+		rc_grid.add_child(b_rc)
 		_rival_count_buttons[c_int] = b_rc
 
 	# 宿敵強度（寬裕試航 / 標準商戰 / 群雄逐鹿 / 自訂格局）
@@ -1095,6 +1116,13 @@ func _build_tab_firm_page() -> HBoxContainer:
 	rd_row.add_child(rd_lbl)
 
 	var diff_keys: Array = _defaults.get("rival_difficulty_presets", ["relaxed", "standard", "cutthroat", "custom"]) as Array
+	var rd_grid := GridContainer.new()
+	rd_grid.name = "RivalDifficultyButtonsGrid"
+	rd_grid.columns = maxi(1, diff_keys.size())
+	rd_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rd_grid.add_theme_constant_override("h_separation", 6)
+	rd_grid.add_theme_constant_override("v_separation", 0)
+	rd_row.add_child(rd_grid)
 	for dkv in diff_keys:
 		var did: String = String(dkv)
 		var b_rd := Button.new()
@@ -1111,7 +1139,7 @@ func _build_tab_firm_page() -> HBoxContainer:
 			b_rd.expand_icon = false
 		UIMotion.attach_button_feedback(b_rd)
 		b_rd.pressed.connect(select_rival_difficulty.bind(did))
-		rd_row.add_child(b_rd)
+		rd_grid.add_child(b_rd)
 		_rival_difficulty_buttons[did] = b_rd
 
 	# 可折疊三維微調控制列（預設收合）
@@ -1207,6 +1235,13 @@ func _build_rival_dimension_row(
 	lbl.add_theme_color_override("font_color", INK_DARK)
 	row.add_child(lbl)
 
+	var btn_grid := GridContainer.new()
+	btn_grid.columns = maxi(1, options.size())
+	btn_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_grid.add_theme_constant_override("h_separation", 6)
+	btn_grid.add_theme_constant_override("v_separation", 0)
+	row.add_child(btn_grid)
+
 	for opt_v in options:
 		var opt: Dictionary = opt_v as Dictionary
 		var oid: String = String(opt["id"])
@@ -1220,7 +1255,7 @@ func _build_rival_dimension_row(
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		UIMotion.attach_button_feedback(btn)
 		btn.pressed.connect(callback.bind(oid))
-		row.add_child(btn)
+		btn_grid.add_child(btn)
 		target_dict[oid] = btn
 
 

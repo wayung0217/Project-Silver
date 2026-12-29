@@ -26,7 +26,7 @@ const MEDALLION_FRAME_KEY: String = "UI_Frame_Steward_Medallion"
 const VISIBLE_MAX: int = 1
 ## 預設尺寸常數（實際執行時優先讀取 ui_theme_palette.json）。
 const BANNER_W_PX: int = 410
-const BANNER_H_PX: int = 96
+const BANNER_H_PX: int = 84
 const BANNER_GAP_PX: int = 12
 const DEFAULT_BUBBLE_SIZE_PX: int = 68
 const DEFAULT_AVATAR_SCALE_PCT: int = 85
@@ -227,7 +227,7 @@ func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder, 
 	_avatar_icon_key = String(cfg.get("steward_avatar_icon_key", DEFAULT_AVATAR_KEY))
 	_bubble_sz = maxi(48, int(cfg.get("steward_bubble_size", DEFAULT_BUBBLE_SIZE_PX)))
 	_toast_w = maxi(340, int(cfg.get("steward_toast_width", BANNER_W_PX)))
-	_toast_h = maxi(88, int(cfg.get("steward_toast_height", BANNER_H_PX)))
+	_toast_h = clampi(int(cfg.get("steward_toast_height", BANNER_H_PX)), 68, 84)
 	_auto_hide_sec = maxf(1.0, float(int(cfg.get("steward_toast_auto_hide_ms", DEFAULT_AUTO_HIDE_MS))) / MSEC_PER_SEC)
 	_drawer_w = maxi(480, int(cfg.get("steward_drawer_width", DEFAULT_DRAWER_W_PX)))
 	_drawer_h = maxi(380, int(cfg.get("steward_drawer_height", DEFAULT_DRAWER_H_PX)))
@@ -567,7 +567,7 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 	p.mouse_exited.connect(func() -> void: _toast_hovered = false)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 4)
+	vb.add_theme_constant_override("separation", 2)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(vb)
 
@@ -588,10 +588,10 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 	btn_mute.name = "BtnMuteCat_%d" % nid
 	btn_mute.text = "同類消音"
 	btn_mute.tooltip_text = "不再彈出「%s」類氣泡，紀錄仍保留於總匣" % String(CATEGORY_LABELS.get(cat, "此"))
-	btn_mute.custom_minimum_size = Vector2(72.0, 26.0)
+	btn_mute.custom_minimum_size = Vector2(72.0, 24.0)
 	btn_mute.focus_mode = Control.FOCUS_NONE
-	btn_mute.add_theme_font_size_override("font_size", INTERACTIVE_FS_PX)
-	_tb.style_compact_secondary_button(btn_mute, [6, 2])
+	btn_mute.add_theme_font_size_override("font_size", 12)
+	_tb.style_compact_secondary_button(btn_mute, [6, 1])
 	Kit.attach_feedback(btn_mute)
 	btn_mute.pressed.connect(func() -> void: _mute_category_from_toast(cat))
 	top_hb.add_child(btn_mute)
@@ -599,17 +599,19 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 	var btn_x := Button.new()
 	btn_x.name = "BtnCloseNotice_%d" % nid
 	btn_x.text = "關閉"
-	btn_x.custom_minimum_size = Vector2(48.0, 26.0)
+	btn_x.custom_minimum_size = Vector2(46.0, 24.0)
 	btn_x.focus_mode = Control.FOCUS_NONE
-	btn_x.add_theme_font_size_override("font_size", INTERACTIVE_FS_PX)
-	_tb.style_compact_secondary_button(btn_x, [6, 2])
+	btn_x.add_theme_font_size_override("font_size", 12)
+	_tb.style_compact_secondary_button(btn_x, [6, 1])
 	Kit.attach_feedback(btn_x)
 	btn_x.pressed.connect(func() -> void: dismiss(nid))
 	top_hb.add_child(btn_x)
 
-	var b := Kit.make_label(String(n.get("body", "")), BODY_FS_PX, _assets.color_of(BODY_INK_KEY, Color("#EAD09E")), _tb)
+	var b := Kit.make_label(String(n.get("body", "")), 12, _assets.color_of(BODY_INK_KEY, Color("#EAD09E")), _tb)
 	b.name = "NoticeBody"
-	b.clip_text = false
+	b.clip_text = true
+	b.max_lines_visible = 2
+	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE

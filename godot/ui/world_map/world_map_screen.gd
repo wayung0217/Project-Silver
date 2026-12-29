@@ -2990,7 +2990,14 @@ func _exit_tree() -> void:
 		save_mgr.wait_for_pending_autosave()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and _session != null:
+		_session.flush_ai_audit_logger()
+
+
 func _on_return_to_menu() -> void:
+	if _session != null:
+		_session.flush_ai_audit_logger()
 	var save_mgr: SaveSlotManager = UiRegistry.get_save_manager()
 	if save_mgr != null:
 		save_mgr.wait_for_pending_autosave()
@@ -3000,6 +3007,8 @@ func _on_return_to_menu() -> void:
 
 
 func _on_quit_game() -> void:
+	if _session != null:
+		_session.flush_ai_audit_logger()
 	var save_mgr: SaveSlotManager = UiRegistry.get_save_manager()
 	if save_mgr != null:
 		save_mgr.wait_for_pending_autosave()

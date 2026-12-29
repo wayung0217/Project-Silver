@@ -105,9 +105,9 @@ func _test_four_class_names_and_gazette_headers() -> void:
 	for col_v in AccountingModal.GAZETTE_COLUMNS:
 		var lbl: String = String((col_v as Array)[0])
 		_assert_true(not ("貧民" in lbl), "海疆港誌表頭不可殘留 '貧民': %s" % lbl)
-		if lbl == "總人口":
+		if lbl == "人口":
 			found_total_pop = true
-	_assert_true(found_total_pop, "海疆港誌表頭應包含 '總人口'（四階層人數收至總人口懸停說明）")
+	_assert_true(found_total_pop, "海疆港誌表頭應包含 '人口'（四階層人數收至人口懸停說明）")
 
 
 func _test_new_game_setup_modal_rival_controls() -> void:
@@ -229,7 +229,7 @@ func _test_rival_counts_and_presets_and_official_staples() -> void:
 			else:
 				riv_cnt += 1
 				_assert_eq_str(String(fl.ships[0].ship_type.ship_type_id), "niaochuan", "humble 宿敵應配鳥船")
-		_assert_eq_int(off_cnt, 13, "rival_count=%d 官督民生沙船隊數應恆為 13" % cnt)
+		_assert_eq_int(off_cnt, 21, "rival_count=%d 官督民生沙船隊數應恆為 21" % cnt)
 		_assert_eq_int(riv_cnt, cnt, "rival_count=%d 宿敵初始隊數應等於設定值" % cnt)
 
 	# 驗證 steady / wealthy 起跑船型
@@ -282,7 +282,7 @@ func _test_ranking_filter_and_yamen_rename() -> void:
 	# 天下商號榜過濾官船：僅剩玩家 + 8 宿敵 = 9 列
 	var rk: Dictionary = s.build_merchant_ranking_data()
 	var rows: Array = rk.get("rows", []) as Array
-	_assert_eq_int(rows.size(), 9, "天下商號榜應過濾 13 支官船，僅餘 1 玩家 + 8 宿敵 = 9 家")
+	_assert_eq_int(rows.size(), 9, "天下商號榜應過濾 21 支官船，僅餘 1 玩家 + 8 宿敵 = 9 家")
 	for rv in rows:
 		var rd: Dictionary = rv as Dictionary
 		var tid: String = String(rd.get("entity_id", ""))

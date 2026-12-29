@@ -25,9 +25,9 @@ const FRAME_SPECS_PATH: String = "res://ui/config/ui_frame_specs.json"
 const NEW_GAME_DEFAULTS_PATH: String = "res://ui/config/new_game_defaults.json"
 const ART_ROOT_PATH: String = "res://assets/art"
 
-const EXPECTED_ASSET_COUNT: int = 387
+const EXPECTED_ASSET_COUNT: int = 569
 const EXPECTED_PORT_MARKER_SIZE: int = 512
-const EXPECTED_OFFICIAL_STAPLE_FLEETS: int = 13
+const EXPECTED_OFFICIAL_STAPLE_FLEETS: int = 21
 
 const PORT_MARKER_FILES: Array[String] = [
 	"res://assets/art/Ports/Port_Marker_Lv1_Village.png",
@@ -151,7 +151,7 @@ func _test_1_art_registry_and_frame_specs() -> void:
 	_assert_true(bool(pal_res.get("ok", false)), "ui_theme_palette.json 零浮點解析應成功")
 	var pal_d: Dictionary = pal_res.get("value", {}) as Dictionary if pal_res.get("value", null) is Dictionary else {}
 	var assets_arr: Array = pal_d.get("assets", []) as Array if pal_d.get("assets", null) is Array else []
-	_assert_eq_int(assets_arr.size(), EXPECTED_ASSET_COUNT, "ui_theme_palette.json 註冊貼圖總數應為 387")
+	_assert_eq_int(assets_arr.size(), EXPECTED_ASSET_COUNT, "ui_theme_palette.json 註冊貼圖總數應為 569")
 
 	var reg_paths: Dictionary = {}
 	var dup_count: int = 0
@@ -167,7 +167,7 @@ func _test_1_art_registry_and_frame_specs() -> void:
 
 	var disk_pngs: Dictionary = {}
 	_collect_pngs_recursive(ART_ROOT_PATH, disk_pngs)
-	_assert_eq_int(disk_pngs.size(), EXPECTED_ASSET_COUNT, "磁碟 res://assets/art PNG 總數應為 387")
+	_assert_eq_int(disk_pngs.size(), EXPECTED_ASSET_COUNT, "磁碟 res://assets/art PNG 總數應為 569")
 
 	var missing: Array[String] = []
 	for p_v in reg_paths:
@@ -365,7 +365,7 @@ func _test_5_world_builder_mirror_player_start() -> Object:
 				_assert_eq_str(st_id, "shachuan", "rival %s 初始船型應鏡像玩家 shachuan" % oid)
 		elif String(fl.owner_account_ref[0]) == "trader":
 			off_staple_count += 1
-	_assert_eq_int(off_staple_count, EXPECTED_OFFICIAL_STAPLE_FLEETS, "13 支 official_staple 民生船隊應保持獨立不被鏡像覆寫")
+	_assert_eq_int(off_staple_count, EXPECTED_OFFICIAL_STAPLE_FLEETS, "21 支 official_staple 民生船隊應保持獨立不被鏡像覆寫")
 	return w
 
 

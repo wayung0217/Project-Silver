@@ -16,6 +16,7 @@ const SaveLoadModal = preload("res://ui/common/save_load_modal.gd")
 const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIAudioSettingsGrid = preload("res://ui/components/ui_audio_settings_grid.gd")
+const AIAuditLogger = preload("res://ui/services/ai_audit_logger.gd")
 
 const WORLD_MAP_SCENE_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const CRUISE_SPEED_X_FALLBACK: float = 22.0
@@ -160,7 +161,7 @@ func _build_ui(_pre_stats: Dictionary) -> void:
 		{"id": "new_game", "text": "開始新遊戲", "enabled": true, "primary": true, "tip": "建立新商號並開啟東亞海貿旅程"},
 		{"id": "continue", "text": "繼續遊戲", "enabled": false, "primary": false, "tip": "尚無可繼續的存檔"},
 		{"id": "load_game", "text": "載入遊戲", "enabled": true, "primary": false, "tip": "瀏覽並載入既有航海存檔"},
-		{"id": "options", "text": "音訊設定", "enabled": true, "primary": false, "tip": "調整主音量、配樂、環境與音效音量"},
+		{"id": "options", "text": "選項設定", "enabled": true, "primary": false, "tip": "調整音訊音量與開發者工具"},
 		{"id": "mods", "text": "模組管理", "enabled": false, "primary": false, "tip": "外部商貿擴充管理（尚未開放）"},
 		{"id": "quit", "text": "離開遊戲", "enabled": true, "primary": false, "tip": "關閉《白銀世紀》"},
 	]
@@ -260,7 +261,7 @@ func _build_audio_modal() -> void:
 	_audio_card.add_child(vb)
 
 	var plaque := UIPlaqueHeader.new()
-	plaque.setup(_assets, _tb, "音訊設定", "", true, true)
+	plaque.setup(_assets, _tb, "選項設定", "", true, true)
 	plaque.close_requested.connect(close_audio_modal)
 	vb.add_child(plaque)
 
@@ -275,6 +276,61 @@ func _build_audio_modal() -> void:
 	_audio_grid = UIAudioSettingsGrid.new()
 	_audio_grid.setup(_assets, _tb, null, false)
 	paper.body_container().add_child(_audio_grid)
+
+	var dev_div := UIInkDivider.new()
+	dev_div.setup(_assets, 6, 1)
+	paper.body_container().add_child(dev_div)
+
+	var dev_hdr := Label.new()
+	dev_hdr.name = "DevToolsSectionHeader"
+	dev_hdr.text = "開發者工具"
+	dev_hdr.add_theme_font_override("font", _tb.bold_font())
+	dev_hdr.add_theme_font_size_override("font_size", 15)
+	dev_hdr.add_theme_color_override("font_color", Color("#1E1815"))
+	paper.body_container().add_child(dev_hdr)
+
+	var dev_row := HBoxContainer.new()
+	dev_row.name = "DevAuditLoggerRow"
+	dev_row.add_theme_constant_override("separation", 10)
+	paper.body_container().add_child(dev_row)
+
+	var btn_toggle := Button.new()
+	btn_toggle.name = "BtnToggleAIAuditLogger"
+	btn_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_toggle.custom_minimum_size = Vector2(260.0, 34.0)
+	btn_toggle.add_theme_font_size_override("font_size", 14)
+	UIMotion.attach_button_feedback(btn_toggle)
+	btn_toggle.pressed.connect(func() -> void:
+		var next_val: bool = not AIAuditLogger.load_enabled_setting()
+		AIAuditLogger.save_enabled_setting(next_val)
+		var cur_sess: GameSession = UiRegistry.get_session()
+		if cur_sess != null:
+			cur_sess.set_ai_audit_logger_enabled(next_val, false)
+		_refresh_dev_logger_btn(btn_toggle, next_val)
+	)
+	dev_row.add_child(btn_toggle)
+	btn_toggle.set_meta("is_dev_logger_toggle", true)
+	_refresh_dev_logger_btn(btn_toggle, AIAuditLogger.load_enabled_setting())
+
+	var btn_open_dir := Button.new()
+	btn_open_dir.name = "BtnOpenAuditLogDir"
+	btn_open_dir.text = "開啟記錄資料夾"
+	btn_open_dir.custom_minimum_size = Vector2(148.0, 34.0)
+	btn_open_dir.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(btn_open_dir, [12, 4], "regular")
+	UIMotion.attach_button_feedback(btn_open_dir)
+	btn_open_dir.pressed.connect(func() -> void:
+		AIAuditLogger.open_log_directory()
+	)
+	dev_row.add_child(btn_open_dir)
+
+	var dev_desc := Label.new()
+	dev_desc.name = "DevAuditLoggerDesc"
+	dev_desc.text = "開啟後將低耗能記錄本局各家同行商號決策與每 30 日銀兩對帳，供事後分析商戰與驗算防作弊。"
+	dev_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dev_desc.add_theme_font_size_override("font_size", 12)
+	dev_desc.add_theme_color_override("font_color", Color("#5C4938"))
+	paper.body_container().add_child(dev_desc)
 
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -389,6 +445,16 @@ func open_load_modal() -> void:
 		_load_modal.open_modal(SaveLoadModal.MODE_LOAD, null, {}, false)
 
 
+func _refresh_dev_logger_btn(btn: Button, is_on: bool) -> void:
+	if btn == null:
+		return
+	btn.text = "AI 記錄器（開發者用）：記錄中" if is_on else "AI 記錄器（開發者用）：已關閉"
+	if is_on:
+		_tb.style_primary_button(btn, [12, 4], "regular")
+	else:
+		_tb.style_secondary_button(btn, [12, 4], "regular")
+
+
 func open_audio_modal() -> void:
 	if _setup_modal != null and _setup_modal.visible:
 		_setup_modal.close_modal()
@@ -396,6 +462,10 @@ func open_audio_modal() -> void:
 		_load_modal.close_modal()
 	if _audio_grid != null:
 		_audio_grid.sync_from_audio()
+	if _audio_card != null:
+		var tbtn: Button = _audio_card.find_child("BtnToggleAIAuditLogger", true, false) as Button
+		if tbtn != null:
+			_refresh_dev_logger_btn(tbtn, AIAuditLogger.load_enabled_setting())
 	if _audio_modal != null:
 		_audio_modal.visible = true
 		UIMotion.open_modal(_audio_card, _audio_backdrop, UIMotion.is_instant())

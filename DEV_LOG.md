@@ -2589,3 +2589,35 @@
 - **根因**：`tools/visual/ui_snapshot_runner.gd` 在 `normal` / `stress` 播種推進天數後未暫停模擬時鐘，`world_map_screen._ready()` 因 `current_tick > 0` 保留常速執行；在 `2560×1440` 逐張拍攝期間背景多推進至 `第33日 04:00`，於清完已讀之後突發「新船開工」深褐通知浮框，恰好遮擋左下角素宣營建卡（`本號民居`）。
 - **修復**：於 `tools/visual/ui_snapshot_runner.gd` 之 `_ensure_world_screen()`（播種後）及 `_prepare_and_capture()`（每張截圖前）兩處鎖定 `sess.set_sim_speed(0)`，讓所有截圖鎖定在播種完成當下（`第33日 00:00`）。
 - **本地複驗**：重跑 `world_map_hud,steward_drawer,city_interior,player_workshop,player_housing,accounting` × `1920×1080 / 2560×1440` × `empty / normal / stress` 共 **36/36 全部 `PASS (6/6)`**，`xray_defects=0 flat=0(dark_hdr=0) blacklist=0 kv_gt3=0`；`city_interior_2560x1440_stress.png` 對比恢復 **`5.18:1`** 且左下角無遮擋。已以 `view_file` 親眼確認截圖與 `_xray.png`；本次推送後交由 GitHub Actions 重跑全庫 216 張大滿貫驗證。
+
+## 2026-12-29｜G37 UI 視覺減法、30 日公開價格史與低負擔 AI 審計記錄器（REQ-37.0～37.4）
+
+### 實際進度
+- **REQ-37.0（清理 G36B 遺留舊斷言與型別警告）**：移除 `src/silver_sim/official_staple_service.py` 重複不可達之 `has_min_crew_to_depart` 判斷（`mypy --strict` 通過）；同步 `godot/tests/g26_three_tier_maritime_and_rival_setup_smoke.gd`（表頭 `總人口` → `人口`、官督漕隊 `13` → `21`）與 `godot/tests/g32a_core_balance_rival_and_ux_smoke.gd`（貼圖數 `387` → `569`、官督漕隊 `13` → `21`）。
+- **REQ-37.1（邊界夾限、通知九宮格與開局頁零抖動）**：`market_trade_modal.gd` 補齊 `_clamp_frame_to_stage()` 與 `MarketBodyScroll`（含 `14px` 捲軸軌道）及 `MarketRowsScroll` 整列貼齊；`ui_theme_palette.json` 修正 `steward_toast_height: 84` 與 `UI_Banner_Toast_Notice` 九宮格 `[60, 24, 18, 18]`，`notification_feed.gd` 收緊浮框版面至 `68..84px`；`new_game_setup_modal.gd` 修復第 1 頁第二排港口按鈕不裁切，第 2 頁改採等寬 `GridContainer` 消除切換抖動，起步規模三按鈕恢復 `14px` 三行排版＋`20px` 徽章（高 `74px`）。
+- **REQ-37.2（全 UI 艙格雜訊減法與市場右側重整）**：清零 `market_trade_modal.gd`、`warehouse_modal.gd`、`fleet_sidebar.gd`、`game_session.gd` 之 `每件 1 格`／`佔 X 格`／`本批佔`／`買後餘` 雜訊；市場右上重整為 4 層商品卡（無 `[詳]`、無重複市價、動態下游工坊與 `world_map.json` 特產產地），右下精簡為「當次交易精算與外港行情」（滑價 `>= 5%` 顯示朱砂 `大單推價`、保留迷霧過濾之外港前三名）。
+- **REQ-37.3（全 18 港 30 日公開價格環狀緩衝與暖機）**：`game_session.gd` 分離寫入與迷霧讀取（全 18 港每日記錄，有即時權限同步回傳並寫入快照，無權限僅回傳既有快照或空陣列），新增純整數無 RNG 之開局前 `-29..-1` 日暖機；`price_trend_chart.gd` 改用中文友善橫軸標籤（`開局前30日`、`第1日` 等）。
+- **REQ-37.4（開發者 AI 審計記錄器）**：新增 `godot/ui/services/ai_audit_logger.gd`（純整數／零浮點／零 RNG `.jsonl`，4 檢查點批次寫入，不進存檔 JSON，預設關閉並存於 `user://settings.json`），接線至 `game_session.gd`、`world_map_screen.gd`、`main_menu.gd`（`音訊設定` 更名 `選項設定`＋`開發者工具` 區段）與 `system_menu_modal.gd`（按鈕字級 `14px`），並直接自 `Ledger` 彙整 `monthly_silver_audit`（`discrepancy_raw == 0`）。
+- **視覺自檢與工具修正**：`fleet_sidebar.gd` 微調卡片上下內距 `8→6` 與段落／貨物／概況行距，使 `stress` 態完整容納「＝ 營業淨利」與「附註 · 水手日薪」不裁切；修正 `tools/visual/ui_xray_overlay.py` 巢狀 `ScrollContainer` 檢查邏輯，避免誤報已被內層 `MarketRowsScroll` 完全裁出視野的列。已重跑 `scripts/gen_repo_map.py` 同步 `docs/REPO_MAP.md`（463 行）。
+
+### 踩坑與修正紀錄
+- `MarketModalFrame` 在 `1280×720` 下原本因 `RightIntelPane` 最小高度過大而溢位，改由外層 `MarketBodyScroll` 承接後解決。
+- `tools/visual/ui_xray_overlay.py` 原先掃描外層 `MarketBodyScroll` 時無視內層 `MarketRowsScroll` 的裁切範圍，誤將畫面外已隱藏的第 8 列 `MarketRow_spices` 標記為 `HALF_CLIP`；補上中間層 `clip_contents`／`ScrollContainer` 可見區間交集後消除誤報，且真實截切（如 `fleet_sidebar_stress` 末行）仍正常攔截。
+- 曾將 `new_game_setup_firm` 起步規模按鈕縮至 `12px` 避開省略號，觸發 `Q3` 互動字級 `< 14px` 攔截；已改回 `14px` 三行排版並加高至 `74px` 後通過。
+- `ai_audit_logger.gd` 在海上船隊 `current_port_id == null` 時觸發一次 `String()` 建構錯誤，已補上 `null` 防護；`g12` 與 `m6_ui_smoke_runner.gd` 內受 G37 規則影響之舊斷言已同步更新。
+
+### 已驗證事項
+- `godot/core/**` 與 `data/**` 零改動（`git diff` 0 行）。
+- `python3 scripts/gen_godot_golden.py --check`：31/31 通過；`godot/tests/golden_runner.gd`：406,118/406,118 通過。
+- `pytest -q --tb=short`：419 passed（未重跑於最後 2 行 UI 內距微調後）。
+- `mypy --strict --follow-imports=silent src/silver_sim/official_staple_service.py`：0 問題。
+- `check_strict_json.gd`：125/125 通過。
+- Godot 無頭回歸：`g10`（104/104）、`g12`（161/161）、`g26`（2710/2710）、`g32a`（111/111）、`g37`（105/105，含 90 日 OFF/ON 逐位元一致、零浮點 `.jsonl` 與月結 `discrepancy_raw == 0`）、`m6_ui_smoke_runner.gd`（PASS）。
+- 本地雙解析度（`1920×1080` / `2560×1440`）× 三態（`empty / normal / stress`）視覺閘門 `--enforce`：
+  - `main_menu`、`steward_drawer`、`warehouse`、`new_game_setup`、`system_menu`：各 **6/6 PASS**（前輪跑通，本次未改動該等檔案）。
+  - `new_game_setup_firm`、`market_trade`：各 **6/6 PASS**（`xray_defects=0`）。
+  - `fleet_sidebar`（最後一次微調後重跑）：**6/6 PASS**（`xray_defects=0 flat=0 blacklist=0 kv_gt3=0`）。
+- 已以 `view_file` 親眼確認 `new_game_setup_firm_1920x1080_normal.png`、`market_trade_1920x1080_stress.png`、`fleet_sidebar_1920x1080_stress.png` 及其 `_xray.png`。
+
+### 待驗證／交雲端項目
+- 全庫 22+ 場景視覺大滿貫、未改動之其餘無頭回歸測試與長天期模擬 CI 交由本次 `git push` 後的 GitHub Actions 雲端自動把關（未執行 `gh run watch`）。

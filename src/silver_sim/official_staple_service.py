@@ -1040,12 +1040,6 @@ class OfficialStapleService:
                 return True
             self._idle_pending_return.pop(fleet.fleet_id, None)
 
-        if not fleet.has_min_crew_to_depart:
-            self._next_action_tick[fleet.fleet_id] = tick_idx + max(
-                1, self._config.idle_recheck_ticks
-            )
-            return True
-
         try:
             world.depart_fleet_with_hooks(
                 fleet_id=fleet.fleet_id,

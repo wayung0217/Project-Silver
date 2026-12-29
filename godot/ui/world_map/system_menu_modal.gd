@@ -16,6 +16,9 @@ const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIAudioSettingsGrid = preload("res://ui/components/ui_audio_settings_grid.gd")
+const UiRegistry = preload("res://ui/services/ui_registry.gd")
+const GameSession = preload("res://ui/services/game_session.gd")
+const AIAuditLogger = preload("res://ui/services/ai_audit_logger.gd")
 
 const BTN_WIDTH: float = 296.0
 const BTN_HEIGHT: float = 42.0
@@ -29,6 +32,7 @@ var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
 var _buttons: Dictionary = {}
 var _audio_grid: UIAudioSettingsGrid = null
+var _btn_dev_logger: Button = null
 var _pending_confirm: String = ""
 
 var _backdrop: ColorRect = null
@@ -160,6 +164,44 @@ func _build_ui() -> void:
 	_audio_grid.setup(_assets, _tb, null, true)
 	btn_list.add_child(_audio_grid)
 
+	var dev_div := UIInkDivider.new()
+	dev_div.setup(_assets, 6, 1)
+	btn_list.add_child(dev_div)
+
+	var dev_hdr := Label.new()
+	dev_hdr.name = "DevToolsSectionHeader"
+	dev_hdr.text = "開發者工具"
+	dev_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dev_hdr.add_theme_font_override("font", _tb.bold_font())
+	dev_hdr.add_theme_font_size_override("font_size", 14)
+	dev_hdr.add_theme_color_override("font_color", INK_DARK)
+	btn_list.add_child(dev_hdr)
+
+	var dev_row := HBoxContainer.new()
+	dev_row.name = "DevAuditLoggerRow"
+	dev_row.add_theme_constant_override("separation", 8)
+	btn_list.add_child(dev_row)
+
+	_btn_dev_logger = Button.new()
+	_btn_dev_logger.name = "BtnToggleAIAuditLogger"
+	_btn_dev_logger.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_dev_logger.custom_minimum_size = Vector2(210.0, 32.0)
+	_btn_dev_logger.add_theme_font_size_override("font_size", 14)
+	UIMotion.attach_button_feedback(_btn_dev_logger)
+	_btn_dev_logger.pressed.connect(_on_toggle_dev_logger_pressed)
+	dev_row.add_child(_btn_dev_logger)
+	_sync_dev_logger_button()
+
+	var btn_open_dir := Button.new()
+	btn_open_dir.name = "BtnOpenAuditLogDir"
+	btn_open_dir.text = "開啟記錄資料夾"
+	btn_open_dir.custom_minimum_size = Vector2(140.0, 32.0)
+	btn_open_dir.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(btn_open_dir, [8, 3])
+	UIMotion.attach_button_feedback(btn_open_dir)
+	btn_open_dir.pressed.connect(func() -> void: AIAuditLogger.open_log_directory())
+	dev_row.add_child(btn_open_dir)
+
 	_footer_row = HBoxContainer.new()
 	_footer_row.name = "SystemMenuFooterRow"
 	_footer_row.visible = false
@@ -267,12 +309,36 @@ func _build_confirm_overlay() -> void:
 	hb.add_child(btn_yes)
 
 
+func _sync_dev_logger_button() -> void:
+	if _btn_dev_logger == null:
+		return
+	var sess: GameSession = UiRegistry.get_session()
+	var is_on: bool = sess.is_ai_audit_logger_enabled() if sess != null else AIAuditLogger.load_enabled_setting()
+	_btn_dev_logger.text = "AI 記錄器：記錄中" if is_on else "AI 記錄器：已關閉"
+	if is_on:
+		_tb.style_compact_primary_button(_btn_dev_logger, [8, 3])
+	else:
+		_tb.style_compact_secondary_button(_btn_dev_logger, [8, 3])
+
+
+func _on_toggle_dev_logger_pressed() -> void:
+	var sess: GameSession = UiRegistry.get_session()
+	var cur_on: bool = sess.is_ai_audit_logger_enabled() if sess != null else AIAuditLogger.load_enabled_setting()
+	var next_on: bool = not cur_on
+	if sess != null:
+		sess.set_ai_audit_logger_enabled(next_on, true)
+	else:
+		AIAuditLogger.save_enabled_setting(next_on)
+	_sync_dev_logger_button()
+
+
 func open_modal() -> void:
 	_pending_confirm = ""
 	if _confirm_overlay != null:
 		_confirm_overlay.visible = false
 	if _audio_grid != null:
 		_audio_grid.sync_from_audio()
+	_sync_dev_logger_button()
 	visible = true
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 

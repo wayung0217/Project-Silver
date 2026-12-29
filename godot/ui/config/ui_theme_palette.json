@@ -203,7 +203,7 @@
   "steward_bubble_margin_x": 18,
   "steward_bubble_margin_bottom": 18,
   "steward_toast_width": 410,
-  "steward_toast_height": 96,
+  "steward_toast_height": 84,
   "steward_toast_auto_hide_ms": 6000,
   "steward_drawer_width": 600,
   "steward_drawer_height": 468,
@@ -1582,6 +1582,7 @@
       "aliases": [],
       "width": 640,
       "height": 128,
+      "slice_margins": [60, 24, 18, 18],
       "label": "商號消息橫籤"
     },
     {

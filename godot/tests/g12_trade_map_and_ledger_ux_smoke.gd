@@ -77,7 +77,7 @@ func _run() -> void:
 
 	# ---- 1. 單件體積與佔艙格式 ----
 	var unit_txt: String = session.format_cargo_space_per_unit_text(SPACE_TEST_GOOD)
-	_assert_true(unit_txt.ends_with("格/件") and not unit_txt.contains(".0"), "單件體積應為『N 格/件』且無 .0 後綴: %s" % unit_txt)
+	_assert_true(unit_txt.begins_with("每件") and unit_txt.ends_with("格") and not ("/" in unit_txt) and not unit_txt.contains(".0"), "單件體積應為無斜線『每件 N 格』且無 .0 後綴: %s" % unit_txt)
 	var cells: int = session.cargo_stack_cells_units(SPACE_TEST_GOOD, SPACE_TEST_UNITS)
 	_assert_true(cells >= 1, "堆疊佔艙格數應為正整數")
 
@@ -88,8 +88,7 @@ func _run() -> void:
 	var mc: Dictionary = mkt.get_controls()
 	var rw: Dictionary = mc["row_widgets"] as Dictionary
 	var w: Dictionary = rw[SPACE_TEST_GOOD] as Dictionary
-	var v_txt_g12: String = (w["vol_lbl"] as Label).text
-	_assert_true(("格" in v_txt_g12) and not ("/" in v_txt_g12) and not v_txt_g12.contains(".0"), "商品列應顯示無斜線單件體積: %s" % v_txt_g12)
+	_assert_true(not w.has("vol_lbl"), "G37 REQ-37.2 商品列應已移除冗餘 vol_lbl")
 	_assert_true((w["left_spot_lbl"] as Label).text.begins_with("單件"), "買入按鈕下應顯示單件現價: %s" % (w["left_spot_lbl"] as Label).text)
 	_assert_true(not (w["right_avg_lbl"] as Label).visible, "空倉時持倉均價第二行應隱藏")
 	var plain_grid: Node = mkt.find_child("TrendPaperGrid", true, false)
@@ -102,24 +101,24 @@ func _run() -> void:
 	w = (mkt.get_controls()["row_widgets"] as Dictionary)[SPACE_TEST_GOOD] as Dictionary
 	_assert_true((w["right_avg_lbl"] as Label).visible and "均價" in (w["right_avg_lbl"] as Label).text, "持倉大於 0 時應直接顯示持倉均價")
 	var pv: Dictionary = session.build_market_batch_preview(home_pid, pf, GameSession.CHANNEL_MARKET_SHIP, SPACE_TEST_GOOD, 5)
-	_assert_true("佔" in String(pv.get("buy_space_text", "")) and "餘" in String(pv.get("buy_space_text", "")), "買入預覽應含『本批佔 N 格 · 買後餘 M 格』")
+	_assert_true(String(pv.get("buy_space_text", "")).is_empty(), "G37 REQ-37.2 買入預覽應已拔除冗餘佔艙文字")
 	screen.close_active_modal()
 	await process_frame
 
-	# ---- 3. 船隊側欄佔艙 ----
+	# ---- 3. 船隊側欄除冗（不顯示佔 X 格） ----
 	var rows: Array = session.build_fleet_status_detail(pf).get("cargo_rows", [])
 	_assert_true(not rows.is_empty(), "買入後船艙現貨清單應有貨")
 	for r_v in rows:
 		var r: Dictionary = r_v
-		_assert_true(String(r.get("space_text", "")).begins_with("佔 ") and String(r.get("space_text", "")).ends_with(" 格"), "船艙現貨應含佔艙格數")
-		_assert_true(String(r.get("unit_space_text", "")).begins_with("單件"), "船艙現貨 Tooltip 應含單件體積")
+		_assert_true(String(r.get("space_text", "")).is_empty(), "G37 REQ-37.2 船艙現貨應已拔除 space_text")
+		_assert_true(String(r.get("unit_space_text", "")).is_empty(), "G37 REQ-37.2 船艙現貨應已拔除 unit_space_text")
 	var fsb: FleetSidebar = screen.find_child("FleetSidebar", true, false) as FleetSidebar
 	if fsb != null:
 		fsb.select_fleet(fid, true)
 		fsb.refresh()
 		await process_frame
 		var sp_lbl: Node = fsb.find_child("CargoSpace_%s" % SPACE_TEST_GOOD, true, false)
-		_assert_true(sp_lbl != null and (sp_lbl as Label).text.begins_with("佔"), "側欄貨品列應顯示『佔 N 格』")
+		_assert_true(sp_lbl != null and not (sp_lbl as Label).visible and (sp_lbl as Label).text.is_empty(), "G37 REQ-37.2 側欄貨品列不應顯示『佔 N 格』")
 
 	# ---- 4. 倉船調撥裝載預覽 ----
 	screen.open_warehouse_modal(home_pid, fid)
