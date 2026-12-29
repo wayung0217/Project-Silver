@@ -70,9 +70,9 @@ DATA_DIR = REPO_ROOT / "data"
 
 EXPECTED_SHIP_COUNT = 8
 EXPECTED_INITIAL_FLEET_COUNT = 33
-EXPECTED_INITIAL_SHIP_COUNT = 56
-EXPECTED_INITIAL_TOTAL_CAPACITY = Fraction(11760, 1)
-EXPECTED_INITIAL_TOTAL_CREW = 736
+EXPECTED_INITIAL_SHIP_COUNT = 33
+EXPECTED_INITIAL_TOTAL_CAPACITY = Fraction(6240, 1)
+EXPECTED_INITIAL_TOTAL_CREW = 414
 EXPECTED_TRADER_COUNT = 33
 EXPECTED_PORT_COUNT = 18
 EXPECTED_DEEP_PORT_IDS = frozenset(
@@ -102,7 +102,7 @@ EXPECTED_SHALLOW_PORT_IDS = frozenset(
     }
 )
 EXPECTED_INITIAL_SHIP_COUNTS: dict[str, int] = {
-    "shachuan": 44,
+    "shachuan": 21,
     "niaochuan": 12,
 }
 FORBIDDEN_HARDCODED_SHIP_IDS = frozenset(
@@ -1267,25 +1267,25 @@ def test_l4b2_tiered_startup_cash_and_no_script_override() -> None:
     bundle = load_world_data(DATA_DIR)
     by_id = {t.trader_id: t.initial_cash for t in bundle.world_map.traders}
     assert len(by_id) == 33
-    assert sum(by_id.values()) == Fraction(4200000, 1)
+    assert sum(by_id.values()) == Fraction(2130000, 1)
     assert min(by_id.values()) == Fraction(20000, 1)
-    assert by_id["official_staple_01"] == Fraction(180000, 1)
+    assert by_id["official_staple_01"] == Fraction(90000, 1)
     assert by_id["rival_manila_zheng"] == Fraction(20000, 1)
 
     baseline_rep = run_l3a_baseline(data_dir=DATA_DIR, days=2, seed_override=TEST_SEED)
     funded = baseline_rep.funded_subrun
     assert funded.initial_trader_cash_whole is None
-    assert funded.initial_total_cash_whole == 4200000.0
+    assert funded.initial_total_cash_whole == 2130000.0
     assert funded.min_initial_cash_whole == 20000.0
     funded_init_by_trader = {r.trader_id: r.initial_cash_whole for r in funded.trader_records}
-    assert funded_init_by_trader["official_staple_01"] == 180000.0
+    assert funded_init_by_trader["official_staple_01"] == 90000.0
     assert funded_init_by_trader["rival_manila_zheng"] == 20000.0
     assert funded_init_by_trader["rival_batavia_wu"] == 20000.0
     assert funded_init_by_trader["rival_hongkong_he"] == 20000.0
 
     diag_rep = run_l4a_diagnostic(data_dir=DATA_DIR, days=2, seed_override=TEST_SEED)
     assert diag_rep.startup_cash_whole is None
-    assert diag_rep.initial_total_cash_whole == 4200000.0
+    assert diag_rep.initial_total_cash_whole == 2130000.0
     assert diag_rep.min_initial_cash_whole == 20000.0
 
     lh_rep = run_long_horizon_seed(
@@ -1295,7 +1295,7 @@ def test_l4b2_tiered_startup_cash_and_no_script_override() -> None:
         seed=TEST_SEED,
     )
     day0_snap = lh_rep["initial_snapshot"]
-    assert day0_snap["total_trader_cash_whole"] == 4200000.0
+    assert day0_snap["total_trader_cash_whole"] == 2130000.0
     assert day0_snap["weakest_trader_cash_whole"] == 20000.0
 
 

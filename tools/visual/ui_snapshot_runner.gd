@@ -18,6 +18,7 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const SaveSlotManager = preload("res://ui/services/save_slot_manager.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 const NavalCombat = preload("res://core/world/naval_combat.gd")
+const Warehouse = preload("res://core/economy/warehouse.gd")
 
 const MAIN_MENU_SCN_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
@@ -400,20 +401,58 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 		# 採買工地所需建材並嘗試自商棧直投，以便推進天數後同時呈現「已落成營運」與「在建工地」
 		var h_data_pre: Dictionary = sess.build_player_housing_data(home_port)
 		var ws_data_pre: Dictionary = sess.build_player_workshop_data(home_port)
+		var pid_s: String = String(sess.player_account_ref()[1])
+		var q_scale: int = maxi(1, sess.qty_scale())
+		var home_wh: Warehouse = sess.world().get_player_warehouse(home_port, pid_s)
 		var mats_to_buy: Dictionary = {}
 		for pre_d in [h_data_pre, ws_data_pre]:
 			for sd_v in (pre_d.get("construction_sites", []) as Array):
 				for md_v in ((sd_v as Dictionary).get("materials", []) as Array):
 					var md: Dictionary = md_v
 					var mgid: String = String(md.get("good_id", ""))
-					var rem_u: int = int(md.get("remaining_units", 0))
+					var short_r: int = int(md.get("shortfall_raw", 0))
+					var rem_u: int = int((short_r + q_scale - 1) / q_scale) if short_r > 0 else 0
 					if not mgid.is_empty() and rem_u > 0:
 						mats_to_buy[mgid] = int(mats_to_buy.get(mgid, 0)) + rem_u
 		for mgid_k in mats_to_buy.keys():
+			var mgid: String = String(mgid_k)
 			var need_q: int = int(mats_to_buy[mgid_k])
-			var max_q: int = sess.compute_max_warehouse_buy_units(home_port, String(mgid_k))
-			if max_q > 0:
-				sess.execute_warehouse_buy(home_port, String(mgid_k), mini(max_q, need_q))
+			var have_u: int = int(home_wh.quantity_of(mgid) / q_scale) if home_wh != null else 0
+			var short_u: int = maxi(0, need_q - have_u)
+			if short_u > 0:
+				var max_q: int = sess.compute_max_warehouse_buy_units(home_port, mgid)
+				if max_q > 0:
+					var buy_home: int = mini(max_q, short_u)
+					var bh_res: Dictionary = sess.execute_warehouse_buy(home_port, mgid, buy_home)
+					if bool(bh_res.get("ok", false)):
+						var new_have_u: int = int(home_wh.quantity_of(mgid) / q_scale) if home_wh != null else have_u
+						short_u = maxi(0, need_q - new_have_u)
+			if short_u > 0 and home_wh != null:
+				for src_port_v in ["yuegang", "yazhou", "ningbo"]:
+					if short_u <= 0:
+						break
+					var src_port: String = String(src_port_v)
+					if src_port == home_port or not sess.is_port_node(src_port):
+						continue
+					var src_max_q: int = sess.compute_max_warehouse_buy_units(src_port, mgid)
+					if src_max_q <= 0:
+						continue
+					var src_wh: Warehouse = sess.world().get_player_warehouse(src_port, pid_s)
+					if src_wh == null:
+						continue
+					var take_u: int = mini(src_max_q, short_u)
+					var before_raw: int = src_wh.quantity_of(mgid)
+					var bs_res: Dictionary = sess.execute_warehouse_buy(src_port, mgid, take_u)
+					if not bool(bs_res.get("ok", false)):
+						continue
+					var bought_raw: int = maxi(0, src_wh.quantity_of(mgid) - before_raw)
+					var move_raw: int = mini(short_u * q_scale, bought_raw)
+					if move_raw <= 0:
+						continue
+					var costs: Array = src_wh.withdraw_with_accounting(mgid, move_raw)
+					if costs.size() >= 2:
+						home_wh.deposit_with_total_cost(mgid, move_raw, int(costs[0]), int(costs[1]))
+						short_u = maxi(0, short_u - int(move_raw / q_scale))
 		if bool(h1_res.get("ok", false)):
 			var h1_sid: String = String(h1_res.get("project_id", ""))
 			if not h1_sid.is_empty():
@@ -442,7 +481,7 @@ func _seed_session_for_state(sess: GameSession, state_tag: String) -> void:
 						var cl: Dictionary = sess.execute_shipyard_claim_order(oid, null)
 						if bool(cl.get("ok", false)):
 							claimed_oids[oid] = true
-			if sess.all_player_fleets().size() >= 6:
+			if _d >= 16 and sess.all_player_fleets().size() >= 6:
 				break
 		for extra_st in ["niaochuan", "shachuan", "fuchuan"]:
 			sess.execute_shipyard_order_ship(home_port, extra_st)

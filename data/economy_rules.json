@@ -56,9 +56,9 @@
   "labor_and_housing": {
     "labor_per_employable_resident": 1,
     "wages_by_class": {
-      "poor": "1",
-      "middle": "2",
-      "elite": "4"
+      "poor": "2.30",
+      "middle": "2.70",
+      "elite": "4.40"
     },
     "rents_by_class": {
       "poor": "0.10",
@@ -249,6 +249,11 @@
     "workshop_build_days": 14,
     "construction_cash_cost_ratio_of_materials": "2.0",
     "housing_construction_cash_cost_ratio_of_materials": "10.2",
+    "workshop_construction_cash_cost_ratio_of_materials_by_tier": {
+      "1": "33.5",
+      "2": "40.5",
+      "3": "55.0"
+    },
     "housing_build_materials": {
       "timber": "8",
       "bricks": "6"
@@ -332,14 +337,14 @@
   "land_rent": {
     "enabled": true,
     "housing_daily_by_zone": {
-      "inner_core": "3.00",
+      "inner_core": "3.20",
       "city_outer": "1.80",
       "suburb": "1.00"
     },
     "workshop_daily_by_tier": {
-      "1": "8",
-      "2": "12",
-      "3": "16"
+      "1": "23",
+      "2": "25",
+      "3": "36"
     }
   },
   "hull_wear_repair": {
@@ -556,10 +561,10 @@
       "source": "docs/design/economy_v8.md §2"
     },
     "labor_and_housing.wages_by_class": {
-      "purpose": "各就業階層每人每日工資",
-      "unit": "貨幣主單位 / 人 / 天",
-      "status": "待定",
-      "source": "docs/design/economy_v8.md §2, §4.2"
+      "purpose": "各就業階層每人每日工資（G36B 重校：貧民 2.30 / 中產 2.70 / 士紳 4.40，船員水手日薪維持獨立 1.00 兩／日不變）",
+      "unit": "貨幣主單位 / 人 / 天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B2"
     },
     "labor_and_housing.rents_by_class": {
       "purpose": "各階層每人每日住宅租金（P2-A 調為 0.10 / 0.20 / 0.40 / 0.80，配合住宅現金造價與方案 A 定額地租壓平蓋房收租投報率至 3~5 年回本）",
@@ -1594,16 +1599,16 @@
       "source": "L4D 四帳分離專項（方案 A 定額地租）"
     },
     "land_rent.housing_daily_by_zone": {
-      "purpose": "住宅三圈每棟每日應繳定額地租（inner_core / city_outer / suburb，空屋照繳）",
+      "purpose": "住宅三圈每棟每日應繳定額地租（inner_core / city_outer / suburb，空屋照繳；G36B 微調內城為 3.20 使三圈 40 床民宅回本期對稱收斂於 770～821 天）",
       "unit": "貨幣主單位 / 棟 / 天（十進位字串，>= 0）",
-      "status": "待定",
-      "source": "L4D 四帳分離專項（P2-A ＋ R1 校準：3.5 / 1.5 / 1）"
+      "status": "規格已定",
+      "source": "G36B REQ-B2（微調自 L4D P2-A + R1）"
     },
     "land_rent.workshop_daily_by_tier": {
-      "purpose": "各級工坊每座每日應繳定額地租（1 / 2 / 3 級，封存停工照繳，並納入 D1 擴建與重啟毛利檢核）",
+      "purpose": "各級工坊每座每日應繳定額地租（1 / 2 / 3 級，封存停工照繳，並納入 D1 擴建與重啟毛利檢核；G36B 重校為 23 / 25 / 36）",
       "unit": "貨幣主單位 / 座 / 天（十進位字串，>= 0）",
-      "status": "待定",
-      "source": "L4D 四帳分離專項（P2-A 校準：8 / 12 / 16）"
+      "status": "規格已定",
+      "source": "G36B REQ-B2"
     },
     "shipbuilding.enabled": {
       "purpose": "是否啟用 L4C 船塢吃實體建材動態造船系統（關閉時對齊 L4B.2 純現金瞬間購船與零回歸基準）",
@@ -2338,28 +2343,28 @@
       "source": "G26B"
     },
     "official_staple_service.emergency_goods": {
-      "purpose": "急診救命模式專屬民生品類（僅米與鹽，無條件免除商業正毛利門檻馳援）",
+      "purpose": "極限斷貨救急適用之民生與工料品項（G36B 涵蓋全 18 種非軍火品項，僅於目的港 < 6 天時啟動）",
       "unit": "商品 ID 清單",
       "status": "規格已定",
-      "source": "G26B"
+      "source": "G36B REQ-B4"
     },
     "official_staple_service.emergency_stock_days": {
-      "purpose": "目的港米／鹽庫存可撐天數低於此水位時強制觸發急診馳援（>= 此水位時官船不得搶運米鹽，留給玩家與宿敵獲利）",
+      "purpose": "一般極限斷貨救急觸發水位：目的港有實耗且庫存可撐天數低於此值（6 天）才啟動官船救急",
       "unit": "天（十進位字串）",
       "status": "規格已定",
-      "source": "G26B"
+      "source": "G36B REQ-B4"
     },
     "official_staple_service.emergency_target_stock_days": {
-      "purpose": "急診救命補貨目標水位（另加計單程航行期間目的港預計消耗量）",
+      "purpose": "一般極限斷貨救急補貨目標水位（9 天）",
       "unit": "天（十進位字串）",
       "status": "規格已定",
-      "source": "G26B"
+      "source": "G36B REQ-B4"
     },
     "official_staple_service.origin_min_reserve_days": {
-      "purpose": "起運港米／鹽急診外調時至少須保留之最低庫存天數",
+      "purpose": "一般救急外調時起運港至少須保留之最低庫存天數（8 天）",
       "unit": "天（十進位字串）",
       "status": "規格已定",
-      "source": "G26B"
+      "source": "G36B REQ-B4"
     },
     "official_staple_service.construction_goods": {
       "purpose": "平時無斷糧風險時順帶調節之建材品類（木材、磚瓦）",
@@ -2792,6 +2797,78 @@
       "unit": "貨物單位 / 天",
       "status": "待定",
       "source": "G33 常平倉與宏觀配平"
+    },
+    "city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier": {
+      "purpose": "各階工坊立項（及併購重置成本估值）時依產出品階級（1/2/3）計算之建工現金規費倍率（維持輕量實體建材不變，將含料總造價校準至 10,764.00 / 24,236.00 / 42,112.00 兩）",
+      "unit": "倍率（>= 0，十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B1"
+    },
+    "official_staple_service.dest_safety_stock_days": {
+      "purpose": "目的港極限安全水位（與 emergency_stock_days 同步為 6 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.min_dispatch_units": {
+      "purpose": "官督漕船單趟最小總裝載件數門檻（未達 20 件且無 < 4 天米鹽危急斷糧時不出航，防蚊子船空跑）",
+      "unit": "件（整數 >= 0）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.critical_staple_exempt_days": {
+      "purpose": "米鹽危急斷糧豁免門檻：目的港 rice 或 salt 庫存低於此天數時豁免 min_dispatch_units 門檻",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.staple_relay_goods": {
+      "purpose": "允許在樞紐港進行備糧與放糧中繼的活命品清單（G36B 僅限 rice 與 salt，其餘 16 品嚴禁中繼與排澇）",
+      "unit": "商品 ID 清單",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.staple_relay_hub_ports": {
+      "purpose": "米鹽雙品防斷糧中繼之 8 大樞紐港（覆蓋那霸、汶萊、巴達維亞等二跳無米離島轉運）",
+      "unit": "港口 ID 清單",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.staple_relay_hub_trigger_days": {
+      "purpose": "樞紐港米鹽備糧觸發水位（低於 9 天且起運港高於 11 天時啟動備糧）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.staple_relay_hub_target_days": {
+      "purpose": "樞紐港米鹽備糧目標水位（補至 12 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.staple_relay_hub_release_floor_days": {
+      "purpose": "樞紐港向二跳缺糧港放糧救急時允許釋放至之最低自身庫存天數（5 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.staple_relay_hub_origin_min_days": {
+      "purpose": "向樞紐港執行米鹽備糧時起運港須嚴格高於之庫存天數（11 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.staple_relay_hub_origin_reserve_days": {
+      "purpose": "向樞紐港執行米鹽備糧時起運港至少須保留之庫存天數（9 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.staple_relay_hub_release_min_gap_days": {
+      "purpose": "樞紐港放糧救急時起運港相較目的港至少須具備之天數差（1 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
     }
   },
   "maritime_network": {
@@ -3227,12 +3304,28 @@
     ],
     "emergency_goods": [
       "rice",
-      "salt"
+      "salt",
+      "tea",
+      "sugar",
+      "meat",
+      "liquor",
+      "tools",
+      "cloth",
+      "porcelain",
+      "silk",
+      "lacquerware",
+      "spices",
+      "timber",
+      "bricks",
+      "ore",
+      "hemp",
+      "raw_silk",
+      "tung_oil"
     ],
-    "emergency_stock_days": "7",
-    "emergency_target_stock_days": "14",
-    "dest_safety_stock_days": "16",
-    "origin_min_reserve_days": "4",
+    "emergency_stock_days": "6",
+    "emergency_target_stock_days": "9",
+    "dest_safety_stock_days": "6",
+    "origin_min_reserve_days": "8",
     "construction_goods": [
       "timber",
       "bricks"
@@ -3286,7 +3379,29 @@
     "mid_corridor_gap_days": "12",
     "mid_corridor_smooth_ratio": "0.35",
     "first_pass_max_cargo_ratio": "0.35",
-    "intel_relay_enabled": true
+    "intel_relay_enabled": true,
+    "min_dispatch_units": 20,
+    "critical_staple_exempt_days": "4",
+    "staple_relay_goods": [
+      "rice",
+      "salt"
+    ],
+    "staple_relay_hub_ports": [
+      "ningbo",
+      "hongkong",
+      "anping",
+      "melaka",
+      "nagasaki",
+      "hoian",
+      "manila",
+      "makassar"
+    ],
+    "staple_relay_hub_trigger_days": "9",
+    "staple_relay_hub_target_days": "12",
+    "staple_relay_hub_release_floor_days": "5",
+    "staple_relay_hub_origin_min_days": "11",
+    "staple_relay_hub_origin_reserve_days": "9",
+    "staple_relay_hub_release_min_gap_days": "1"
   },
   "rival_tycoon": {
     "enabled": true,

@@ -848,7 +848,7 @@ func _phase_b3_housing() -> void:
 	_assert_true(not ph_modal.is_empty_state(), "餵入玩家住宅測試物業後應切換為有物業態")
 	var ph_d: Dictionary = ph_modal.last_data()
 	_assert_eq_int(int(ph_d.get("owned_count", 0)), 2, "有物業態應顯示 2 棟自有民居")
-	_assert_eq_int(int(ph_d.get("total_land_rent_raw", 0)), int((480 * m_scale) / 100), "內城(3.00)+外城(1.80) 方案 A 地租應為 4.80 兩")
+	_assert_eq_int(int(ph_d.get("total_land_rent_raw", 0)), int((500 * m_scale) / 100), "內城(3.20)+外城(1.80) 方案 A 地租應為 5.00 兩")
 	_assert_eq_int(int(ph_d.get("total_net_noi_raw", -999999)), int(ph_d["total_gross_rent_raw"]) - int(ph_d["total_land_rent_raw"]), "住宅 NOI 應等於毛租金減地租")
 	ph_modal.select_building(1)
 
@@ -917,7 +917,7 @@ func _phase_b4_workshop() -> void:
 		_assert_eq_str(String((ws_rows[0] as Dictionary)["status_text"]), "已聘滿", "T1 滿編工坊應顯示已聘滿")
 		_assert_true(int((ws_rows[1] as Dictionary)["mat_cost_raw"]) > 0, "T2 加工工坊應顯示正數鎖價原料成本")
 		_assert_eq_str(String((ws_rows[2] as Dictionary)["status_text"]), "封存停工", "T3 封存工坊應顯示封存停工")
-		_assert_eq_int(int((ws_rows[2] as Dictionary)["land_rent_raw"]), 16 * m_scale, "T3 封存停工仍須照繳 16.0 兩方案 A 地租")
+		_assert_eq_int(int((ws_rows[2] as Dictionary)["land_rent_raw"]), 36 * m_scale, "T3 封存停工仍須照繳 36.00 兩方案 A 地租")
 		_assert_eq_str(String((ws_rows[2] as Dictionary)["unit_cost_text"]), "停產無產出", "0 產出時單件成本必須防除零顯示停產無產出")
 
 

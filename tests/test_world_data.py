@@ -271,7 +271,7 @@ def test_rejects_b2_floor_not_below_min_cost() -> None:
     goods_list = list(bundle.goods)
     idx_rice = next(i for i, g in enumerate(goods_list) if g.good_id == "rice")
     goods_list[idx_rice] = dataclasses.replace(
-        goods_list[idx_rice], price_floor_override=Fraction(3, 1)
+        goods_list[idx_rice], price_floor_override=Fraction(7, 1)
     )
     bad_bundle = dataclasses.replace(bundle, goods=tuple(goods_list))
     issues = validate_world_data(bad_bundle)
@@ -500,7 +500,7 @@ def test_build_world_f4_multi_gov_hongkong_tax_free_and_3day_conservation() -> N
     # 另建乾淨世界實例推進完整 3 天（72 tick），確認每日金錢＋全世界貨物守恆誤差為 0 且水手人數完全不變
     clean_built = build_world_from_data(bundle)
     initial_crews = clean_built.world.fleet_registry.snapshot_ship_crews()
-    assert sum(initial_crews.values()) == 736
+    assert sum(initial_crews.values()) == 414
     for day in range(1, 4):
         report = clean_built.world.advance_day()
         assert report.day_index == day
@@ -627,8 +627,9 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
         "liquor",
         "silk",
         "porcelain",
+        "lacquerware",
     }
-    assert len(ningbo.specialty_goods) == 6
+    assert len(ningbo.specialty_goods) == 7
     assert "rice" not in ningbo.specialty_goods
     ningbo_out_counts: dict[str, int] = {}
     for ws in ningbo.workshops:
@@ -683,7 +684,7 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
         assert g.cargo_space == Fraction(1, 1), f"{g.good_id}: cargo_space={g.cargo_space}"
     assert goods_map["bricks"].cargo_space == Fraction(1, 1)
     assert goods_map["bricks"].base_price == Fraction(18, 1)
-    assert recipes_by_out["bricks"].output_per_worker_per_day == Fraction(22, 100)
+    assert recipes_by_out["bricks"].output_per_worker_per_day == Fraction(26, 100)
 
     # 1-A 全體 10 項加工品按原料基準價＋工資須至少保有 20% 毛利
     proc_costs = compute_base_price_processing_costs(bundle)
@@ -696,9 +697,8 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
         required = proc_costs[gid] * (Fraction(1) + rules.min_processing_base_margin_ratio)
         assert g.base_price >= required, f"{gid}: base={g.base_price} < {required}"
 
-    # 2-A 與開局庫存對齊驗證：G34A REQ-02 三層開局庫存下，18 種民生物資之工坊產出城
-    # （第一層淨出口產地 28~35 天／第二層在地自平衡 12 天）第 0 天處於 2~3 級；
-    # 僅軍火（weapons/cannons）預期為 BAND_4_GLUT。
+    # 2-A 與開局庫存對齊驗證：G36B 去泡沫開局庫存下，18 種民生物資之工坊產出城第 0 天處於 BAND_2（13 天）；
+    # 軍火（weapons/cannons）保留舊開局庫存（weapons 因產出調升至 0.23 使天數為 34.78d -> BAND_3，cannons 為 38.10d -> BAND_4）。
     built = build_world_from_data(bundle)
     g19_throttled_goods = {"weapons", "cannons"}
     for city in bundle.world_map.cities:
@@ -706,8 +706,11 @@ def test_l3a5_rules_margin_ningbo_and_workshop_rebalance() -> None:
         for ws in city.workshops:
             out_gid = recipes_map[ws.recipe_id].output_good_id
             if out_gid in g19_throttled_goods:
-                assert market.current_band(out_gid) is PriceBand.BAND_4_GLUT, (
-                    f"{city.city_id}.{out_gid} 開局預期 BAND_4_GLUT，實際 {market.current_band(out_gid)}"
+                assert market.current_band(out_gid) in (
+                    PriceBand.BAND_3_SURPLUS,
+                    PriceBand.BAND_4_GLUT,
+                ), (
+                    f"{city.city_id}.{out_gid} 開局預期 BAND_3/BAND_4，實際 {market.current_band(out_gid)}"
                 )
             else:
                 assert market.current_band(out_gid) in (
@@ -781,7 +784,7 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     assert bundle.rules.land_rent is not None
     assert bundle.rules.land_rent.enabled is True
     assert bundle.rules.land_rent.housing_daily_by_zone == {
-        "inner_core": Fraction(3, 1),
+        "inner_core": Fraction(16, 5),
         "city_outer": Fraction(9, 5),
         "suburb": Fraction(1, 1),
     }
@@ -957,12 +960,12 @@ def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
     total_init_cash = Fraction(0, 1)
     for tr in bundle.world_map.traders:
         if tr.actor_tier == "official_staple":
-            expected_off_cash = Fraction(270000, 1) if len(tr.fleets[0].ships) == 3 else Fraction(180000, 1)
+            expected_off_cash = Fraction(90000, 1)
             assert tr.initial_cash == expected_off_cash
         else:
             assert tr.initial_cash == Fraction(20000, 1)
         total_init_cash += tr.initial_cash
-    assert total_init_cash == Fraction(4200000, 1)
+    assert total_init_cash == Fraction(2130000, 1)
 
     built = build_world_from_data(bundle)
     assert (
@@ -1651,9 +1654,9 @@ def test_g19_5x_opening_economy_and_half_sailor_wage() -> None:
     )
     assert n_traders == 33
     assert n_fleets == 33
-    assert n_ships == 56
-    assert total_cap == Fraction(11760, 1)
-    assert total_crew == 736
+    assert n_ships == 33
+    assert total_cap == Fraction(6240, 1)
+    assert total_crew == 414
 
     raw_rules = json.loads((DATA_DIR / "economy_rules.json").read_text(encoding="utf-8"))
     assert raw_rules["shipping"]["sailor_wage_per_day"] == "1"

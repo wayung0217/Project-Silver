@@ -1385,8 +1385,18 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	var workshop_std_capex_by_tier_raw: Dictionary = {}
 	var ws_mats_by_tier: Dictionary = ce_cfg["workshop_build_materials_by_tier"]
 	var ws_cash_ratio: Array = ce_cfg["construction_cash_cost_ratio_of_materials"]
+	var ws_cash_ratio_by_tier_raw_v: Variant = ce_cfg.get("workshop_construction_cash_cost_ratio_of_materials_by_tier", null)
+	var ws_cash_ratio_by_tier: Dictionary = {}
 	for t_v in ws_mats_by_tier:
 		var t_lvl: int = int(t_v)
+		var eff_ws_ratio: Array = ws_cash_ratio
+		if ws_cash_ratio_by_tier_raw_v is Dictionary:
+			var wscr_d: Dictionary = ws_cash_ratio_by_tier_raw_v as Dictionary
+			if wscr_d.has(t_lvl):
+				eff_ws_ratio = wscr_d[t_lvl] as Array
+			elif wscr_d.has(str(t_lvl)):
+				eff_ws_ratio = wscr_d[str(t_lvl)] as Array
+		ws_cash_ratio_by_tier[t_lvl] = eff_ws_ratio
 		var w_mat_base: Array = BigFrac.zero()
 		var t_mats: Dictionary = ws_mats_by_tier[t_v]
 		for gid_v in t_mats:
@@ -1396,7 +1406,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			w_mat_base = BigFrac.add(w_mat_base, BigFrac.mul(q_frac2, (goods_map[gid] as Dictionary)["base_price"]))
 		workshop_std_capex_by_tier_raw[t_lvl] = (
 			Pricing.big_frac_to_money_raw(w_mat_base, money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
-			+ Pricing.big_frac_to_money_raw(BigFrac.mul(w_mat_base, ws_cash_ratio), money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+			+ Pricing.big_frac_to_money_raw(BigFrac.mul(w_mat_base, eff_ws_ratio), money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
 		)
 
 	var acc_res: Dictionary = Accounting.create(
@@ -1468,7 +1478,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			t_mats_raw[gid_s2] = _qty_ceil_raw(t_mats_bf[gid_v], qty_scale)
 		ws_req_by_tier_raw[t_lvl] = t_mats_raw
 		ws_cash_by_tier_raw[t_lvl] = CityExpansion.compute_cash_cost_raw(
-			t_mats_bf, pp_base_prices, ws_cash_ratio, money_scale
+			t_mats_bf, pp_base_prices, ws_cash_ratio_by_tier.get(t_lvl, ws_cash_ratio), money_scale
 		)
 		var wlr_raw_v: Variant = null
 		if eff_land_rent_enabled:
@@ -1497,6 +1507,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"workshop_required_materials_by_tier_raw": ws_req_by_tier_raw,
 		"workshop_cash_cost_by_tier_raw": ws_cash_by_tier_raw,
 		"workshop_cash_cost_ratio": ws_cash_ratio,
+		"workshop_cash_cost_ratio_by_tier": ws_cash_ratio_by_tier,
 		"workshop_land_rent_by_tier_raw": ws_lr_by_tier_raw,
 		"recipes_by_output": recipes_by_output.duplicate(true),
 		"base_prices": pp_base_prices,

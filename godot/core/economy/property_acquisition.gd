@@ -163,7 +163,10 @@ static func _find_buyer_warehouse(city: Simulation, buyer_ref: Array, buyer_wh_r
 	var ot_int: int = Warehouse.OWNER_TYPE_VALUES.find(String(wh_ref[0]))
 	if ot_int < 0:
 		return []
+	var prev_err: String = Int128Math.last_error
 	if city.warehouse_registry().get_warehouse(ot_int, String(wh_ref[1]), String(wh_ref[2])) == null:
+		if prev_err.is_empty():
+			Int128Math.clear_error()
 		return []
 	return wh_ref
 
@@ -219,10 +222,11 @@ static func _estimate_workshop_pro_forma_daily_ebitda_raw(city: Simulation, ws: 
 	var mkt = city.market()
 	var out_val_raw: int = 0
 	if act_out_raw > 0:
-		var px_out: Array = _to_bf(mkt.current_price(ws.output_good_id))
-		var out_num: PackedInt64Array = BigInt.mul(BigInt.mul(BigInt.from_int(act_out_raw), px_out[0]), BigInt.from_int(m_scale))
-		var out_den: PackedInt64Array = BigInt.mul(px_out[1], BigInt.from_int(q_scale))
-		out_val_raw = BigInt.to_int(BigInt.floor_div(out_num, out_den))
+		var px_out: Array = mkt.price_model.price_at_big(ws.output_good_id, mkt.city_warehouse.quantity_of(ws.output_good_id), mkt._ref_of(ws.output_good_id), mkt.is_specialty(ws.output_good_id))
+		if not px_out.is_empty():
+			var out_num: PackedInt64Array = BigInt.mul(BigInt.mul(BigInt.from_int(act_out_raw), px_out[0]), BigInt.from_int(m_scale))
+			var out_den: PackedInt64Array = BigInt.mul(px_out[1], BigInt.from_int(q_scale))
+			out_val_raw = BigInt.to_int(BigInt.floor_div(out_num, out_den))
 
 	var in_val_raw: int = 0
 	for inp_v in ws.full_input_demands:
@@ -233,10 +237,12 @@ static func _estimate_workshop_pro_forma_daily_ebitda_raw(city: Simulation, ws: 
 		var iq_raw: int = _floor_div_bf(BigFrac.mul(BigFrac.from_int(iq_full), ratio))
 		if iq_raw <= 0:
 			continue
-		var px_in: Array = _to_bf(mkt.current_price(String(row[0])))
-		var in_num: PackedInt64Array = BigInt.mul(BigInt.mul(BigInt.from_int(iq_raw), px_in[0]), BigInt.from_int(m_scale))
-		var in_den: PackedInt64Array = BigInt.mul(px_in[1], BigInt.from_int(q_scale))
-		in_val_raw += _ceil_div_big_int(in_num, in_den)
+		var in_gid: String = String(row[0])
+		var px_in: Array = mkt.price_model.price_at_big(in_gid, mkt.city_warehouse.quantity_of(in_gid), mkt._ref_of(in_gid), mkt.is_specialty(in_gid))
+		if not px_in.is_empty():
+			var in_num: PackedInt64Array = BigInt.mul(BigInt.mul(BigInt.from_int(iq_raw), px_in[0]), BigInt.from_int(m_scale))
+			var in_den: PackedInt64Array = BigInt.mul(px_in[1], BigInt.from_int(q_scale))
+			in_val_raw += _ceil_div_big_int(in_num, in_den)
 
 	var wages_map: Dictionary = cfg["wages_by_class"]
 	var wage_bf: Array = BigFrac.mul(BigFrac.from_int(ws.active_workers), wages_map[ws.worker_class])

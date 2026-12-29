@@ -617,6 +617,12 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.construction_cash_cost_ratio_of_materials 須 >= 0")
 	if ce["housing_construction_cash_cost_ratio_of_materials"] != null and BigFrac.sign_of(ce["housing_construction_cash_cost_ratio_of_materials"]) < 0:
 		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.housing_construction_cash_cost_ratio_of_materials 須 >= 0")
+	if ce.get("workshop_construction_cash_cost_ratio_of_materials_by_tier", null) != null:
+		var wscr_map: Dictionary = ce["workshop_construction_cash_cost_ratio_of_materials_by_tier"] as Dictionary
+		for tk_v in wscr_map:
+			var tk_i: int = int(tk_v)
+			if not WorldDataLoader.VALID_TIERS.has(tk_i) or BigFrac.sign_of(wscr_map[tk_v]) < 0:
+				_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier[%d] 須為 1/2/3 且 >= 0" % tk_i)
 
 	if rules.get("land_rent", null) != null:
 		var lr: Dictionary = rules["land_rent"]

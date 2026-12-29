@@ -1172,7 +1172,7 @@ def test_real_world_20day_d1_dual_conservation_smoke() -> None:
 
     initial_crews = world.fleet_registry.snapshot_ship_crews()
     total_crew_start = sum(initial_crews.values())
-    assert total_crew_start == 736  # G33: 21官船雙環(44沙船)+12宿敵(12鳥船)
+    assert total_crew_start == 414  # G36B: 21官船(21沙船)+12宿敵(12鳥船)
 
     ticks_per_day = bundle.rules.ticks_per_day
     for _ in range(20 * ticks_per_day):

@@ -156,7 +156,10 @@ def _drain_city_good_surplus_to_player(
     cur = city.city_warehouse.quantity_of(good_id)
     if cur <= keep:
         return
-    to_buy = cur - keep
+    to_buy_whole = (cur.raw - keep.raw) // q_scale
+    if to_buy_whole <= 0:
+        return
+    to_buy = Quantity.from_whole(to_buy_whole, q_scale)
     world.player_buy_for_fleet(fleet_id=fleet_id, good_id=good_id, quantity=to_buy)
 
 
@@ -1083,9 +1086,16 @@ def test_l4c_4_direct_buy_5band_construction_priority_and_passive_dockyard() -> 
         port_id=other_port,
         ship_type_id=ship_spec.ship_type_id,
     )
+    safety_floor = Quantity.from_fraction_ceil(
+        other_city.market.daily_consumption.consumption_of(mat_gid)
+        * sbm_neg.config.city_safety_reserve_days,
+        q_scale,
+    )
+    assert other_city.city_warehouse.quantity_of(mat_gid) >= safety_floor
     _advance_days(w_neg, 1)
     bo_id = ord_neg.buy_order_ids_by_good[mat_gid]
     rem_qty = Quantity(raw=ord_neg.remaining_material_raw(mat_gid), scale=q_scale)
+    wh_before_delivery = other_city.city_warehouse.quantity_of(mat_gid).raw
     delivery_receipt = w_neg.deliver_fleet_to_port_buy_order(
         fleet_id=neg_seller_fl.fleet_id,
         order_id=bo_id,
@@ -1095,12 +1105,7 @@ def test_l4c_4_direct_buy_5band_construction_priority_and_passive_dockyard() -> 
     assert w_neg.ledger.balance_of(other_fac.owner_account).raw < 0
     assert w_neg.ledger.verify_conservation().imbalance.raw == 0
     assert ae_neg.verify_cash_reconciliation(w_neg).max_abs_diff_raw == 0
-    safety_floor = Quantity.from_fraction_ceil(
-        other_city.market.daily_consumption.consumption_of(mat_gid)
-        * sbm_neg.config.city_safety_reserve_days,
-        q_scale,
-    )
-    assert other_city.city_warehouse.quantity_of(mat_gid) >= safety_floor
+    assert other_city.city_warehouse.quantity_of(mat_gid).raw >= wh_before_delivery
     _advance_days(w_neg, 1)
 
 

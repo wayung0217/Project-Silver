@@ -117,6 +117,17 @@ def _serialize_ce_config(cfg: CityExpansionConfig) -> dict[str, Any]:
             if cfg.housing_construction_cash_cost_ratio_of_materials is not None
             else None
         ),
+        "workshop_construction_cash_cost_ratio_of_materials_by_tier": (
+            {
+                str(t): _bf(r)
+                for t, r in sorted(
+                    cfg.workshop_construction_cash_cost_ratio_of_materials_by_tier.items()
+                )
+            }
+            if cfg.workshop_construction_cash_cost_ratio_of_materials_by_tier
+            is not None
+            else None
+        ),
         "housing_build_materials": {
             k: _bf(v) for k, v in sorted(cfg.housing_build_materials.items())
         },

@@ -1,22 +1,22 @@
 {
   "schema_version": "1.0",
-  "description": "《白銀世紀》20 種工坊生產配方（G33 韌性正金字塔配平：全工坊統一 30 人滿編，零浮點精確十進位字串；含武器／火炮預留配方）",
+  "description": "《白銀世紀》20 種工坊生產配方（G36B 結構性稀缺與 162～240 天靜態回本重校：全工坊統一 30 人滿編，零浮點精確十進位字串；含武器／火炮預留配方）",
   "recipes": [
     {
       "recipe_id": "ws_rice",
       "output_good_id": "rice",
       "worker_class": "poor",
-      "output_per_worker_per_day": "0.40",
+      "output_per_worker_per_day": "0.33",
       "inputs_per_worker_per_day": {},
-      "status": "待定"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_salt",
       "output_good_id": "salt",
       "worker_class": "poor",
-      "output_per_worker_per_day": "0.40",
+      "output_per_worker_per_day": "0.33",
       "inputs_per_worker_per_day": {},
-      "status": "待定"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_tea",
@@ -24,7 +24,7 @@
       "worker_class": "poor",
       "output_per_worker_per_day": "0.25",
       "inputs_per_worker_per_day": {},
-      "status": "待定"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_sugar",
@@ -32,162 +32,162 @@
       "worker_class": "poor",
       "output_per_worker_per_day": "0.25",
       "inputs_per_worker_per_day": {},
-      "status": "待定"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_timber",
       "output_good_id": "timber",
       "worker_class": "poor",
-      "output_per_worker_per_day": "0.32",
+      "output_per_worker_per_day": "0.34",
       "inputs_per_worker_per_day": {},
-      "status": "待定"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_bricks",
       "output_good_id": "bricks",
       "worker_class": "poor",
-      "output_per_worker_per_day": "0.22",
+      "output_per_worker_per_day": "0.26",
       "inputs_per_worker_per_day": {},
-      "status": "待定"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_ore",
       "output_good_id": "ore",
       "worker_class": "poor",
-      "output_per_worker_per_day": "0.25",
+      "output_per_worker_per_day": "0.29",
       "inputs_per_worker_per_day": {},
-      "status": "待定"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_hemp",
       "output_good_id": "hemp",
       "worker_class": "poor",
-      "output_per_worker_per_day": "0.32",
+      "output_per_worker_per_day": "0.29",
       "inputs_per_worker_per_day": {},
-      "status": "待定（G33 韌性正金字塔配平）"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_raw_silk",
       "output_good_id": "raw_silk",
       "worker_class": "poor",
-      "output_per_worker_per_day": "0.24",
+      "output_per_worker_per_day": "0.21",
       "inputs_per_worker_per_day": {},
-      "status": "待定（G33 韌性正金字塔配平）"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_spices",
       "output_good_id": "spices",
       "worker_class": "poor",
-      "output_per_worker_per_day": "0.09",
+      "output_per_worker_per_day": "0.12",
       "inputs_per_worker_per_day": {},
-      "status": "待定（G33 韌性正金字塔配平）"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_meat",
       "output_good_id": "meat",
       "worker_class": "middle",
-      "output_per_worker_per_day": "0.28",
+      "output_per_worker_per_day": "0.26",
       "inputs_per_worker_per_day": {
         "salt": "0.18"
       },
-      "status": "待定（G33 韌性正金字塔配平）"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_liquor",
       "output_good_id": "liquor",
       "worker_class": "middle",
-      "output_per_worker_per_day": "0.28",
+      "output_per_worker_per_day": "0.26",
       "inputs_per_worker_per_day": {
         "rice": "0.25",
         "sugar": "0.125"
       },
-      "status": "待定（G33 韌性正金字塔配平）"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_tools",
       "output_good_id": "tools",
       "worker_class": "middle",
-      "output_per_worker_per_day": "0.28",
+      "output_per_worker_per_day": "0.25",
       "inputs_per_worker_per_day": {
         "ore": "0.32"
       },
-      "status": "待定（G33 韌性正金字塔配平）"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_cloth",
       "output_good_id": "cloth",
       "worker_class": "middle",
-      "output_per_worker_per_day": "0.28",
+      "output_per_worker_per_day": "0.25",
       "inputs_per_worker_per_day": {
         "hemp": "0.32"
       },
-      "status": "待定（G33 韌性正金字塔配平）"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_tung_oil",
       "output_good_id": "tung_oil",
       "worker_class": "middle",
-      "output_per_worker_per_day": "0.26",
+      "output_per_worker_per_day": "0.25",
       "inputs_per_worker_per_day": {
         "timber": "0.32"
       },
-      "status": "待定（G33 韌性正金字塔配平）"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_weapons",
       "output_good_id": "weapons",
       "worker_class": "middle",
-      "output_per_worker_per_day": "0.20",
+      "output_per_worker_per_day": "0.23",
       "inputs_per_worker_per_day": {
         "ore": "0.40",
         "timber": "0.20"
       },
-      "status": "L3預留"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_porcelain",
       "output_good_id": "porcelain",
       "worker_class": "elite",
-      "output_per_worker_per_day": "0.20",
+      "output_per_worker_per_day": "0.18",
       "inputs_per_worker_per_day": {
         "tools": "0.14",
         "timber": "0.28"
       },
-      "status": "待定（G33 韌性正金字塔配平）"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_silk",
       "output_good_id": "silk",
       "worker_class": "elite",
-      "output_per_worker_per_day": "0.20",
+      "output_per_worker_per_day": "0.175",
       "inputs_per_worker_per_day": {
         "raw_silk": "0.21",
         "cloth": "0.14"
       },
-      "status": "待定（G33 韌性正金字塔配平）"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_lacquerware",
       "output_good_id": "lacquerware",
       "worker_class": "elite",
-      "output_per_worker_per_day": "0.20",
+      "output_per_worker_per_day": "0.175",
       "inputs_per_worker_per_day": {
         "ore": "0.14",
         "tung_oil": "0.14",
         "spices": "0.0875"
       },
-      "status": "待定（G33 韌性正金字塔配平）"
+      "status": "G36B 結構性稀缺與回本期重校"
     },
     {
       "recipe_id": "ws_cannons",
       "output_good_id": "cannons",
       "worker_class": "elite",
-      "output_per_worker_per_day": "0.085",
+      "output_per_worker_per_day": "0.105",
       "inputs_per_worker_per_day": {
         "ore": "0.60",
         "timber": "0.30"
       },
-      "status": "Stage1_G9A 去工具依賴校準"
+      "status": "G36B 結構性稀缺與回本期重校"
     }
   ]
 }

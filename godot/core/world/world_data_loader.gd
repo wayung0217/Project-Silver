@@ -776,6 +776,27 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 			return hcr_r
 		ce_out["housing_construction_cash_cost_ratio_of_materials"] = hcr_r["value"]
 
+	var wscr_raw: Variant = raw_ce.get("workshop_construction_cash_cost_ratio_of_materials_by_tier", null)
+	if wscr_raw == null:
+		ce_out["workshop_construction_cash_cost_ratio_of_materials_by_tier"] = null
+	else:
+		if not (wscr_raw is Dictionary):
+			return _err("economy_rules.city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier: 須為 JSON 物件")
+		var wscr_out: Dictionary = {}
+		for t_str in (wscr_raw as Dictionary):
+			var tk_r2: Dictionary = _parse_tier_key_str(t_str, "economy_rules.city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier")
+			if not tk_r2["ok"]:
+				return tk_r2
+			var t_num2: int = int(tk_r2["value"])
+			var rv: Dictionary = parse_exact_fraction(
+				(wscr_raw as Dictionary)[t_str],
+				"city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier.%s" % String(t_str)
+			)
+			if not rv["ok"]:
+				return rv
+			wscr_out[t_num2] = rv["value"]
+		ce_out["workshop_construction_cash_cost_ratio_of_materials_by_tier"] = wscr_out
+
 	var exempt_goods: Array = []
 	var exempt_raw: Variant = raw_ce.get("band4_glut_exempt_goods", null)
 	if exempt_raw != null:

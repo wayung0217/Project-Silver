@@ -2536,3 +2536,50 @@
 - **6 支 Godot 無頭煙霧測試全綠**：`m6_ui_smoke_runner.gd`（`redlines=0`）、`g7c_batch1`、`g7c_batch3`、`g24_naval_combat`（`88/88`）、`g34c_trade_circle`（`27/27`）、`g32b_setup`（`40/40`）。
 - **改動 16 場景雙解析度視覺 X 光與審美閘門**：全數改動場景於 `1920×1080` 與 `2560×1440` × `empty/normal/stress` 達 **`breaches=0 overlaps=0 clips=0 vp_overflows=0 flat=0 blacklist=0 kv_gt3=0`（全數 `PASS (6/6)`）**；最後 3 修正場景複驗 `12/12 PASS (6/6)`（`battle_report`、`naval_combat`、`player_workshop`）。已親眼檢視關鍵截圖。
 - **未完成／交雲端把關**：全庫 36 場景 216 張視覺大滿貫、全部其餘無頭回歸與 `405,696` 項 `golden_runner.gd` 黃金對照，於本次單次 `git push` 交由 GitHub Actions 雲端自動把關。
+
+---
+
+## G36B-StructuralScarcity-WorkshopPayback-And-EmergencyCanal（2026-12-28）
+
+### 變更摘要（雙核 1:1 同步、零 JSON 浮點、Option A 原值封存）
+- **REQ-B1 分階工坊建工規費**：`data/economy_rules.json` 新增 `city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier`（`1: "33.5"`、`2: "40.5"`、`3: "55.0"`），工坊純現金規費分別為 `10,452.00 / 23,652.00 / 41,360.00` 兩，含料總造價 `10,764.00 / 24,236.00 / 42,112.00` 兩；住宅維持 `2,464.00` 兩（現金 `2,244.00`＋建材 `220.00`）。雙核同步更新 `src/silver_sim/city_expansion.py`、`src/silver_sim/world_data.py`、`godot/core/economy/city_expansion.gd`、`godot/core/economy/property_acquisition.gd`、`godot/core/world/world_data_loader.gd`、`godot/core/world/world_data_validator.gd`。
+- **REQ-B2 工資、地租與 20 配方重算**：工資調整為 `poor: "2.30"`、`middle: "2.70"`、`elite: "4.40"`；工坊日地租 `1/2/3` 階為 `"23" / "25" / "36"`；住宅 `inner_core` 日地租 `"3.20"`；`data/recipes.json` 全 20 項配方更新（20 項靜態回本期 `162.1–240.3` 天，18 項民品／工料 UFC `58.1%–71.5%`）。
+- **REQ-B3 世界地圖冪等校準**：新增 `tools/calibrate_g36b_economy.py` 冪等生成 `data/world_map.json`（SHA-256 `199e9a1606e24ccb3c2c400cbb0291c2fcd3a016063c8d5ab3eff7d3f39707ba`）：總人口鎖定 `10,598`（階級維持 `7798/1920/530/350`）、`yuegang -> hoian` 遷移 1 座瓷器工坊（`+30 elite`）、`nagasaki -> ningbo` 遷移 1 座漆器工坊（`+30 elite`）、6 項 T1 原料產能微調 `-2`（`18–26`），日 0 庫存達成 `0` Band 3、`0` Band 4、`0` 純工料死庫存。
+- **REQ-B4 官督漕運縮編與救急化**：21 支 `official_staple` 漕隊縮編為 `1` 艘 `shachuan` ＋ `"90000"` 兩現金；雙核 1:1 改寫 `src/silver_sim/official_staple_service.py` 與 `godot/core/shipping/official_staple_service.gd`（移除 G33 排澇與中段平準，僅保留 `< 6` 天極限救急、米鹽雙品 8 樞紐中繼、`min_dispatch_units = 20` 與 `< 4` 天米鹽危急豁免、無合法載貨則留港停泊）。
+- **順手修復**：
+  - `godot/core/economy/property_acquisition.gd`：清除 `_find_buyer_warehouse` 查無倉庫時遺留之 `Int128Math.last_error = "KeyError"`，並改用 `mkt.price_model.price_at_big(...)` 計算工坊試算 EBITDA。
+  - `tools/visual/ui_snapshot_runner.gd`：修正 `stress` 夾具誤讀不存在之 `remaining_units`（改讀 `shortfall_raw`），於母港缺料時自已設分棧之外港（`yuegang`、`yazhou`、`ningbo`）採買後以 `withdraw_with_accounting` / `deposit_with_total_cost` 嚴格守恆調撥至母港，並將提早結束門檻改為 `_d >= 16`，確保工坊與住宅於 `stress` 截圖同時呈現已落成與在建狀態。
+- **倉庫地圖與測試基準同步**：重跑 `scripts/gen_repo_map.py` 更新 `docs/REPO_MAP.md`；同步更新黃金腳本（`godot_golden_m5_city_expansion.py`、`godot_golden_m5_world_data.py`）、新增 `tests/test_g36b_structural_scarcity_and_canal.py` 與 `godot/tests/g36b_scarcity_payback_and_canal_smoke.gd`，並調整 `godot/tests/m6_ui_smoke_runner.gd` 與 10 支 Python 測試中之舊基線常數。
+
+### 已執行並通過的驗證
+- **雙核黃金對照（0 diff）**：`scripts/gen_godot_golden.py --check` 通過（`31` 份）；`godot/tests/golden_runner.gd` **`406,118 / 406,118` 項全數通過**。
+- **零浮點 JSON**：Godot `check_strict_json.gd` **PASS（`125/125` 檔）**；Python 零浮點檢查（`godot/config/*.json`、`godot/ui/config/*.json`、`data/*.json`）**PASS（`21/21` 檔）**。
+- **Python 測試**：`tests/test_g36b_structural_scarcity_and_canal.py` **`4 passed`**（`mypy --strict` 0 錯誤）；全套 `pytest -q` 先跑得 `418 passed, 1 failed`（僅 `tests/test_world_data.py:710` 保留之軍械日 0 庫存 `34.78d -> BAND_3_SURPLUS`），修正後單檔重跑 `tests/test_world_data.py` **`27 passed`**。
+- **Godot 無頭煙霧與 CI 分片回歸**：`g36b_scarcity_payback_and_canal_smoke.gd`（`64/64`）、`m5_scorecard_runner.gd --days=30 --seed=42`（17 項硬紅線為 0）、`g33`（`34/34`）、`g34a`（`83/83`）、`g27ba`（PASS 0 raw）、`g36a`（PASS）、`g7b_batch2`（PASS）、`g17b`（PASS）、`g7c_batch1`（PASS）、`m6_ui_smoke_runner.gd`（`redlines=0`）、`g6b_batch1`（PASS）、`g6b_batch2`（PASS）、`g7c_batch2`（PASS）、`g9b_stage2`（`4/4`）。
+- **視覺閘門 `--enforce` 與親眼目視檢查**：`city_interior`、`player_workshop`、`player_housing`、`accounting` × `1920×1080 / 2560×1440` × `empty / normal / stress` 共 **24/24 全部 `PASS (6/6)`**，`xray_defects=0 flat=0(dark_hdr=0) blacklist=0 kv_gt3=0`（`player_workshop_*_stress` 留白 `71.3%` 顯示 `自有工坊 (1) 在建 (1)` 與 `原料 0.00 + 工資 6.97 + 地租 2.32（每件 9.29 兩）`；`player_housing_*_stress` 留白 `66.4%` 顯示 `自有民居 (1) 在建 (1)` 與 `每日 -3.20 兩`）。已以 `view_file` 親眼檢視關鍵實機截圖與 `_xray.png`。
+
+### 360 天 12 宿敵宏觀模擬與 Option A 決議
+條件：`seed=20261228`、`rival_count=12`、`rival_difficulty_preset="standard"`。六項守恆／對帳全為 **`0`**（`money_daily=0`、`money_full_replay=0`、`goods_20=0`、`cash_recon=0`、`fleet_owner_recon=0`、`city_lord_div_recon=0`）。
+
+| 日數 | 總人口（那霸／汶萊／堺港／巴達維亞） | B0 | B4 | 封存工坊 | 宿敵船數 | 近30日官運 | 累計官運 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| D030 | 10,504（337/290/418/474） | 113 | 21 | 0 | 12 | 25,028 | 25,028 |
+| D060 | 9,852 | 87 | 30 | 0 | 12 | 21,374 | 46,402 |
+| D090 | 10,082（359/309/275/369） | 71 | 36 | 8 | 12 | 17,487 | 63,889 |
+| D120 | 10,153 | 67 | 40 | 16 | 19 | 16,734 | 80,623 |
+| D150 | 10,159 | 52 | 43 | 33 | 22 | 13,837 | 94,460 |
+| D180 | 10,142（359/284/272/331） | 41 | 50 | 137 | 32 | 8,383 | 102,843 |
+| D210 | 10,142 | 45 | 37 | 168 | 43 | 5,616 | 108,459 |
+| D240 | 10,166 | 44 | 30 | 182 | 49 | 3,477 | 111,936 |
+| D270 | 10,337 | 50 | 14 | 160 | 56 | 6,470 | 118,406 |
+| D300 | 10,500 | 68 | 4 | 55 | 60 | 13,716 | 132,122 |
+| D330 | 10,740 | 84 | 4 | 46 | 67 | 19,569 | 151,691 |
+| D360 | 11,615（359/284/272/330） | 77 | 5 | 30 | 72 | 22,905 | 174,596 |
+
+- **D360 細項**：18 品 324 格為 `B0=96, B1=113, B2=81, B3=15, B4=19`；官督漕運 `trips=2,586`（救急 `1,742`）、總運量 `174,596`（救急 `163,557`、樞紐非救急補糧 `10,028`；米 `86,013`／鹽 `21,228`／其餘 16 品 `61,296`）、現金區間 `96,883.13–191,880.72`；12 家宿敵現金 `min=43,943.63 / avg=122,749.50 / max=222,641.32`。
+- **Q4 蛛網震盪觀察與核准決議（Option A）**：D180–D270 期間 `Band 0` 曾穩降至 `41–50`、官運月流量壓低至 `3,477/月`（D270 累計 `118,406`），但 D240 封存的 `182` 座工坊在 Q4 集中重啟並疊加 `+1,449` 人口反彈，使 D360 `Band 0` 回彈至 `77`（目標 `<= 55`）、累計官運達 `174,596`（目標 `<= 150,000`）。使用者明確核准 **Option A**：100% 保留 REQ-B1–B4 原值封存，不改動 `city_expansion` 阻尼或 `official_staple` 門檻。
+
+### 已知既有差異與未完成／交雲端項目
+- 既存未入 `.github/workflows/godot-visual-ci.yml` 分片之 `g26_three_tier_maritime_and_rival_setup_smoke.gd`（5 項舊斷言，含 `13 vs 21` 官督漕隊與 `'總人口'` 表頭）與 `g32a_core_balance_rival_and_ux_smoke.gd`（3/111 項，含 `387 vs 569` 貼圖與 `13 vs 21` 官督漕隊）本次未改動。
+- `src/silver_sim/official_staple_service.py:1044` 保留 1 處 `mypy --strict` 防禦性 `has_min_crew_to_depart` 不可達警告，以維持與 Godot 1:1 對齊。
+- 本次改動未重跑全套 `pytest -q`（僅在修正 `test_world_data.py:710` 後重跑該檔 `27/27`）。全庫 22+ 場景視覺大滿貫、其餘未改動無頭回歸測試與長天期 CI 交由本次單次 `git push` 之 GitHub Actions 雲端把關。

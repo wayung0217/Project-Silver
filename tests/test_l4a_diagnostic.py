@@ -65,7 +65,7 @@ def test_l4a_diagnostic_5d_non_invasive_and_exact_reconciliation() -> None:
 
     # 1. 嚴格唯讀無侵入：5 天執行結果與無掛鉤完全一致，且預設真實讀取 world_map.json 分層開局本金
     assert rep.startup_cash_whole is None
-    assert rep.initial_total_cash_whole == 4200000.0
+    assert rep.initial_total_cash_whole == 2130000.0
     assert rep.min_initial_cash_whole == 20000.0
     assert rep.max_money_imbalance_raw == 0
     assert rep.full_replay_money_imbalance_raw == 0
@@ -433,7 +433,7 @@ def test_long_horizon_seed_records_initial_snapshot_and_archetype_summaries() ->
     short_days = 2
     seed_val = 42
     expected_init_pop = 10598  # G30B：大員減配後初始總人口
-    expected_init_ships = 56
+    expected_init_ships = 33
     expected_archetype_count = 3
     report = run_long_horizon_seed(
         data_dir=DATA_DIR,

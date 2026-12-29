@@ -198,10 +198,10 @@ def test_g31a_hongkong_salt_floor_price_auto_stops_selling() -> None:
     w._day_start_goods = w.snapshot_all_goods()  # noqa: SLF001
 
     metrics = wk.compute_city_good_metrics(w, city_id, "salt")
-    # 含稅損益兩平：(30 + 8) / 12 / (1 - 0.02) = 950 / 294 -> 向上取整 3.24 兩 > 2.40 跌停價
+    # 含稅損益兩平：(30 * 2.30 + 23) / 12 / (1 - 0.02) = 92 / 11.76 -> 向上取整 7.83 兩 > 2.40 跌停價
     assert metrics["daily_output_raw"] == 12 * q_scale
-    assert metrics["auto_min_sell_price"] == Fraction("3.24")
-    assert spot_px < Fraction("2.76") < metrics["auto_min_sell_price"]
+    assert metrics["auto_min_sell_price"] == Fraction("7.83")
+    assert spot_px < metrics["auto_min_sell_price"]
 
     wk.set_rule(city_id, "salt", {"sell_enabled": True})
     before_qty = wh.quantity_of("salt").raw

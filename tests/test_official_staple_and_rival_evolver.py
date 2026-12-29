@@ -56,8 +56,8 @@ def test_world_map_three_tier_roster_and_13_point_to_point_routes() -> None:
             frozenset(("ningbo", "hongkong")),
             frozenset(("hongkong", "melaka")),
         )
-        assert len(fl.ships) == (3 if is_trunk else 2)
-        assert off.initial_cash == (Fraction(270000, 1) if is_trunk else Fraction(180000, 1))
+        assert len(fl.ships) == 1
+        assert off.initial_cash == Fraction(90000, 1)
         assert all(s.ship_type_id == "shachuan" for s in fl.ships)
         assert len(off.fixed_route_ports) == 2
         routes.add(frozenset(off.fixed_route_ports))
@@ -126,8 +126,7 @@ def test_official_staple_zero_governance_and_zero_expansion_over_30_days() -> No
             f for f in world.fleet_registry.list_fleets() if f.owner_account.entity_id == oid
         ]
         assert len(off_fleets) == 1
-        is_trunk = oid in ("official_staple_20", "official_staple_21")
-        assert len(off_fleets[0].ships) == (3 if is_trunk else 2)
+        assert len(off_fleets[0].ships) == 1
         assert off_fleets[0].ships[0].ship_type.ship_type_id == "shachuan"
         if world.polity_governance is not None and world.polity_governance.enabled:
             for cid in world.list_city_ids():
@@ -218,10 +217,10 @@ def test_escort_candidate_enforces_non_slowing_and_value_risk_rules() -> None:
 
 
 def test_official_staple_g26b_water_levels_and_idle_turnaround() -> None:
-    """驗證 G26B 官督漕船高低水位分層：
-    1) 目的港米鹽 >= 7 天時不搶運米鹽；
-    2) 目的港米 < 7 天時即使無商業正毛利亦無條件急診馳援；
-    3) 停港無貨可運達 idle_recheck_ticks（6）後主動折返對岸巡檢。
+    """驗證 G36B 官督漕船高低水位分層：
+    1) 兩港皆 >= 9 天樞紐備糧線且 >= 6 天一般救急線時不搶運、不空跑；
+    2) 對岸出現 < 6 天急缺且本港有貨時才出航救急；
+    3) 目的港米 < 6 天時即使無商業正毛利亦無條件急診馳援。
     """
     from silver_sim.fixed_point import Quantity
 
@@ -236,9 +235,9 @@ def test_official_staple_g26b_water_levels_and_idle_turnaround() -> None:
     world = built.world
     svc = world.official_staple_service
     assert svc is not None
-    assert svc.config.emergency_stock_days == Fraction(7, 1)
-    assert svc.config.emergency_target_stock_days == Fraction(14, 1)
-    assert svc.config.origin_min_reserve_days == Fraction(4, 1)
+    assert svc.config.emergency_stock_days == Fraction(6, 1)
+    assert svc.config.emergency_target_stock_days == Fraction(9, 1)
+    assert svc.config.origin_min_reserve_days == Fraction(8, 1)
     assert svc.config.idle_recheck_ticks == 6
 
     fl = world.fleet_registry.get_fleet("official_staple_09_fleet")
@@ -249,7 +248,7 @@ def test_official_staple_g26b_water_levels_and_idle_turnaround() -> None:
     manila = world.get_city("manila")
     q_scale = world.config.qty_scale
 
-    # G33 三段寬走廊：讓兩港全部 18 種啟用物資皆處於 15 天平穩走廊（無急缺、無排澇、價差 < 12 天），驗證不搶運且進入待命折返
+    # 兩港全部 18 種啟用物資皆處於 15 天平穩水位：不搶運且留港待命不空跑
     for city in (hoian, manila):
         for gid in svc.config.allowed_goods:
             if gid in city.tracked_goods:
@@ -269,20 +268,17 @@ def test_official_staple_g26b_water_levels_and_idle_turnaround() -> None:
                     )
     picks_normal, is_em_normal = svc._plan_loads(world, "hoian", "manila", fl)
     assert not is_em_normal
-    assert all(gid not in ("rice", "salt") for gid, _ in picks_normal)
+    assert picks_normal == []
 
-    # 驗證待命 idle_recheck_ticks (6) 後主動折返對岸
+    # 雙向皆無需求時：即使過了 idle_recheck_ticks (6) 亦留港待命，絕不空跑
     tick0 = 20
-    fl._last_arrived_tick = 0  # 確保已過 port_min_stay_ticks
+    fl.set_dock_timing_state(arrived_tick=0, repair_complete_tick=0, min_depart_tick_floor=0)  # 確保已過 port_min_stay_ticks
     assert svc.handle_docked_fleet(world, fl, "hoian", tick0) is True
-    assert fl.voyage is None  # 第一次進入待命 6 tick
-    assert svc.handle_docked_fleet(world, fl, "hoian", tick0 + 5) is True
     assert fl.voyage is None
     assert svc.handle_docked_fleet(world, fl, "hoian", tick0 + 6) is True
-    assert fl.voyage is not None
-    assert fl.voyage.route.destination_port_id == "manila"
+    assert fl.voyage is None
 
-    # 重置停港於 hoian，製造馬尼拉米嚴重斷糧（< 7 天），驗證急診馳援啟動
+    # 製造馬尼拉米嚴重斷糧（< 6 天），驗證急診馳援立即啟動
     manila_rice = manila.city_warehouse.quantity_of("rice")
     manila_ref = manila.market.pricing_reference_rate.consumption_of("rice")
     keep_rice = Quantity.from_fraction_floor(manila_ref * Fraction(2, 1), q_scale)
@@ -293,6 +289,9 @@ def test_official_staple_g26b_water_levels_and_idle_turnaround() -> None:
     picks_em, is_em = svc._plan_loads(world, "hoian", "manila", fl)
     assert is_em is True
     assert any(gid == "rice" and qty > 0 for gid, qty in picks_em)
+    assert svc.handle_docked_fleet(world, fl, "hoian", tick0 + 12) is True
+    assert fl.voyage is not None
+    assert fl.voyage.route.destination_port_id == "manila"
 
 
 def test_rival_evolver_g26b_config_and_two_order_track_a_priority() -> None:

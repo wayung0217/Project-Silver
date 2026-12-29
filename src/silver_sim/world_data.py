@@ -288,6 +288,9 @@ class CityExpansionRulesData:
     min_external_producer_ports: int = 1
     separate_city_treasury_enabled: bool = False
     housing_construction_cash_cost_ratio_of_materials: Fraction | None = None
+    workshop_construction_cash_cost_ratio_of_materials_by_tier: (
+        Mapping[int, Fraction] | None
+    ) = None
     workshop_cash_distress_stop_loss_enabled: bool = True
     workshop_chronic_loss_bypass_glut_days: int = 14
     lord_allow_higher_tier_workshops: bool = True
@@ -311,6 +314,15 @@ class CityExpansionRulesData:
         opt_kwargs: dict[str, Any] = {}
         ce_fields = getattr(CityExpansionConfig, "__dataclass_fields__", {})
         for k, v in (
+            (
+                "workshop_construction_cash_cost_ratio_of_materials_by_tier",
+                (
+                    dict(self.workshop_construction_cash_cost_ratio_of_materials_by_tier)
+                    if self.workshop_construction_cash_cost_ratio_of_materials_by_tier
+                    is not None
+                    else None
+                ),
+            ),
             ("excess_market_direct_buy_enabled", self.excess_market_direct_buy_enabled),
             (
                 "excess_market_direct_buy_max_base_ratio",
@@ -1416,6 +1428,38 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             )
         workshop_build_materials_by_tier[tier_num] = t_mats
 
+    workshop_cash_ratio_by_tier: dict[int, Fraction] | None = None
+    raw_ws_cash_tiers = raw_ce.get(
+        "workshop_construction_cash_cost_ratio_of_materials_by_tier"
+    )
+    if raw_ws_cash_tiers is not None:
+        if not isinstance(raw_ws_cash_tiers, Mapping):
+            raise ValueError(
+                "economy_rules.city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier: "
+                "須為 JSON 物件"
+            )
+        workshop_cash_ratio_by_tier = {}
+        for tier_str, ratio_val in raw_ws_cash_tiers.items():
+            if not isinstance(tier_str, str) or not tier_str.strip():
+                raise ValueError(
+                    "economy_rules.city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier "
+                    "key 須為非空字串"
+                )
+            try:
+                tier_num = int(tier_str)
+            except ValueError as exc:
+                raise ValueError(
+                    "economy_rules.city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier "
+                    f"未知層級 {tier_str!r}"
+                ) from exc
+            workshop_cash_ratio_by_tier[tier_num] = parse_exact_fraction(
+                ratio_val,
+                field_name=(
+                    "city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier"
+                    f".{tier_str}"
+                ),
+            )
+
     ce_rules = CityExpansionRulesData(
         enabled=parse_strict_bool(
             raw_ce.get("enabled"), field_name="city_expansion.enabled"
@@ -1645,6 +1689,7 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             is not None
             else None
         ),
+        workshop_construction_cash_cost_ratio_of_materials_by_tier=workshop_cash_ratio_by_tier,
         workshop_cash_distress_stop_loss_enabled=parse_strict_bool(
             raw_ce.get("workshop_cash_distress_stop_loss_enabled", True),
             field_name="city_expansion.workshop_cash_distress_stop_loss_enabled",
@@ -3956,6 +4001,15 @@ def _validate_rules(
         add_issue(
             "rules.city_expansion.housing_construction_cash_cost_ratio_of_materials 須 >= 0"
         )
+    if ce.workshop_construction_cash_cost_ratio_of_materials_by_tier is not None:
+        for t_lvl, r_val in (
+            ce.workshop_construction_cash_cost_ratio_of_materials_by_tier.items()
+        ):
+            if t_lvl not in (1, 2, 3) or r_val < 0:
+                add_issue(
+                    "rules.city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier"
+                    f"[{t_lvl}] 須為 1/2/3 且 >= 0"
+                )
     if rules.land_rent is not None:
         lr = rules.land_rent
         for req_z in (
@@ -6498,7 +6552,7 @@ def build_world_from_data(
                 w_mat_base, rules.money_scale, rounding=MoneyRounding.CITY_RECEIVES
             ).raw
             + Money.from_fraction(
-                w_mat_base * ce_cfg.construction_cash_cost_ratio_of_materials,
+                w_mat_base * ce_cfg.workshop_cash_cost_ratio_for_tier(t_lvl),
                 rules.money_scale,
                 rounding=MoneyRounding.CITY_RECEIVES,
             ).raw
@@ -7162,7 +7216,7 @@ def build_world_from_data(
             Fraction(0, 1),
         )
         _r_ws_cash[_tl] = Money.from_fraction(
-            _mb * ce_cfg.construction_cash_cost_ratio_of_materials,
+            _mb * ce_cfg.workshop_cash_cost_ratio_for_tier(_tl),
             rules.money_scale,
             rounding=MoneyRounding.CITY_PAYS,
         )
@@ -7269,6 +7323,12 @@ def build_world_from_data(
         property_acquisition_config=property_acq_cfg,
         housing_cash_cost_ratio=h_cash_ratio,
         workshop_cash_cost_ratio=ce_cfg.construction_cash_cost_ratio_of_materials,
+        workshop_cash_cost_ratio_by_tier=(
+            dict(ce_cfg.workshop_construction_cash_cost_ratio_of_materials_by_tier)
+            if ce_cfg.workshop_construction_cash_cost_ratio_of_materials_by_tier
+            is not None
+            else None
+        ),
         world_seed=effective_seed,
     )
     if broker_intel_net is not None:

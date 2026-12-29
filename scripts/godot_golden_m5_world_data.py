@@ -497,7 +497,7 @@ def _build_negative_cases(raw_files: dict[str, Any]) -> list[dict[str, Any]]:
                     "file": "goods.json",
                     "op": "set",
                     "path": ["goods", {"by": "good_id", "eq": "rice"}, "price_floor_override"],
-                    "value": "3",
+                    "value": "7",
                 },
             ],
             ["B2_FLOOR_VIOLATION"],

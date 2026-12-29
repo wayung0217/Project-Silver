@@ -119,6 +119,9 @@ class CityExpansionConfig:
     min_external_consumer_ports: int = 1
     min_external_producer_ports: int = 1
     housing_construction_cash_cost_ratio_of_materials: Fraction | None = None
+    workshop_construction_cash_cost_ratio_of_materials_by_tier: (
+        Mapping[int, Fraction] | None
+    ) = None
     land_rent_enabled: bool = False
     workshop_land_rent_by_tier: Mapping[int, Fraction] = field(default_factory=dict)
     workshop_cash_distress_stop_loss_enabled: bool = True
@@ -199,6 +202,15 @@ class CityExpansionConfig:
             raise ValueError(
                 "housing_construction_cash_cost_ratio_of_materials must be >= 0"
             )
+        if self.workshop_construction_cash_cost_ratio_of_materials_by_tier is not None:
+            for t_lvl, r_val in (
+                self.workshop_construction_cash_cost_ratio_of_materials_by_tier.items()
+            ):
+                if isinstance(t_lvl, bool) or t_lvl not in (1, 2, 3) or r_val < 0:
+                    raise ValueError(
+                        "Invalid workshop_construction_cash_cost_ratio_of_materials_by_tier "
+                        f"entry: {t_lvl!r}={r_val}"
+                    )
         for t_lvl, lr_val in self.workshop_land_rent_by_tier.items():
             if t_lvl < 1 or lr_val < 0:
                 raise ValueError(
@@ -330,6 +342,15 @@ class CityExpansionConfig:
             min_external_consumer_ports=self.min_external_consumer_ports,
             min_external_producer_ports=self.min_external_producer_ports,
         )
+
+    def workshop_cash_cost_ratio_for_tier(self, tier: int) -> Fraction:
+        if self.workshop_construction_cash_cost_ratio_of_materials_by_tier is not None:
+            tier_ratio = (
+                self.workshop_construction_cash_cost_ratio_of_materials_by_tier.get(tier)
+            )
+            if tier_ratio is not None:
+                return tier_ratio
+        return self.construction_cash_cost_ratio_of_materials
 
 
 @dataclass(frozen=True)
@@ -1773,7 +1794,7 @@ class CityExpansionEngine:
             cash_cost = _compute_cash_cost_money(
                 required_materials=raw_mats,
                 base_prices=self._base_prices,
-                ratio=self._config.construction_cash_cost_ratio_of_materials,
+                ratio=self._config.workshop_cash_cost_ratio_for_tier(bp.tier),
                 money_scale=money_scale,
             )
             if self._config.city_wallet_gate_enabled:

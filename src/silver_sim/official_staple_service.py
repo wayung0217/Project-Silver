@@ -68,6 +68,17 @@ DEFAULT_PURE_INDUSTRIAL_GOODS: tuple[str, ...] = (
     "raw_silk",
     "tung_oil",
 )
+DEFAULT_STAPLE_RELAY_GOODS: tuple[str, ...] = ("rice", "salt")
+DEFAULT_STAPLE_RELAY_HUB_PORTS: tuple[str, ...] = (
+    "ningbo",
+    "hongkong",
+    "anping",
+    "melaka",
+    "nagasaki",
+    "hoian",
+    "manila",
+    "makassar",
+)
 DEFAULT_HUB_RELAY_PORTS: tuple[str, ...] = (
     "ningbo",
     "hongkong",
@@ -128,11 +139,11 @@ class OfficialStapleConfig:
 
     enabled: bool = True
     allowed_goods: tuple[str, ...] = DEFAULT_ALLOWED_GOODS
-    emergency_goods: tuple[str, ...] = DEFAULT_EMERGENCY_GOODS
-    emergency_stock_days: Fraction = Fraction(7, 1)
-    emergency_target_stock_days: Fraction = Fraction(14, 1)
-    dest_safety_stock_days: Fraction = Fraction(16, 1)
-    origin_min_reserve_days: Fraction = Fraction(4, 1)
+    emergency_goods: tuple[str, ...] = DEFAULT_ALLOWED_GOODS
+    emergency_stock_days: Fraction = Fraction(6, 1)
+    emergency_target_stock_days: Fraction = Fraction(9, 1)
+    dest_safety_stock_days: Fraction = Fraction(6, 1)
+    origin_min_reserve_days: Fraction = Fraction(8, 1)
     construction_goods: tuple[str, ...] = DEFAULT_CONSTRUCTION_GOODS
     construction_dest_max_days: Fraction = Fraction(16, 1)
     construction_origin_min_days: Fraction = Fraction(5, 1)
@@ -163,6 +174,16 @@ class OfficialStapleConfig:
     first_pass_max_cargo_ratio: Fraction = Fraction(7, 20)
     intel_relay_enabled: bool = True
     extra_port_stay_ticks: int = 0
+    min_dispatch_units: int = 20
+    critical_staple_exempt_days: Fraction = Fraction(4, 1)
+    staple_relay_goods: tuple[str, ...] = DEFAULT_STAPLE_RELAY_GOODS
+    staple_relay_hub_ports: tuple[str, ...] = DEFAULT_STAPLE_RELAY_HUB_PORTS
+    staple_relay_hub_trigger_days: Fraction = Fraction(9, 1)
+    staple_relay_hub_target_days: Fraction = Fraction(12, 1)
+    staple_relay_hub_release_floor_days: Fraction = Fraction(5, 1)
+    staple_relay_hub_origin_min_days: Fraction = Fraction(11, 1)
+    staple_relay_hub_origin_reserve_days: Fraction = Fraction(9, 1)
+    staple_relay_hub_release_min_gap_days: Fraction = Fraction(1, 1)
 
     def __post_init__(self) -> None:
         if isinstance(self.extra_port_stay_ticks, bool) or not isinstance(
@@ -172,6 +193,14 @@ class OfficialStapleConfig:
         if self.extra_port_stay_ticks < 0:
             raise ValueError(
                 f"extra_port_stay_ticks must be >= 0, got {self.extra_port_stay_ticks}"
+            )
+        if isinstance(self.min_dispatch_units, bool) or not isinstance(
+            self.min_dispatch_units, int
+        ):
+            raise TypeError("min_dispatch_units must be int")
+        if self.min_dispatch_units < 0:
+            raise ValueError(
+                f"min_dispatch_units must be >= 0, got {self.min_dispatch_units}"
             )
 
 
@@ -186,20 +215,25 @@ def parse_official_staple_config(raw: Mapping[str, Any] | None) -> OfficialStapl
         raise ValueError(
             f"extra_port_stay_ticks must be >= 0, got {extra_port_stay}"
         )
+    min_dispatch_units = int(raw.get("min_dispatch_units", 20))
+    if min_dispatch_units < 0:
+        raise ValueError(
+            f"min_dispatch_units must be >= 0, got {min_dispatch_units}"
+        )
     return OfficialStapleConfig(
         enabled=bool(raw.get("enabled", True)),
         allowed_goods=_parse_goods_tuple(
             raw, "allowed_goods", DEFAULT_ALLOWED_GOODS, strip_forbidden=True
         ),
         emergency_goods=_parse_goods_tuple(
-            raw, "emergency_goods", DEFAULT_EMERGENCY_GOODS, strip_forbidden=True
+            raw, "emergency_goods", DEFAULT_ALLOWED_GOODS, strip_forbidden=True
         ),
-        emergency_stock_days=_parse_frac(raw, "emergency_stock_days", "7"),
+        emergency_stock_days=_parse_frac(raw, "emergency_stock_days", "6"),
         emergency_target_stock_days=_parse_frac(
-            raw, "emergency_target_stock_days", "14"
+            raw, "emergency_target_stock_days", "9"
         ),
-        dest_safety_stock_days=_parse_frac(raw, "dest_safety_stock_days", "16"),
-        origin_min_reserve_days=_parse_frac(raw, "origin_min_reserve_days", "4"),
+        dest_safety_stock_days=_parse_frac(raw, "dest_safety_stock_days", "6"),
+        origin_min_reserve_days=_parse_frac(raw, "origin_min_reserve_days", "8"),
         construction_goods=_parse_goods_tuple(
             raw, "construction_goods", DEFAULT_CONSTRUCTION_GOODS, strip_forbidden=True
         ),
@@ -267,6 +301,37 @@ def parse_official_staple_config(raw: Mapping[str, Any] | None) -> OfficialStapl
         ),
         intel_relay_enabled=bool(raw.get("intel_relay_enabled", True)),
         extra_port_stay_ticks=extra_port_stay,
+        min_dispatch_units=min_dispatch_units,
+        critical_staple_exempt_days=_parse_frac(
+            raw, "critical_staple_exempt_days", "4"
+        ),
+        staple_relay_goods=_parse_goods_tuple(
+            raw,
+            "staple_relay_goods",
+            DEFAULT_STAPLE_RELAY_GOODS,
+            strip_forbidden=True,
+        ),
+        staple_relay_hub_ports=_parse_goods_tuple(
+            raw, "staple_relay_hub_ports", DEFAULT_STAPLE_RELAY_HUB_PORTS
+        ),
+        staple_relay_hub_trigger_days=_parse_frac(
+            raw, "staple_relay_hub_trigger_days", "9"
+        ),
+        staple_relay_hub_target_days=_parse_frac(
+            raw, "staple_relay_hub_target_days", "12"
+        ),
+        staple_relay_hub_release_floor_days=_parse_frac(
+            raw, "staple_relay_hub_release_floor_days", "5"
+        ),
+        staple_relay_hub_origin_min_days=_parse_frac(
+            raw, "staple_relay_hub_origin_min_days", "11"
+        ),
+        staple_relay_hub_origin_reserve_days=_parse_frac(
+            raw, "staple_relay_hub_origin_reserve_days", "9"
+        ),
+        staple_relay_hub_release_min_gap_days=_parse_frac(
+            raw, "staple_relay_hub_release_min_gap_days", "1"
+        ),
     )
 
 
@@ -279,6 +344,7 @@ class _LoadCandidate:
     unit_space: Fraction
     margin_mode: int
     is_emergency: bool
+    is_critical_staple: bool = False
 
 
 class OfficialStapleService:
@@ -513,7 +579,7 @@ class OfficialStapleService:
         dest_id: str,
         fleet: Fleet,
     ) -> tuple[list[tuple[str, int]], bool]:
-        """三帶水位走廊選貨＋兩輪公平混裝，回傳 `([(good_id, whole_units), ...], 是否急診趟)`。"""
+        """G36B 極限斷貨救急（< 6 天）＋ 米鹽雙品 8 大樞紐防斷糧中繼＋兩輪公平混裝。"""
         cfg = self._config
         orig_city = world.get_city(origin_id)
         dest_city = world.get_city(dest_id)
@@ -533,27 +599,11 @@ class OfficialStapleService:
         if free_space <= 0:
             return [], False
 
-        low_absorb_cash_raw = Money.from_fraction(
-            cfg.low_relief_loss_absorption_cash,
-            m_scale,
-            rounding=MoneyRounding.CITY_RECEIVES,
-        ).raw
-        glut_absorb_cash_raw = Money.from_fraction(
-            cfg.glut_loss_absorption_cash,
-            m_scale,
-            rounding=MoneyRounding.CITY_RECEIVES,
-        ).raw
-        can_absorb_low_loss = cash_raw > low_absorb_cash_raw
-        can_absorb_glut_loss = cash_raw > glut_absorb_cash_raw
-
-        voyage_days = self._one_way_voyage_days(world, fleet, origin_id, dest_id)
         emergency_set = set(cfg.emergency_goods)
-        pure_industrial_set = set(cfg.pure_industrial_goods)
-        dest_is_hub = dest_id in set(cfg.hub_relay_ports)
-        orig_reserve_days = max(
-            cfg.origin_min_reserve_days, cfg.low_relief_origin_min_days
-        )
-        two_frac = Fraction(2, 1)
+        staple_relay_set = set(cfg.staple_relay_goods)
+        hub_set = set(cfg.staple_relay_hub_ports)
+        orig_is_hub = origin_id in hub_set
+        dest_is_hub = dest_id in hub_set
         gap_tiebreak_div = Fraction(GAP_TIEBREAK_DIVISOR, 1)
         seen_goods: set[str] = set()
         candidates: list[_LoadCandidate] = []
@@ -571,115 +621,118 @@ class OfficialStapleService:
             )
             if orig_ref <= 0 or dest_ref <= 0:
                 continue
-            gap_days = orig_days - dest_days
-            if gap_days <= cfg.corridor_min_trigger_gap_days:
-                continue
 
-            is_pure_ind = gid in pure_industrial_set
-            hub_ind_capped = False
-            if is_pure_ind and dest_real_cons <= 0:
-                if not dest_is_hub:
-                    continue
-                if dest_days >= cfg.hub_industrial_relay_cap_days:
-                    continue
-                hub_ind_capped = True
-
+            is_staple_relay = gid in staple_relay_set
             orig_qty_frac = orig_qty.to_fraction()
             dest_qty_frac = dest_qty.to_fraction()
-            avail_units = int(orig_qty_frac - orig_ref * orig_reserve_days)
-            if avail_units <= 0:
-                continue
-
-            ref_sum = orig_ref + dest_ref
-            weighted_avg_days = (orig_qty_frac + dest_qty_frac) / ref_sum
-            harmonic_ref = (two_frac * orig_ref * dest_ref) / ref_sum
-            orig_is_spec = orig_city.market.is_specialty(gid)
-            glut_trigger = (
-                cfg.high_glut_specialty_trigger_days
-                if orig_is_spec
-                else cfg.high_glut_trigger_days
-            )
+            gap_days = orig_days - dest_days
 
             priority_tier = -1
             urgency_score = Fraction(0, 1)
             needed_units = 0
+            avail_units = 0
             margin_mode = _MARGIN_POSITIVE
             is_emergency = False
+            is_critical_staple = False
 
-            # (A) 急診補缺防天花板
-            dest_needs_relief = dest_days < cfg.low_relief_trigger_days and (
-                dest_real_cons > 0
-                or (
-                    not is_pure_ind
+            # 條件 1：一般極限斷貨救急（目的港有實耗且庫存 < emergency_stock_days）
+            if dest_real_cons > 0 and dest_days < cfg.emergency_stock_days:
+                if (
+                    is_staple_relay
                     and dest_is_hub
-                    and dest_days < cfg.hub_non_industrial_relief_days
-                )
-            )
-            orig_can_relief = orig_days > max(
-                cfg.low_relief_origin_min_days,
-                dest_days + cfg.low_relief_origin_gap_days,
-            )
-            if dest_needs_relief and orig_can_relief:
-                target_days = min(
-                    cfg.low_relief_target_days + voyage_days, weighted_avg_days
-                )
-                needed_units = _ceil_fraction_to_int(
-                    target_days * dest_ref - dest_qty_frac
-                )
-                if needed_units > 0:
-                    if gid in emergency_set and dest_days < cfg.emergency_stock_days:
+                    and orig_days > cfg.staple_relay_hub_origin_min_days
+                ):
+                    # 1a：產地/富餘港 -> 缺糧樞紐港（米鹽直接補至樞紐目標水位 12 天，出發港保留 >= 9 天）
+                    needed_units = _ceil_fraction_to_int(
+                        dest_ref * cfg.staple_relay_hub_target_days - dest_qty_frac
+                    )
+                    avail_units = int(
+                        orig_qty_frac
+                        - orig_ref * cfg.staple_relay_hub_origin_reserve_days
+                    )
+                    if needed_units > 0 and avail_units > 0:
                         priority_tier = 0
                         margin_mode = _MARGIN_EXEMPT
                         is_emergency = True
-                    else:
-                        priority_tier = 1
+                        is_critical_staple = dest_days < cfg.critical_staple_exempt_days
+                        urgency_score = (
+                            cfg.emergency_stock_days - dest_days
+                        ) + gap_days / gap_tiebreak_div
+                elif (
+                    is_staple_relay
+                    and orig_is_hub
+                    and orig_days > cfg.staple_relay_hub_release_floor_days
+                    and orig_days > dest_days + cfg.staple_relay_hub_release_min_gap_days
+                ):
+                    # 1b：樞紐放糧救急（樞紐港最低可釋放至 5 天底線以救援二跳離島）
+                    needed_units = _ceil_fraction_to_int(
+                        dest_real_cons * cfg.emergency_target_stock_days - dest_qty_frac
+                    )
+                    avail_units = int(
+                        orig_qty_frac
+                        - orig_ref * cfg.staple_relay_hub_release_floor_days
+                    )
+                    if needed_units > 0 and avail_units > 0:
+                        priority_tier = 0
+                        margin_mode = _MARGIN_EXEMPT
+                        is_emergency = True
+                        is_critical_staple = dest_days < cfg.critical_staple_exempt_days
+                        urgency_score = (
+                            cfg.emergency_stock_days - dest_days
+                        ) + gap_days / gap_tiebreak_div
+                elif orig_days > max(
+                    cfg.origin_min_reserve_days,
+                    dest_days + cfg.low_relief_origin_gap_days,
+                ):
+                    # 1c：一般 18 品極限救急（出發港保留 >= 8 天）
+                    needed_units = _ceil_fraction_to_int(
+                        dest_real_cons * cfg.emergency_target_stock_days - dest_qty_frac
+                    )
+                    avail_units = int(
+                        orig_qty_frac - orig_ref * cfg.origin_min_reserve_days
+                    )
+                    if needed_units > 0 and avail_units > 0:
+                        priority_tier = 0 if is_staple_relay else 1
                         margin_mode = (
-                            _MARGIN_LOW_ABSORB
-                            if can_absorb_low_loss
+                            _MARGIN_EXEMPT
+                            if gid in emergency_set
                             else _MARGIN_POSITIVE
                         )
-                    urgency_score = (
-                        cfg.low_relief_trigger_days - dest_days
-                    ) + gap_days / gap_tiebreak_div
+                        is_emergency = True
+                        is_critical_staple = (
+                            is_staple_relay
+                            and dest_days < cfg.critical_staple_exempt_days
+                        )
+                        urgency_score = (
+                            cfg.emergency_stock_days - dest_days
+                        ) + gap_days / gap_tiebreak_div
 
-            # (B) 起運港洩洪防地板
-            if priority_tier < 0 and orig_days > glut_trigger and (
-                gap_days >= cfg.min_relay_gap_days
+            # 條件 2：米鹽雙品樞紐備糧（僅限 rice/salt，dest 為 8 大樞紐且 < 9 天，出發港 > 11 天）
+            if (
+                priority_tier < 0
+                and is_staple_relay
+                and dest_is_hub
+                and dest_days < cfg.staple_relay_hub_trigger_days
+                and orig_days > cfg.staple_relay_hub_origin_min_days
             ):
                 needed_units = _ceil_fraction_to_int(
-                    cfg.glut_relay_gap_ratio * gap_days * harmonic_ref
+                    dest_ref * cfg.staple_relay_hub_target_days - dest_qty_frac
                 )
-                if needed_units > 0:
+                avail_units = int(
+                    orig_qty_frac
+                    - orig_ref * cfg.staple_relay_hub_origin_reserve_days
+                )
+                if needed_units > 0 and avail_units > 0:
                     priority_tier = 2
-                    margin_mode = (
-                        _MARGIN_GLUT_ABSORB
-                        if can_absorb_glut_loss
-                        else _MARGIN_POSITIVE
-                    )
+                    margin_mode = _MARGIN_EXEMPT
+                    is_emergency = False
+                    is_critical_staple = False
                     urgency_score = (
-                        orig_days - glut_trigger
+                        cfg.staple_relay_hub_trigger_days - dest_days
                     ) + gap_days / gap_tiebreak_div
 
-            # (C) 中段大落差平穩分流（小落差 7.5..25 天且差 < 12 天保留給玩家與宿敵套利）
-            if priority_tier < 0 and gap_days >= cfg.mid_corridor_gap_days:
-                needed_units = _ceil_fraction_to_int(
-                    cfg.mid_corridor_smooth_ratio * gap_days * harmonic_ref
-                )
-                if needed_units > 0:
-                    priority_tier = 3
-                    margin_mode = _MARGIN_POSITIVE
-                    urgency_score = gap_days
-
-            if priority_tier < 0 or needed_units <= 0:
+            if priority_tier < 0 or needed_units <= 0 or avail_units <= 0:
                 continue
-
-            if hub_ind_capped:
-                hub_room = int(
-                    dest_ref * cfg.hub_industrial_relay_cap_days - dest_qty_frac
-                )
-                if hub_room <= 0:
-                    continue
-                needed_units = min(needed_units, hub_room)
 
             max_units = min(needed_units, avail_units)
             if max_units <= 0:
@@ -744,6 +797,7 @@ class OfficialStapleService:
                     unit_space=unit_space,
                     margin_mode=margin_mode,
                     is_emergency=is_emergency,
+                    is_critical_staple=is_critical_staple,
                 )
             )
 
@@ -832,32 +886,35 @@ class OfficialStapleService:
             rem_space -= Fraction(new_total - already_u, 1) * cand.unit_space
 
         picks: list[tuple[str, int]] = []
-        total_loaded_space = Fraction(0, 1)
+        total_units = 0
         is_emergency_trip = False
+        has_critical_staple = False
         for cand in candidates:
             entry = planned.get(cand.good_id)
             if entry is None or entry[0] <= 0:
                 continue
             picks.append((cand.good_id, entry[0]))
-            total_loaded_space += Fraction(entry[0], 1) * cand.unit_space
+            total_units += entry[0]
             if cand.is_emergency:
                 is_emergency_trip = True
+            if cand.is_critical_staple:
+                has_critical_staple = True
 
         if not picks:
             return [], False
 
-        min_cargo_frac = Fraction(cfg.min_cargo_ratio_bps, BPS_DENOM)
-        if not is_emergency_trip and total_loaded_space < (
-            fleet.total_cargo_capacity * min_cargo_frac
-        ):
+        # 防蚊子船門檻：總件數 < min_dispatch_units（20）且不含 < 4 天米鹽危急斷糧時留港待命
+        if total_units < cfg.min_dispatch_units and not has_critical_staple:
             return [], False
 
         return picks, is_emergency_trip
 
     def _dest_has_urgent_dispatch(self, world: MultiCityWorld, dest_id: str) -> bool:
-        """對岸缺貨（實耗 > 0 且 < 7.5 天）或積壓（> 25 / 特產 33 天）時立即折返。"""
+        """對岸有一般極限缺貨（實耗 > 0 且 < 6 天）或樞紐米鹽備糧需求（< 9 天）時為緊急。"""
         cfg = self._config
         dest_city = world.get_city(dest_id)
+        staple_relay_set = set(cfg.staple_relay_goods)
+        dest_is_hub = dest_id in set(cfg.staple_relay_hub_ports)
         seen: set[str] = set()
         for gid in cfg.allowed_goods:
             if gid in seen or gid in FORBIDDEN_GOODS:
@@ -868,14 +925,13 @@ class OfficialStapleService:
             d_days, _, d_ref, d_real_cons = self._stock_bundle(world, dest_id, gid)
             if d_ref <= 0:
                 continue
-            if d_real_cons > 0 and d_days < cfg.low_relief_trigger_days:
+            if d_real_cons > 0 and d_days < cfg.emergency_stock_days:
                 return True
-            glut_trig = (
-                cfg.high_glut_specialty_trigger_days
-                if dest_city.market.is_specialty(gid)
-                else cfg.high_glut_trigger_days
-            )
-            if d_days > glut_trig:
+            if (
+                dest_is_hub
+                and gid in staple_relay_set
+                and d_days < cfg.staple_relay_hub_trigger_days
+            ):
                 return True
         return False
 
@@ -944,7 +1000,7 @@ class OfficialStapleService:
             )
             return True
 
-        # 2. 評估三帶水位走廊＋兩輪公平混裝
+        # 2. 評估 G36B 極限救急＋米鹽樞紐備糧放糧＋兩輪公平混裝
         picks, is_emergency_trip = self._plan_loads(world, port_id, dest_id, fleet)
         loaded_any = False
         orig_city = world.get_city(port_id)
@@ -971,14 +1027,13 @@ class OfficialStapleService:
             except Exception:
                 continue
 
-        # 3. 若已裝貨直接起航對岸；無貨時對岸缺貨／積壓立即折返，否則待命後主動折返
+        # 3. 若已裝貨直接起航對岸；無貨時僅於對岸確有可裝救急／米鹽中繼貨單時才空船折返
         if loaded_any:
             self._idle_pending_return.pop(fleet.fleet_id, None)
         else:
-            dest_urgent = self._dest_has_urgent_dispatch(world, dest_id)
-            already_waited = self._idle_pending_return.get(fleet.fleet_id, False)
-            if not dest_urgent and not already_waited:
-                self._idle_pending_return[fleet.fleet_id] = True
+            rev_picks, _ = self._plan_loads(world, dest_id, port_id, fleet)
+            if not rev_picks:
+                self._idle_pending_return.pop(fleet.fleet_id, None)
                 self._next_action_tick[fleet.fleet_id] = tick_idx + max(
                     1, self._config.idle_recheck_ticks
                 )

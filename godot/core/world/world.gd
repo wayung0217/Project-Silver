@@ -4633,7 +4633,17 @@ func _resolve_property_acq_materials(kind: String, sim: SingleCitySimulation, ta
 			ws_mats = t_map[str(tier)] as Dictionary
 		elif t_map.has(1):
 			ws_mats = t_map[1] as Dictionary
-	var ws_ratio: Array = _to_big_frac(cat.get("workshop_cash_cost_ratio", BigFrac.zero()))
+	var ws_ratio_v: Variant = null
+	var ws_ratio_map_v: Variant = cat.get("workshop_cash_cost_ratio_by_tier", null)
+	if ws_ratio_map_v is Dictionary:
+		var ws_ratio_map: Dictionary = ws_ratio_map_v as Dictionary
+		if ws_ratio_map.has(tier):
+			ws_ratio_v = ws_ratio_map[tier]
+		elif ws_ratio_map.has(str(tier)):
+			ws_ratio_v = ws_ratio_map[str(tier)]
+	if ws_ratio_v == null:
+		ws_ratio_v = cat.get("workshop_cash_cost_ratio", BigFrac.zero())
+	var ws_ratio: Array = _to_big_frac(ws_ratio_v)
 	if ws_ratio.is_empty():
 		ws_ratio = BigFrac.zero()
 	return {"materials": ws_mats, "base_prices": base_prices, "cash_cost_ratio": ws_ratio}

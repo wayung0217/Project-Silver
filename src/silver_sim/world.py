@@ -264,6 +264,7 @@ class MultiCityWorld:
         property_acquisition_config=None,
         housing_cash_cost_ratio: Fraction | None = None,
         workshop_cash_cost_ratio: Fraction | None = None,
+        workshop_cash_cost_ratio_by_tier: Mapping[int, Fraction] | None = None,
         world_seed: int = 0,
     ) -> None:
         if not cities:
@@ -332,6 +333,11 @@ class MultiCityWorld:
         )
         self._housing_cash_cost_ratio = housing_cash_cost_ratio
         self._workshop_cash_cost_ratio = workshop_cash_cost_ratio
+        self._workshop_cash_cost_ratio_by_tier: dict[int, Fraction] | None = (
+            dict(workshop_cash_cost_ratio_by_tier)
+            if workshop_cash_cost_ratio_by_tier is not None
+            else None
+        )
         self._trader_display_names: dict[str, str] = dict(trader_display_names or {})
         self._auto_route_rules: dict[str, int] | None = (
             dict(auto_route_rules) if auto_route_rules is not None else None
@@ -2675,11 +2681,17 @@ class MultiCityWorld:
         if cat is not None and getattr(cat, "workshop_required_materials_by_tier", None):
             t_map = cat.workshop_required_materials_by_tier
             mats = dict(t_map.get(tier) or t_map.get(1) or {})
-        ratio = (
-            self._workshop_cash_cost_ratio
-            if self._workshop_cash_cost_ratio is not None
-            else Fraction(0, 1)
+        ratio: Fraction | None = (
+            self._workshop_cash_cost_ratio_by_tier.get(tier)
+            if self._workshop_cash_cost_ratio_by_tier is not None
+            else None
         )
+        if ratio is None:
+            ratio = (
+                self._workshop_cash_cost_ratio
+                if self._workshop_cash_cost_ratio is not None
+                else Fraction(0, 1)
+            )
         return mats, base_prices, ratio
 
     def _apply_world_acq_standing_gate(

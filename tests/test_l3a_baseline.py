@@ -21,7 +21,7 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
     assert report.total_fleets == 33
     assert report.total_home_bound_fleets == 33
     assert report.total_free_fleets == 0
-    assert report.total_standard_crew == 736
+    assert report.total_standard_crew == 414
     assert len(report.b2_checks) == 20
     assert all(chk.passed and chk.margin_passed for chk in report.b2_checks)
     assert all(chk.base_input_processing_cost > 0.0 for chk in report.b2_checks)
@@ -32,7 +32,7 @@ def test_l3a_baseline_short_run_conserves_money_goods_crews_and_pnl_ledger() -> 
         assert sub.max_goods_imbalance_raw == 0
         assert sub.max_trader_pnl_diff_raw == 0
         assert sub.fleet_time_mismatch_count == 0
-        assert sub.initial_total_crew == 736
+        assert sub.initial_total_crew == 414
         assert sub.final_total_crew > 0
         assert sub.total_crew_delta == 0
         assert sub.crew_mismatch_count == 0

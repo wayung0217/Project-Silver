@@ -201,6 +201,24 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			return _fail_dict(ERR_VALUE)
 		h_cash_ratio = hcr
 
+	var ws_cash_ratio_by_tier: Variant = null
+	var wscr_v: Variant = raw.get("workshop_construction_cash_cost_ratio_of_materials_by_tier", null)
+	if wscr_v != null:
+		if not (wscr_v is Dictionary):
+			return _fail_dict(ERR_TYPE)
+		var norm_wscr: Dictionary = {}
+		for tk_v in (wscr_v as Dictionary):
+			var tk_i: int = int(tk_v)
+			if tk_i != 1 and tk_i != 2 and tk_i != 3:
+				return _fail_dict(ERR_VALUE)
+			var rbf: Array = _to_bf((wscr_v as Dictionary)[tk_v])
+			if rbf.is_empty():
+				return _fail_from_state()
+			if BigFrac.sign_of(rbf) < 0:
+				return _fail_dict(ERR_VALUE)
+			norm_wscr[tk_i] = rbf
+		ws_cash_ratio_by_tier = norm_wscr
+
 	if int(raw["decision_interval_days"]) < MIN_INTERVAL_OR_DAYS:
 		return _fail_dict(ERR_VALUE)
 	if BigFrac.sign_of(cw_reserve) < 0:
@@ -388,6 +406,7 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			"workshop_build_days": int(raw["workshop_build_days"]),
 			"construction_cash_cost_ratio_of_materials": cash_ratio,
 			"housing_construction_cash_cost_ratio_of_materials": h_cash_ratio,
+			"workshop_construction_cash_cost_ratio_of_materials_by_tier": ws_cash_ratio_by_tier,
 			"housing_build_materials": h_mats,
 			"workshop_build_materials_by_tier": ws_mats_by_tier,
 			"workshop_capacity_band_step": band_step,
@@ -599,6 +618,17 @@ func _append_event(ev: Dictionary) -> void:
 	_events.append(ev)
 	if _max_recorded_events > 0 and _events.size() > _max_recorded_events:
 		_events = _events.slice(_events.size() - _max_recorded_events)
+
+
+func _workshop_cash_cost_ratio_for_tier(tier: int) -> Array:
+	var by_tier_v: Variant = _config.get("workshop_construction_cash_cost_ratio_of_materials_by_tier", null)
+	if by_tier_v is Dictionary:
+		var by_tier: Dictionary = by_tier_v as Dictionary
+		if by_tier.has(tier):
+			return by_tier[tier] as Array
+		if by_tier.has(str(tier)):
+			return by_tier[str(tier)] as Array
+	return _config["construction_cash_cost_ratio_of_materials"] as Array
 
 
 static func _new_city_stats(cid: String, phase_day: int) -> Dictionary:
@@ -2012,7 +2042,7 @@ func _run_step9_4_workshop_expansion(
 		for m_gid_v in raw_mats:
 			req_mats[String(m_gid_v)] = _bf_to_scaled_int(raw_mats[m_gid_v], qty_scale, true)
 		var cash_cost_raw: int = compute_cash_cost_raw(
-			raw_mats, _base_prices, _config["construction_cash_cost_ratio_of_materials"], money_scale
+			raw_mats, _base_prices, _workshop_cash_cost_ratio_for_tier(bp_tier), money_scale
 		)
 
 		if wallet_gate:

@@ -108,12 +108,12 @@ def test_g33_day0_pop_10598_and_18_goods_balance() -> None:
         demand = cons_by_good[gid] + inp_by_good[gid]
         assert demand > 0, f"{gid} 總需求應 > 0"
         ratio = prod_by_good[gid] / demand
-        assert Fraction(108, 100) <= ratio <= Fraction(132, 100), (
-            f"{gid} 開局供需比 {float(ratio):.3f}x 越出 1.08x~1.32x"
+        assert Fraction(99, 100) <= ratio <= Fraction(114, 100), (
+            f"{gid} 開局供需比 {float(ratio):.3f}x 越出 0.99x~1.14x"
         )
         if gid in PURE_INDUSTRIAL_GOODS:
             assert ratio <= Fraction(115, 100), (
-                f"純工料 {gid} 開局供需比 {float(ratio):.3f}x 越出 1.08x~1.15x"
+                f"純工料 {gid} 開局供需比 {float(ratio):.3f}x 越出 0.99x~1.15x"
             )
 
 
