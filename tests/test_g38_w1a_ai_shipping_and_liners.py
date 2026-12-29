@@ -114,8 +114,8 @@ def test_g38_w1a_config_defaults_and_mna_guard() -> None:
     assert rt_cfg.liner_empty_loop_replan_threshold == 2
     assert rt_cfg.liner_review_interval_days == 15
     assert rt_cfg.max_ships_per_fleet == 4
-    assert rt_cfg.max_fleets_general == 7
-    assert rt_cfg.max_fleets_wealthy == 11
+    assert rt_cfg.max_fleets_general == 20
+    assert rt_cfg.max_fleets_wealthy == 20
     assert rt_cfg.max_warehouses_general == 4
     assert rt_cfg.max_warehouses_wealthy == 7
     assert rt_cfg.greenfield_max_workshops_per_city == 4

@@ -252,7 +252,9 @@ static func resolve_rival_3d_profile(
 		if tf_profiles_v is Dictionary and (tf_profiles_v as Dictionary).has(eff_tf):
 			var tf_d: Dictionary = (tf_profiles_v as Dictionary)[eff_tf] as Dictionary
 			for k in [
-				"port_dwell_min_ticks", "port_dwell_max_ticks", "fleet_review_interval_days",
+				"port_dwell_min_ticks", "port_dwell_max_ticks",
+				"max_goods_per_dispatch", "initial_fleet_review_min_day_min", "initial_fleet_review_min_day_max",
+				"fleet_review_interval_days",
 				"max_orders_per_review", "max_fleets_general", "max_fleets_wealthy", "max_ships_per_fleet",
 				"max_tramp_fleets", "liner_review_interval_days", "liner_empty_loop_replan_threshold",
 				"max_concurrent_shipbuilding_orders_per_rival", "shipyard_queue_penalty_per_order",

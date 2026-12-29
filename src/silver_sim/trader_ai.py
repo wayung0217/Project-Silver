@@ -332,6 +332,73 @@ def _snap_buy_cost_int_py(
     return cost_raw
 
 
+def _filter_top_goods_int(
+    segs_by_good: dict[str, list[tuple[int, int, int, int]]],
+    unit_spaces: dict[str, int],
+    good_curve_meta: dict[str, tuple[int, int]] | None,
+    good_rem_orders: dict[str, list[tuple[int, int]]] | None,
+    max_goods: int,
+) -> None:
+    """依單位艙容邊際淨利（最高段 y0）由高至低保留最多 max_goods 種商品，同分依 good_id 升序打破平手。"""
+    if max_goods <= 0 or len(segs_by_good) <= max_goods:
+        return
+    ranked = sorted(
+        segs_by_good.keys(),
+        key=lambda g: (-max(seg[2] for seg in segs_by_good[g]), g),
+    )
+    keep = set(ranked[:max_goods])
+    for g in list(segs_by_good.keys()):
+        if g not in keep:
+            segs_by_good.pop(g, None)
+            unit_spaces.pop(g, None)
+            if good_curve_meta is not None:
+                good_curve_meta.pop(g, None)
+            if good_rem_orders is not None:
+                good_rem_orders.pop(g, None)
+
+
+def _filter_top_goods_exact(
+    segments_by_good: dict[str, tuple[_MarginalSpaceSegment, ...]],
+    unit_spaces: dict[str, Fraction],
+    max_goods: int,
+) -> None:
+    """精確 Fraction 版 top-N 貨種截斷（最高段 y0 降序，good_id 升序打破平手）。"""
+    if max_goods <= 0 or len(segments_by_good) <= max_goods:
+        return
+    ranked = sorted(
+        segments_by_good.keys(),
+        key=lambda g: (-max(seg.y0 for seg in segments_by_good[g]), g),
+    )
+    keep = set(ranked[:max_goods])
+    for g in list(segments_by_good.keys()):
+        if g not in keep:
+            segments_by_good.pop(g, None)
+            unit_spaces.pop(g, None)
+
+
+def _filter_top_goods_float(
+    segs_by_good: dict[str, list[tuple[float, float, float, float]]],
+    unit_spaces: dict[str, float],
+    good_curve_cache: dict[str, Any],
+    good_rem_orders: dict[str, Any],
+    max_goods: int,
+) -> None:
+    """預篩 float 版 top-N 貨種截斷（最高段 y0 降序，good_id 升序打破平手）。"""
+    if max_goods <= 0 or len(segs_by_good) <= max_goods:
+        return
+    ranked = sorted(
+        segs_by_good.keys(),
+        key=lambda g: (-max(seg[2] for seg in segs_by_good[g]), g),
+    )
+    keep = set(ranked[:max_goods])
+    for g in list(segs_by_good.keys()):
+        if g not in keep:
+            segs_by_good.pop(g, None)
+            unit_spaces.pop(g, None)
+            good_curve_cache.pop(g, None)
+            good_rem_orders.pop(g, None)
+
+
 def _fast_alloc_int_direct_py(
     origin_intel: CityMarketIntel,
     dest_intel: CityMarketIntel,
@@ -340,6 +407,7 @@ def _fast_alloc_int_direct_py(
     unlimited_cash: bool,
     per_good_spaces_micro: Mapping[str, int],
     default_space_micro: int,
+    max_goods_per_dispatch: int = 0,
 ) -> tuple[dict[str, int], int]:
     qty_scale = origin_intel.qty_scale
     k_a = _intel_k_buy_s(origin_intel)
@@ -484,6 +552,10 @@ def _fast_alloc_int_direct_py(
                 segs_by_good[gid] = good_segs
                 unit_spaces[gid] = unit_sp
                 good_curve_meta[gid] = (sa, sb_eff)
+
+    _filter_top_goods_int(
+        segs_by_good, unit_spaces, good_curve_meta, good_rem_orders, max_goods_per_dispatch
+    )
 
     est_buy_qty_raw: dict[str, int] = {}
     if not segs_by_good:
@@ -2805,6 +2877,7 @@ def plan_trade_route(
     projection_ticks: int | None = None,
     dest_lighterage_extra_ticks: int = 0,
     dest_lighterage_fee_raw: int = 0,
+    max_goods_per_dispatch: int = 0,
 ) -> PlannedTradeRoute:
     """規劃單條 A -> B 航線之最佳混裝載貨方案與評分（§7.3 / §7.6 / §8.1）。"""
     if travel_ticks < 1:
@@ -2905,6 +2978,7 @@ def plan_trade_route(
             unlimited_cash,
             pg_micro,
             def_sp_micro,
+            max_goods_per_dispatch=max_goods_per_dispatch,
         )
         raw_qtys = {g: q for g, q in est_map.items() if q > 0}
         if not unlimited_cash and raw_qtys:
@@ -2984,6 +3058,7 @@ def plan_trade_route(
                     unit_spaces[gid] = unit_sp
 
         # Step C：純艙位限制下之精確水平線掃描混裝
+        _filter_top_goods_exact(segments_by_good, unit_spaces, max_goods_per_dispatch)
         active_goods = tuple(sorted(segments_by_good.keys()))
         alloc_space, snapshots = _waterfill_space_trajectory(
             good_ids=active_goods,
@@ -3552,6 +3627,7 @@ def _fast_screen_route_float_detail(
     config: TraderAIConfig,
     voyage_days_float: float = 0.0,
     skip_threshold: bool = False,
+    max_goods_per_dispatch: int = 0,
 ) -> tuple[float, int, dict[str, float], dict[str, float]]:
     """以純浮點折線解析與水準線掃描快速預篩單條航線，回傳 `(淨利潤估值, 快篩跳過數, 預估買量, 預估賣出剩貨量)`。"""
     k_a = origin_intel._k_buy_float  # noqa: SLF001
@@ -3892,6 +3968,10 @@ def _fast_screen_route_float_detail(
                     segs_b_opt,
                     fk_b_cur,
                 )
+
+    _filter_top_goods_float(
+        segs_by_good, unit_spaces, good_curve_cache, good_rem_orders, max_goods_per_dispatch
+    )
 
     # 水平線掃描（Float Waterfill）與預算估算
     alloc_qty: dict[str, float] = {}
@@ -5138,6 +5218,7 @@ class TrampTraderAI:
             )
             lt_fee_next_f = lt_fee_next_raw / float(money_scale)
 
+        max_goods = self._max_goods_per_dispatch_for_fleet(world, fleet)
         if t_next is not None and not self._leftover_would_expire_en_route(
             max_leftover_age, t_next
         ):
@@ -5156,6 +5237,7 @@ class TrampTraderAI:
                 config=self._config,
                 voyage_days_float=v_next_f,
                 skip_threshold=True,
+                max_goods_per_dispatch=max_goods,
             )
             self._quick_reject_skips += qr_prim
             if (est_primary - lt_fee_next_f) > 0.0:
@@ -5174,6 +5256,7 @@ class TrampTraderAI:
                     ticks_per_day=tpd,
                     dest_lighterage_extra_ticks=lt_ext_next,
                     dest_lighterage_fee_raw=lt_fee_next_raw,
+                    max_goods_per_dispatch=max_goods,
                 )
                 if primary_plan.qualifies:
                     is_prev = False
@@ -5244,6 +5327,7 @@ class TrampTraderAI:
                     leftover_goods=None,
                     config=self._config,
                     voyage_days_float=v_na_f,
+                    max_goods_per_dispatch=max_goods,
                 )
                 self._quick_reject_skips += qr_next
                 if (est_next - lt_fee_next_f - lt_fee_after_f) > 0.0:
@@ -5267,6 +5351,7 @@ class TrampTraderAI:
                         projection_ticks=proj_ticks_na,
                         dest_lighterage_extra_ticks=lt_ext_after,
                         dest_lighterage_fee_raw=lt_fee_after_raw,
+                        max_goods_per_dispatch=max_goods,
                     )
                     if (
                         next_plan.qualifies
@@ -5353,6 +5438,7 @@ class TrampTraderAI:
                     leftover_goods=leftovers,
                     config=self._config,
                     voyage_days_float=v_skip_f,
+                    max_goods_per_dispatch=max_goods,
                 )
                 self._quick_reject_skips += qr_skip
                 if (est_skip - lt_fee_skip_f) > 0.0:
@@ -5371,6 +5457,7 @@ class TrampTraderAI:
                         ticks_per_day=tpd,
                         dest_lighterage_extra_ticks=lt_ext_skip,
                         dest_lighterage_fee_raw=lt_fee_skip_raw,
+                        max_goods_per_dispatch=max_goods,
                     )
                     if skip_plan.qualifies:
                         is_prev_skip = False
@@ -5803,6 +5890,33 @@ class TrampTraderAI:
         self._ship_purchase_spend_raw += order.prepaid_price_raw
         return True
 
+    def _max_goods_per_dispatch_for_fleet(
+        self, world: MultiCityWorld, fleet: Fleet
+    ) -> int:
+        """回傳民商自由跑商船隊之單艙最多混載貨種數；官督漕船、固定班輪與非宿敵一律回傳 0（不限）。"""
+        if fleet.owner_account.account_type is not AccountType.TRADER:
+            return 0
+        oid = fleet.owner_account.entity_id
+        excl = getattr(world, "official_staple_trader_ids", ())
+        if oid in excl:
+            return 0
+        if hasattr(world, "_has_active_auto_route") and world._has_active_auto_route(fleet):  # noqa: SLF001
+            return 0
+        rfe = getattr(world, "rival_fleet_evolver", None)
+        director = getattr(world, "rival_tycoon_director", None)
+        rival_ids: set[str] = set()
+        if rfe is not None:
+            rival_ids.update(getattr(rfe, "active_rival_ids", ()))
+        if director is not None:
+            rival_ids.update(getattr(director, "active_rival_ids", ()))
+        if oid not in rival_ids:
+            return 0
+        if rfe is not None and hasattr(rfe, "get_max_goods_per_dispatch"):
+            return max(0, int(rfe.get_max_goods_per_dispatch()))
+        if director is not None and hasattr(director, "get_max_goods_per_dispatch"):
+            return max(0, int(director.get_max_goods_per_dispatch()))
+        return 0
+
     def _try_redirect_fleet_to_port(
         self,
         *,
@@ -5890,6 +6004,7 @@ class TrampTraderAI:
                     ticks_per_day=world.config.ticks_per_day,
                     dest_lighterage_extra_ticks=lt_ext,
                     dest_lighterage_fee_raw=lt_fee_raw,
+                    max_goods_per_dispatch=self._max_goods_per_dispatch_for_fleet(world, fleet),
                 )
                 if (
                     piggyback_plan.qualifies
@@ -6688,6 +6803,7 @@ class TrampTraderAI:
         proj_ratio_f = self._config._voyage_proj_ratio_f  # noqa: SLF001
         home_id = fleet.home_port_id
         eff_speed = world.fleet_effective_speed(fleet)
+        max_goods = self._max_goods_per_dispatch_for_fleet(world, fleet)
 
         reachable: list[tuple[str, int]] = []
         for dest_id in world.list_city_ids():
@@ -6743,6 +6859,7 @@ class TrampTraderAI:
                     leftover_goods=leftovers,
                     config=self._config,
                     voyage_days_float=v_days_f,
+                    max_goods_per_dispatch=max_goods,
                 )
                 self._quick_reject_skips += qr
                 est_eff = est_net - lt_fee_f
@@ -6803,6 +6920,7 @@ class TrampTraderAI:
                 ticks_per_day=tpd,
                 dest_lighterage_extra_ticks=lt_ext,
                 dest_lighterage_fee_raw=lt_fee_raw,
+                max_goods_per_dispatch=max_goods,
             )
             if count_quick_rejects_during_exact:
                 self._quick_reject_skips += plan.quick_rejects
@@ -6890,6 +7008,7 @@ class TrampTraderAI:
         apply_home_priority: bool = False,
     ) -> tuple[str, str, PlannedTradeRoute, Fraction, bool] | None:
         total_capacity = fleet.total_cargo_capacity
+        max_goods = self._max_goods_per_dispatch_for_fleet(world, fleet)
         unlimited_cash = world.ledger.trader_allow_negative_buy
         available_cash = world.ledger.balance_of(fleet.owner_account)
         city_ids = world.list_city_ids()
@@ -7062,6 +7181,7 @@ class TrampTraderAI:
                     leftover_goods=None,
                     config=self._config,
                     voyage_days_float=v_xy_f,
+                    max_goods_per_dispatch=max_goods,
                 )
                 self._quick_reject_skips += qr
                 est_eff = est_net - lt_fee_hx_f - lt_fee_xy_f
@@ -7133,6 +7253,7 @@ class TrampTraderAI:
                 ticks_per_day=tpd,
                 dest_lighterage_extra_ticks=lt_ext_xy,
                 dest_lighterage_fee_raw=lt_fee_xy_raw,
+                max_goods_per_dispatch=max_goods,
             )
             if count_qr_in_exact:
                 self._quick_reject_skips += plan_xy.quick_rejects
@@ -7398,6 +7519,7 @@ class TrampTraderAI:
                     ticks_per_day=world.config.ticks_per_day,
                     dest_lighterage_extra_ticks=lt_ext_ax,
                     dest_lighterage_fee_raw=lt_fee_ax_raw,
+                    max_goods_per_dispatch=self._max_goods_per_dispatch_for_fleet(world, fleet),
                 )
                 if piggyback_plan.qualifies and self._execute_outbound_plan(
                     world=world,
@@ -7432,6 +7554,7 @@ class TrampTraderAI:
     ) -> bool:
         """母港停泊決策：評估「去程＋回程」往返綜合收益（允許去程空跑專程拉母港缺貨回賣，且不虧本）。"""
         fid = fleet.fleet_id
+        max_goods = self._max_goods_per_dispatch_for_fleet(world, fleet)
         if home_id not in raw_intel or home_id not in sell_intel:
             return False
         leftovers = self._leftover_snapshot(fleet)
@@ -7510,6 +7633,7 @@ class TrampTraderAI:
                 leftover_goods=leftovers,
                 config=self._config,
                 voyage_days_float=v_hb_f,
+                max_goods_per_dispatch=max_goods,
             )
             self._quick_reject_skips += qr1
             est_out_eff = est_out - lt_fee_hb_f
@@ -7539,6 +7663,7 @@ class TrampTraderAI:
                     leftover_goods=None,
                     config=self._config,
                     voyage_days_float=v_ret_f,
+                    max_goods_per_dispatch=max_goods,
                 )
                 self._quick_reject_skips += qr2
                 est_ret_leg_eff = est_ret - lt_fee_bh_f
@@ -7646,6 +7771,7 @@ class TrampTraderAI:
                 ticks_per_day=tpd,
                 dest_lighterage_extra_ticks=lt_ext_hb,
                 dest_lighterage_fee_raw=lt_fee_hb_raw,
+                max_goods_per_dispatch=max_goods,
             )
 
             ret_plan: PlannedTradeRoute | None = None
@@ -7714,6 +7840,7 @@ class TrampTraderAI:
                     projection_ticks=ret_proj_t_exact,
                     dest_lighterage_extra_ticks=lt_ext_bh,
                     dest_lighterage_fee_raw=lt_fee_bh_raw,
+                    max_goods_per_dispatch=max_goods,
                 )
 
             conf_b = self._freshness_confidence_multiplier(
@@ -7885,6 +8012,7 @@ class TrampTraderAI:
         future_buy_intel: Mapping[str, CityMarketIntel],
     ) -> bool:
         """達遠航上限且無法直返母港賺錢時，尋找可賺錢的 A -> X -> H 兩段返家路徑。"""
+        max_goods = self._max_goods_per_dispatch_for_fleet(world, fleet)
         fid = fleet.fleet_id
         if port_id not in raw_intel or home_id not in sell_intel:
             return False
@@ -7956,6 +8084,7 @@ class TrampTraderAI:
                 leftover_goods=leftovers,
                 config=self._config,
                 voyage_days_float=v_ax_f,
+                max_goods_per_dispatch=max_goods,
             )
             self._quick_reject_skips += qr1
             est_ax_eff = est_ax - lt_fee_ax_f
@@ -7980,6 +8109,7 @@ class TrampTraderAI:
                 leftover_goods=None,
                 config=self._config,
                 voyage_days_float=v_xh_f,
+                max_goods_per_dispatch=max_goods,
             )
             self._quick_reject_skips += qr2
             est_xh_eff = est_xh - lt_fee_xh_f
@@ -8034,6 +8164,7 @@ class TrampTraderAI:
                 ticks_per_day=tpd,
                 dest_lighterage_extra_ticks=lt_ext_ax,
                 dest_lighterage_fee_raw=lt_fee_ax_raw,
+                max_goods_per_dispatch=max_goods,
             )
             if not plan_ax.qualifies and not is_hold_empty:
                 continue
@@ -8091,6 +8222,7 @@ class TrampTraderAI:
                 projection_ticks=t_ax + stay + lt_ext_ax + t_xh,
                 dest_lighterage_extra_ticks=lt_ext_xh,
                 dest_lighterage_fee_raw=lt_fee_xh_raw,
+                max_goods_per_dispatch=max_goods,
             )
             if not plan_xh.qualifies:
                 continue
@@ -8270,6 +8402,7 @@ class TrampTraderAI:
                             ticks_per_day=world.config.ticks_per_day,
                             dest_lighterage_extra_ticks=lt_ext_ah,
                             dest_lighterage_fee_raw=lt_fee_ah,
+                            max_goods_per_dispatch=self._max_goods_per_dispatch_for_fleet(world, fleet),
                         )
                         if home_plan.qualifies:
                             home_goods = {g for g, _ in home_plan.buy_quantities} | {

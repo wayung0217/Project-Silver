@@ -27,12 +27,40 @@ const DOCTRINE_ORDER: Array[String] = [
 ]
 
 
+const FNV_OFFSET_64: int = -3750763034362895579  # 0xcbf29ce484222325 two's complement signed int64
+const FNV_PRIME_64: int = 1099511628211  # 0x100000001b3
+const MASK_63: int = 0x7fffffffffffffff
+
+
 static func _deterministic_str_hash(s: String) -> int:
 	## 跨進程、跨語言完全確定性之純整數字串雜湊（與 Python 1:1 同式）。
 	var total: int = 0
 	for i in range(s.length()):
 		total += (i + 1) * s.unicode_at(i)
 	return total
+
+
+static func compute_deterministic_initial_review_day(
+		world_seed: int,
+		account_id: String,
+		min_day: int,
+		max_day: int) -> int:
+	## 跨語言（Python / GDScript）逐位元一致之 FNV-1a 64-bit 首輪造船審查緩衝天數計算。
+	if max_day <= 0:
+		return 0
+	var lo: int = mini(min_day, max_day)
+	if lo < 0:
+		lo = 0
+	var hi: int = max_day
+	var span: int = hi - lo + 1
+	if span <= 1:
+		return lo
+	var bytes: PackedByteArray = ("%d:init_review:%s" % [world_seed, account_id]).to_utf8_buffer()
+	var h: int = FNV_OFFSET_64
+	for b in bytes:
+		h = (h ^ int(b)) * FNV_PRIME_64
+	return lo + ((h & MASK_63) % span)
+
 
 var _enabled: bool = true
 var _director_enabled: bool = true
@@ -50,8 +78,11 @@ var _add_ship_min_load_ratio_bps: int = 6800
 var _priority_expand_fleet_max_ships: int = 4
 var _max_orders_per_review: int = 2
 var _max_ships_per_fleet: int = 4
-var _max_fleets_general: int = 7
-var _max_fleets_wealthy: int = 11
+var _max_fleets_general: int = 20
+var _max_fleets_wealthy: int = 20
+var _max_goods_per_dispatch: int = 0
+var _initial_fleet_review_min_day_min: int = 0
+var _initial_fleet_review_min_day_max: int = 0
 var _max_concurrent_shipbuilding_orders_per_rival: int = 1
 var _shipyard_queue_penalty_per_order: int = 40
 var _shipyard_material_full_bonus: int = 60
@@ -85,6 +116,8 @@ var _resolved_profile: Dictionary = {}
 var _fleet_created_ticks: Dictionary = {}  # fleet_id -> tick_idx
 var _next_fleet_seq: Dictionary = {}       # trader_id -> next seq int
 var _last_new_fleet_day: Dictionary = {}   # trader_id -> day_index
+var _initial_review_day_by_rival: Dictionary = {}  # trader_id -> day_index
+var _rivals_with_ship_order: Dictionary = {}       # trader_id -> true
 var _load_samples: Dictionary = {}         # fleet_id -> Array[int] (bps)
 var _orders_placed_by_type: Dictionary = {}
 var _new_fleets_formed: int = 0
@@ -117,8 +150,11 @@ static func parse_rival_tycoon_config(raw_cfg: Dictionary) -> Dictionary:
 	out["liner_review_interval_days"] = maxi(1, int(raw_cfg.get("liner_review_interval_days", 15)))
 	out["priority_expand_fleet_max_ships"] = maxi(1, int(raw_cfg.get("priority_expand_fleet_max_ships", 4)))
 	out["max_ships_per_fleet"] = maxi(1, int(raw_cfg.get("max_ships_per_fleet", 4)))
-	out["max_fleets_general"] = maxi(1, int(raw_cfg.get("max_fleets_general", 7)))
-	out["max_fleets_wealthy"] = maxi(1, int(raw_cfg.get("max_fleets_wealthy", 11)))
+	out["max_fleets_general"] = maxi(1, int(raw_cfg.get("max_fleets_general", 20)))
+	out["max_fleets_wealthy"] = maxi(1, int(raw_cfg.get("max_fleets_wealthy", 20)))
+	out["max_goods_per_dispatch"] = maxi(0, int(raw_cfg.get("max_goods_per_dispatch", 0)))
+	out["initial_fleet_review_min_day_min"] = maxi(0, int(raw_cfg.get("initial_fleet_review_min_day_min", 0)))
+	out["initial_fleet_review_min_day_max"] = maxi(0, int(raw_cfg.get("initial_fleet_review_min_day_max", 0)))
 	out["max_warehouses_general"] = maxi(0, int(raw_cfg.get("max_warehouses_general", 4)))
 	out["max_warehouses_wealthy"] = maxi(0, int(raw_cfg.get("max_warehouses_wealthy", 7)))
 	out["greenfield_max_workshops_per_city"] = maxi(0, int(raw_cfg.get("greenfield_max_workshops_per_city", 4)))
@@ -154,6 +190,9 @@ static func parse_rival_tycoon_config(raw_cfg: Dictionary) -> Dictionary:
 				tf_out[String(tk)] = {
 					"port_dwell_min_ticks": maxi(0, int(tv.get("port_dwell_min_ticks", 0))),
 					"port_dwell_max_ticks": maxi(0, int(tv.get("port_dwell_max_ticks", 0))),
+					"max_goods_per_dispatch": maxi(0, int(tv.get("max_goods_per_dispatch", out["max_goods_per_dispatch"]))),
+					"initial_fleet_review_min_day_min": maxi(0, int(tv.get("initial_fleet_review_min_day_min", out["initial_fleet_review_min_day_min"]))),
+					"initial_fleet_review_min_day_max": maxi(0, int(tv.get("initial_fleet_review_min_day_max", out["initial_fleet_review_min_day_max"]))),
 					"fleet_review_interval_days": maxi(1, int(tv.get("fleet_review_interval_days", raw_cfg.get("fleet_review_interval_days", 30)))),
 					"max_orders_per_review": maxi(1, int(tv.get("max_orders_per_review", raw_cfg.get("max_orders_per_review", 1)))),
 					"max_fleets_general": maxi(1, int(tv.get("max_fleets_general", out["max_fleets_general"]))),
@@ -280,10 +319,13 @@ static func resolve_rival_profile(
 		tf_prof = {
 			"port_dwell_min_ticks": 0,
 			"port_dwell_max_ticks": 0,
+			"max_goods_per_dispatch": maxi(0, int(parsed_cfg.get("max_goods_per_dispatch", 0))),
+			"initial_fleet_review_min_day_min": maxi(0, int(parsed_cfg.get("initial_fleet_review_min_day_min", 0))),
+			"initial_fleet_review_min_day_max": maxi(0, int(parsed_cfg.get("initial_fleet_review_min_day_max", 0))),
 			"fleet_review_interval_days": maxi(1, int(parsed_cfg.get("fleet_review_interval_days", 30))),
 			"max_orders_per_review": maxi(1, int(parsed_cfg.get("max_orders_per_review", 2))),
-			"max_fleets_general": maxi(1, int(parsed_cfg.get("max_fleets_general", 7))),
-			"max_fleets_wealthy": maxi(1, int(parsed_cfg.get("max_fleets_wealthy", 11))),
+			"max_fleets_general": maxi(1, int(parsed_cfg.get("max_fleets_general", 20))),
+			"max_fleets_wealthy": maxi(1, int(parsed_cfg.get("max_fleets_wealthy", 20))),
 			"max_ships_per_fleet": maxi(1, int(parsed_cfg.get("max_ships_per_fleet", 4))),
 			"surplus_req_bps": int(ag.get("surplus_req_bps", 10000)),
 			"load_ratio_delta_bps": int(ag.get("load_ratio_delta_bps", 0)),
@@ -358,8 +400,11 @@ func _init(
 	_priority_expand_fleet_max_ships = maxi(1, int(_raw_cfg.get("priority_expand_fleet_max_ships", 4)))
 	_max_orders_per_review = maxi(1, int(_raw_cfg.get("max_orders_per_review", 2)))
 	_max_ships_per_fleet = maxi(1, int(_raw_cfg.get("max_ships_per_fleet", 4)))
-	_max_fleets_general = maxi(1, int(_raw_cfg.get("max_fleets_general", 7)))
-	_max_fleets_wealthy = maxi(1, int(_raw_cfg.get("max_fleets_wealthy", 11)))
+	_max_fleets_general = maxi(1, int(_raw_cfg.get("max_fleets_general", 20)))
+	_max_fleets_wealthy = maxi(1, int(_raw_cfg.get("max_fleets_wealthy", 20)))
+	_max_goods_per_dispatch = maxi(0, int(_raw_cfg.get("max_goods_per_dispatch", 0)))
+	_initial_fleet_review_min_day_min = maxi(0, int(_raw_cfg.get("initial_fleet_review_min_day_min", 0)))
+	_initial_fleet_review_min_day_max = maxi(0, int(_raw_cfg.get("initial_fleet_review_min_day_max", 0)))
 	_max_concurrent_shipbuilding_orders_per_rival = maxi(1, int(_raw_cfg.get("max_concurrent_shipbuilding_orders_per_rival", 1)))
 	_shipyard_queue_penalty_per_order = maxi(0, int(_raw_cfg.get("shipyard_queue_penalty_per_order", 40)))
 	_shipyard_material_full_bonus = maxi(0, int(_raw_cfg.get("shipyard_material_full_bonus", 60)))
@@ -604,6 +649,19 @@ func get_port_dwell_range() -> Array:
 	return [int(tf.get("port_dwell_min_ticks", 0)), int(tf.get("port_dwell_max_ticks", 0))]
 
 
+func get_max_goods_per_dispatch() -> int:
+	var tf: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+	return maxi(0, int(tf.get("max_goods_per_dispatch", 0)))
+
+
+func get_initial_fleet_review_day_range() -> Array:
+	var tf: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+	return [
+		maxi(0, int(tf.get("initial_fleet_review_min_day_min", 0))),
+		maxi(0, int(tf.get("initial_fleet_review_min_day_max", 0))),
+	]
+
+
 func set_profiles(
 		difficulty_preset_in: String = "",
 		trade_fleet_in: String = "",
@@ -651,6 +709,8 @@ func telemetry() -> Dictionary:
 
 
 func to_save_dict() -> Dictionary:
+	var with_ord_list: Array = _rivals_with_ship_order.keys()
+	with_ord_list.sort()
 	return {
 		"rival_doctrines": _rival_doctrines.duplicate(),
 		"rival_home_ports": _rival_home_ports.duplicate(),
@@ -664,6 +724,8 @@ func to_save_dict() -> Dictionary:
 		"fleet_created_ticks": _fleet_created_ticks.duplicate(),
 		"next_fleet_seq": _next_fleet_seq.duplicate(),
 		"last_new_fleet_day": _last_new_fleet_day.duplicate(),
+		"initial_review_day_by_rival": _initial_review_day_by_rival.duplicate(),
+		"rivals_with_ship_order": with_ord_list,
 		"load_samples": _load_samples.duplicate(true),
 		"orders_placed_by_type": _orders_placed_by_type.duplicate(),
 		"new_fleets_formed": _new_fleets_formed,
@@ -701,6 +763,19 @@ func restore_save_dict(d: Dictionary) -> void:
 		_next_fleet_seq = (d["next_fleet_seq"] as Dictionary).duplicate()
 	if d.get("last_new_fleet_day", null) is Dictionary:
 		_last_new_fleet_day = (d["last_new_fleet_day"] as Dictionary).duplicate()
+	_initial_review_day_by_rival = {}
+	if d.get("initial_review_day_by_rival", null) is Dictionary:
+		var raw_ir: Dictionary = d["initial_review_day_by_rival"] as Dictionary
+		for ir_k in raw_ir:
+			_initial_review_day_by_rival[String(ir_k)] = int(raw_ir[ir_k])
+	_rivals_with_ship_order = {}
+	if d.get("rivals_with_ship_order", null) is Array:
+		for rid_v in (d["rivals_with_ship_order"] as Array):
+			_rivals_with_ship_order[String(rid_v)] = true
+	else:
+		# 向後相容舊存檔：若已建過新隊，視為已下過造船單
+		for rid_k in _last_new_fleet_day:
+			_rivals_with_ship_order[String(rid_k)] = true
 	if d.get("load_samples", null) is Dictionary:
 		_load_samples = (d["load_samples"] as Dictionary).duplicate(true)
 	if d.get("orders_placed_by_type", null) is Dictionary:
@@ -1080,10 +1155,22 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 	var max_fleets_wealthy_eff: int = maxi(1, int(tf_prof.get("max_fleets_wealthy", _max_fleets_wealthy)))
 
 	var dir_v: Variant = world.rival_tycoon_director() if world.has_method("rival_tycoon_director") else null
+	var init_min_day: int = maxi(0, int(tf_prof.get("initial_fleet_review_min_day_min", _initial_fleet_review_min_day_min)))
+	var init_max_day: int = maxi(0, int(tf_prof.get("initial_fleet_review_min_day_max", _initial_fleet_review_min_day_max)))
+	var world_seed: int = int(world.world_seed()) if world.has_method("world_seed") else 0
 	for tid in active_rival_ids():
-		# 錯開檢視避免第 45/46 日全體宿敵同時擠爆造船廠
-		if (day_index + (_deterministic_str_hash(tid) % review_interval)) % review_interval != 0:
-			continue
+		if init_max_day > 0:
+			if not _initial_review_day_by_rival.has(tid):
+				_initial_review_day_by_rival[tid] = compute_deterministic_initial_review_day(world_seed, tid, init_min_day, init_max_day)
+			var init_day: int = int(_initial_review_day_by_rival[tid])
+			if not _rivals_with_ship_order.has(tid) and day_index < init_day:
+				continue
+			if (day_index - init_day) % review_interval != 0:
+				continue
+		else:
+			# 舊設定無首輪緩衝區間時，沿用確定性錯開公式避免同日擠爆造船廠
+			if (day_index + (_deterministic_str_hash(tid) % review_interval)) % review_interval != 0:
+				continue
 		if dir_v != null and bool((dir_v as Object).call("is_investment_paused", tid)):
 			continue
 		var acct_idx: int = led.find_account(Ledger.AccountType.TRADER, tid)
@@ -1138,6 +1225,7 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 					var st_b: String = String(pick_b["ship_type_id"])
 					_orders_placed_by_type[st_b] = int(_orders_placed_by_type.get(st_b, 0)) + 1
 					_track_b_orders += 1
+					_rivals_with_ship_order[tid] = true
 					_last_new_fleet_day[tid] = day_index
 					owned_types[st_b] = true
 					orders_this_review += 1
@@ -1287,6 +1375,7 @@ func _try_place_track_a(
 	var st_a: String = String(pick_a["ship_type_id"])
 	_orders_placed_by_type[st_a] = int(_orders_placed_by_type.get(st_a, 0)) + 1
 	_track_a_orders += 1
+	_rivals_with_ship_order[tid] = true
 	owned_types[st_a] = true
 	var g_a: Dictionary = compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
 	return {"ok": true, "cash_bf": g_a["cash_bf"] as Array, "budget_bf": g_a["available_bf"] as Array}
