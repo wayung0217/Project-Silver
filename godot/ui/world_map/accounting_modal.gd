@@ -35,12 +35,35 @@ const TAB_FINANCE: int = TAB_OVERVIEW
 const TAB_PRIVATE_INTEL: int = 1
 const TAB_MERCHANTS: int = 2
 const TAB_GAZETTE: int = 3
+const TAB_MARKET_SHARE: int = 4
 
 const TAB_LABELS: PackedStringArray = [
 	"本號財務",
 	"商情私簿",
 	"天下商號榜",
 	"海疆港誌",
+	"貨殖市佔",
+]
+
+const MS_ROW_COUNT: int = 20
+const MS_ROW_H: float = 42.0
+const MS_EMPTY_VIGNETTE_KEY: String = "UI_Empty_Vignette_AbacusLedger"
+const MS_EMPTY_VIGNETTE_SIZE: float = 104.0
+const MS_SEAL_TOP_SIZE: float = 44.0
+const MS_SEAL_ROW_SIZE: float = 24.0
+const MS_DEFAULT_TITLE: String = "白身商賈"
+const MS_SEAL_KEYS: Dictionary = {
+	"city": "UI_Seal_Monopoly_City",
+	"circle": "UI_Seal_Monopoly_Circle",
+	"world": "UI_Seal_Monopoly_World",
+}
+const MS_COLUMNS: Array = [
+	["貨品", 140, false, ""],
+	["本號天下市佔", 160, true, ""],
+	["單城最高", 140, true, ""],
+	["商圈最高", 140, true, ""],
+	["最高尊號", 230, false, ""],
+	["主要領跑者", 260, false, ""],
 ]
 
 const FIN_SUB_OVERVIEW: int = 0
@@ -190,7 +213,7 @@ var _last_report_data: Dictionary = {}
 var _last_fin2_data: Dictionary = {}
 var _rendered_counts: Dictionary = {
 	"player_rows": 0,
-	"tab_count": 4,
+	"tab_count": 5,
 }
 
 var _title_label: Label = null
@@ -278,6 +301,18 @@ var _gazette_sort_bar: UITabBar = null
 var _gazette_sort_key: String = GameSession.GAZETTE_SORT_POP
 var _gazette_rows: Array = []
 var _gazette_note_lbl: Label = null
+
+# ── 分頁 4：貨殖市佔 ──
+var _page_market_share: VBoxContainer = null
+var _ms_seal_icon: TextureRect = null
+var _ms_title_lbl: Label = null
+var _ms_title_sub_lbl: Label = null
+var _ms_explored_lbl: Label = null
+var _ms_world_state_lbl: Label = null
+var _ms_empty_box: HBoxContainer = null
+var _ms_empty_div: UIInkDivider = null
+var _ms_rows: Array = []
+var _ms_last_data: Dictionary = {}
 
 
 func setup(session: GameSession, assets: AssetProvider, themes: ThemeBuilder) -> void:
@@ -410,6 +445,7 @@ func _build_ui() -> void:
 	_build_page_private_intel(body_stack)
 	_build_page_merchants(body_stack)
 	_build_page_gazette(body_stack)
+	_build_page_market_share(body_stack)
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -2029,7 +2065,7 @@ func get_private_intel_table() -> MacroStatsTableView:
 # ──────────────────────────────────────────────────────────────────────
 
 func open_modal(initial_tab: int = 0, initial_subtab: int = 0) -> void:
-	if initial_tab >= TAB_OVERVIEW and initial_tab <= TAB_GAZETTE:
+	if initial_tab >= TAB_OVERVIEW and initial_tab <= TAB_MARKET_SHARE:
 		_active_tab = initial_tab
 	if initial_subtab >= FIN_SUB_OVERVIEW and initial_subtab <= FIN_SUB_REGIONAL:
 		_fin_subtab = initial_subtab
@@ -2055,7 +2091,7 @@ func toggle_modal() -> void:
 
 
 func set_active_tab(tab_idx: int) -> void:
-	_active_tab = clampi(tab_idx, TAB_OVERVIEW, TAB_GAZETTE)
+	_active_tab = clampi(tab_idx, TAB_OVERVIEW, TAB_MARKET_SHARE)
 	if visible:
 		_sync_tab_visibility()
 		_render_active_page()
@@ -2103,6 +2139,8 @@ func _sync_tab_visibility() -> void:
 		_page_merchants.visible = (_active_tab == TAB_MERCHANTS)
 	if _page_gazette != null:
 		_page_gazette.visible = (_active_tab == TAB_GAZETTE)
+	if _page_market_share != null:
+		_page_market_share.visible = (_active_tab == TAB_MARKET_SHARE)
 
 
 func _render_active_page() -> void:
@@ -2114,6 +2152,9 @@ func _render_active_page() -> void:
 		return
 	if _active_tab == TAB_GAZETTE:
 		_render_gazette_page()
+		return
+	if _active_tab == TAB_MARKET_SHARE:
+		_render_market_share_page()
 		return
 	if _active_tab == TAB_PRIVATE_INTEL:
 		_render_private_intel_page()
@@ -3050,3 +3091,553 @@ func set_gazette_sort(sort_key: String) -> void:
 
 func get_frame_panel() -> PanelContainer:
 	return _frame_panel
+
+
+# ──────────────────────────────────────────────────────────────────────
+# 分頁 4：貨殖市佔（REQ-01 固定 20 列物件池・三級迷霧・空狀態插畫）
+# ──────────────────────────────────────────────────────────────────────
+
+func _fmt_bps_pct(bps: int) -> String:
+	var tenths: int = (maxi(0, bps) + 5) / 10
+	return "%d.%d%%" % [tenths / 10, tenths % 10]
+
+
+func _build_page_market_share(parent: Control) -> void:
+	_page_market_share = VBoxContainer.new()
+	_page_market_share.name = "PageMarketShare"
+	_page_market_share.visible = false
+	_page_market_share.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_page_market_share.add_theme_constant_override("separation", 8)
+	parent.add_child(_page_market_share)
+
+	# 頂部素宣紙摘要帶（零盒中盒，以留白與墨線建立層級）
+	var summary_hb := HBoxContainer.new()
+	summary_hb.name = "MarketShareSummaryStrip"
+	summary_hb.add_theme_constant_override("separation", 14)
+	_page_market_share.add_child(summary_hb)
+
+	_ms_seal_icon = TextureRect.new()
+	_ms_seal_icon.name = "MarketShareRepSeal"
+	_ms_seal_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_ms_seal_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_ms_seal_icon.custom_minimum_size = Vector2(MS_SEAL_TOP_SIZE, MS_SEAL_TOP_SIZE)
+	_ms_seal_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_ms_seal_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ms_seal_icon.visible = false
+	_ms_seal_icon.add_to_group("ui_decorative")
+	summary_hb.add_child(_ms_seal_icon)
+
+	var title_vb := VBoxContainer.new()
+	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_vb.add_theme_constant_override("separation", 2)
+	summary_hb.add_child(title_vb)
+
+	_ms_title_lbl = Label.new()
+	_ms_title_lbl.name = "MarketShareRepTitle"
+	_ms_title_lbl.text = "本號代表尊號：%s" % MS_DEFAULT_TITLE
+	_ms_title_lbl.add_theme_font_override("font", _themes.bold_font())
+	_ms_title_lbl.add_theme_font_size_override("font_size", 18)
+	_ms_title_lbl.add_theme_color_override("font_color", INK_DARK)
+	title_vb.add_child(_ms_title_lbl)
+
+	_ms_title_sub_lbl = Label.new()
+	_ms_title_sub_lbl.name = "MarketShareRepSubtitle"
+	_ms_title_sub_lbl.text = "依各港已落成啟用之工坊額定日產能按日結算"
+	_ms_title_sub_lbl.add_theme_font_size_override("font_size", 13)
+	_ms_title_sub_lbl.add_theme_color_override("font_color", INK_SUB)
+	title_vb.add_child(_ms_title_sub_lbl)
+
+	var right_meta := VBoxContainer.new()
+	right_meta.alignment = BoxContainer.ALIGNMENT_CENTER
+	right_meta.add_theme_constant_override("separation", 2)
+	summary_hb.add_child(right_meta)
+
+	_ms_explored_lbl = Label.new()
+	_ms_explored_lbl.name = "MarketShareExploredCount"
+	_ms_explored_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_themes.apply_bold_numeric_font(_ms_explored_lbl)
+	_ms_explored_lbl.add_theme_font_size_override("font_size", 15)
+	_ms_explored_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	right_meta.add_child(_ms_explored_lbl)
+
+	_ms_world_state_lbl = Label.new()
+	_ms_world_state_lbl.name = "MarketShareWorldState"
+	_ms_world_state_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_ms_world_state_lbl.add_theme_font_size_override("font_size", 13)
+	_ms_world_state_lbl.add_theme_color_override("font_color", INK_SUB)
+	right_meta.add_child(_ms_world_state_lbl)
+
+	var card := UIPaperGridFrame.new()
+	card.setup(_assets, _themes)
+	card.name = "MarketSharePaperFrame"
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_page_market_share.add_child(card)
+	var body: VBoxContainer = _make_inset_body(card)
+	body.add_child(_make_pad(TABLE_CARD_PAD_TOP_PX))
+
+	# 開局尚無自有工坊之空狀態算盤帳冊插畫（直接鋪陳於素宣紙上，無灰底框）
+	_ms_empty_box = HBoxContainer.new()
+	_ms_empty_box.name = "MarketShareEmptyVignetteBox"
+	_ms_empty_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_ms_empty_box.add_theme_constant_override("separation", 18)
+	_ms_empty_box.visible = false
+	body.add_child(_ms_empty_box)
+
+	var vig_tex := TextureRect.new()
+	vig_tex.name = "MarketShareEmptyVignetteIcon"
+	vig_tex.texture = _assets.get_texture(MS_EMPTY_VIGNETTE_KEY)
+	vig_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	vig_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	vig_tex.custom_minimum_size = Vector2(MS_EMPTY_VIGNETTE_SIZE, MS_EMPTY_VIGNETTE_SIZE)
+	vig_tex.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vig_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vig_tex.add_to_group("ui_decorative")
+	_ms_empty_box.add_child(vig_tex)
+
+	var vig_vb := VBoxContainer.new()
+	vig_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vig_vb.add_theme_constant_override("separation", 4)
+	_ms_empty_box.add_child(vig_vb)
+
+	var vig_title := Label.new()
+	vig_title.text = "尚未開坊量產"
+	vig_title.add_theme_font_override("font", _themes.bold_font())
+	vig_title.add_theme_font_size_override("font_size", 16)
+	vig_title.add_theme_color_override("font_color", INK_BRONZE)
+	vig_vb.add_child(vig_title)
+
+	var vig_desc := Label.new()
+	vig_desc.text = "尚未興建自有工坊，築坊量產後將按日結算貨殖市佔與商幫尊號"
+	vig_desc.add_theme_font_size_override("font_size", 14)
+	vig_desc.add_theme_color_override("font_color", INK_SUB)
+	vig_vb.add_child(vig_desc)
+
+	_ms_empty_div = UIInkDivider.new()
+	_ms_empty_div.setup(_assets, 4, 1)
+	_ms_empty_div.modulate = Color(1.0, 1.0, 1.0, 0.45)
+	_ms_empty_div.visible = false
+	body.add_child(_ms_empty_div)
+
+	var ms_tips: Dictionary = {
+		"本號天下市佔": "須探明足額港口以揭露天下海圖，否則隱蔽顯示為海圖未明",
+		"單城最高": "取已探明港口中本號單城產能佔比最高者，懸停可查看港名",
+		"商圈最高": "取已揭露商圈中本號產能佔比最高者，懸停可查看商圈名",
+		"最高尊號": "依單城獨佔、商圈霸主與天下大戶三階頒發專屬印章與尊號",
+		"主要領跑者": "僅於天下海圖揭露後顯示；並列第一或公營居首時尊號從缺",
+	}
+	var ms_hdr_cells: Array = _header_cells(MS_COLUMNS, ms_tips)
+	var hdr_gap := Control.new()
+	hdr_gap.custom_minimum_size = Vector2(24.0, 0.0)
+	hdr_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ms_hdr_cells.insert(4, hdr_gap)
+	var hdr_d: Dictionary = _make_flat_row_wrap(ms_hdr_cells, 30.0, 10, 2, 0.72)
+	(hdr_d["panel"] as PanelContainer).name = "MarketShareHeaderRow"
+	_add_header_gutter(hdr_d["hbox"] as HBoxContainer)
+	body.add_child(hdr_d["wrap"] as Control)
+
+	var rows_box: VBoxContainer = _make_rank_scroll(body, "MarketShareRowsScroll", MS_ROW_H + RANK_ROW_DIV_H)
+	body.add_child(_make_pad(TABLE_CARD_PAD_BOTTOM_PX))
+
+	_ms_rows.clear()
+	for r in range(MS_ROW_COUNT):
+		var good_lbl: Label = _make_cell("", int(MS_COLUMNS[0][1]), false, INK_DARK, true, false, 14)
+		var world_lbl: Label = _make_cell("", int(MS_COLUMNS[1][1]), true, INK_DARK, false, false, 14)
+		world_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
+		var city_lbl: Label = _make_cell("", int(MS_COLUMNS[2][1]), true, INK_SUB, false, false, 14)
+		city_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
+		var circle_lbl: Label = _make_cell("", int(MS_COLUMNS[3][1]), true, INK_SUB, false, false, 14)
+		circle_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
+		var row_gap := Control.new()
+		row_gap.custom_minimum_size = Vector2(24.0, 0.0)
+		row_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+		var title_wrap := HBoxContainer.new()
+		title_wrap.custom_minimum_size = Vector2(float(MS_COLUMNS[4][1]), 26.0)
+		title_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_wrap.size_flags_stretch_ratio = float(MS_COLUMNS[4][1])
+		title_wrap.add_theme_constant_override("separation", 6)
+		title_wrap.mouse_filter = Control.MOUSE_FILTER_STOP
+
+		var seal_ico := TextureRect.new()
+		seal_ico.name = "SealIcon_%d" % r
+		seal_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		seal_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		seal_ico.custom_minimum_size = Vector2(MS_SEAL_ROW_SIZE, MS_SEAL_ROW_SIZE)
+		seal_ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		seal_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		seal_ico.visible = false
+		seal_ico.add_to_group("ui_decorative")
+		title_wrap.add_child(seal_ico)
+
+		var title_lbl := Label.new()
+		title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		title_lbl.clip_text = true
+		title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title_lbl.add_theme_font_size_override("font_size", 14)
+		title_lbl.add_theme_color_override("font_color", INK_SUB)
+		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		title_wrap.add_child(title_lbl)
+
+		var leader_lbl: Label = _make_cell("", int(MS_COLUMNS[5][1]), false, INK_SUB, false, false, 14)
+		leader_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
+
+		var rw: Dictionary = _make_flat_row_wrap(
+			[good_lbl, world_lbl, city_lbl, circle_lbl, row_gap, title_wrap, leader_lbl],
+			MS_ROW_H, 10, 1, 0.30
+		)
+		var panel: PanelContainer = rw["panel"] as PanelContainer
+		panel.name = "MarketShareRow_%d" % r
+		panel.mouse_filter = Control.MOUSE_FILTER_PASS
+		(rw["wrap"] as Control).visible = false
+		rows_box.add_child(rw["wrap"] as Control)
+		rw["good_lbl"] = good_lbl
+		rw["world_lbl"] = world_lbl
+		rw["city_lbl"] = city_lbl
+		rw["circle_lbl"] = circle_lbl
+		rw["title_wrap"] = title_wrap
+		rw["seal_ico"] = seal_ico
+		rw["title_lbl"] = title_lbl
+		rw["leader_lbl"] = leader_lbl
+		_ms_rows.append(rw)
+
+
+func _owner_key_display_name(owner_key: String, player_key: String) -> String:
+	if owner_key.is_empty():
+		return ""
+	if owner_key == player_key:
+		return _session.player_display_name()
+	if owner_key.begins_with("trader:"):
+		return _session.trader_display_name(owner_key.substr(7))
+	return "官營作坊"
+
+
+func _resolve_market_share_data() -> Dictionary:
+	if _session.has_method("build_market_share_ui_data"):
+		var raw_v: Variant = _session.call("build_market_share_ui_data")
+		if raw_v is Dictionary and bool((raw_v as Dictionary).get("ok", false)):
+			return raw_v as Dictionary
+	var w: Variant = _session.world()
+	if w == null:
+		return {"ok": false, "goods_rows": [], "has_any_player_production": false}
+	var pref: Array = _session.player_account_ref()
+	var pkey: String = "%s:%s" % [String(pref[0]), String(pref[1])] if pref.size() >= 2 else ""
+	var snap: Dictionary = w.call("get_market_share_snapshot") as Dictionary if w.has_method("get_market_share_snapshot") else {}
+	var summ: Dictionary = w.call("get_merchant_title_summary", pkey) as Dictionary if w.has_method("get_merchant_title_summary") else {}
+	var ms_eng: Variant = w.call("market_share_engine") if w.has_method("market_share_engine") else null
+	var all_cids: Array = w.list_city_ids()
+	var explored_ids: Array = []
+	var explored_map: Dictionary = {}
+	for cid_v in all_cids:
+		var cid: String = String(cid_v)
+		if _session.has_known_port_intel(cid):
+			explored_ids.append(cid)
+			explored_map[cid] = true
+	var world_rev: bool = bool(ms_eng.call("is_world_revealed", explored_ids)) if ms_eng != null else false
+	var all_t: Array = []
+	for pair in [["world_titles", "world"], ["circle_titles", "circle"], ["city_titles", "city"]]:
+		for it_v in (summ.get(String(pair[0]), []) as Array):
+			var it: Dictionary = it_v as Dictionary
+			var lv: String = String(pair[1])
+			all_t.append({"tier": lv, "title_zh": String(it.get("title", "")), "good_id": String(it.get("good_id", "")), "share_bps": int(it.get("share_bps", 0)), "seal_asset_key": String(MS_SEAL_KEYS.get(lv, ""))})
+	var htier: String = String(summ.get("highest_tier", "none"))
+	var has_rep: bool = htier in ["city", "circle", "world"] and not all_t.is_empty()
+	var rep_top: Dictionary = (all_t[0] as Dictionary) if has_rep else {}
+	var rep_title: Dictionary = {
+		"has_title": has_rep,
+		"tier": htier if has_rep else "",
+		"title_zh": String(summ.get("primary_title", MS_DEFAULT_TITLE)) if has_rep else MS_DEFAULT_TITLE,
+		"good_id": String(rep_top.get("good_id", "")),
+		"share_bps": int(rep_top.get("share_bps", 0)),
+		"seal_asset_key": String(MS_SEAL_KEYS.get(htier, "")) if has_rep else "",
+		"all_titles": all_t,
+	}
+	var best_by_good: Dictionary = {}
+	for ent_v in all_t:
+		var ent: Dictionary = ent_v as Dictionary
+		var egid: String = String(ent.get("good_id", ""))
+		if not egid.is_empty() and not best_by_good.has(egid):
+			best_by_good[egid] = ent
+	var has_any_prod: bool = false
+	for cid_v in all_cids:
+		var sim: Variant = w.get_city(String(cid_v))
+		if sim == null:
+			continue
+		for ws in sim.workshops():
+			if not bool(ws.is_mothballed) and int(ws.full_output_qty_raw) > 0 and _is_player_owner(ws.owner_account, pref):
+				has_any_prod = true
+				break
+		if has_any_prod:
+			break
+	var city_tbls: Dictionary = snap.get("city_tables", {}) as Dictionary
+	var cir_tbls: Dictionary = snap.get("circle_tables", {}) as Dictionary
+	var world_tbls: Dictionary = snap.get("world_tables", {}) as Dictionary
+	var goods_rows: Array = []
+	for gid_v in _session.active_goods_list():
+		var gid: String = String((gid_v as Dictionary).get("good_id", "")) if gid_v is Dictionary else String(gid_v)
+		if gid.is_empty():
+			continue
+		var g_zh: String = _session.good_name_zh(gid)
+		var c_shares: Array = []
+		for cid_v in city_tbls:
+			var cid_s: String = String(cid_v)
+			if not explored_map.has(cid_s):
+				continue
+			var cg: Dictionary = (city_tbls[cid_v] as Dictionary).get(gid, {}) as Dictionary
+			if cg.is_empty():
+				continue
+			var pc_bps: int = _share_bps_from_rec(cg, pkey)
+			if pc_bps > 0:
+				c_shares.append({"city_id": cid_s, "city_name_zh": _session.node_name_zh(cid_s), "share_bps": pc_bps})
+		var cir_shares: Array = []
+		for cir_v in cir_tbls:
+			var cir_s: String = String(cir_v)
+			if ms_eng == null or not bool(ms_eng.call("is_circle_revealed", explored_ids, cir_s)):
+				continue
+			var crg: Dictionary = (cir_tbls[cir_v] as Dictionary).get(gid, {}) as Dictionary
+			if crg.is_empty():
+				continue
+			var pr_bps: int = _share_bps_from_rec(crg, pkey)
+			if pr_bps > 0:
+				cir_shares.append({"circle_id": cir_s, "circle_name_zh": String(GameSession.TRADE_CIRCLE_NAMES_ZH.get(cir_s, cir_s)), "share_bps": pr_bps})
+		var wg: Dictionary = world_tbls.get(gid, {}) as Dictionary
+		var pw_bps: int = _share_bps_from_rec(wg, pkey) if world_rev else 0
+		var ld_key: String = String(wg.get("top_owner_key", "")) if world_rev else ""
+		var ld_bps: int = int(wg.get("top_share_bps", 0)) if world_rev else 0
+		var is_tied: bool = bool(wg.get("is_tied_top", false)) if world_rev else false
+		var b_ent: Dictionary = best_by_good.get(gid, {}) as Dictionary
+		goods_rows.append({
+			"good_id": gid,
+			"good_name_zh": g_zh,
+			"player_city_shares": c_shares,
+			"player_circle_shares": cir_shares,
+			"player_world_share_bps": pw_bps,
+			"highest_tier": String(b_ent.get("tier", "")),
+			"highest_title_zh": String(b_ent.get("title_zh", "")),
+			"seal_asset_key": String(b_ent.get("seal_asset_key", "")),
+			"has_any_share": (pw_bps > 0) or (not c_shares.is_empty()) or (not cir_shares.is_empty()),
+			"world_revealed": world_rev,
+			"leader_name_zh": _owner_key_display_name(ld_key, pkey) if (world_rev and not is_tied) else "",
+			"leader_share_bps": ld_bps if world_rev else 0,
+			"is_tied_top": is_tied,
+		})
+	return {
+		"ok": true,
+		"day": int(w.current_day()),
+		"player_owner_key": pkey,
+		"representative_title": rep_title,
+		"world_revealed": world_rev,
+		"explored_port_count": explored_ids.size(),
+		"total_port_count": all_cids.size(),
+		"goods_rows": goods_rows,
+		"has_any_player_production": has_any_prod,
+	}
+
+
+func _share_bps_from_rec(rec: Dictionary, owner_key: String) -> int:
+	if rec.is_empty() or owner_key.is_empty():
+		return 0
+	var ranks: Variant = rec.get("rankings", null)
+	if ranks is Array:
+		for r_v in (ranks as Array):
+			if r_v is Dictionary and String((r_v as Dictionary).get("owner_key", "")) == owner_key:
+				return int((r_v as Dictionary).get("share_bps", 0))
+	return 0
+
+
+func _best_scope_share(raw_shares: Variant, scope_key: String) -> Dictionary:
+	var best_bps: int = 0
+	var best_name: String = ""
+	if raw_shares is Array:
+		for it_v in (raw_shares as Array):
+			if it_v is Dictionary:
+				var it: Dictionary = it_v as Dictionary
+				var bps: int = int(it.get("share_bps", 0))
+				if bps > best_bps:
+					best_bps = bps
+					best_name = String(it.get(scope_key, it.get("scope_name_zh", "")))
+	elif raw_shares is Dictionary:
+		for k_v in (raw_shares as Dictionary):
+			var val_v: Variant = (raw_shares as Dictionary)[k_v]
+			var bps2: int = int(val_v.get("share_bps", 0)) if val_v is Dictionary else int(val_v)
+			if bps2 > best_bps:
+				best_bps = bps2
+				best_name = String(val_v.get(scope_key, k_v)) if val_v is Dictionary else String(k_v)
+	return {"bps": best_bps, "name": best_name}
+
+
+func _render_market_share_page() -> void:
+	if _page_market_share == null or _session == null or not _session.is_ready():
+		return
+	var data: Dictionary = _resolve_market_share_data()
+	_ms_last_data = data
+	var rep: Dictionary = data.get("representative_title", {}) as Dictionary
+	var has_rep: bool = bool(rep.get("has_title", false))
+	var rep_tier: String = String(rep.get("tier", ""))
+	var rep_title: String = String(rep.get("title_zh", "")).strip_edges()
+	if not has_rep or rep_title.is_empty():
+		rep_title = MS_DEFAULT_TITLE
+		_ms_seal_icon.visible = false
+		_ms_seal_icon.texture = null
+		_ms_title_lbl.text = "本號代表尊號：%s" % rep_title
+		_ms_title_lbl.add_theme_color_override("font_color", INK_DARK)
+	else:
+		var rep_seal_key: String = String(rep.get("seal_asset_key", ""))
+		if rep_seal_key.is_empty():
+			rep_seal_key = String(MS_SEAL_KEYS.get(rep_tier, ""))
+		var rep_tex: Texture2D = _assets.get_scaled_icon_texture(rep_seal_key, int(MS_SEAL_TOP_SIZE)) if not rep_seal_key.is_empty() else null
+		_ms_seal_icon.texture = rep_tex
+		_ms_seal_icon.visible = (rep_tex != null)
+		_ms_title_lbl.text = "本號代表尊號：%s" % rep_title
+		_ms_title_lbl.add_theme_color_override("font_color", INK_LOSS)
+
+	var all_t: Array = rep.get("all_titles", []) as Array
+	if has_rep and not all_t.is_empty():
+		var c_w: int = 0
+		var c_cir: int = 0
+		var c_city: int = 0
+		for t_v in all_t:
+			if t_v is Dictionary:
+				var tl: String = String((t_v as Dictionary).get("tier", ""))
+				if tl == "world":
+					c_w += 1
+				elif tl == "circle":
+					c_cir += 1
+				elif tl == "city":
+					c_city += 1
+		_ms_title_sub_lbl.text = "已領天下（%d）　商圈（%d）　單城（%d）" % [c_w, c_cir, c_city]
+	else:
+		_ms_title_sub_lbl.text = "依各港已落成啟用之工坊額定日產能按日結算"
+
+	var explored_cnt: int = int(data.get("explored_port_count", 0))
+	var total_cnt: int = int(data.get("total_port_count", 18))
+	var world_rev: bool = bool(data.get("world_revealed", false))
+	_ms_explored_lbl.text = "已探港口（%d）" % explored_cnt
+	_ms_explored_lbl.tooltip_text = "全圖共 %d 座港口，已探明 %d 座" % [total_cnt, explored_cnt]
+	_ms_world_state_lbl.text = "天下海圖：已揭露" if world_rev else "天下海圖：未揭露（待探明更多海港）"
+
+	var has_prod: bool = bool(data.get("has_any_player_production", false))
+	_ms_empty_box.visible = not has_prod
+	_ms_empty_div.visible = not has_prod
+
+	var rows: Array = data.get("goods_rows", []) as Array
+	var vis_cnt: int = 0
+	for i in range(_ms_rows.size()):
+		var rw: Dictionary = _ms_rows[i] as Dictionary
+		var wrap: Control = rw["wrap"] as Control
+		if i >= rows.size():
+			wrap.visible = false
+			continue
+		vis_cnt += 1
+		wrap.visible = true
+		var rd: Dictionary = rows[i] as Dictionary
+		var row_rev: bool = bool(rd.get("world_revealed", world_rev))
+		var g_lbl: Label = rw["good_lbl"] as Label
+		var w_lbl: Label = rw["world_lbl"] as Label
+		var c_lbl: Label = rw["city_lbl"] as Label
+		var cir_lbl: Label = rw["circle_lbl"] as Label
+		var t_wrap: HBoxContainer = rw["title_wrap"] as HBoxContainer
+		var s_ico: TextureRect = rw["seal_ico"] as TextureRect
+		var t_lbl: Label = rw["title_lbl"] as Label
+		var l_lbl: Label = rw["leader_lbl"] as Label
+
+		g_lbl.text = String(rd.get("good_name_zh", String(rd.get("good_id", ""))))
+
+		var pw_bps: int = int(rd.get("player_world_share_bps", 0))
+		if not row_rev:
+			w_lbl.text = "海圖未明"
+			w_lbl.add_theme_color_override("font_color", INK_SUB)
+			w_lbl.tooltip_text = "天下海圖尚未揭露，暫隱天下產能市佔"
+		elif pw_bps > 0:
+			w_lbl.text = _fmt_bps_pct(pw_bps)
+			w_lbl.add_theme_color_override("font_color", INK_PROFIT)
+			w_lbl.tooltip_text = "本號天下產能市佔：%s" % _fmt_bps_pct(pw_bps)
+		else:
+			w_lbl.text = "未建坊"
+			w_lbl.add_theme_color_override("font_color", INK_SUB)
+			w_lbl.tooltip_text = "本號尚未於此品類興建啟用中之工坊"
+
+		var best_c: Dictionary = _best_scope_share(rd.get("player_city_shares", []), "city_name_zh")
+		if int(best_c["bps"]) > 0:
+			c_lbl.text = _fmt_bps_pct(int(best_c["bps"]))
+			c_lbl.add_theme_color_override("font_color", INK_DARK)
+			c_lbl.tooltip_text = "%s：%s" % [String(best_c["name"]), _fmt_bps_pct(int(best_c["bps"]))]
+		else:
+			c_lbl.text = GameSession.NO_VALUE_DASH
+			c_lbl.add_theme_color_override("font_color", INK_SUB)
+			c_lbl.tooltip_text = ""
+
+		var best_cir: Dictionary = _best_scope_share(rd.get("player_circle_shares", []), "circle_name_zh")
+		if int(best_cir["bps"]) > 0:
+			cir_lbl.text = _fmt_bps_pct(int(best_cir["bps"]))
+			cir_lbl.add_theme_color_override("font_color", INK_DARK)
+			cir_lbl.tooltip_text = "%s：%s" % [String(best_cir["name"]), _fmt_bps_pct(int(best_cir["bps"]))]
+		else:
+			cir_lbl.text = GameSession.NO_VALUE_DASH
+			cir_lbl.add_theme_color_override("font_color", INK_SUB)
+			cir_lbl.tooltip_text = ""
+
+		var htier: String = String(rd.get("highest_tier", ""))
+		var htitle: String = String(rd.get("highest_title_zh", "")).strip_edges()
+		var has_row_title: bool = htier in ["city", "circle", "world"] and not htitle.is_empty()
+		if has_row_title:
+			var rkey: String = String(rd.get("seal_asset_key", ""))
+			if rkey.is_empty():
+				rkey = String(MS_SEAL_KEYS.get(htier, ""))
+			var rtex: Texture2D = _assets.get_scaled_icon_texture(rkey, int(MS_SEAL_ROW_SIZE)) if not rkey.is_empty() else null
+			s_ico.texture = rtex
+			s_ico.visible = (rtex != null)
+			t_lbl.text = htitle
+			t_lbl.add_theme_font_override("font", _themes.bold_font())
+			t_lbl.add_theme_color_override("font_color", INK_LOSS if htier == "world" else INK_BRONZE)
+			t_wrap.tooltip_text = "本品類最高尊號：%s" % htitle
+		else:
+			s_ico.texture = null
+			s_ico.visible = false
+			t_lbl.text = GameSession.NO_VALUE_DASH
+			t_lbl.add_theme_font_override("font", _themes.body_font())
+			t_lbl.add_theme_color_override("font_color", INK_SUB)
+			t_wrap.tooltip_text = ""
+
+		var panel: PanelContainer = rw["panel"] as PanelContainer
+		panel.add_theme_stylebox_override("panel", _row_sb_player if has_row_title else _row_sb_empty)
+
+		if not row_rev:
+			l_lbl.text = "海圖未明"
+			l_lbl.add_theme_color_override("font_color", INK_SUB)
+			l_lbl.tooltip_text = "天下海圖尚未揭露，暫隱天下領跑商號"
+		elif bool(rd.get("is_tied_top", false)):
+			l_lbl.text = "從缺（並列）"
+			l_lbl.add_theme_color_override("font_color", INK_SUB)
+			l_lbl.tooltip_text = "產能並列第一，依制尊號從缺"
+		else:
+			var lname: String = String(rd.get("leader_name_zh", "")).strip_edges()
+			var lbps: int = int(rd.get("leader_share_bps", 0))
+			if not lname.is_empty() and lbps > 0:
+				l_lbl.text = "%s　%s" % [lname, _fmt_bps_pct(lbps)]
+				l_lbl.add_theme_color_override("font_color", INK_DARK)
+				l_lbl.tooltip_text = "主要領跑者：%s（%s）" % [lname, _fmt_bps_pct(lbps)]
+			else:
+				l_lbl.text = "尚無產能"
+				l_lbl.add_theme_color_override("font_color", INK_SUB)
+				l_lbl.tooltip_text = ""
+
+	_rendered_counts["market_share_rows"] = _ms_rows.size()
+	_rendered_counts["market_share_visible_rows"] = vis_cnt
+
+
+func get_market_share_page() -> VBoxContainer:
+	return _page_market_share
+
+
+func get_market_share_row_pool() -> Array:
+	return _ms_rows
+
+
+func get_market_share_empty_box() -> Control:
+	return _ms_empty_box
+
+
+func get_market_share_last_data() -> Dictionary:
+	return _ms_last_data

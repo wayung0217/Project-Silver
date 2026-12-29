@@ -35,6 +35,13 @@ const CALENDAR_ICON_KEY: String = "UI_Icon_HUD_Calendar"
 const LEDGER_ICON_KEY: String = "UI_Icon_HUD_Ledger"
 const TAB_ACTIVE_KEY: String = "UI_Tab_Active_Bronze"
 const TAB_INACTIVE_KEY: String = "UI_Tab_Inactive_WoodWell"
+const MONOPOLY_SEAL_ICON_SIZE: float = 22.0
+const MONOPOLY_DEFAULT_TITLE: String = "白身商賈"
+const MONOPOLY_SEAL_KEYS: Dictionary = {
+	"city": "UI_Seal_Monopoly_City",
+	"circle": "UI_Seal_Monopoly_Circle",
+	"world": "UI_Seal_Monopoly_World",
+}
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -46,6 +53,9 @@ var _silver_icon: TextureRect = null
 var _silver_lbl: Label = null
 var _btn_reputation: Button = null
 var _rep_lbl: Label = null
+var _monopoly_chip: HBoxContainer = null
+var _monopoly_seal_icon: TextureRect = null
+var _monopoly_title_lbl: Label = null
 var _btn_accounting: Button = null
 var _btn_broker_guild: Button = null
 var _btn_exit_to_seamap: Button = null
@@ -149,6 +159,38 @@ func _build_ui() -> void:
 	_rep_lbl.add_theme_color_override("font_color", ivory_c)
 	_btn_reputation.add_child(_rep_lbl)
 	_sync_reputation_btn_size()
+
+	hbox.add_child(_make_divider())
+
+	_monopoly_chip = HBoxContainer.new()
+	_monopoly_chip.name = "MonopolyTitleChip"
+	_monopoly_chip.add_theme_constant_override("separation", 5)
+	_monopoly_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_monopoly_chip.mouse_filter = Control.MOUSE_FILTER_STOP
+	hbox.add_child(_monopoly_chip)
+
+	_monopoly_seal_icon = TextureRect.new()
+	_monopoly_seal_icon.name = "MonopolySealIcon"
+	_monopoly_seal_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_monopoly_seal_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_monopoly_seal_icon.custom_minimum_size = Vector2(MONOPOLY_SEAL_ICON_SIZE, MONOPOLY_SEAL_ICON_SIZE)
+	_monopoly_seal_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_monopoly_seal_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_monopoly_seal_icon.visible = false
+	_monopoly_seal_icon.add_to_group("ui_decorative")
+	_monopoly_chip.add_child(_monopoly_seal_icon)
+
+	_monopoly_title_lbl = Label.new()
+	_monopoly_title_lbl.name = "MonopolyTitleLabel"
+	_monopoly_title_lbl.text = MONOPOLY_DEFAULT_TITLE
+	_monopoly_title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_monopoly_title_lbl.custom_minimum_size = Vector2(0.0, 26.0)
+	_monopoly_title_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_monopoly_title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tb.apply_bold_numeric_font(_monopoly_title_lbl)
+	_monopoly_title_lbl.add_theme_font_size_override("font_size", BTN_FONT_SIZE)
+	_monopoly_title_lbl.add_theme_color_override("font_color", ivory_c)
+	_monopoly_chip.add_child(_monopoly_title_lbl)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -281,7 +323,87 @@ func refresh(session: GameSession) -> void:
 		var full_tip: String = (_rep_lbl.tooltip_text + click_hint) if not _rep_lbl.tooltip_text.is_empty() else click_hint.strip_edges()
 		_btn_reputation.tooltip_text = full_tip
 	_sync_reputation_btn_size()
+	_refresh_monopoly_title(session)
 	_refresh_speed_highlight(session.sim_speed())
+
+
+func _fmt_bps_pct(bps: int) -> String:
+	var tenths: int = (maxi(0, bps) + 5) / 10
+	return "%d.%d%%" % [tenths / 10, tenths % 10]
+
+
+func _resolve_monopoly_title(session: GameSession) -> Dictionary:
+	if session.has_method("player_representative_monopoly_title"):
+		var raw_v: Variant = session.call("player_representative_monopoly_title")
+		if raw_v is Dictionary:
+			return raw_v as Dictionary
+	var w: Variant = session.world()
+	if w == null or not w.has_method("get_merchant_title_summary"):
+		return {"has_title": false, "tier": "", "title_zh": MONOPOLY_DEFAULT_TITLE, "share_bps": 0, "seal_asset_key": "", "all_titles": []}
+	var pref: Array = session.player_account_ref()
+	var owner_key: String = "%s:%s" % [String(pref[0]), String(pref[1])] if pref.size() >= 2 else ""
+	var summ: Dictionary = w.call("get_merchant_title_summary", owner_key) as Dictionary
+	var htier: String = String(summ.get("highest_tier", "none"))
+	var all_t: Array = []
+	for pair in [["world_titles", "world"], ["circle_titles", "circle"], ["city_titles", "city"]]:
+		for item_v in (summ.get(String(pair[0]), []) as Array):
+			var it: Dictionary = item_v as Dictionary
+			var lv: String = String(pair[1])
+			all_t.append({"tier": lv, "title_zh": String(it.get("title", "")), "share_bps": int(it.get("share_bps", 0)), "seal_asset_key": String(MONOPOLY_SEAL_KEYS.get(lv, ""))})
+	var has_t: bool = htier in ["city", "circle", "world"] and not all_t.is_empty()
+	var top: Dictionary = (all_t[0] as Dictionary) if has_t else {}
+	return {
+		"has_title": has_t,
+		"tier": htier if has_t else "",
+		"title_zh": String(summ.get("primary_title", MONOPOLY_DEFAULT_TITLE)) if has_t else MONOPOLY_DEFAULT_TITLE,
+		"share_bps": int(top.get("share_bps", 0)),
+		"seal_asset_key": String(MONOPOLY_SEAL_KEYS.get(htier, "")) if has_t else "",
+		"all_titles": all_t,
+	}
+
+
+func _refresh_monopoly_title(session: GameSession) -> void:
+	if _monopoly_title_lbl == null or _monopoly_seal_icon == null or _monopoly_chip == null:
+		return
+	var info: Dictionary = _resolve_monopoly_title(session)
+	var has_t: bool = bool(info.get("has_title", false))
+	var tier: String = String(info.get("tier", ""))
+	var t_zh: String = String(info.get("title_zh", "")).strip_edges()
+	if not has_t or t_zh.is_empty():
+		_monopoly_seal_icon.visible = false
+		_monopoly_seal_icon.texture = null
+		_monopoly_title_lbl.text = MONOPOLY_DEFAULT_TITLE
+		_monopoly_title_lbl.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory"))
+		_monopoly_chip.tooltip_text = "貨殖尊號：%s\n興建自有工坊並按日量產後，可依單城、商圈與天下產能市佔獲頒尊號" % MONOPOLY_DEFAULT_TITLE
+		return
+	var seal_key: String = String(info.get("seal_asset_key", ""))
+	if seal_key.is_empty():
+		seal_key = String(MONOPOLY_SEAL_KEYS.get(tier, ""))
+	var seal_tex: Texture2D = _assets.get_scaled_icon_texture(seal_key, int(MONOPOLY_SEAL_ICON_SIZE)) if not seal_key.is_empty() else null
+	_monopoly_seal_icon.texture = seal_tex
+	_monopoly_seal_icon.visible = (seal_tex != null)
+	_monopoly_title_lbl.text = t_zh
+	_monopoly_title_lbl.add_theme_color_override("font_color", _assets.color_of("hud_silver_gold"))
+	var lines: PackedStringArray = PackedStringArray()
+	var top_bps: int = int(info.get("share_bps", 0))
+	var scope_zh: String = String(info.get("scope_name_zh", ""))
+	var head: String = "貨殖尊號：%s" % t_zh
+	if not scope_zh.is_empty():
+		head += "（%s，市佔 %s）" % [scope_zh, _fmt_bps_pct(top_bps)]
+	elif top_bps > 0:
+		head += "（市佔 %s）" % _fmt_bps_pct(top_bps)
+	lines.append(head)
+	var all_t: Array = info.get("all_titles", []) as Array
+	if all_t.size() > 1:
+		lines.append("已領尊號（%d）：" % all_t.size())
+		for ent_v in all_t:
+			if ent_v is Dictionary:
+				var ent: Dictionary = ent_v as Dictionary
+				var et: String = String(ent.get("title_zh", ent.get("title", "")))
+				var ebps: int = int(ent.get("share_bps", 0))
+				if not et.is_empty():
+					lines.append("　%s（%s）" % [et, _fmt_bps_pct(ebps)])
+	_monopoly_chip.tooltip_text = "\n".join(lines)
 
 
 func _sync_reputation_btn_size() -> void:
@@ -318,6 +440,9 @@ func get_controls() -> Dictionary:
 		"silver_label": _silver_lbl,
 		"reputation_label": _rep_lbl,
 		"btn_reputation": _btn_reputation,
+		"monopoly_title_chip": _monopoly_chip,
+		"monopoly_title_seal": _monopoly_seal_icon,
+		"monopoly_title_label": _monopoly_title_lbl,
 		"btn_accounting": _btn_accounting,
 		"btn_broker_guild": _btn_broker_guild,
 		"btn_exit_to_seamap": _btn_exit_to_seamap,
