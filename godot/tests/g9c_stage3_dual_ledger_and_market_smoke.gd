@@ -142,14 +142,14 @@ func _run_all() -> void:
 	for r_v in bg_prices:
 		if String((r_v as Dictionary).get("city_id", "")) == OUTER_PORT:
 			nag_row = r_v as Dictionary
-	_assert_true(not nag_row.is_empty() and not bool(nag_row.get("known", true)) and String(nag_row.get("price_text", "")) == "未探明", "開局未探明長崎市價必須遮蔽")
+	_assert_true(not nag_row.is_empty() and bool(nag_row.get("known", false)) and not bool(nag_row.get("is_live", true)) and String(nag_row.get("freshness_text", "")) == "開局快照" and "兩" in String(nag_row.get("price_text", "")), "G39-W1B: 開局長崎應顯示第 0 天基準快照且標示開局快照（actual=%s）" % str(nag_row))
 
 	bg_modal.set_details_subview(BrokerGuildModal.SUB_BY_PORT)
 	bg_modal.set_selected_port(OUTER_PORT)
 	await process_frame
 	var nag_det: Dictionary = bg_modal.get_last_data().get("port_detail", {}) as Dictionary
-	_assert_true(not String(nag_det.get("specialties_text", "")).is_empty() and String(nag_det.get("specialties_text", "")) != "—", "牙行按海港查閱未探明港仍應公開特產")
-	_assert_true(not bool(nag_det.get("known", true)), "牙行按海港查閱未探明港不可洩漏市價")
+	_assert_true(not String(nag_det.get("specialties_text", "")).is_empty() and String(nag_det.get("specialties_text", "")) != "—", "牙行按海港查閱長崎應公開特產")
+	_assert_true(bool(nag_det.get("known", false)) and not bool(nag_det.get("is_live", true)) and String(nag_det.get("freshness_text", "")) == "開局快照", "G39-W1B: 牙行按海港查閱長崎應為開局基準快照")
 
 	bg_modal.set_active_tab(BrokerGuildModal.TAB_CIRCLES)
 	await process_frame

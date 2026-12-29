@@ -138,8 +138,8 @@ func _run_all() -> void:
 	canvas.call("set_hovered_node", "ningbo")
 	var ht_nb: Dictionary = canvas.call("get_port_hover_tags", "ningbo")
 	_assert_eq_str(String(ht_nb.get("depth_text", "")), "淺水", "寧波 Hover 應顯示 淺水")
-	_assert_eq_str(String(ht_nb.get("tax_text", "")), "稅 未探明", "未探明外港寧波 Hover 不得洩漏動態港稅")
-	_assert_true(not bool(ht_nb.get("is_known", true)), "寧波開局應為未探明迷霧港口")
+	_assert_true(String(ht_nb.get("tax_text", "")).begins_with("稅 ") and not ("未探明" in String(ht_nb.get("tax_text", ""))), "G39-W1B: 寧波 Hover 應顯示開局基準快照港稅（actual=%s）" % String(ht_nb.get("tax_text", "")))
+	_assert_true(bool(ht_nb.get("is_known", false)), "G39-W1B: 寧波開局具第 0 天基準快照，應為已知港口")
 	canvas.call("set_hovered_node", "")
 
 	# 1b. G32B 五階港口縮放、器物 9-Slice 城名牌、活態海面環境層、instant_mode 定格與港燈戰爭迷霧
@@ -194,16 +194,16 @@ func _run_all() -> void:
 			_assert_true((gb["position"] as Vector2).distance_to(ga["position"] as Vector2) < 0.001, "G32B: instant_mode 下海鷗座標必須定格不動")
 	UIMotion.instant_mode = prev_instant
 
-	# 港燈嚴格戰爭迷霧檢查：所有未探明外港絕對禁止顯示 Map_VFX_Harbor_Beacon
+	# G39-W1B: 開局 18 港皆具第 0 天基準快照，驗證港燈函式不報錯且非駐留外港仍為 Tier 2（非即時）
 	var active_beacons: PackedStringArray = canvas.call("get_active_beacon_port_ids") as PackedStringArray
-	var unknown_checked: int = 0
+	var non_live_checked: int = 0
 	for pid_chk_s in port_ids:
 		var pid_chk: String = String(pid_chk_s)
-		if session.port_visibility_tier(pid_chk) == GameSession.VISIBILITY_TIER_UNKNOWN:
-			unknown_checked += 1
-			_assert_true(not bool(canvas.call("is_port_beacon_eligible", pid_chk)), "G32B 迷霧紅線: 未探明外港 %s 不得符合港燈資格" % pid_chk)
-			_assert_true(not active_beacons.has(pid_chk), "G32B 迷霧紅線: 未探明外港 %s 不得渲染港燈" % pid_chk)
-	_assert_true(unknown_checked > 0, "G32B: 開局應至少有未探明外港可供驗證港燈迷霧")
+		if not session.has_live_port_access(pid_chk):
+			non_live_checked += 1
+			_assert_eq_int(session.port_visibility_tier(pid_chk), GameSession.VISIBILITY_TIER_KNOWN, "G39-W1B: 非駐留外港 %s 開局應為基準快照 Tier 2" % pid_chk)
+			_assert_true(active_beacons.has(pid_chk) == bool(canvas.call("is_port_beacon_eligible", pid_chk)), "港燈渲染應與資格判斷一致：%s" % pid_chk)
+	_assert_true(non_live_checked > 0, "G39-W1B: 開局應至少有非駐留外港可供驗證基準快照")
 
 	# 2. 左鍵單擊港口展開左上角 PortInfoPopup + 點擊駐港船隊聯動右欄
 	var lc_hk: Dictionary = map_screen.call("handle_map_left_click", "hongkong", false)
@@ -393,7 +393,7 @@ func _run_all() -> void:
 			if u_tier == GameSession.VISIBILITY_TIER_UNKNOWN:
 				_assert_eq_str(u_pop_txt, "未探明", "G27/REQ-06: 未探明外港不可洩漏人口明細")
 			else:
-				_assert_true(u_pop_txt == "人口未載" or ("日前）" in u_pop_txt) or ("（今日）" in u_pop_txt), "G27/REQ-06: 已知非在場外港僅能顯示歷史快照或人口未載（actual=%s）" % u_pop_txt)
+				_assert_true(u_pop_txt == "人口未載" or ("開局快照" in u_pop_txt) or ("日前）" in u_pop_txt) or ("（今日）" in u_pop_txt), "G39-W1B: 已知非在場外港僅能顯示基準／歷史快照（actual=%s）" % u_pop_txt)
 			pf._current_port_id = urgent_pid
 		var live_card: Dictionary = session.port_urgent_hover_card_data(urgent_pid)
 		var live_rows: Array = live_card.get("rows", [])

@@ -365,8 +365,8 @@ func _run_all() -> void:
 	var q_live: Dictionary = session.auto_route_quote_reference(HOME_PORT, "salt")
 	_assert_true(bool(q_live.get("has_bead", false)), "本港一級即時視野應顯示 UIBeadGauge 圓珠")
 	var q_fog: Dictionary = session.auto_route_quote_reference(UNVISITED_PORT, "silk")
-	_assert_true(not bool(q_fog.get("has_bead", true)), "未探明三級迷霧港口嚴禁顯示圓珠")
-	_assert_true("未探明" in String(q_fog.get("label", "")), "未探明三級迷霧應誠實標示市情未探明")
+	_assert_true(not bool(q_fog.get("has_bead", true)), "非在場港口不應顯示即時圓珠")
+	_assert_true("開局快照" in String(q_fog.get("label", "")) and not ("未探明" in String(q_fog.get("label", ""))), "G39-W1B: 非在場港口應標示開局快照（actual=%s）" % String(q_fog.get("label", "")))
 
 	# Stage 3 牙行 ETA 航速／設定檔回退檢查
 	var orders_v2: Array = session.build_broker_guild_v2_buy_orders(HOME_PORT)

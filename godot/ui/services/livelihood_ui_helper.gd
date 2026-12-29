@@ -147,7 +147,8 @@ static func build_class_livelihood_rows(
 		fog_tier: int,
 		intel_snap: Object,
 		age_days: int,
-		qty_scale: int) -> Dictionary:
+		qty_scale: int,
+		intel_class_pops: Array = []) -> Dictionary:
 	var th: Dictionary = read_satisfaction_thresholds(sim)
 	var sat_max: int = int(th["sat_max"])
 	var base_cap: int = int(th["base_cap"])
@@ -163,10 +164,15 @@ static func build_class_livelihood_rows(
 	var sats_live: Dictionary = sim.call("satisfactions") as Dictionary
 	var sat_snap: Dictionary = resolve_consumption_satisfied_map(sim, bundle, qty_scale) if fog_tier == 1 else {}
 	var intel_sats: Dictionary = {}
+	var intel_obs_tick: int = -1
 	if fog_tier == 2 and intel_snap != null:
 		var csi_v: Variant = intel_snap.get("class_satisfactions_int")
 		if csi_v is Dictionary:
 			intel_sats = csi_v as Dictionary
+		var ot_v: Variant = intel_snap.get("observed_tick")
+		if ot_v != null:
+			intel_obs_tick = int(ot_v)
+	var is_baseline_snap: bool = (fog_tier == 2 and intel_obs_tick == 0)
 
 	var total_pop: int = 0
 	for cls_i in CLASS_ORDER:
@@ -185,16 +191,25 @@ static func build_class_livelihood_rows(
 			vacant_beds = maxi(0, total_beds - total_pop)
 			is_full = (total_beds > 0 and total_pop >= total_beds)
 
+	var has_intel_cls_pops: bool = (intel_class_pops.size() >= CLASS_ORDER.size())
+	var snap_cls_sum: int = 0
+	if fog_tier == 2 and has_intel_cls_pops:
+		for ci_s in range(CLASS_ORDER.size()):
+			snap_cls_sum += maxi(0, int(intel_class_pops[ci_s]))
+		if intel_snap == null and snap_cls_sum > 0:
+			total_pop = snap_cls_sum
+
 	var any_live_shortage: bool = false
 	var poor_score_live: int = 0
 	var rows: Array = []
 
-	for cls_i in CLASS_ORDER:
+	for idx_c in range(CLASS_ORDER.size()):
+		var cls_i: int = CLASS_ORDER[idx_c]
 		var ck: String = String(CLASS_KEYS[cls_i])
 		var nm: String = String(CLASS_NAMES_ZH[cls_i])
-		var cnt: int = int(pops.get(cls_i, 0)) if fog_tier == 1 else -1
+		var cnt: int = int(pops.get(cls_i, 0)) if fog_tier == 1 else (maxi(0, int(intel_class_pops[idx_c])) if has_intel_cls_pops else -1)
 		var pct_int: int = 0
-		if fog_tier == 1 and total_pop > 0:
+		if cnt >= 0 and total_pop > 0:
 			pct_int = ((cnt * 10000) / total_pop + 50) / 100
 
 		var nec_d: Dictionary = _class_table(nec_map, cls_i)
@@ -250,9 +265,16 @@ static func build_class_livelihood_rows(
 			if cls_i == Settlement.ResidentClass.POOR and sat_score >= 0:
 				poor_score_live = sat_score
 
-		var status_tag: String = "未探明"
+		var snap_age_label: String = "暫無資料"
+		if fog_tier == 2:
+			if is_baseline_snap:
+				snap_age_label = "開局快照" if age_days <= 0 else ("開局快照（%d 日前）" % maxi(0, age_days))
+			else:
+				snap_age_label = "當日" if age_days <= 0 else ("%d 日前" % maxi(0, age_days))
+
+		var status_tag: String = snap_age_label
 		var status_tone: String = "muted"
-		var line3_text: String = "未探明（親訪或設棧後解鎖）"
+		var line3_text: String = "暫無快照資料（駐船或設棧後取得即時明細）"
 		var line3_alert: bool = false
 
 		if fog_tier == 1:
@@ -280,19 +302,19 @@ static func build_class_livelihood_rows(
 				status_tone = "normal"
 				line3_text = "必需 %d（共 %d）全齊 · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
 		elif fog_tier == 2:
-			status_tag = "%d 日前" % maxi(0, age_days)
+			status_tag = snap_age_label
 			status_tone = "muted"
-			line3_text = "即時供需須駐船或設棧探知"
+			line3_text = "即時供需須駐船或設棧更新"
 
 		var tooltip_lines: PackedStringArray = PackedStringArray()
 		if fog_tier == 1:
 			tooltip_lines.append("%s 必需品：%s" % [nm, "、".join(tip_nec_lines) if not tip_nec_lines.is_empty() else "無"])
 			tooltip_lines.append("%s 消費品：%s" % [nm, "、".join(tip_bon_lines) if not tip_bon_lines.is_empty() else "無（齊全可直達滿分）"])
 		elif fog_tier == 2:
-			tooltip_lines.append("情報時效：%d 日前探明（歷史民心分數僅供參考）" % maxi(0, age_days))
-			tooltip_lines.append("即時供需與當日缺貨須派駐船隊或開立本號商棧方可探知")
+			tooltip_lines.append("情報時效：%s（快照民心分數僅供參考）" % snap_age_label)
+			tooltip_lines.append("即時供需與當日缺貨須派駐船隊或開立本號商棧方可更新")
 		else:
-			tooltip_lines.append("尚未探明本港居民民心，親訪停泊或設棧後解鎖即時明細")
+			tooltip_lines.append("暫無本港民心快照，派駐船隊或設棧後取得即時明細")
 		tooltip_lines.append("門檻規則：遷入線 %d 分、基礎上限 %d 分（滿分 %d 分）" % [mig_th, base_cap, sat_max])
 		tooltip_lines.append("警戒規則：外逃線 %d 分、富人降級線 %d 分" % [leave_th, rich_dem])
 
@@ -317,7 +339,7 @@ static func build_class_livelihood_rows(
 			"tooltip_text": "\n".join(tooltip_lines),
 		})
 
-	var banner_state_text: String = "未探明"
+	var banner_state_text: String = "暫無資料"
 	var banner_state_tone: String = "muted"
 	var housing_mig_note: String = "民心不足 %d · 暫停遷入" % mig_th
 	if fog_tier == 1:
@@ -341,7 +363,10 @@ static func build_class_livelihood_rows(
 		else:
 			housing_mig_note = "民心不足 %d · 暫停遷入" % mig_th
 	elif fog_tier == 2:
-		banner_state_text = "%d 日前" % maxi(0, age_days)
+		if is_baseline_snap:
+			banner_state_text = "開局快照" if age_days <= 0 else ("開局快照（%d 日前）" % maxi(0, age_days))
+		else:
+			banner_state_text = "當日" if age_days <= 0 else ("%d 日前" % maxi(0, age_days))
 		banner_state_tone = "muted"
 
 	return {
@@ -650,11 +675,12 @@ static func build_city_growth_action_guide(
 					orig_names.append(String((origs[oi] as Dictionary)["name_zh"]))
 				var orig_str: String = "、".join(orig_names) if not orig_names.is_empty() else "暫無公開產地"
 
-				# 牙行已知最低價情報（嚴格遵守 observed_tick > 0 迷霧規則）
+				# 牙行已知最低價情報（接受 observed_tick == 0 開局基準快照，嚴禁偷讀即時價）
 				var best_intel_txt: String = ""
 				var best_px_bf: Array = []
 				var best_cid: String = ""
 				var best_age: int = 0
+				var best_obs_tick: int = -1
 				for scid_v in owner_intel_snaps.keys():
 					var scid: String = String(scid_v)
 					if scid == city_id:
@@ -663,23 +689,33 @@ static func build_city_growth_action_guide(
 					if snap_obj == null:
 						continue
 					var obs_tick: int = int(snap_obj.get("observed_tick"))
-					if obs_tick <= 0:
+					if obs_tick < 0:
 						continue
-					var prices_v: Variant = snap_obj.get("spot_prices")
-					if not (prices_v is Dictionary) or not (prices_v as Dictionary).has(gid):
-						continue
-					var px_v: Variant = (prices_v as Dictionary)[gid]
-					var px_bf: Array = _parse_raw_rate(px_v)
-					if BigFrac.sign_of(px_bf) <= 0:
+					var px_bf: Array = []
+					if snap_obj.has_method("current_price_big"):
+						var p_v: Variant = snap_obj.call("current_price_big", gid)
+						if p_v is Array:
+							px_bf = p_v as Array
+					if px_bf.is_empty():
+						var prices_v: Variant = snap_obj.get("spot_prices")
+						if prices_v is Dictionary and (prices_v as Dictionary).has(gid):
+							px_bf = _parse_raw_rate((prices_v as Dictionary)[gid])
+					if px_bf.is_empty() or BigFrac.sign_of(px_bf) <= 0:
 						continue
 					if best_px_bf.is_empty() or BigFrac.cmp(px_bf, best_px_bf) < 0:
 						best_px_bf = px_bf
 						best_cid = scid
+						best_obs_tick = obs_tick
 						best_age = maxi(0, (cur_tick - obs_tick) / tpd)
 				if not best_px_bf.is_empty() and session != null:
 					var best_nm: String = String(session.call("node_name_zh", best_cid)) if session.has_method("node_name_zh") else best_cid
 					var px_fmt: String = String(session.call("format_frac_decimal", best_px_bf, 2)) if session.has_method("format_frac_decimal") else ""
-					best_intel_txt = "　已知低價：%s %s 兩（%d日前）" % [best_nm, px_fmt, best_age]
+					var age_lbl: String = ""
+					if best_obs_tick == 0:
+						age_lbl = "開局快照" if best_age <= 0 else ("開局快照（%d日前）" % best_age)
+					else:
+						age_lbl = "當日" if best_age <= 0 else ("%d日前" % best_age)
+					best_intel_txt = "　已知低價：%s %s 兩（%s）" % [best_nm, px_fmt, age_lbl]
 
 				var g_zh: String = good_name_fallback(session, gid)
 				var line_txt: String = "%s：全城日耗 %s 件（%d 日補給約 %d 件）　特產產地：%s%s" % [

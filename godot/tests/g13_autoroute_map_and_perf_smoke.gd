@@ -108,10 +108,10 @@ func _run() -> void:
 	_assert_true(wages_lbl.text.contains("兩") and not wages_lbl.text.contains(".0 "), "航圖摘要應顯示每圈水手日薪 (0.00 兩): %s" % wages_lbl.text)
 
 	# ----------------------------------------------------------------
-	# 2. 智能配額（嚴守 G8D 迷霧：未探明外港不可偷窺即時日耗）
+	# 2. 智能配額（G39-W1B：使用 broker_intel 開局基準快照，非在場港不偷窺即時日耗）
 	# ----------------------------------------------------------------
 	var fog_info: Dictionary = session.known_port_daily_consumption_bf("nagasaki", "rice")
-	_assert_true(not bool(fog_info.get("known", true)) and String(fog_info.get("tier", "")) == "fog", "未探明長崎不可回傳日耗")
+	_assert_true(bool(fog_info.get("known", false)) and String(fog_info.get("tier", "")) == "baseline", "G39-W1B: 長崎開局應回傳基準快照日耗（tier=baseline）")
 	var live_info: Dictionary = session.known_port_daily_consumption_bf("hongkong", "rice")
 	_assert_true(bool(live_info.get("known", false)) and String(live_info.get("tier", "")) == "live", "駐船母港香港應可讀取即時日耗")
 
@@ -120,9 +120,9 @@ func _run() -> void:
 		{"port_id": "nagasaki", "actions": [{"action_type": AutoRoute.ACTION_SELL_TO_MARKET, "good_id": "rice", "unlimited_qty": true, "qty_units": 0}]},
 	]
 	var fog_q: Dictionary = session.suggest_auto_route_smart_buy_qty(fid, fog_stops, 0, "rice")
-	_assert_true(bool(fog_q.get("ok", false)) and String(fog_q.get("tier", "")) == "fog", "目標港未探明時智能配額應走保守迷霧分支")
-	_assert_true(int(fog_q.get("qty_units", 0)) >= 5, "迷霧保守配額應 >= 5 件")
-	_assert_true(String(fog_q.get("message", "")).contains("未探明"), "迷霧配額應提示目標港未探明")
+	_assert_true(bool(fog_q.get("ok", false)) and String(fog_q.get("tier", "")) == "baseline", "G39-W1B: 目標港長崎開局應走 baseline 基準快照配額分支")
+	_assert_true(int(fog_q.get("qty_units", 0)) >= 5, "基準快照配額應 >= 5 件")
+	_assert_true(String(fog_q.get("message", "")).contains("開局快照"), "基準快照配額應提示開局快照")
 
 	# 已探明目標港驗證（改以香港自身作為已停泊 live 目標港驗證智能配額分支）
 	var live_stops: Array = [
