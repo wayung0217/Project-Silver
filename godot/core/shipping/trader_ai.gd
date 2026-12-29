@@ -4959,11 +4959,12 @@ func handle_docked_trader_fleet(
 				if _has_profitable_export_from_port(world_ctx, port_id, gid, export_check_map):
 					floor_ratio = one_bf
 
-			if not can_sell_tax:
+			var eff_tau_sell_bf: Array = BigFrac.from_int_frac(local_market.effective_trade_tax_rate(fleet.owner_account_ref))
+			if BigFrac.cmp(eff_tau_sell_bf, one_bf) >= 0:
 				continue
 			var avg_c_bf: Array = BigFrac.from_int_frac(fleet.cargo_hold.avg_unit_cost_of(gid))
 			var min_net_px: Array = BigFrac.mul(avg_c_bf, floor_ratio)
-			var min_mkt_px: Array = BigFrac.div(min_net_px, k_sell_bf)
+			var min_mkt_px: Array = BigFrac.div(min_net_px, BigFrac.sub(one_bf, eff_tau_sell_bf))
 			var c_before: int = ledger.balance_of(fleet.owner_account_idx) if pending_exp != null else 0
 			var sell_r: Dictionary = _sell_fleet_cargo_at_port(
 				world_ctx, fleet, port_id, gid, qty_held_raw, min_mkt_px, min_net_px)

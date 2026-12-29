@@ -79,6 +79,11 @@ func _fund_trader(w: Variant, trader_id: String, silver: int) -> void:
 			)
 		)
 		_assert_true(tid >= 0, "_fund_trader ok for %s" % trader_id)
+		w.accounting_engine().record_non_operating_transfer(
+			[Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.MARS_POOL], Ledger.MARS_POOL_ENTITY_ID],
+			[Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER], trader_id],
+			silver * money_scale
+		)
 
 
 func _test_1_profiles_loaded() -> void:
