@@ -311,6 +311,8 @@ func _ensure_world_screen(state_tag: String) -> Control:
 		return null
 
 	_seed_session_for_state(sess, state_tag)
+	# 截圖期間鎖定模擬時鐘為暫停，避免 llvmpipe 逐張編碼耗時導致背景 tick 突發未讀通知壓蓋畫面
+	sess.set_sim_speed(0)
 	UiRegistry.set_session(sess)
 	_current_session = sess
 
@@ -721,6 +723,7 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 		sl_m.visible = false
 
 	var sess: GameSession = _current_session
+	sess.set_sim_speed(0)
 	var home_port: String = sess.player_home_port_id()
 	var other_port: String = _pick_other_port(sess, home_port)
 	var fleets: Array = sess.all_player_fleets()

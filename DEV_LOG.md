@@ -2583,3 +2583,9 @@
 - 既存未入 `.github/workflows/godot-visual-ci.yml` 分片之 `g26_three_tier_maritime_and_rival_setup_smoke.gd`（5 項舊斷言，含 `13 vs 21` 官督漕隊與 `'總人口'` 表頭）與 `g32a_core_balance_rival_and_ux_smoke.gd`（3/111 項，含 `387 vs 569` 貼圖與 `13 vs 21` 官督漕隊）本次未改動。
 - `src/silver_sim/official_staple_service.py:1044` 保留 1 處 `mypy --strict` 防禦性 `has_min_crew_to_depart` 不可達警告，以維持與 Godot 1:1 對齊。
 - 本次改動未重跑全套 `pytest -q`（僅在修正 `test_world_data.py:710` 後重跑該檔 `27/27`）。全庫 22+ 場景視覺大滿貫、其餘未改動無頭回歸測試與長天期 CI 交由本次單次 `git push` 之 GitHub Actions 雲端把關。
+
+### CI 視覺大滿貫修復補記（2026-12-28）
+- **遠端 CI 結果（`e82552c`）**：`Godot CI`（run `52415497934`）全綠；`Godot Visual & Full Regression CI`（run `52415497938`）之靜態契約、資產審計與全部 3 組無頭回歸分片全綠，216 張視覺大滿貫通過 **215/216**，僅 `city_interior_2560x1440_stress.png` 因 `min_contrast = 1.09:1` 失敗。
+- **根因**：`tools/visual/ui_snapshot_runner.gd` 在 `normal` / `stress` 播種推進天數後未暫停模擬時鐘，`world_map_screen._ready()` 因 `current_tick > 0` 保留常速執行；在 `2560×1440` 逐張拍攝期間背景多推進至 `第33日 04:00`，於清完已讀之後突發「新船開工」深褐通知浮框，恰好遮擋左下角素宣營建卡（`本號民居`）。
+- **修復**：於 `tools/visual/ui_snapshot_runner.gd` 之 `_ensure_world_screen()`（播種後）及 `_prepare_and_capture()`（每張截圖前）兩處鎖定 `sess.set_sim_speed(0)`，讓所有截圖鎖定在播種完成當下（`第33日 00:00`）。
+- **本地複驗**：重跑 `world_map_hud,steward_drawer,city_interior,player_workshop,player_housing,accounting` × `1920×1080 / 2560×1440` × `empty / normal / stress` 共 **36/36 全部 `PASS (6/6)`**，`xray_defects=0 flat=0(dark_hdr=0) blacklist=0 kv_gt3=0`；`city_interior_2560x1440_stress.png` 對比恢復 **`5.18:1`** 且左下角無遮擋。已以 `view_file` 親眼確認截圖與 `_xray.png`；本次推送後交由 GitHub Actions 重跑全庫 216 張大滿貫驗證。
