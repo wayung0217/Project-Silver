@@ -2621,3 +2621,13 @@
 
 ### 待驗證／交雲端項目
 - 全庫 22+ 場景視覺大滿貫、未改動之其餘無頭回歸測試與長天期模擬 CI 交由本次 `git push` 後的 GitHub Actions 雲端自動把關（未執行 `gh run watch`）。
+
+### CI 失敗修復補記（2026-12-29）
+- **遠端 CI 結果（`81208fd`）**：`Godot CI`（run `52444086392`）全綠；`Godot Visual & Full Regression CI`（run `52444086497`）之靜態契約與另 2 組無頭分片全綠，僅 2 處失敗：
+  1. `fast-ui-smoke`：`godot/tests/m6_batch3_market_smoke.gd:183` 仍殘留舊的 Day 0 走勢圖 `1` 點斷言（實際已為 G37 無狀態暖機 `30` 點）。
+  2. 視覺大滿貫（208/216）：`city_interior_normal`、`steward_drawer_normal`、`world_map_hud_normal` 雙解析度共 6 張 `RED` 裁切（`FleetCard_player_fleet_1` 含已暫停警示條實際高 `184px`，超過 `LIST_CARD_EST_HEIGHT_PX = 164px` 導致末行「軍械 0 點（上限 3200）」被裁半）；另 `world_map_hud` 在 CI 順序下因顯示通知橫幅，觸發 `BtnMuteCat`／`BtnCloseNotice`（先前誤降至 `12px`）的 `Q3` 互動字級 `< 14px` 攔截。
+- **修復**：
+  - `godot/tests/m6_batch3_market_smoke.gd:183` 更新為 `30` 點。
+  - `godot/ui/world_map/fleet_sidebar.gd` `_update_adaptive_height()` 改依 `_list_cards_box` 實際可見卡片 `get_combined_minimum_size().y` 累加高度（上限 `max_body_h`）。
+  - `godot/ui/world_map/notification_feed.gd` 將 `BtnMuteCat`／`BtnCloseNotice` 恢復為 `INTERACTIVE_FS_PX`（`14px`），並在用 `view_file` 目視檢查時額外發現 `NoticeBody` 因 `clip_text + ellipsis` 高度塌陷為 `1px`，同步補上 `size_flags_vertical = SIZE_EXPAND_FILL`、`custom_minimum_size.y = 28` 與橫幅上下內距 `12px`。
+- **本地複驗**：`m6_batch3_market_smoke.gd` 通過（`redlines=0`）；依 CI 順序重跑 `world_map_hud,steward_drawer,city_interior,fleet_sidebar` × 雙解析度 × 三態共 **24/24 PASS**（`xray_defects=0`）；修正 `NoticeBody` 後重跑 `world_map_hud` × 雙解析度 × 三態共 **6/6 PASS**，並已以 `view_file` 親眼確認橫幅內文與右側船隊欄皆清晰無裁切。本次推送交由 GitHub Actions 重跑全庫驗證（未執行 `gh run watch`）。

@@ -588,9 +588,9 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 	btn_mute.name = "BtnMuteCat_%d" % nid
 	btn_mute.text = "同類消音"
 	btn_mute.tooltip_text = "不再彈出「%s」類氣泡，紀錄仍保留於總匣" % String(CATEGORY_LABELS.get(cat, "此"))
-	btn_mute.custom_minimum_size = Vector2(72.0, 24.0)
+	btn_mute.custom_minimum_size = Vector2(76.0, 24.0)
 	btn_mute.focus_mode = Control.FOCUS_NONE
-	btn_mute.add_theme_font_size_override("font_size", 12)
+	btn_mute.add_theme_font_size_override("font_size", INTERACTIVE_FS_PX)
 	_tb.style_compact_secondary_button(btn_mute, [6, 1])
 	Kit.attach_feedback(btn_mute)
 	btn_mute.pressed.connect(func() -> void: _mute_category_from_toast(cat))
@@ -599,9 +599,9 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 	var btn_x := Button.new()
 	btn_x.name = "BtnCloseNotice_%d" % nid
 	btn_x.text = "關閉"
-	btn_x.custom_minimum_size = Vector2(46.0, 24.0)
+	btn_x.custom_minimum_size = Vector2(48.0, 24.0)
 	btn_x.focus_mode = Control.FOCUS_NONE
-	btn_x.add_theme_font_size_override("font_size", 12)
+	btn_x.add_theme_font_size_override("font_size", INTERACTIVE_FS_PX)
 	_tb.style_compact_secondary_button(btn_x, [6, 1])
 	Kit.attach_feedback(btn_x)
 	btn_x.pressed.connect(func() -> void: dismiss(nid))
@@ -614,6 +614,9 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0.0, 28.0)
+	b.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(b)
 

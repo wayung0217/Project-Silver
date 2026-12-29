@@ -777,9 +777,25 @@ func _update_adaptive_height() -> void:
 		var body_h: float = LIST_EMPTY_BODY_HEIGHT_PX
 		if _last_card_count > 0:
 			var max_body_h: float = maxf(LIST_CARD_EST_HEIGHT_PX, max_h - LIST_CHROME_HEIGHT_PX)
-			var fit_cards: int = maxi(1, int(floor((max_body_h + LIST_CARD_SEP_PX) / (LIST_CARD_EST_HEIGHT_PX + LIST_CARD_SEP_PX))))
-			var show_cards: int = mini(_last_card_count, fit_cards)
-			body_h = float(show_cards) * LIST_CARD_EST_HEIGHT_PX + float(maxi(0, show_cards - 1)) * LIST_CARD_SEP_PX
+			var card_heights: Array[float] = []
+			if _list_cards_box != null:
+				for ch in _list_cards_box.get_children():
+					var ctrl: Control = ch as Control
+					if ctrl != null and ctrl.visible:
+						card_heights.append(maxf(LIST_CARD_EST_HEIGHT_PX, ctrl.get_combined_minimum_size().y))
+			if card_heights.is_empty():
+				var fit_cards: int = maxi(1, int(floor((max_body_h + LIST_CARD_SEP_PX) / (LIST_CARD_EST_HEIGHT_PX + LIST_CARD_SEP_PX))))
+				var show_cards: int = mini(_last_card_count, fit_cards)
+				body_h = float(show_cards) * LIST_CARD_EST_HEIGHT_PX + float(maxi(0, show_cards - 1)) * LIST_CARD_SEP_PX
+			else:
+				var acc_h: float = 0.0
+				for idx in range(card_heights.size()):
+					var ch_h: float = card_heights[idx]
+					var next_h: float = acc_h + (LIST_CARD_SEP_PX if idx > 0 else 0.0) + ch_h
+					if idx > 0 and next_h > max_body_h:
+						break
+					acc_h = next_h
+				body_h = acc_h
 		target_h = clampf(LIST_CHROME_HEIGHT_PX + body_h, MIN_SIDEBAR_HEIGHT_PX, max_h)
 	else:
 		target_h = clampf(maxf(STATUS_EST_HEIGHT_PX, max_h), MIN_SIDEBAR_HEIGHT_PX, max_h)

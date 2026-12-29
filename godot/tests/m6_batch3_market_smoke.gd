@@ -180,7 +180,7 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 	var chart: PriceTrendChart = m_ctrls["trend_chart"] as PriceTrendChart
 	_assert_true(chart != null, "市場右欄應掛載 MarketPriceTrendChart")
 	if chart != null:
-		_assert_eq_int(chart.point_count(), 1, "Day 0 走勢圖應安全顯示 1 個開盤資料點（無除零）")
+		_assert_eq_int(chart.point_count(), 30, "G37 Day 0 走勢圖經無狀態預熱應顯示 30 個資料點（無除零）")
 
 	# 2. 香港三通道買賣與倉船裝卸（含 2A 商棧直貿進 non_fleet 帳本）
 	var pf1: Fleet.FleetInstance = world.fleet_registry().get_fleet("player_fleet_1")
