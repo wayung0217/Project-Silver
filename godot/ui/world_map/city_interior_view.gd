@@ -221,8 +221,10 @@ static func _strip_dir_and_anim_suffix(raw_key: String) -> String:
 	var k: String = raw_key
 	if k.ends_with("_anim_4x1"):
 		k = k.substr(0, k.length() - 9)
-	if k.ends_with("_SW") or k.ends_with("_SE"):
+	if k.ends_with("_SW") or k.ends_with("_SE") or k.ends_with("_NE") or k.ends_with("_NW"):
 		k = k.substr(0, k.length() - 3)
+	elif k.ends_with("_N") or k.ends_with("_E") or k.ends_with("_S") or k.ends_with("_W"):
+		k = k.substr(0, k.length() - 2)
 	return k
 
 
@@ -234,10 +236,17 @@ static func _resolve_v2_base_key(raw_key: String, kind: String, facing: String, 
 	var base: String = _strip_dir_and_anim_suffix(raw_key)
 	if LEGACY_BASE_ALIAS.has(base):
 		base = String(LEGACY_BASE_ALIAS[base])
+	var f_up: String = facing.strip_edges().to_upper()
+	if base == "City_Ming_Wall_Straight_1x1":
+		var st_dir: String = f_up if (f_up == "SW" or f_up == "SE" or f_up == "NE" or f_up == "NW") else "SW"
+		return "%s_%s" % [base, st_dir]
+	if base == "City_Ming_Wall_Corner_1x1":
+		var cn_dir: String = f_up if (f_up == "N" or f_up == "E" or f_up == "S" or f_up == "W") else "S"
+		return "%s_%s" % [base, cn_dir]
 	if kind == "plaza_landmark":
 		if port_tier <= PORT_TIER_T0_MAX:
 			return PLAZA_LANDMARK_T0_KEY
-		var lm_dir: String = "SE" if facing.strip_edges().to_upper() == "SE" else "SW"
+		var lm_dir: String = "SE" if f_up == "SE" else "SW"
 		return "%s_%s" % [PLAZA_LANDMARK_T1T2_PREFIX, lm_dir]
 	if base == "City_Ming_Plaza_Landmark_T0_1x1":
 		return PLAZA_LANDMARK_T0_KEY
@@ -247,7 +256,7 @@ static func _resolve_v2_base_key(raw_key: String, kind: String, facing: String, 
 	else:
 		if CORE_T1_REVERSE_MAP.has(base):
 			base = String(CORE_T1_REVERSE_MAP[base])
-	var dir_tag: String = "SE" if facing.strip_edges().to_upper() == "SE" else "SW"
+	var dir_tag: String = "SE" if f_up == "SE" else "SW"
 	var cand: String = "%s_%s" % [base, dir_tag]
 	if v2_buildings.is_empty() or v2_buildings.has(cand):
 		return cand
@@ -471,6 +480,7 @@ class CityWorldCanvas extends Control:
 	var _wall_survey_cache: Array = []
 	var _zone_overlay_cache: Array = []
 	var _draw_call_count: int = 0
+	var _last_quay_stats: Dictionary = {"rendered": false, "port_tier": 1, "wall_h_px": 0.0, "tile_keys": []}
 	var _foam_overlay_ref: Control = null
 	var _delegate_ysort: bool = false
 	var _draw_base_map: bool = true
@@ -485,6 +495,12 @@ class CityWorldCanvas extends Control:
 	func get_draw_call_count() -> int:
 		return _draw_call_count
 
+	func get_last_quay_stats() -> Dictionary:
+		return _last_quay_stats.duplicate(true)
+
+	func was_quay_rendered() -> bool:
+		return bool(_last_quay_stats.get("rendered", false))
+
 	func get_snapshot_template() -> Dictionary:
 		return _snapshot.get("template", {}) as Dictionary
 
@@ -492,6 +508,9 @@ class CityWorldCanvas extends Control:
 		_biomes_cfg = biomes_cfg
 		_v2_buildings = v2_buildings
 		_port_tier = clampi(port_tier, 1, 5)
+		var tpl_cur: Dictionary = _snapshot.get("template", {}) as Dictionary
+		if not tpl_cur.is_empty():
+			_last_quay_stats = _compute_quay_stats(tpl_cur)
 
 	func set_foam_phase(phase: float) -> void:
 		_foam_phase = phase
@@ -535,6 +554,7 @@ class CityWorldCanvas extends Control:
 			_road_map[k] = String(r["style"])
 		_rebuild_draw_items()
 		_rebuild_zone_overlay_cache()
+		_last_quay_stats = _compute_quay_stats(tpl)
 		queue_redraw()
 		if _foam_overlay_ref != null:
 			_foam_overlay_ref.queue_redraw()
@@ -553,10 +573,41 @@ class CityWorldCanvas extends Control:
 	func preview_plan() -> Dictionary:
 		return _preview_plan
 
+	static func _collect_cell_set(raw_v: Variant) -> Dictionary:
+		var out: Dictionary = {}
+		if raw_v is Dictionary:
+			return raw_v as Dictionary
+		if raw_v is Array:
+			for c_v in (raw_v as Array):
+				if c_v is Array and (c_v as Array).size() >= 2:
+					var c: Array = c_v as Array
+					out[(int(c[1]) << 16) | (int(c[0]) & 0xFFFF)] = true
+		return out
+
 	func set_valid_placements(placements: Array) -> void:
-		_valid_placements = placements.duplicate(true)
+		_valid_placements.clear()
 		_valid_cell_set.clear()
-		for p_v in _valid_placements:
+		var tpl: Dictionary = _snapshot.get("template", {}) as Dictionary
+		var wall_in: Dictionary = tpl.get("wall_inner", {}) as Dictionary
+		var wall_out: Dictionary = tpl.get("wall_outer", {}) as Dictionary
+		var wall_corr_in: Dictionary = _collect_cell_set(tpl.get("wall_corridor_inner", null))
+		var wall_corr_out: Dictionary = _collect_cell_set(tpl.get("wall_corridor_outer", null))
+		var water_set: Dictionary = tpl.get("water_cells", {}) as Dictionary
+		var quay_set: Dictionary = tpl.get("quay_cells", {}) as Dictionary
+		var plaza_set: Dictionary = _plaza_map if not _plaza_map.is_empty() else (tpl.get("plaza_reserved", {}) as Dictionary)
+		var occ_set: Dictionary = {}
+		for b_v in _snapshot.get("buildings", []):
+			if not (b_v is Dictionary):
+				continue
+			var b: Dictionary = b_v
+			var bx: int = int(b.get("gx", 0))
+			var by: int = int(b.get("gy", 0))
+			var bw: int = maxi(1, int(b.get("w", 1)))
+			var bh: int = maxi(1, int(b.get("h", 1)))
+			for dy in range(bh):
+				for dx in range(bw):
+					occ_set[((by + dy) << 16) | ((bx + dx) & 0xFFFF)] = true
+		for p_v in placements:
 			if not (p_v is Dictionary):
 				continue
 			var p: Dictionary = p_v
@@ -564,14 +615,39 @@ class CityWorldCanvas extends Control:
 			var gy0: int = int(p.get("gy", 0))
 			var pw: int = maxi(1, int(p.get("w", 2)))
 			var ph: int = maxi(1, int(p.get("h", 2)))
+			var blocked: bool = false
 			for dy in range(ph):
 				for dx in range(pw):
 					var ck: int = ((gy0 + dy) << 16) | ((gx0 + dx) & 0xFFFF)
-					_valid_cell_set[ck] = true
+					if (
+						wall_in.has(ck)
+						or wall_out.has(ck)
+						or wall_corr_in.has(ck)
+						or wall_corr_out.has(ck)
+						or water_set.has(ck)
+						or quay_set.has(ck)
+						or plaza_set.has(ck)
+						or _road_map.has(ck)
+						or occ_set.has(ck)
+					):
+						blocked = true
+						break
+				if blocked:
+					break
+			if blocked:
+				continue
+			_valid_placements.append(p.duplicate(true))
+			for dy2 in range(ph):
+				for dx2 in range(pw):
+					var ck2: int = ((gy0 + dy2) << 16) | ((gx0 + dx2) & 0xFFFF)
+					_valid_cell_set[ck2] = true
 		queue_redraw()
 
 	func get_valid_placements() -> Array:
 		return _valid_placements
+
+	func get_valid_cell_set() -> Dictionary:
+		return _valid_cell_set.duplicate()
 
 	func set_hovered_building(bid: String) -> void:
 		if _hovered_bldg_id != bid:
@@ -594,6 +670,8 @@ class CityWorldCanvas extends Control:
 		var quay_set: Dictionary = tpl.get("quay_cells", {}) as Dictionary
 		var wall_in: Dictionary = tpl.get("wall_inner", {}) as Dictionary
 		var wall_out: Dictionary = tpl.get("wall_outer", {}) as Dictionary
+		var wall_corr_in: Dictionary = _collect_cell_set(tpl.get("wall_corridor_inner", null))
+		var wall_corr_out: Dictionary = _collect_cell_set(tpl.get("wall_corridor_outer", null))
 		var occ_set: Dictionary = {}
 		for b_v in _snapshot.get("buildings", []):
 			var b: Dictionary = b_v
@@ -613,7 +691,7 @@ class CityWorldCanvas extends Control:
 				var col: Color
 				if water_set.has(k):
 					continue
-				elif quay_set.has(k) or _plaza_map.has(k) or wall_in.has(k) or wall_out.has(k):
+				elif quay_set.has(k) or _plaza_map.has(k) or wall_in.has(k) or wall_out.has(k) or wall_corr_in.has(k) or wall_corr_out.has(k):
 					col = c_blocked
 				elif occ_set.has(k) or _road_map.has(k):
 					continue
@@ -796,25 +874,45 @@ class CityWorldCanvas extends Control:
 		draw_polygon(poly, cols, uvs, tex)
 		return true
 
+	func _is_adjacent_to_plaza(gx: int, gy: int) -> bool:
+		if _plaza_map.is_empty():
+			return false
+		return (
+			_plaza_map.has(((gy - 1) << 16) | (gx & 0xFFFF))
+			or _plaza_map.has((gy << 16) | ((gx + 1) & 0xFFFF))
+			or _plaza_map.has(((gy + 1) << 16) | (gx & 0xFFFF))
+			or _plaza_map.has((gy << 16) | ((gx - 1) & 0xFFFF))
+		)
+
 	func _draw_road_tile(style: String, mask: int, gx: int, gy: int, mod: Color = Color.WHITE) -> void:
-		var use_bs: bool = _use_bluestone_for_style(style)
+		var adj_plaza: bool = (_port_tier == 1) and _is_adjacent_to_plaza(gx, gy)
+		var use_bs: bool = true if (_port_tier == 1 and (style == "bluestone" or adj_plaza)) else _use_bluestone_for_style(style)
 		var uv_spec: Dictionary = _resolve_road_uv_spec(use_bs, mask)
 		var rkey: String = String(uv_spec["key"])
 		var rot: int = int(uv_spec["rot"])
 		_draw_diamond_tile_uv(rkey, gx, gy, rot, mod)
-		# 非連通邊極淡路緣收邊，避免路面與地域底圖接縫過軟
-		var curb_col := Color(0.32, 0.30, 0.26, 0.22 * mod.a) if use_bs else Color(0.42, 0.35, 0.24, 0.16 * mod.a)
+		# 非連通邊極淡暖石路緣收邊，避免路面與地域底圖接縫過軟（不繪製生硬黑線）
+		var curb_col := Color(0.46, 0.41, 0.33, 0.18 * mod.a) if adj_plaza else (Color(0.32, 0.30, 0.26, 0.22 * mod.a) if use_bs else Color(0.42, 0.35, 0.24, 0.16 * mod.a))
+		var soft_col := Color(0.50, 0.44, 0.34, 0.08 * mod.a)
 		var p_n: Vector2 = grid_to_world(float(gx), float(gy))
 		var p_e: Vector2 = grid_to_world(float(gx + 1), float(gy))
 		var p_s: Vector2 = grid_to_world(float(gx + 1), float(gy + 1))
 		var p_w: Vector2 = grid_to_world(float(gx), float(gy + 1))
-		if (mask & ROAD_BIT_NE) == 0:
+		if (mask & ROAD_BIT_NE) == 0 and (not adj_plaza or not _is_road_or_plaza(gx, gy - 1)):
+			if adj_plaza:
+				draw_line(p_n, p_e, soft_col, 2.5, true)
 			draw_line(p_n, p_e, curb_col, 1.0, true)
-		if (mask & ROAD_BIT_SE) == 0:
+		if (mask & ROAD_BIT_SE) == 0 and (not adj_plaza or not _is_road_or_plaza(gx + 1, gy)):
+			if adj_plaza:
+				draw_line(p_e, p_s, soft_col, 2.5, true)
 			draw_line(p_e, p_s, curb_col, 1.0, true)
-		if (mask & ROAD_BIT_SW) == 0:
+		if (mask & ROAD_BIT_SW) == 0 and (not adj_plaza or not _is_road_or_plaza(gx, gy + 1)):
+			if adj_plaza:
+				draw_line(p_s, p_w, soft_col, 2.5, true)
 			draw_line(p_s, p_w, curb_col, 1.0, true)
-		if (mask & ROAD_BIT_NW) == 0:
+		if (mask & ROAD_BIT_NW) == 0 and (not adj_plaza or not _is_road_or_plaza(gx - 1, gy)):
+			if adj_plaza:
+				draw_line(p_w, p_n, soft_col, 2.5, true)
 			draw_line(p_w, p_n, curb_col, 1.0, true)
 
 	func _draw_plaza_cells(tpl: Dictionary) -> void:
@@ -852,7 +950,8 @@ class CityWorldCanvas extends Control:
 					pkey = "plaza_04"
 				else:
 					pkey = "plaza_02"
-			var rot_v: int = _deterministic_hash_4(gx, gy) if pkey == "plaza_01" else 0
+			# Remove random 4-way rotation for plaza_01 to keep natural aligned paving
+			var rot_v: int = 0
 			_draw_diamond_tile_uv(pkey, gx, gy, rot_v)
 
 	func _draw_quay_segment(quay_key: String, deck_pts: PackedVector2Array, wall_pts: PackedVector2Array, frac_start: float, frac_end: float, flip_x: bool) -> void:
@@ -890,13 +989,37 @@ class CityWorldCanvas extends Control:
 			var w_uvs := PackedVector2Array([wu1, wu0, wu3, wu2]) if flip_x else PackedVector2Array([wu0, wu1, wu2, wu3])
 			draw_polygon(wall_pts, cols, w_uvs, tex)
 
-	func _draw_quay_embankment(tpl: Dictionary) -> void:
+	func _compute_quay_stats(tpl: Dictionary) -> Dictionary:
+		if tpl.is_empty():
+			return {"rendered": false, "port_tier": _port_tier, "wall_h_px": 0.0, "tile_keys": []}
+		var q_set: Dictionary = tpl.get("quay_cells", {}) as Dictionary
+		if q_set.is_empty():
+			return {"rendered": false, "port_tier": _port_tier, "wall_h_px": 0.0, "tile_keys": []}
 		var tier_cfg: Dictionary = _biomes_cfg.get("port_tier_thresholds", {}) as Dictionary
-		var t0_max: int = int(tier_cfg.get("t0_max_port_tier", PORT_TIER_T0_MAX))
 		var all_bs_tier: int = int(tier_cfg.get("t1_port_tier_all_bluestone", PORT_TIER_ALL_BLUESTONE))
-		if _port_tier <= t0_max:
-			# T0 漁村／市鎮不鋪人工石砌駁岸，改由海面底層繪製天然沙泥灘＋此處浪沫
-			return
+		var cb: Dictionary = CitySeaBaseLayer.detect_coast_bounds(tpl)
+		var side: String = String(cb["side"])
+		var coast_cfg: Dictionary = _biomes_cfg.get("coast_render", {}) as Dictionary
+		var bank_h: float = float(int(coast_cfg.get("shore_bank_height_px", int(SHORE_BANK_DEFAULT_H))))
+		var stone_h: float = float(int(coast_cfg.get("quay_wall_height_px", int(QUAY_DEFAULT_WALL_H))))
+		var wall_h: float = bank_h if _port_tier <= 1 else stone_h
+		var use_stone: bool = (_port_tier >= all_bs_tier)
+		var qkey: String
+		if side == "SW" or side == "NE":
+			qkey = "quay_03" if use_stone else "quay_01"
+		else:
+			qkey = "quay_04" if use_stone else "quay_02"
+		return {
+			"rendered": true,
+			"port_tier": _port_tier,
+			"wall_h_px": wall_h,
+			"tile_keys": [qkey],
+		}
+
+	func _draw_quay_embankment(tpl: Dictionary) -> void:
+		_last_quay_stats = _compute_quay_stats(tpl)
+		var tier_cfg: Dictionary = _biomes_cfg.get("port_tier_thresholds", {}) as Dictionary
+		var all_bs_tier: int = int(tier_cfg.get("t1_port_tier_all_bluestone", PORT_TIER_ALL_BLUESTONE))
 		var q_set: Dictionary = tpl.get("quay_cells", {}) as Dictionary
 		if q_set.is_empty():
 			return
@@ -904,8 +1027,11 @@ class CityWorldCanvas extends Control:
 		var side: String = String(cb["side"])
 		var coast_cfg: Dictionary = _biomes_cfg.get("coast_render", {}) as Dictionary
 		var seg_len: int = maxi(1, int(coast_cfg.get("quay_segment_cells", QUAY_DEFAULT_SEG_CELLS)))
-		var wall_h: float = float(int(coast_cfg.get("quay_wall_height_px", int(QUAY_DEFAULT_WALL_H))))
+		var bank_h: float = float(int(coast_cfg.get("shore_bank_height_px", int(SHORE_BANK_DEFAULT_H))))
+		var stone_h: float = float(int(coast_cfg.get("quay_wall_height_px", int(QUAY_DEFAULT_WALL_H))))
+		var wall_h: float = bank_h if _port_tier <= 1 else stone_h
 		var use_stone: bool = (_port_tier >= all_bs_tier)
+		var used_keys: Dictionary = {}
 		var q_keys: Array = q_set.keys()
 		q_keys.sort()
 		var gx_min: int = _cols
@@ -923,6 +1049,7 @@ class CityWorldCanvas extends Control:
 		if side == "SW" or side == "NE":
 			var qy: int = gy_max if side == "SW" else gy_min
 			var qkey_sw: String = "quay_03" if use_stone else "quay_01"
+			used_keys[qkey_sw] = true
 			var flip_ne: bool = (side == "NE")
 			var gx_cur: int = gx_min
 			while gx_cur <= gx_max:
@@ -945,6 +1072,7 @@ class CityWorldCanvas extends Control:
 		else:
 			var qx: int = gx_max if side == "SE" else gx_min
 			var qkey_se: String = "quay_04" if use_stone else "quay_02"
+			used_keys[qkey_se] = true
 			var flip_nw: bool = (side == "NW")
 			var gy_cur: int = gy_min
 			while gy_cur <= gy_max:
@@ -964,6 +1092,14 @@ class CityWorldCanvas extends Control:
 					wall_pts2 = PackedVector2Array([fl2, fr2, fr2 + Vector2(0.0, wall_h), fl2 + Vector2(0.0, wall_h)])
 				_draw_quay_segment(qkey_se, deck_pts2, wall_pts2, 0.0, float(span2) / float(seg_len), flip_nw)
 				gy_cur += span2
+		var tile_key_list: Array = used_keys.keys()
+		tile_key_list.sort()
+		_last_quay_stats = {
+			"rendered": true,
+			"port_tier": _port_tier,
+			"wall_h_px": wall_h,
+			"tile_keys": tile_key_list,
+		}
 
 	func _draw_coast_foam(tpl: Dictionary) -> void:
 		draw_coast_foam_on(self, tpl, _foam_phase)
@@ -1078,8 +1214,10 @@ class CityWorldCanvas extends Control:
 		var k: String = raw_key
 		if k.ends_with("_anim_4x1"):
 			k = k.substr(0, k.length() - 9)
-		if k.ends_with("_SW") or k.ends_with("_SE"):
+		if k.ends_with("_SW") or k.ends_with("_SE") or k.ends_with("_NE") or k.ends_with("_NW"):
 			k = k.substr(0, k.length() - 3)
+		elif k.ends_with("_N") or k.ends_with("_E") or k.ends_with("_S") or k.ends_with("_W"):
+			k = k.substr(0, k.length() - 2)
 		return k
 
 	static func _resolve_v2_base_key(raw_key: String, kind: String, facing: String, port_tier: int, v2_buildings: Dictionary) -> String:
@@ -1090,10 +1228,17 @@ class CityWorldCanvas extends Control:
 		var base: String = _strip_dir_and_anim_suffix(raw_key)
 		if LEGACY_BASE_ALIAS.has(base):
 			base = String(LEGACY_BASE_ALIAS[base])
+		var f_up: String = facing.strip_edges().to_upper()
+		if base == "City_Ming_Wall_Straight_1x1":
+			var st_dir: String = f_up if (f_up == "SW" or f_up == "SE" or f_up == "NE" or f_up == "NW") else "SW"
+			return "%s_%s" % [base, st_dir]
+		if base == "City_Ming_Wall_Corner_1x1":
+			var cn_dir: String = f_up if (f_up == "N" or f_up == "E" or f_up == "S" or f_up == "W") else "S"
+			return "%s_%s" % [base, cn_dir]
 		if kind == "plaza_landmark":
 			if port_tier <= PORT_TIER_T0_MAX:
 				return PLAZA_LANDMARK_T0_KEY
-			var lm_dir: String = "SE" if facing.strip_edges().to_upper() == "SE" else "SW"
+			var lm_dir: String = "SE" if f_up == "SE" else "SW"
 			return "%s_%s" % [PLAZA_LANDMARK_T1T2_PREFIX, lm_dir]
 		if base == "City_Ming_Plaza_Landmark_T0_1x1":
 			return PLAZA_LANDMARK_T0_KEY
@@ -1103,7 +1248,7 @@ class CityWorldCanvas extends Control:
 		else:
 			if CORE_T1_REVERSE_MAP.has(base):
 				base = String(CORE_T1_REVERSE_MAP[base])
-		var dir_tag: String = "SE" if facing.strip_edges().to_upper() == "SE" else "SW"
+		var dir_tag: String = "SE" if f_up == "SE" else "SW"
 		var cand: String = "%s_%s" % [base, dir_tag]
 		if v2_buildings.is_empty() or v2_buildings.has(cand):
 			return cand
@@ -1118,14 +1263,11 @@ class CityWorldCanvas extends Control:
 			kind: String, sub_order: int, raw_key: String,
 			facing: String, cfg: Dictionary, bldg_id: String) -> Dictionary:
 		var base_key: String = _resolve_v2_base_key(raw_key, kind, facing, _port_tier, _v2_buildings)
-		var is_legacy_prop: bool = LEGACY_PROP_KEYS.has(base_key)
+		# G38 Wave 1-B §1.3: Layer 1 buildings are 100% static single-frame (zero *_anim_4x1 loading)
 		var anim_frames: int = 1
-		if not is_legacy_prop and _v2_buildings.has(base_key):
-			var entry: Dictionary = _v2_buildings[base_key] as Dictionary
-			anim_frames = int(entry.get("anim_frames", 1))
-		var use_anim: bool = (anim_frames == 4)
-		var draw_key: String = ("%s_anim_4x1" % base_key) if use_anim else base_key
-		var start_frame: int = _deterministic_hash_4(gx0, gy0) if use_anim else 0
+		var use_anim: bool = false
+		var draw_key: String = base_key
+		var start_frame: int = 0
 		var gx1: int = gx0 + bw
 		var gy1: int = gy0 + bh
 		return {
@@ -1140,7 +1282,7 @@ class CityWorldCanvas extends Control:
 			"sub": sub_order,
 			"base_key": base_key,
 			"key": draw_key,
-			"hframes": 4 if use_anim else 1,
+			"hframes": 1,
 			"vframes": 1,
 			"frame": start_frame,
 			"anim_frames": anim_frames,
@@ -1175,7 +1317,7 @@ class CityWorldCanvas extends Control:
 		var quay_set: Dictionary = tpl.get("quay_cells", {}) as Dictionary
 		var occupied_cells: Dictionary = {}
 
-		# Buildings & props & civic（防禦過濾：禁落入水域，駁岸格僅允許碼頭／駁運碼頭／官辦船塢）
+		# Buildings & props & civic（防禦過濾：僅 dock／shipyard 可豁免水域與駁岸格檢查，其餘陸地建築嚴禁落水）
 		for b_v in _snapshot.get("buildings", []):
 			var b: Dictionary = b_v
 			var gx: int = int(b["gx"])
@@ -1186,7 +1328,7 @@ class CityWorldCanvas extends Control:
 			var akey: String = String(b.get("asset_key", ""))
 			if akey.is_empty():
 				continue
-			if _footprint_hits_cells(gx, gy, bw, bh, water_set):
+			if (not _is_quay_allowed_kind(kind)) and _footprint_hits_cells(gx, gy, bw, bh, water_set):
 				continue
 			if (not _is_quay_allowed_kind(kind)) and _footprint_hits_cells(gx, gy, bw, bh, quay_set):
 				continue
@@ -1283,6 +1425,62 @@ class CityWorldCanvas extends Control:
 			return int(a["sub"]) < int(b["sub"])
 		)
 
+	static func _compute_wall_bbox_center(wall_set: Dictionary) -> Vector2:
+		if wall_set.is_empty():
+			return Vector2.ZERO
+		var gx_min: int = 999999
+		var gx_max: int = -999999
+		var gy_min: int = 999999
+		var gy_max: int = -999999
+		for wk_v in wall_set.keys():
+			var wk: int = int(wk_v)
+			var wx: int = wk & 0xFFFF
+			var wy: int = wk >> 16
+			gx_min = mini(gx_min, wx)
+			gx_max = maxi(gx_max, wx)
+			gy_min = mini(gy_min, wy)
+			gy_max = maxi(gy_max, wy)
+		return Vector2(float(gx_min + gx_max) * 0.5, float(gy_min + gy_max) * 0.5)
+
+	static func _resolve_wall_piece_facing(gx: int, gy: int, is_corner: bool, wall_set: Dictionary, center_x: float, center_y: float) -> String:
+		var has_e: bool = wall_set.has((gy << 16) | ((gx + 1) & 0xFFFF))
+		var has_w: bool = wall_set.has((gy << 16) | ((gx - 1) & 0xFFFF))
+		var has_s: bool = wall_set.has(((gy + 1) << 16) | (gx & 0xFFFF))
+		var has_n: bool = wall_set.has(((gy - 1) << 16) | (gx & 0xFFFF))
+		if is_corner:
+			# Verified Blender-to-Godot offset from ring_test_C.png (+gx=SE, +gy=SW, -gx=NW, -gy=NE):
+			# North corner (gx_min, gy_min): has_e & has_s -> W
+			# East  corner (gx_max, gy_min): has_w & has_s -> N
+			# South corner (gx_max, gy_max): has_w & has_n -> E
+			# West  corner (gx_min, gy_max): has_e & has_n -> S
+			if has_e and has_s:
+				return "W"
+			if has_w and has_s:
+				return "N"
+			if has_w and has_n:
+				return "E"
+			if has_e and has_n:
+				return "S"
+			# Coastal corner fallback when only 1 neighbor exists in wall_set
+			if float(gx) <= center_x and float(gy) <= center_y:
+				return "W"
+			if float(gx) > center_x and float(gy) <= center_y:
+				return "N"
+			if float(gx) > center_x and float(gy) > center_y:
+				return "E"
+			return "S"
+		var is_gx_run: bool = has_e or has_w
+		var is_gy_run: bool = has_n or has_s
+		if is_gx_run and not is_gy_run:
+			return "SW" if float(gy) > center_y else "NE"
+		if is_gy_run and not is_gx_run:
+			return "SE" if float(gx) > center_x else "NW"
+		if is_gx_run:
+			return "SW" if float(gy) > center_y else "NE"
+		if absf(float(gx) - center_x) >= absf(float(gy) - center_y):
+			return "SE" if float(gx) > center_x else "NW"
+		return "SW" if float(gy) > center_y else "NE"
+
 	func _append_progressive_wall_ring(
 			ring_cells: Array,
 			wall_set: Dictionary,
@@ -1293,6 +1491,7 @@ class CityWorldCanvas extends Control:
 		var seg: Dictionary = compute_wall_ring_segment_states(ring_cells.size(), progress_permille, WALL_CONSTRUCT_VANGUARD_CELLS)
 		var built_count: int = int(seg["built_count"])
 		var vanguard_end: int = int(seg["vanguard_end"])
+		var ring_center: Vector2 = _compute_wall_bbox_center(wall_set)
 
 		var idx_by_key: Dictionary = {}
 		for i in range(ring_cells.size()):
@@ -1331,22 +1530,22 @@ class CityWorldCanvas extends Control:
 			if gate_pass.has(wk):
 				continue
 			var is_corner: bool = corners.has(wk)
+			var w_facing: String = _resolve_wall_piece_facing(gx2, gy2, is_corner, wall_set, ring_center.x, ring_center.y)
 			var has_e: bool = wall_set.has((gy2 << 16) | ((gx2 + 1) & 0xFFFF))
 			var has_w: bool = wall_set.has((gy2 << 16) | ((gx2 - 1) & 0xFFFF))
-			var is_gx_run: bool = has_e or has_w
-			var w_facing: String = "SW" if is_gx_run else "SE"
+			var construct_facing: String = "SW" if (is_corner or has_e or has_w) else "SE"
 			if i < built_count:
 				_draw_items_cache.append(_make_v2_draw_item(
 					gx2, gy2, 1, 1, "wall", 13,
 					"City_Ming_Wall_Corner_1x1" if is_corner else "City_Ming_Wall_Straight_1x1",
-					"SW" if is_corner else w_facing,
+					w_facing,
 					SPRITE_DRAW_CFG["wall_corner"] if is_corner else SPRITE_DRAW_CFG["wall_straight"], ""
 				))
 			elif i < vanguard_end:
 				_draw_items_cache.append(_make_v2_draw_item(
 					gx2, gy2, 1, 1, "wall_construct", 13,
 					"City_Ming_Wall_Construct_1x1",
-					"SW" if is_corner else w_facing,
+					construct_facing,
 					SPRITE_DRAW_CFG["wall_construct"], ""
 				))
 			else:
@@ -1371,6 +1570,7 @@ class CityWorldCanvas extends Control:
 			))
 
 	func _append_wall_ring(wall_set: Dictionary, corners: Dictionary, gates: Array, gate_pass: Dictionary, _wf_side: String) -> void:
+		var ring_center: Vector2 = _compute_wall_bbox_center(wall_set)
 		for gs_v in gates:
 			var gs: Dictionary = gs_v
 			var gx: int = int(gs["gx"])
@@ -1390,16 +1590,15 @@ class CityWorldCanvas extends Control:
 				continue
 			var gx: int = wk & 0xFFFF
 			var gy: int = wk >> 16
-			if corners.has(wk):
+			var is_corner: bool = corners.has(wk)
+			var w_facing: String = _resolve_wall_piece_facing(gx, gy, is_corner, wall_set, ring_center.x, ring_center.y)
+			if is_corner:
 				_draw_items_cache.append(_make_v2_draw_item(
-					gx, gy, 1, 1, "wall", 13, "City_Ming_Wall_Corner_1x1", "SW", SPRITE_DRAW_CFG["wall_corner"], ""
+					gx, gy, 1, 1, "wall", 13, "City_Ming_Wall_Corner_1x1", w_facing, SPRITE_DRAW_CFG["wall_corner"], ""
 				))
 			else:
-				var has_e: bool = wall_set.has((gy << 16) | ((gx + 1) & 0xFFFF))
-				var has_w: bool = wall_set.has((gy << 16) | ((gx - 1) & 0xFFFF))
-				var is_gx_run: bool = has_e or has_w
 				_draw_items_cache.append(_make_v2_draw_item(
-					gx, gy, 1, 1, "wall", 13, "City_Ming_Wall_Straight_1x1", "SW" if is_gx_run else "SE", SPRITE_DRAW_CFG["wall_straight"], ""
+					gx, gy, 1, 1, "wall", 13, "City_Ming_Wall_Straight_1x1", w_facing, SPRITE_DRAW_CFG["wall_straight"], ""
 				))
 
 	func _draw() -> void:
@@ -2368,6 +2567,8 @@ func _process(delta: float) -> void:
 		return
 	if _life != null:
 		_life.update_citizens(delta)
+		if _life.has_method("update_vfx"):
+			_life.call("update_vfx", delta, get_visible_world_rect())
 	if _overlay_ctrl != null:
 		_overlay_ctrl.update(delta, get_visible_world_rect())
 	if _foam_overlay != null and not UIMotion.is_instant():
@@ -2417,6 +2618,50 @@ func _resolve_snapshot_month() -> int:
 	return DEFAULT_SEASON_MONTH
 
 
+func _build_workshop_runtime_states() -> Dictionary:
+	var states: Dictionary = {}
+	if _session == null or not _session.is_ready() or _city_id.is_empty():
+		return states
+	var w = _session.world()
+	if w == null or not w.has_method("get_city"):
+		return states
+	var sim = w.get_city(_city_id)
+	if sim == null:
+		return states
+	var shortage_ids: Dictionary = {}
+	if sim.has_method("last_settlement_report"):
+		var rep_v = sim.call("last_settlement_report")
+		if rep_v is Dictionary:
+			var rep: Dictionary = rep_v as Dictionary
+			var ms_v = rep.get("material_shortage", {})
+			if ms_v is Dictionary:
+				for mk in (ms_v as Dictionary).keys():
+					if bool((ms_v as Dictionary)[mk]):
+						shortage_ids[String(mk)] = true
+			elif ms_v is Array:
+				for mk in (ms_v as Array):
+					shortage_ids[String(mk)] = true
+	if not sim.has_method("workshops"):
+		return states
+	for ws_v in sim.workshops():
+		if ws_v == null:
+			continue
+		var wid: String = String(ws_v.get("workshop_id"))
+		if wid.is_empty():
+			continue
+		var is_moth: bool = bool(ws_v.get("is_mothballed"))
+		var act_w: int = int(ws_v.get("active_workers"))
+		var has_shortage: bool = shortage_ids.has(wid)
+		var is_op: bool = (not is_moth) and (act_w > 0) and (not has_shortage)
+		states[wid] = {
+			"active_workers": act_w,
+			"is_mothballed": is_moth,
+			"is_operating": is_op,
+			"material_shortage": has_shortage,
+		}
+	return states
+
+
 func refresh() -> void:
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
 		return
@@ -2441,9 +2686,23 @@ func refresh() -> void:
 		if _life.has_method("set_port_tier"):
 			_life.call("set_port_tier", port_tier)
 		_life.set_month(_resolve_snapshot_month())
-		_life.sync_draw_items(_world_canvas.get_draw_items_cache(), int(tpl_r.get("sprite_scale_permille", 625)), String(_hovered_building.get("building_id", "")))
+		var draw_items_r: Array = _world_canvas.get_draw_items_cache()
+		var scale_pm_r: int = int(tpl_r.get("sprite_scale_permille", 625))
+		var hover_id_r: String = String(_hovered_building.get("building_id", ""))
+		var ws_states_r: Dictionary = _build_workshop_runtime_states()
+		var supports_ws_states: bool = false
+		for m_v in _life.get_method_list():
+			var m: Dictionary = m_v as Dictionary
+			if String(m.get("name", "")) == "sync_draw_items":
+				var m_args: Array = m.get("args", []) as Array
+				supports_ws_states = (m_args.size() >= 4)
+				break
+		if supports_ws_states:
+			_life.call("sync_draw_items", draw_items_r, scale_pm_r, hover_id_r, ws_states_r)
+		else:
+			_life.sync_draw_items(draw_items_r, scale_pm_r, hover_id_r)
 		var pop_val: int = int(ci.get("total_population", 1200))
-		_life.sync_citizens(tpl_r, _world_canvas.get_road_map(), pop_val, int(tpl_r.get("sprite_scale_permille", 625)))
+		_life.sync_citizens(tpl_r, _world_canvas.get_road_map(), pop_val, scale_pm_r)
 		if _overlay_ctrl != null:
 			_overlay_ctrl.sync_overlays(_life)
 
