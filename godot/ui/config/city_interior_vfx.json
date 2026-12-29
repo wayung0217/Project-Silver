@@ -650,6 +650,7 @@
     }
   },
   "breeze": {
+    "cloth_enabled": false,
     "foliage_amplitude_permille": 48,
     "foliage_speed_permille": 1350,
     "foliage_root_pin_permille": 860,
@@ -680,5 +681,309 @@
     "moored_ship_bob_amp_tenths_px": 24,
     "moored_ship_bob_speed_permille": 1600,
     "moored_ship_sway_deg_tenths": 18
+  },
+  "v3_sockets_path": "res://ui/config/city_v3_meta/all_52_buildings_v3_sockets.json",
+  "v3_props": {
+    "strip_hframes": 4,
+    "strip_vframes": 1,
+    "frame_px": 256,
+    "anim_fps_tenths": 42,
+    "prop_kind_map": {
+      "lantern": "Prop_Ming_Red_Lantern_strip4x1",
+      "flag": "Prop_Ming_Banner_Flag_{DIR}_strip4x1",
+      "crane": "Prop_Ming_Crane_Hoist_{DIR}_strip4x1",
+      "windlass": "Prop_Ming_Crane_Hoist_{DIR}_strip4x1",
+      "waterwheel": "Prop_Ming_Waterwheel_{DIR}_strip4x1",
+      "drying_cloth": "Prop_Ming_Cloth_Drape_{DIR}_strip4x1",
+      "silk_brocade": "Prop_Ming_Cloth_Drape_{DIR}_strip4x1"
+    },
+    "building_prop_overrides": {
+      "City_Ming_Core_Tavern_T0_2x2": {
+        "flag": "Prop_Ming_Tavern_Sign_{DIR}_strip4x1"
+      },
+      "City_Ming_Core_Tavern_2x2": {
+        "flag": "Prop_Ming_Tavern_Sign_{DIR}_strip4x1"
+      }
+    },
+    "fit_rules_by_kind": {
+      "lantern": {
+        "min_px": 24,
+        "max_px": 46,
+        "bbox_scale_permille": 1200
+      },
+      "flag": {
+        "min_px": 64,
+        "max_px": 112,
+        "bbox_scale_permille": 1050
+      },
+      "crane": {
+        "min_px": 150,
+        "max_px": 280,
+        "bbox_scale_permille": 1000
+      },
+      "windlass": {
+        "min_px": 115,
+        "max_px": 165,
+        "bbox_scale_permille": 1000
+      },
+      "waterwheel": {
+        "min_px": 145,
+        "max_px": 195,
+        "bbox_scale_permille": 1000
+      },
+      "drying_cloth": {
+        "min_px": 175,
+        "max_px": 240,
+        "bbox_scale_permille": 1000
+      },
+      "silk_brocade": {
+        "min_px": 175,
+        "max_px": 240,
+        "bbox_scale_permille": 1000
+      }
+    }
+  },
+  "v3_workers": {
+    "strip_hframes": 4,
+    "strip_vframes": 1,
+    "frame_px": 256,
+    "feet_y_px": 245,
+    "anim_fps_tenths": 50,
+    "target_draw_height_px": 145,
+    "by_building_base": {
+      "City_Ming_Wks_T1_Lumber_2x2": {
+        "asset_template": "Worker_Lumber_Sawyers_{DIR}_strip4x1",
+        "anchor_socket": "AnimPart_SawFrame_01",
+        "anchor_mode": "fallback_preferred",
+        "anchor_sw": [
+          468,
+          656
+        ],
+        "anchor_se": [
+          524,
+          666
+        ],
+        "z_order_hint": 25
+      },
+      "City_Ming_Wks_T1_Ore_2x2": {
+        "asset_template": "Worker_Ore_MinerCart_{DIR}_strip4x1",
+        "anchor_socket": "AnimPart_Minecart_01",
+        "anchor_mode": "bbox_bottom_center",
+        "anchor_sw": [
+          430,
+          675
+        ],
+        "anchor_se": [
+          544,
+          700
+        ],
+        "z_order_hint": 25
+      },
+      "City_Ming_Wks_T1_TungOil_2x2": {
+        "asset_template": "Worker_Oil_Hammer_{DIR}_strip4x1",
+        "anchor_socket": "AnimPart_PressRam_01",
+        "anchor_mode": "bbox_bottom_center",
+        "anchor_sw": [
+          640,
+          634
+        ],
+        "anchor_se": [
+          562,
+          546
+        ],
+        "z_order_hint": 25
+      },
+      "City_Ming_Wks_T1_Salt_2x2": {
+        "asset_template": "Worker_Salt_Treadle_{DIR}_strip4x1",
+        "anchor_socket": "",
+        "anchor_mode": "explicit",
+        "anchor_sw": [
+          480,
+          680
+        ],
+        "anchor_se": [
+          544,
+          680
+        ],
+        "z_order_hint": 25
+      },
+      "City_Ming_Wks_T2_Tool_2x2": {
+        "asset_template": "Worker_Forge_Smith_{DIR}_strip4x1",
+        "anchor_socket": "",
+        "anchor_mode": "explicit",
+        "anchor_sw": [
+          470,
+          670
+        ],
+        "anchor_se": [
+          554,
+          670
+        ],
+        "z_order_hint": 25
+      },
+      "City_Ming_Wks_T2_Weapons_2x2": {
+        "asset_template": "Worker_Forge_Smith_{DIR}_strip4x1",
+        "anchor_socket": "",
+        "anchor_mode": "explicit",
+        "anchor_sw": [
+          470,
+          670
+        ],
+        "anchor_se": [
+          554,
+          670
+        ],
+        "z_order_hint": 25
+      },
+      "City_Ming_Wks_T3_Cannons_2x2": {
+        "asset_template": "Worker_Forge_Smith_{DIR}_strip4x1",
+        "anchor_socket": "",
+        "anchor_mode": "explicit",
+        "anchor_sw": [
+          540,
+          670
+        ],
+        "anchor_se": [
+          484,
+          670
+        ],
+        "z_order_hint": 25
+      }
+    }
+  },
+  "v3_smoke": {
+    "max_total_active_particles": 250,
+    "wind_dir_x": 22,
+    "wind_dir_y": -10,
+    "texture_px": 32,
+    "cull_margin_px": 240,
+    "spread_deg": 20,
+    "profiles": {
+      "residential_hearth_smoke": {
+        "tier": 1,
+        "priority": 1,
+        "amount": 4,
+        "lifetime_ms": 2800,
+        "rise_px_per_sec": 16,
+        "scale_min_permille": 550,
+        "scale_max_permille": 1200,
+        "alpha_permille": 300,
+        "color_start_rgb": [
+          198,
+          194,
+          186
+        ],
+        "color_mid_rgb": [
+          212,
+          208,
+          200
+        ],
+        "color_end_rgb": [
+          228,
+          224,
+          218
+        ]
+      },
+      "hearth_cooking_smoke": {
+        "tier": 1,
+        "priority": 2,
+        "amount": 4,
+        "lifetime_ms": 2900,
+        "rise_px_per_sec": 18,
+        "scale_min_permille": 600,
+        "scale_max_permille": 1300,
+        "alpha_permille": 340,
+        "color_start_rgb": [
+          190,
+          184,
+          174
+        ],
+        "color_mid_rgb": [
+          208,
+          202,
+          194
+        ],
+        "color_end_rgb": [
+          224,
+          220,
+          212
+        ]
+      },
+      "workshop_warm_steam": {
+        "tier": 2,
+        "priority": 3,
+        "amount": 5,
+        "lifetime_ms": 2600,
+        "rise_px_per_sec": 22,
+        "scale_min_permille": 700,
+        "scale_max_permille": 1500,
+        "alpha_permille": 420,
+        "color_start_rgb": [
+          222,
+          218,
+          212
+        ],
+        "color_mid_rgb": [
+          232,
+          228,
+          222
+        ],
+        "color_end_rgb": [
+          242,
+          240,
+          236
+        ]
+      },
+      "forge_dark_smoke": {
+        "tier": 3,
+        "priority": 4,
+        "amount": 6,
+        "lifetime_ms": 3300,
+        "rise_px_per_sec": 24,
+        "scale_min_permille": 850,
+        "scale_max_permille": 1800,
+        "alpha_permille": 580,
+        "color_start_rgb": [
+          58,
+          52,
+          48
+        ],
+        "color_mid_rgb": [
+          88,
+          82,
+          76
+        ],
+        "color_end_rgb": [
+          122,
+          116,
+          108
+        ]
+      },
+      "heavy_kiln_smoke": {
+        "tier": 3,
+        "priority": 5,
+        "amount": 6,
+        "lifetime_ms": 3600,
+        "rise_px_per_sec": 26,
+        "scale_min_permille": 950,
+        "scale_max_permille": 2050,
+        "alpha_permille": 640,
+        "color_start_rgb": [
+          44,
+          40,
+          38
+        ],
+        "color_mid_rgb": [
+          68,
+          64,
+          60
+        ],
+        "color_end_rgb": [
+          96,
+          92,
+          86
+        ]
+      }
+    }
   }
 }

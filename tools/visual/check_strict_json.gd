@@ -10,6 +10,7 @@ const SCAN_DIRS: PackedStringArray = [
 	"res://ui/config",
 	"res://ui/config/ships",
 	"res://ui/config/city_v2_meta",
+	"res://ui/config/city_v3_meta",
 ]
 const MIN_EXPECTED_JSON_COUNT: int = 9
 

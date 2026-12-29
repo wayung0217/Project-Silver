@@ -82,13 +82,22 @@ func _test_road_bitmask_autotile_both_styles() -> void:
 		pal_f.close()
 		_assert_true(bool(pal_p.get("ok", false)), "ui_theme_palette.json 必過零浮點 StrictJson")
 		var assets_arr: Array = (pal_p.get("value", {}) as Dictionary).get("assets", []) as Array
-		_assert_eq_int(assets_arr.size(), 569, "貼圖總表必須精確註冊 569 張正式 PNG")
+		_assert_eq_int(assets_arr.size(), 606, "貼圖總表必須精確註冊 606 張正式 PNG")
 		var city_cnt: int = 0
+		var props_v3_cnt: int = 0
+		var workers_v3_cnt: int = 0
 		for a_v in assets_arr:
-			if String((a_v as Dictionary).get("subdir", "")) == "City":
+			var sd: String = String((a_v as Dictionary).get("subdir", ""))
+			if sd == "City":
 				city_cnt += 1
-		_assert_eq_int(city_cnt, 246, "City 目錄貼圖必須為 246 張（5 保留 + 241 v2）")
-		_assert_eq_int(assets_arr.size() - city_cnt, 323, "非 City 目錄貼圖必須維持 323 張")
+			elif sd == "City/props_v3":
+				props_v3_cnt += 1
+			elif sd == "City/workers_v3":
+				workers_v3_cnt += 1
+		_assert_eq_int(city_cnt, 252, "City 目錄貼圖必須為 252 張")
+		_assert_eq_int(props_v3_cnt, 11, "City/props_v3 目錄貼圖必須為 11 張")
+		_assert_eq_int(workers_v3_cnt, 10, "City/workers_v3 目錄貼圖必須為 10 張")
+		_assert_eq_int(assets_arr.size() - city_cnt - props_v3_cnt - workers_v3_cnt, 333, "非 City 目錄貼圖必須維持 333 張")
 
 	var bio_f: FileAccess = FileAccess.open("res://ui/config/city_regional_biomes.json", FileAccess.READ)
 	_assert_true(bio_f != null, "city_regional_biomes.json 應存在")
@@ -142,23 +151,36 @@ func _test_vfx_json_strict_int_and_assets() -> void:
 	_assert_true(bool(parsed.get("ok", false)), "city_interior_vfx.json 必過嚴格零浮點 JSON 解析")
 	var cfg: Dictionary = parsed.get("value", {}) as Dictionary
 	var smoke_cfg: Dictionary = cfg.get("smoke", {}) as Dictionary
+	var v3_smoke_cfg: Dictionary = cfg.get("v3_smoke", {}) as Dictionary
+	_assert_eq_int(int(v3_smoke_cfg.get("max_total_active_particles", 0)), 250, "v3_smoke.max_total_active_particles 必須為 250")
+	var v3_sock_path: String = String(cfg.get("v3_sockets_path", ""))
+	_assert_true(not v3_sock_path.is_empty(), "city_interior_vfx.json 必含 v3_sockets_path")
+	var sf: FileAccess = FileAccess.open(v3_sock_path, FileAccess.READ)
+	_assert_true(sf != null, "all_52_buildings_v3_sockets.json 應存在：%s" % v3_sock_path)
+	if sf != null:
+		var sp_res: Dictionary = StrictJson.parse(sf.get_as_text(), false)
+		sf.close()
+		_assert_true(bool(sp_res.get("ok", false)), "all_52_buildings_v3_sockets.json 必過嚴格零浮點 JSON 解析")
+		var bldgs_d: Dictionary = (sp_res.get("value", {}) as Dictionary).get("buildings", {}) as Dictionary
+		_assert_eq_int(bldgs_d.size(), 52, "v3 sockets JSON 必須完整涵蓋 52 棟建築")
+		var total_sock: int = 0
+		var total_smk: int = 0
+		for bk_v in bldgs_d.keys():
+			var facings_d: Dictionary = (bldgs_d[bk_v] as Dictionary).get("facings", {}) as Dictionary
+			for fk_v in facings_d.keys():
+				var fv: Dictionary = facings_d[fk_v] as Dictionary
+				total_sock += (fv.get("sockets", []) as Array).size()
+				total_smk += (fv.get("smoke_emitters", []) as Array).size()
+		_assert_eq_int(total_sock, 310, "v3 sockets 總掛點數必須精確為 310")
+		_assert_eq_int(total_smk, 36, "v3 smoke_emitters 總掛點數必須精確為 36")
+
 	var em: Dictionary = smoke_cfg.get("emitters_by_asset_key", {}) as Dictionary
-	_assert_eq_int(em.size(), 14, "G35C 程式黑煙掛點表應精確涵蓋 7 類重工坊 × SW/SE 共 14 鍵")
-	_assert_true(not em.has("City_Ming_Core_Tavern_T0_2x2_SW"), "酒館不應再掛載程式窯煙")
-	_assert_true(not em.has("City_Ming_Wks_T2_Cloth_2x2_SW"), "布匹輕工坊不應再掛載程式窯煙")
-	for k in [
-		"City_Ming_Wks_T3_Porcelain_2x2_SW", "City_Ming_Wks_T3_Porcelain_2x2_SE",
-		"City_Ming_Wks_T2_Tool_2x2_SW", "City_Ming_Wks_T2_Tool_2x2_SE",
-		"City_Ming_Wks_T2_Weapons_2x2_SW", "City_Ming_Wks_T2_Weapons_2x2_SE",
-		"City_Ming_Wks_T3_Cannons_2x2_SW", "City_Ming_Wks_T3_Cannons_2x2_SE",
-		"City_Ming_Wks_T2_Wine_2x2_SW", "City_Ming_Wks_T2_Wine_2x2_SE",
-		"City_Ming_Wks_T2_Sugar_2x2_SW", "City_Ming_Wks_T2_Sugar_2x2_SE",
-		"City_Ming_Wks_T1_Brick_2x2_SW", "City_Ming_Wks_T1_Brick_2x2_SE",
-	]:
-		_assert_true(em.has(k), "重工坊雙朝向煙囪掛點表缺漏：%s" % k)
+	_assert_eq_int(em.size(), 14, "保留舊版程式黑煙參考掛點表應涵蓋 7 類重工坊 × SW/SE 共 14 鍵")
+	_assert_true(not em.has("City_Ming_Core_Tavern_T0_2x2_SW"), "舊版參考表酒館不應掛載程式窯煙")
+	_assert_true(not em.has("City_Ming_Wks_T2_Cloth_2x2_SW"), "舊版參考表布匹輕工坊不應掛載程式窯煙")
 	for ek_v in em.keys():
 		var ek: String = String(ek_v)
-		_assert_true("Res_" not in ek, "民居不應出現在程式窯煙掛點表：%s" % ek)
+		_assert_true("Res_" not in ek, "舊版參考表民居不應出現在程式窯煙掛點表：%s" % ek)
 		var pts: Array = em[ek] as Array
 		for pt_v in pts:
 			var pt: Array = pt_v as Array
@@ -236,29 +258,46 @@ func _test_live_city_npc_ships_fog_and_life_layers() -> void:
 	_assert_true(cit_act >= 25 and cit_act <= 60, "市民啟用數量應依人口動態落於 25..60（實測=%d）" % cit_act)
 	_assert_true(int(stats.get("smoke_active_count", 0)) >= 1, "具窯爐／灶火特徵建築應掛載煙囪淡煙粒子")
 
-	# G35A 驗證原位烘焙 4×1 建築微動態（無重複建立、hframes=4/vframes=1、ui_decorative、instant_mode 影格凍結）
-	var ov_ctrl = civ.get_overlay_controller()
-	_assert_true(ov_ctrl != null, "BuildingOverlayController 應已初始化")
-	var ov_act: int = int(stats.get("overlay_active_count", 0))
-	var ov_pool: int = int(stats.get("overlay_pool_size", 0))
-	_assert_true(ov_act >= 1, "城內應至少追蹤 1 座 4×1 原位烘焙微動態建築（實測=%d）" % ov_act)
-	var ov_sprites: Array = ov_ctrl.get_overlay_sprites()
-	var ov_frames_before: Array[int] = []
-	for sp_v in ov_sprites:
-		var sp_ov: Sprite2D = sp_v as Sprite2D
-		_assert_eq_int(sp_ov.z_index, 0, "建築精靈應設 local z_index = 0")
-		_assert_true(sp_ov.is_in_group("ui_decorative"), "微動態建築精靈必須加入 ui_decorative 群組")
-		_assert_eq_int(sp_ov.hframes, 4, "4×1 原位烘焙微動態長條 hframes 應為 4")
-		_assert_eq_int(sp_ov.vframes, 1, "4×1 原位烘焙微動態長條 vframes 應為 1")
-		ov_frames_before.append(sp_ov.frame)
+	# G38 W1-B 驗證 v3 靜態建築（hframes=1）＋ 子掛點動態道具／工人物件池（hframes=4/vframes=1、ui_decorative、instant_mode 鎖定 frame 0）
+	var life = civ.get_life_layer()
+	var bldg_pool_cnt: int = life.get_bldg_pool_count()
+	_assert_true(bldg_pool_cnt >= 1, "城內應至少載入 1 座建築精靈")
+	for bi in range(bldg_pool_cnt):
+		var bsp: Sprite2D = life.get_bldg_sprite_at(bi)
+		if bsp != null and bsp.visible:
+			_assert_eq_int(bsp.hframes, 1, "v3 靜態建築精靈 hframes 應為 1")
+			_assert_eq_int(bsp.vframes, 1, "v3 靜態建築精靈 vframes 應為 1")
+	_assert_true(bool(stats.get("v3_sockets_loaded", false)), "v3 sockets JSON 應已載入")
+	_assert_eq_int(int(stats.get("socket_def_total", 0)), 310, "CityLifeLayer 載入之 v3 socket 總數應為 310")
+	_assert_eq_int(int(stats.get("smoke_def_total", 0)), 36, "CityLifeLayer 載入之 v3 煙囪總數應為 36")
+	var prop_act: int = int(stats.get("socket_prop_active_count", 0))
+	var prop_pool: int = int(stats.get("socket_prop_pool_size", 0))
+	var worker_pool: int = int(stats.get("socket_worker_pool_size", 0))
+	var smoke_pool: int = int(stats.get("smoke_pool_size", 0))
+	_assert_true(prop_act >= 1, "城內應至少掛載 1 個 v3 子建築動態道具（實測=%d）" % prop_act)
+	_assert_true(int(stats.get("smoke_total_particles_active", 0)) <= 250, "啟用煙霧總粒子數必須 <= 250")
+	for psp_v in life.get_v3_prop_sprites():
+		var psp: Sprite2D = psp_v as Sprite2D
+		_assert_eq_int(psp.z_index, 0, "v3 道具精靈應設 local z_index = 0")
+		_assert_true(psp.is_in_group("ui_decorative"), "v3 道具精靈必須加入 ui_decorative 群組")
+		_assert_eq_int(psp.hframes, 4, "v3 道具長條 hframes 應為 4")
+		_assert_eq_int(psp.vframes, 1, "v3 道具長條 vframes 應為 1")
+		_assert_eq_int(psp.frame, 0, "instant_mode 下 v3 道具應凍結於影格 0")
+	for wsp_v in life.get_v3_worker_sprites():
+		var wsp: Sprite2D = wsp_v as Sprite2D
+		_assert_true(wsp.is_in_group("ui_decorative"), "v3 工人精靈必須加入 ui_decorative 群組")
+		_assert_eq_int(wsp.hframes, 4, "v3 工人長條 hframes 應為 4")
+		_assert_eq_int(wsp.vframes, 1, "v3 工人長條 vframes 應為 1")
+		_assert_eq_int(wsp.frame, 0, "instant_mode 下 v3 工人應凍結於影格 0")
 
-	# 重複呼叫 refresh() 不得新增重複節點
+	# 重複呼叫 refresh() 不得新增重複節點或擴增物件池
 	civ.refresh()
 	var stats_r: Dictionary = civ.get_life_stats()
-	_assert_eq_int(int(stats_r.get("overlay_pool_size", -1)), ov_pool, "重複 refresh() 不得擴增或重複建立微動態節點")
+	_assert_eq_int(int(stats_r.get("socket_prop_pool_size", -1)), prop_pool, "重複 refresh() 不得擴增 v3 道具池")
+	_assert_eq_int(int(stats_r.get("socket_worker_pool_size", -1)), worker_pool, "重複 refresh() 不得擴增 v3 工人池")
+	_assert_eq_int(int(stats_r.get("smoke_pool_size", -1)), smoke_pool, "重複 refresh() 不得擴增煙霧粒子池")
 
 	# G35A 驗證港階 1 ➔ 3 ➔ 5 動態解鎖階層角色、手推車與四人抬轎
-	var life = civ.get_life_layer()
 	life.set_port_tier(1)
 	var st_t1: Dictionary = life.get_stats()
 	_assert_eq_int(int(st_t1.get("port_tier", -1)), 1, "港階切換至 T1")
@@ -294,16 +333,17 @@ func _test_live_city_npc_ships_fog_and_life_layers() -> void:
 	life.set_month(1)
 	_assert_eq_int(int(life.get_stats().get("petals_season_frame", -1)), 3, "正月應使用海浪水花影格 3")
 
-	# 驗證 _process 驅動市民／4×1 微動態在 instant_mode 下零報錯、不增加節點且凍結影格
+	# 驗證 _process 驅動市民／v3 子掛點動態在 instant_mode 下零報錯、不增加節點且凍結影格
 	var before_bldg_pool: int = int(stats_r.get("bldg_pool_size", 0))
 	for _step in range(10):
 		life.update_citizens(0.05)
-		ov_ctrl.update(0.05)
+		life.update_vfx(0.05)
 	var after_stats: Dictionary = civ.get_life_stats()
 	_assert_eq_int(int(after_stats.get("bldg_pool_size", 0)), before_bldg_pool, "_process 市民步進不得擴增建築池節點")
-	var ov_sprites_after: Array = ov_ctrl.get_overlay_sprites()
-	for idx_o in range(mini(ov_frames_before.size(), ov_sprites_after.size())):
-		_assert_eq_int((ov_sprites_after[idx_o] as Sprite2D).frame, ov_frames_before[idx_o], "instant_mode 下 4×1 建築微動態影格必須凍結不跳動")
+	for psp_after_v in life.get_v3_prop_sprites():
+		_assert_eq_int((psp_after_v as Sprite2D).frame, 0, "instant_mode 下 v3 道具影格必須凍結於 0")
+	for wsp_after_v in life.get_v3_worker_sprites():
+		_assert_eq_int((wsp_after_v as Sprite2D).frame, 0, "instant_mode 下 v3 工人影格必須凍結於 0")
 
 	# G32B 驗證競爭對手產業點擊估價浮窗之「前往牙行洽購產權」按鈕與訊號
 	var acq_kind: String = "workshop"

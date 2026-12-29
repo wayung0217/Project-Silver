@@ -80,6 +80,55 @@ var _smoke_emitters_cfg: Dictionary = {}
 var _smoke_pool: Array[CPUParticles2D] = []
 var _smoke_tex: ImageTexture = null
 var _active_smoke_count: int = 0
+var _smoke_hidden_idle_count: int = 0
+var _smoke_total_particles_active: int = 0
+var _smoke_particle_budget: int = 250
+var _smoke_cull_margin_px: float = 240.0
+var _smoke_wind_dir: Vector2 = Vector2(22.0, -10.0)
+var _smoke_spread_deg: float = 20.0
+var _smoke_profile_defs: Dictionary = {} # profile_name -> { priority, amount, lifetime, rise_v, sc_min, sc_max, grad }
+var _smoke_entries: Array[Dictionary] = [] # active-slot metadata for budget/culling/idle control
+var _smoke_active_slots: int = 0
+
+# G38 W1-B: v3 building sockets, animated props/workers pools & runtime workshop states
+const DEFAULT_V3_SOCKETS_PATH: String = "res://ui/config/city_v3_meta/all_52_buildings_v3_sockets.json"
+const DEFAULT_SMOKE_BUDGET: int = 250
+const DEFAULT_SMOKE_POOL_INIT: int = 48
+
+var _cloth_enabled: bool = false
+var _v3_sockets_loaded: bool = false
+var _v3_socket_def_total: int = 0
+var _v3_smoke_def_total: int = 0
+var _v3_facings_by_key: Dictionary = {} # "<base>_<SW|SE>" -> { base, facing, south_anchor_px, ground_center_px, sockets, smoke_emitters }
+
+var _v3_prop_hframes: int = SHEET_FRAMES_PER_AXIS
+var _v3_prop_vframes: int = 1
+var _v3_prop_frame_px: int = DEFAULT_CELL_PX
+var _v3_prop_fps: float = 4.2
+var _v3_prop_kind_map: Dictionary = {}
+var _v3_prop_overrides: Dictionary = {}
+var _v3_prop_fit_rules: Dictionary = {}
+var _v3_prop_pool: Array[Sprite2D] = []
+var _v3_prop_entries: Array[Dictionary] = []
+var _v3_prop_active_slots: int = 0
+var _v3_prop_time_accum: float = 0.0
+
+var _v3_worker_hframes: int = SHEET_FRAMES_PER_AXIS
+var _v3_worker_vframes: int = 1
+var _v3_worker_frame_px: int = DEFAULT_CELL_PX
+var _v3_worker_feet_y_px: float = 245.0
+var _v3_worker_fps: float = 5.0
+var _v3_worker_target_h_px: float = 145.0
+var _v3_workers_by_base: Dictionary = {}
+var _v3_worker_pool: Array[Sprite2D] = []
+var _v3_worker_entries: Array[Dictionary] = []
+var _v3_worker_active_slots: int = 0
+var _v3_worker_hidden_idle_count: int = 0
+var _v3_worker_time_accum: float = 0.0
+
+var _bldg_child_entries: Dictionary = {} # bldg_pool_idx -> Array of entry dicts
+var _workshop_states: Dictionary = {} # bldg_id -> { active_workers, is_mothballed, is_starved, is_operating }
+var _v3_park_root: Node2D = null
 
 # 4×4 行走市民共用物件池（涵蓋 8 種人類角色貼圖）
 # 每筆 def: { role, tex, cell_px, half_w, feet_y, row_feet_y: [4], scale_base, min_tier }
@@ -221,6 +270,7 @@ func _load_config() -> void:
 		push_warning("CityLifeLayer: 解析 %s 失敗" % VFX_CONFIG_PATH)
 
 	var breeze_cfg: Dictionary = _cfg.get("breeze", {}) as Dictionary
+	_cloth_enabled = bool(breeze_cfg.get("cloth_enabled", false))
 	_cloth_asset_key = String(breeze_cfg.get("cloth_asset_key", "City_Ming_Wks_T2_Cloth_2x2"))
 	_cloth_key_set.clear()
 	for ck_v in (breeze_cfg.get("cloth_asset_keys", []) as Array):
@@ -234,6 +284,77 @@ func _load_config() -> void:
 
 	var smoke_cfg: Dictionary = _cfg.get("smoke", {}) as Dictionary
 	_smoke_emitters_cfg = smoke_cfg.get("emitters_by_asset_key", {}) as Dictionary
+
+	var vp_cfg: Dictionary = _cfg.get("v3_props", {}) as Dictionary
+	_v3_prop_hframes = maxi(1, int(vp_cfg.get("strip_hframes", SHEET_FRAMES_PER_AXIS)))
+	_v3_prop_vframes = maxi(1, int(vp_cfg.get("strip_vframes", 1)))
+	_v3_prop_frame_px = maxi(1, int(vp_cfg.get("frame_px", DEFAULT_CELL_PX)))
+	_v3_prop_fps = maxf(0.1, float(int(vp_cfg.get("anim_fps_tenths", 42))) / 10.0)
+	_v3_prop_kind_map = (vp_cfg.get("prop_kind_map", {}) as Dictionary).duplicate()
+	_v3_prop_overrides = (vp_cfg.get("building_prop_overrides", {}) as Dictionary).duplicate(true)
+	_v3_prop_fit_rules = (vp_cfg.get("fit_rules_by_kind", {}) as Dictionary).duplicate(true)
+
+	var vw_cfg: Dictionary = _cfg.get("v3_workers", {}) as Dictionary
+	_v3_worker_hframes = maxi(1, int(vw_cfg.get("strip_hframes", SHEET_FRAMES_PER_AXIS)))
+	_v3_worker_vframes = maxi(1, int(vw_cfg.get("strip_vframes", 1)))
+	_v3_worker_frame_px = maxi(1, int(vw_cfg.get("frame_px", DEFAULT_CELL_PX)))
+	_v3_worker_feet_y_px = float(clampi(int(vw_cfg.get("feet_y_px", 245)), 1, _v3_worker_frame_px))
+	_v3_worker_fps = maxf(0.1, float(int(vw_cfg.get("anim_fps_tenths", 50))) / 10.0)
+	_v3_worker_target_h_px = float(maxi(16, int(vw_cfg.get("target_draw_height_px", 145))))
+	_v3_workers_by_base = (vw_cfg.get("by_building_base", {}) as Dictionary).duplicate(true)
+
+	var vs_cfg: Dictionary = _cfg.get("v3_smoke", {}) as Dictionary
+	_smoke_particle_budget = maxi(1, int(vs_cfg.get("max_total_active_particles", DEFAULT_SMOKE_BUDGET)))
+	_smoke_cull_margin_px = float(maxi(0, int(vs_cfg.get("cull_margin_px", 240))))
+	_smoke_wind_dir = Vector2(float(int(vs_cfg.get("wind_dir_x", 22))), float(int(vs_cfg.get("wind_dir_y", -10))))
+	_smoke_spread_deg = float(maxi(1, int(vs_cfg.get("spread_deg", 20))))
+
+	var sock_path: String = String(_cfg.get("v3_sockets_path", DEFAULT_V3_SOCKETS_PATH))
+	_load_v3_sockets(sock_path)
+
+
+func _load_v3_sockets(sock_path: String) -> void:
+	_v3_sockets_loaded = false
+	_v3_socket_def_total = 0
+	_v3_smoke_def_total = 0
+	_v3_facings_by_key.clear()
+	if sock_path.is_empty():
+		return
+	var sf: FileAccess = FileAccess.open(sock_path, FileAccess.READ)
+	if sf == null:
+		push_warning("CityLifeLayer: 無法開啟 %s" % sock_path)
+		return
+	var stxt: String = sf.get_as_text()
+	sf.close()
+	var sparsed: Dictionary = StrictJson.parse(stxt, false)
+	if not bool(sparsed.get("ok", false)) or not (sparsed.get("value", null) is Dictionary):
+		push_warning("CityLifeLayer: 解析 %s 失敗" % sock_path)
+		return
+	var root_d: Dictionary = sparsed["value"] as Dictionary
+	var bldgs_d: Dictionary = root_d.get("buildings", {}) as Dictionary
+	for bk_v in bldgs_d.keys():
+		var bk: String = String(bk_v)
+		var b_entry: Dictionary = bldgs_d[bk_v] as Dictionary
+		var sa: Array = b_entry.get("south_anchor_px", [512, 837]) as Array
+		var gc: Array = b_entry.get("ground_center_px", [512, 656]) as Array
+		var facings_d: Dictionary = b_entry.get("facings", {}) as Dictionary
+		for fk_v in facings_d.keys():
+			var fk: String = String(fk_v).to_upper()
+			var fv: Dictionary = facings_d[fk_v] as Dictionary
+			var socks: Array = fv.get("sockets", []) as Array
+			var smks: Array = fv.get("smoke_emitters", []) as Array
+			_v3_socket_def_total += socks.size()
+			_v3_smoke_def_total += smks.size()
+			var full_key: String = "%s_%s" % [bk, fk]
+			_v3_facings_by_key[full_key] = {
+				"base": bk,
+				"facing": fk,
+				"south_anchor_px": sa,
+				"ground_center_px": gc,
+				"sockets": socks,
+				"smoke_emitters": smks,
+			}
+	_v3_sockets_loaded = not _v3_facings_by_key.is_empty()
 
 
 func _load_shaders() -> void:
@@ -277,6 +398,13 @@ func setup(p_assets: AssetProvider, water_parent: Node, ysort_parent: Node, smok
 	_ysort_root.y_sort_enabled = true
 	_ysort_root.add_to_group("ui_decorative")
 	ysort_parent.add_child(_ysort_root)
+
+	# 2b. 隱藏停泊節點（集中保管閒置之 v3 道具／工人物件池節點，避免重複建毀）
+	_v3_park_root = Node2D.new()
+	_v3_park_root.name = "CityV3PoolPark"
+	_v3_park_root.visible = false
+	_v3_park_root.add_to_group("ui_decorative")
+	ysort_parent.add_child(_v3_park_root)
 
 	# 3. 獨立淡煙圖層（位於屋脊之上、避免半切煙頭）
 	_smoke_root = Node2D.new()
@@ -353,50 +481,104 @@ func _rgb_arr_to_color(raw: Variant, fallback: Array) -> Color:
 	)
 
 
-func _init_smoke_pool() -> void:
-	var sc: Dictionary = _cfg.get("smoke", {}) as Dictionary
-	var max_emit: int = int(sc.get("max_emitters", 14))
-	var amount: int = int(sc.get("particle_amount", 12))
-	var life_sec: float = float(int(sc.get("lifetime_ms", 3200))) / 1000.0
-	var rise_v: float = float(int(sc.get("rise_px_per_sec", 24)))
-	var drift_x: float = float(int(sc.get("drift_x_px_per_sec", 9)))
-	var sc_min: float = float(int(sc.get("scale_min_permille", 850))) / 1000.0
-	var sc_max: float = float(int(sc.get("scale_max_permille", 1850))) / 1000.0
-	var alpha_v: float = (float(int(sc["alpha_permille"])) / 1000.0) if sc.has("alpha_permille") else (float(int(sc.get("alpha_pct", 62))) / 100.0)
-	var tex_px: int = int(sc.get("texture_px", 32))
-	var c_start: Color = _rgb_arr_to_color(sc.get("color_start_rgb", null), [44, 40, 38])
-	var c_mid: Color = _rgb_arr_to_color(sc.get("color_mid_rgb", null), [68, 64, 60])
-	var c_end: Color = _rgb_arr_to_color(sc.get("color_end_rgb", null), [96, 92, 86])
-
-	_smoke_tex = _make_soft_smoke_texture(tex_px)
+func _build_smoke_gradient(c_start: Color, c_mid: Color, c_end: Color, alpha_v: float) -> Gradient:
 	var grad := Gradient.new()
 	grad.set_color(0, Color(c_start.r, c_start.g, c_start.b, 0.0))
 	grad.add_point(0.16, Color(c_start.r, c_start.g, c_start.b, alpha_v))
 	grad.add_point(0.58, Color(c_mid.r, c_mid.g, c_mid.b, alpha_v * 0.56))
 	grad.set_color(grad.get_point_count() - 1, Color(c_end.r, c_end.g, c_end.b, 0.0))
+	return grad
+
+
+func _make_smoke_particle_node(idx: int) -> CPUParticles2D:
+	var cp := CPUParticles2D.new()
+	cp.name = "ChimneySmoke_%d" % idx
+	cp.texture = _smoke_tex
+	cp.amount = 4
+	cp.lifetime = 3.0
+	cp.preprocess = 2.2
+	cp.local_coords = true
+	cp.emitting = false
+	cp.visible = false
+	cp.direction = _smoke_wind_dir.normalized() if _smoke_wind_dir.length_squared() > 0.001 else Vector2(0.9, -0.4).normalized()
+	cp.spread = _smoke_spread_deg
+	cp.gravity = Vector2(_smoke_wind_dir.x * 0.45, _smoke_wind_dir.y * 0.35 - 4.0)
+	cp.initial_velocity_min = 14.0
+	cp.initial_velocity_max = 26.0
+	cp.scale_amount_min = 0.8
+	cp.scale_amount_max = 1.6
+	cp.add_to_group("ui_decorative")
+	if _smoke_root != null:
+		_smoke_root.add_child(cp)
+	return cp
+
+
+func _ensure_smoke_pool_size(needed: int) -> void:
+	while _smoke_pool.size() < needed:
+		var cp: CPUParticles2D = _make_smoke_particle_node(_smoke_pool.size())
+		_smoke_pool.append(cp)
+
+
+func _init_smoke_pool() -> void:
+	var sc: Dictionary = _cfg.get("smoke", {}) as Dictionary
+	var vs: Dictionary = _cfg.get("v3_smoke", {}) as Dictionary
+	var tex_px: int = int(vs.get("texture_px", sc.get("texture_px", 32)))
+	_smoke_tex = _make_soft_smoke_texture(tex_px)
+
+	# 建置 5 檔（三大視覺分級）統一海風煙霧配置
+	_smoke_profile_defs.clear()
+	var profiles_cfg: Dictionary = vs.get("profiles", {}) as Dictionary
+	var def_wind: Vector2 = _smoke_wind_dir if _smoke_wind_dir.length_squared() > 0.001 else Vector2(22.0, -10.0)
+	for pk_v in profiles_cfg.keys():
+		var pk: String = String(pk_v)
+		var pd: Dictionary = profiles_cfg[pk_v] as Dictionary
+		var a_v: float = float(int(pd.get("alpha_permille", 500))) / 1000.0
+		var c0: Color = _rgb_arr_to_color(pd.get("color_start_rgb", null), [44, 40, 38])
+		var c1: Color = _rgb_arr_to_color(pd.get("color_mid_rgb", null), [68, 64, 60])
+		var c2: Color = _rgb_arr_to_color(pd.get("color_end_rgb", null), [96, 92, 86])
+		var rise_v: float = float(int(pd.get("rise_px_per_sec", 20)))
+		var dir_vec: Vector2 = Vector2(def_wind.x, -rise_v + def_wind.y * 0.4).normalized()
+		_smoke_profile_defs[pk] = {
+			"name": pk,
+			"tier": int(pd.get("tier", 1)),
+			"priority": int(pd.get("priority", 1)),
+			"amount": maxi(1, int(pd.get("amount", 4))),
+			"lifetime": maxf(0.4, float(int(pd.get("lifetime_ms", 2800))) / 1000.0),
+			"vel_min": rise_v * 0.72,
+			"vel_max": rise_v * 1.18,
+			"sc_min": float(int(pd.get("scale_min_permille", 650))) / 1000.0,
+			"sc_max": float(int(pd.get("scale_max_permille", 1450))) / 1000.0,
+			"dir": dir_vec,
+			"gravity": Vector2(def_wind.x * 0.45, def_wind.y * 0.35 - 4.0),
+			"grad": _build_smoke_gradient(c0, c1, c2, a_v),
+		}
+
+	# 保留舊版 fallback 煙霧預設檔（僅當 v3 sockets JSON 無該建築鍵時使用）
+	var fb_alpha: float = (float(int(sc["alpha_permille"])) / 1000.0) if sc.has("alpha_permille") else (float(int(sc.get("alpha_pct", 62))) / 100.0)
+	var fb_rise: float = float(int(sc.get("rise_px_per_sec", 24)))
+	_smoke_profile_defs["__legacy_default__"] = {
+		"name": "__legacy_default__",
+		"tier": 3,
+		"priority": 4,
+		"amount": maxi(1, mini(6, int(sc.get("particle_amount", 6)))),
+		"lifetime": float(int(sc.get("lifetime_ms", 3200))) / 1000.0,
+		"vel_min": fb_rise * 0.72,
+		"vel_max": fb_rise * 1.15,
+		"sc_min": float(int(sc.get("scale_min_permille", 850))) / 1000.0,
+		"sc_max": float(int(sc.get("scale_max_permille", 1850))) / 1000.0,
+		"dir": Vector2(def_wind.x, -fb_rise + def_wind.y * 0.4).normalized(),
+		"gravity": Vector2(def_wind.x * 0.45, def_wind.y * 0.35 - 4.0),
+		"grad": _build_smoke_gradient(
+			_rgb_arr_to_color(sc.get("color_start_rgb", null), [44, 40, 38]),
+			_rgb_arr_to_color(sc.get("color_mid_rgb", null), [68, 64, 60]),
+			_rgb_arr_to_color(sc.get("color_end_rgb", null), [96, 92, 86]),
+			fb_alpha
+		),
+	}
 
 	_smoke_pool.clear()
-	for i in range(max_emit):
-		var cp := CPUParticles2D.new()
-		cp.name = "ChimneySmoke_%d" % i
-		cp.texture = _smoke_tex
-		cp.amount = amount
-		cp.lifetime = life_sec
-		cp.preprocess = 2.2
-		cp.local_coords = true
-		cp.emitting = false
-		cp.visible = false
-		cp.direction = Vector2(drift_x, -rise_v).normalized()
-		cp.spread = 22.0
-		cp.gravity = Vector2(drift_x * 0.65, -4.0)
-		cp.initial_velocity_min = rise_v * 0.72
-		cp.initial_velocity_max = rise_v * 1.15
-		cp.scale_amount_min = sc_min
-		cp.scale_amount_max = sc_max
-		cp.color_ramp = grad
-		cp.add_to_group("ui_decorative")
-		_smoke_root.add_child(cp)
-		_smoke_pool.append(cp)
+	var init_pool: int = maxi(DEFAULT_SMOKE_POOL_INIT, int(sc.get("max_emitters", 14)))
+	_ensure_smoke_pool_size(init_pool)
 
 
 func _build_sprite_def(sheet_key: String, meta: Dictionary) -> Dictionary:
@@ -1010,30 +1192,31 @@ func _breeze_material_for(asset_key: String, phase_seed: float) -> ShaderMateria
 			sm.set_shader_parameter("time_override", t_ovr)
 			_foliage_mats[mkey] = sm
 		return _foliage_mats[mkey] as ShaderMaterial
-	var is_cloth: bool = _cloth_key_set.has(clean_key) or _cloth_key_set.has(base_no_face)
-	if not is_cloth and not _cloth_asset_key.is_empty():
-		is_cloth = clean_key == _cloth_asset_key or clean_key.begins_with(_cloth_asset_key + "_")
-	if is_cloth:
-		var cb: int = int(absf(phase_seed * 10.0)) % 4
-		var ckey: String = "c_%d_%s" % [cb, "i" if is_instant else "l"]
-		if not _cloth_mats.has(ckey):
-			var csm := ShaderMaterial.new()
-			csm.shader = _breeze_shader
-			csm.set_shader_parameter("region_mode", 1)
-			csm.set_shader_parameter("sway_amplitude", float(int(bc.get("cloth_amplitude_permille", 32))) / 1000.0)
-			csm.set_shader_parameter("sway_speed", float(int(bc.get("cloth_speed_permille", 1650))) / 1000.0)
-			csm.set_shader_parameter("cloth_x_range", Vector2(
-				float(int(bc.get("cloth_region_x_min_permille", 380))) / 1000.0,
-				float(int(bc.get("cloth_region_x_max_permille", 710))) / 1000.0
-			))
-			csm.set_shader_parameter("cloth_y_range", Vector2(
-				float(int(bc.get("cloth_region_y_min_permille", 410))) / 1000.0,
-				float(int(bc.get("cloth_region_y_max_permille", 570))) / 1000.0
-			))
-			csm.set_shader_parameter("phase_offset", float(cb) * 1.37)
-			csm.set_shader_parameter("time_override", t_ovr)
-			_cloth_mats[ckey] = csm
-		return _cloth_mats[ckey] as ShaderMaterial
+	if _cloth_enabled:
+		var is_cloth: bool = _cloth_key_set.has(clean_key) or _cloth_key_set.has(base_no_face)
+		if not is_cloth and not _cloth_asset_key.is_empty():
+			is_cloth = clean_key == _cloth_asset_key or clean_key.begins_with(_cloth_asset_key + "_")
+		if is_cloth:
+			var cb: int = int(absf(phase_seed * 10.0)) % 4
+			var ckey: String = "c_%d_%s" % [cb, "i" if is_instant else "l"]
+			if not _cloth_mats.has(ckey):
+				var csm := ShaderMaterial.new()
+				csm.shader = _breeze_shader
+				csm.set_shader_parameter("region_mode", 1)
+				csm.set_shader_parameter("sway_amplitude", float(int(bc.get("cloth_amplitude_permille", 32))) / 1000.0)
+				csm.set_shader_parameter("sway_speed", float(int(bc.get("cloth_speed_permille", 1650))) / 1000.0)
+				csm.set_shader_parameter("cloth_x_range", Vector2(
+					float(int(bc.get("cloth_region_x_min_permille", 380))) / 1000.0,
+					float(int(bc.get("cloth_region_x_max_permille", 710))) / 1000.0
+				))
+				csm.set_shader_parameter("cloth_y_range", Vector2(
+					float(int(bc.get("cloth_region_y_min_permille", 410))) / 1000.0,
+					float(int(bc.get("cloth_region_y_max_permille", 570))) / 1000.0
+				))
+				csm.set_shader_parameter("phase_offset", float(cb) * 1.37)
+				csm.set_shader_parameter("time_override", t_ovr)
+				_cloth_mats[ckey] = csm
+			return _cloth_mats[ckey] as ShaderMaterial
 	return null
 
 
@@ -1218,13 +1401,252 @@ static func compute_kahn_dag_sort_ranks(static_rects: Array, cell_rects: Array) 
 	}
 
 
-func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg_id: String) -> void:
+func _resolve_v3_facing_entry(item: Dictionary, key: String, lookup_key: String) -> Dictionary:
+	var cands: Array[String] = []
+	var lk_clean: String = _strip_anim_suffix(lookup_key)
+	var k_clean: String = _strip_anim_suffix(key)
+	if not lk_clean.is_empty():
+		cands.append(lk_clean)
+	if not k_clean.is_empty() and not cands.has(k_clean):
+		cands.append(k_clean)
+	var facing_i: String = String(item.get("facing", "")).strip_edges().to_upper()
+	if not facing_i.is_empty():
+		var base_l: String = _strip_facing_suffix(lk_clean)
+		var comb: String = "%s_%s" % [base_l, facing_i]
+		if not cands.has(comb):
+			cands.append(comb)
+	for ck in cands:
+		if _v3_facings_by_key.has(ck):
+			return _v3_facings_by_key[ck] as Dictionary
+	return {}
+
+
+func _is_item_operating(item: Dictionary, bid: String) -> bool:
+	if String(item.get("kind", "")) != "workshop":
+		return true
+	var ws: Dictionary = {}
+	if not bid.is_empty() and _workshop_states.has(bid):
+		ws = _workshop_states[bid] as Dictionary
+	if bool(ws.get("is_mothballed", false)) or bool(item.get("is_mothballed", false)):
+		return false
+	if bool(ws.get("is_starved", false)) or bool(ws.get("material_shortage", false)) or bool(item.get("is_starved", false)):
+		return false
+	if ws.has("is_operating") and not bool(ws["is_operating"]):
+		return false
+	if item.has("is_operating") and not bool(item["is_operating"]):
+		return false
+	if ws.has("active_workers") and int(ws["active_workers"]) <= 0:
+		return false
+	if item.has("active_workers") and int(item["active_workers"]) <= 0:
+		return false
+	return true
+
+
+func _resolve_v3_prop_asset_key(bldg_base: String, facing: String, prop_kind: String) -> String:
+	var tmpl: String = ""
+	if _v3_prop_overrides.has(bldg_base):
+		var ov_d: Dictionary = _v3_prop_overrides[bldg_base] as Dictionary
+		if ov_d.has(prop_kind):
+			tmpl = String(ov_d[prop_kind])
+	if tmpl.is_empty() and _v3_prop_kind_map.has(prop_kind):
+		tmpl = String(_v3_prop_kind_map[prop_kind])
+	if tmpl.is_empty():
+		return ""
+	var dir_tag: String = "SE" if facing == "SE" else "SW"
+	return tmpl.replace("{DIR}", dir_tag)
+
+
+func _compute_v3_prop_scale(prop_kind: String, bbox_h_px: int) -> float:
+	var rule: Dictionary = _v3_prop_fit_rules.get(prop_kind, {}) as Dictionary
+	var frame_den: float = maxf(1.0, float(_v3_prop_frame_px))
+	if rule.is_empty():
+		return clampf(float(maxi(24, bbox_h_px)), 24.0, 256.0) / frame_den
+	var min_px: float = float(int(rule.get("min_px", 24)))
+	var max_px: float = float(int(rule.get("max_px", 240)))
+	var scale_pm: float = float(int(rule.get("bbox_scale_permille", 1000))) / 1000.0
+	var target_h: float = clampf(float(maxi(1, bbox_h_px)) * scale_pm, min_px, max_px)
+	return target_h / frame_den
+
+
+func _attach_pooled_sprite(node: Sprite2D, target_parent: Node) -> void:
+	var cur_p: Node = node.get_parent()
+	if cur_p == target_parent:
+		return
+	if cur_p != null:
+		cur_p.remove_child(node)
+	target_parent.add_child(node)
+
+
+func _ensure_v3_prop_sprite(slot_idx: int) -> Sprite2D:
+	while _v3_prop_pool.size() <= slot_idx:
+		var sp := Sprite2D.new()
+		sp.name = "V3Prop_%d" % _v3_prop_pool.size()
+		sp.centered = true
+		sp.z_index = 0
+		sp.hframes = _v3_prop_hframes
+		sp.vframes = _v3_prop_vframes
+		sp.visible = false
+		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		sp.add_to_group("ui_decorative")
+		if _v3_park_root != null:
+			_v3_park_root.add_child(sp)
+		elif _ysort_root != null:
+			_ysort_root.add_child(sp)
+		_v3_prop_pool.append(sp)
+	return _v3_prop_pool[slot_idx]
+
+
+func _ensure_v3_worker_sprite(slot_idx: int) -> Sprite2D:
+	while _v3_worker_pool.size() <= slot_idx:
+		var sp := Sprite2D.new()
+		sp.name = "V3Worker_%d" % _v3_worker_pool.size()
+		sp.centered = false
+		sp.z_index = 0
+		sp.hframes = _v3_worker_hframes
+		sp.vframes = _v3_worker_vframes
+		sp.offset = Vector2(-float(_v3_worker_frame_px) * 0.5, -_v3_worker_feet_y_px)
+		sp.visible = false
+		sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		sp.add_to_group("ui_decorative")
+		if _v3_park_root != null:
+			_v3_park_root.add_child(sp)
+		elif _ysort_root != null:
+			_ysort_root.add_child(sp)
+		_v3_worker_pool.append(sp)
+	return _v3_worker_pool[slot_idx]
+
+
+func _sync_bldg_children_local_pos(bldg_idx: int) -> void:
+	if not _bldg_child_entries.has(bldg_idx):
+		return
+	if bldg_idx < 0 or bldg_idx >= _bldg_pool.size():
+		return
+	var parent_sp: Sprite2D = _bldg_pool[bldg_idx]
+	var off: Vector2 = parent_sp.offset
+	var arr: Array = _bldg_child_entries[bldg_idx] as Array
+	for e_v in arr:
+		var ed: Dictionary = e_v as Dictionary
+		var child_sp: Sprite2D = ed["sprite"] as Sprite2D
+		if child_sp != null and is_instance_valid(child_sp):
+			child_sp.position = Vector2(float(ed["px"]) + off.x, float(ed["py"]) + off.y)
+
+
+func _apply_smoke_profile_to_node(cp: CPUParticles2D, prof_name: String) -> Dictionary:
+	var pdef: Dictionary = _smoke_profile_defs.get(prof_name, _smoke_profile_defs.get("__legacy_default__", {})) as Dictionary
+	if pdef.is_empty():
+		return pdef
+	var resolved_name: String = String(pdef.get("name", ""))
+	if String(cp.get_meta("smoke_profile", "")) != resolved_name:
+		cp.amount = int(pdef.get("amount", 4))
+		cp.lifetime = float(pdef.get("lifetime", 2.8))
+		cp.direction = pdef.get("dir", Vector2(0.9, -0.4).normalized()) as Vector2
+		cp.spread = _smoke_spread_deg
+		cp.gravity = pdef.get("gravity", Vector2(10.0, -7.5)) as Vector2
+		cp.initial_velocity_min = float(pdef.get("vel_min", 14.0))
+		cp.initial_velocity_max = float(pdef.get("vel_max", 24.0))
+		cp.scale_amount_min = float(pdef.get("sc_min", 0.7))
+		cp.scale_amount_max = float(pdef.get("sc_max", 1.5))
+		cp.color_ramp = pdef.get("grad", null) as Gradient
+		cp.set_meta("smoke_profile", resolved_name)
+	return pdef
+
+
+func _apply_smoke_budget() -> void:
+	_active_smoke_count = 0
+	_smoke_hidden_idle_count = 0
+	_smoke_total_particles_active = 0
+	var active_cands: Array[int] = []
+	for idx in range(_smoke_active_slots):
+		var ed: Dictionary = _smoke_entries[idx]
+		var cp: CPUParticles2D = ed["cp"] as CPUParticles2D
+		if cp == null or not is_instance_valid(cp):
+			continue
+		if not bool(ed["is_operating"]):
+			cp.emitting = false
+			cp.visible = false
+			_smoke_hidden_idle_count += 1
+			continue
+		if bool(ed["is_culled"]):
+			cp.emitting = false
+			cp.visible = false
+			continue
+		active_cands.append(idx)
+
+	# 依煙霧優先序（重窯 5 > 鐵爐 4 > 工坊蒸氣 3 > 酒肆炊煙 2 > 民居淡煙 1）配置硬上限 250 粒子預算
+	active_cands.sort_custom(func(a: int, b: int) -> bool:
+		var pa: int = int(_smoke_entries[a]["priority"])
+		var pb: int = int(_smoke_entries[b]["priority"])
+		if pa != pb:
+			return pa > pb
+		return a < b
+	)
+	for idx in active_cands:
+		var ed2: Dictionary = _smoke_entries[idx]
+		var cp2: CPUParticles2D = ed2["cp"] as CPUParticles2D
+		var amt: int = maxi(1, int(ed2["amount"]))
+		if _smoke_total_particles_active + amt <= _smoke_particle_budget:
+			cp2.visible = true
+			if not cp2.emitting:
+				cp2.emitting = true
+			_active_smoke_count += 1
+			_smoke_total_particles_active += amt
+		else:
+			cp2.emitting = false
+			cp2.visible = false
+
+
+func _resolve_worker_anchor_px(v3_entry: Dictionary, w_cfg: Dictionary, facing: String) -> Vector2:
+	var fallback_arr: Array = (w_cfg.get("anchor_se", [512, 656]) if facing == "SE" else w_cfg.get("anchor_sw", [512, 656])) as Array
+	var fb_pos := Vector2(float(int(fallback_arr[0])), float(int(fallback_arr[1])))
+	var mode: String = String(w_cfg.get("anchor_mode", "explicit"))
+	var sock_id: String = String(w_cfg.get("anchor_socket", ""))
+	if mode == "bbox_bottom_center" and not sock_id.is_empty():
+		var socks: Array = v3_entry.get("sockets", []) as Array
+		for s_v in socks:
+			var sd: Dictionary = s_v as Dictionary
+			if String(sd.get("socket_id", "")) == sock_id:
+				var bx: float = float(int(sd.get("bbox_x_px", 0)))
+				var by: float = float(int(sd.get("bbox_y_px", 0)))
+				var bw: float = float(int(sd.get("bbox_w_px", 0)))
+				var bh: float = float(int(sd.get("bbox_h_px", 0)))
+				if bw > 0.0 and bh > 0.0:
+					return Vector2(bx + bw * 0.5, by + bh)
+				return Vector2(float(int(sd.get("anchor_x_px", int(fb_pos.x)))), float(int(sd.get("anchor_y_px", int(fb_pos.y)))))
+	return fb_pos
+
+
+func set_workshop_runtime_states(states: Dictionary) -> void:
+	## 動態同步工坊開工／停工／缺料／封存狀態：停工工坊隱藏 courtyard 工人精靈並熄滅煙囪粒子。
+	_workshop_states = states.duplicate(true)
+	var is_instant: bool = UIMotion.is_instant()
+	_v3_worker_hidden_idle_count = 0
+	for i in range(_v3_worker_active_slots):
+		var we: Dictionary = _v3_worker_entries[i]
+		var sp: Sprite2D = we["sprite"] as Sprite2D
+		var op: bool = _is_item_operating(we["item"] as Dictionary, String(we["bldg_id"]))
+		we["is_operating"] = op
+		if sp != null and is_instance_valid(sp):
+			sp.visible = op
+			if op:
+				sp.frame = 0 if is_instant else ((int(we["start_frame"]) + int(floorf(_v3_worker_time_accum * _v3_worker_fps))) % _v3_worker_hframes)
+		if not op:
+			_v3_worker_hidden_idle_count += 1
+	for j in range(_smoke_active_slots):
+		var se: Dictionary = _smoke_entries[j]
+		se["is_operating"] = _is_item_operating(se["item"] as Dictionary, String(se["bldg_id"]))
+	_apply_smoke_budget()
+
+
+func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg_id: String, workshop_states: Dictionary = {}) -> void:
 	if _ysort_root == null or _assets == null:
 		return
+	if not workshop_states.is_empty():
+		_workshop_states = workshop_states.duplicate(true)
 	var g_scale: float = float(sprite_scale_permille) / 1000.0
 	_cur_sprite_scale = g_scale
 	_cached_draw_items = draw_items
 	var needed: int = draw_items.size()
+	var is_instant: bool = UIMotion.is_instant()
 	while _bldg_pool.size() < needed:
 		var sp := Sprite2D.new()
 		sp.name = "YSortItem_%d" % _bldg_pool.size()
@@ -1243,8 +1665,14 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 	_bldg_sort_y.resize(needed)
 	_bldg_ranks.resize(needed)
 
+	_bldg_child_entries.clear()
+	_v3_prop_entries.clear()
+	_v3_worker_entries.clear()
+	_smoke_entries.clear()
+	var prop_idx: int = 0
+	var worker_idx: int = 0
 	var smoke_idx: int = 0
-	var max_smoke: int = _smoke_pool.size()
+	_v3_worker_hidden_idle_count = 0
 
 	for i in range(needed):
 		var item: Dictionary = draw_items[i] as Dictionary
@@ -1299,23 +1727,181 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 		sp.visible = true
 		_bldg_item_ids[i] = bid
 
-		# 掛載窯爐／灶火建築煙囪淡煙（嚴格錨定真實世界座標 anchor，不受 Y-Sort 偏移影響）
-		if smoke_idx < max_smoke:
+		# G38 W1-B Layer 2: 依 all_52_buildings_v3_sockets.json 掛載子建築動態道具與工坊工人精靈
+		var v3_entry: Dictionary = _resolve_v3_facing_entry(item, key, lookup_key)
+		var is_operating: bool = _is_item_operating(item, bid)
+		if not v3_entry.is_empty():
+			var bldg_base: String = String(v3_entry["base"])
+			var bldg_facing: String = String(v3_entry["facing"])
+			var pending_children: Array[Dictionary] = []
+
+			var raw_socks: Array = v3_entry.get("sockets", []) as Array
+			for s_i in range(raw_socks.size()):
+				var sd: Dictionary = raw_socks[s_i] as Dictionary
+				var p_kind: String = String(sd.get("prop_kind", ""))
+				var prop_key: String = _resolve_v3_prop_asset_key(bldg_base, bldg_facing, p_kind)
+				if prop_key.is_empty():
+					continue
+				var ptex: Texture2D = _assets.get_texture(prop_key)
+				if ptex == null:
+					continue
+				pending_children.append({
+					"type": "prop",
+					"z_hint": int(sd.get("z_order_hint", 10)),
+					"orig_idx": s_i,
+					"asset_key": prop_key,
+					"tex": ptex,
+					"prop_kind": p_kind,
+					"px": float(int(sd.get("anchor_x_px", 512))),
+					"py": float(int(sd.get("anchor_y_px", 512))),
+					"bbox_h_px": int(sd.get("bbox_h_px", 64)),
+				})
+
+			if _v3_workers_by_base.has(bldg_base):
+				var w_cfg: Dictionary = _v3_workers_by_base[bldg_base] as Dictionary
+				var w_tmpl: String = String(w_cfg.get("asset_template", ""))
+				var w_dir: String = "SE" if bldg_facing == "SE" else "SW"
+				var w_key: String = w_tmpl.replace("{DIR}", w_dir)
+				var w_tex: Texture2D = _assets.get_texture(w_key) if not w_key.is_empty() else null
+				if w_tex != null:
+					var w_pos: Vector2 = _resolve_worker_anchor_px(v3_entry, w_cfg, w_dir)
+					pending_children.append({
+						"type": "worker",
+						"z_hint": int(w_cfg.get("z_order_hint", 25)),
+						"orig_idx": 9000,
+						"asset_key": w_key,
+						"tex": w_tex,
+						"px": w_pos.x,
+						"py": w_pos.y,
+					})
+
+			pending_children.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				var za: int = int(a["z_hint"])
+				var zb: int = int(b["z_hint"])
+				if za != zb:
+					return za < zb
+				return int(a["orig_idx"]) < int(b["orig_idx"])
+			)
+
+			var bldg_child_list: Array = []
+			for c_i in range(pending_children.size()):
+				var cd: Dictionary = pending_children[c_i]
+				var st_f: int = ((((tx * 73856093) ^ (ty * 19349663) ^ ((c_i + 1) * 83492791)) & 0x7FFFFFFF) % SHEET_FRAMES_PER_AXIS)
+				if String(cd["type"]) == "prop":
+					var psp: Sprite2D = _ensure_v3_prop_sprite(prop_idx)
+					_attach_pooled_sprite(psp, sp)
+					var psc: float = _compute_v3_prop_scale(String(cd["prop_kind"]), int(cd["bbox_h_px"]))
+					psp.texture = cd["tex"] as Texture2D
+					psp.hframes = _v3_prop_hframes
+					psp.vframes = _v3_prop_vframes
+					psp.frame = 0 if is_instant else ((st_f + int(floorf(_v3_prop_time_accum * _v3_prop_fps))) % _v3_prop_hframes)
+					psp.scale = Vector2(psc, psc)
+					psp.position = Vector2(float(cd["px"]) + sp.offset.x, float(cd["py"]) + sp.offset.y)
+					psp.set_meta("bldg_id", bid)
+					psp.set_meta("asset_key", String(cd["asset_key"]))
+					psp.set_meta("prop_kind", String(cd["prop_kind"]))
+					psp.visible = true
+					sp.move_child(psp, sp.get_child_count() - 1)
+					var pe: Dictionary = {
+						"sprite": psp,
+						"bldg_idx": i,
+						"bldg_id": bid,
+						"px": float(cd["px"]),
+						"py": float(cd["py"]),
+						"start_frame": st_f % _v3_prop_hframes,
+					}
+					_v3_prop_entries.append(pe)
+					bldg_child_list.append(pe)
+					prop_idx += 1
+				else:
+					var wsp: Sprite2D = _ensure_v3_worker_sprite(worker_idx)
+					_attach_pooled_sprite(wsp, sp)
+					var wsc: float = _v3_worker_target_h_px / maxf(1.0, _v3_worker_feet_y_px)
+					wsp.texture = cd["tex"] as Texture2D
+					wsp.hframes = _v3_worker_hframes
+					wsp.vframes = _v3_worker_vframes
+					wsp.offset = Vector2(-float(_v3_worker_frame_px) * 0.5, -_v3_worker_feet_y_px)
+					wsp.frame = 0 if is_instant else ((st_f + int(floorf(_v3_worker_time_accum * _v3_worker_fps))) % _v3_worker_hframes)
+					wsp.scale = Vector2(wsc, wsc)
+					wsp.position = Vector2(float(cd["px"]) + sp.offset.x, float(cd["py"]) + sp.offset.y)
+					wsp.set_meta("bldg_id", bid)
+					wsp.set_meta("asset_key", String(cd["asset_key"]))
+					wsp.visible = is_operating
+					if not is_operating:
+						_v3_worker_hidden_idle_count += 1
+					sp.move_child(wsp, sp.get_child_count() - 1)
+					var we: Dictionary = {
+						"sprite": wsp,
+						"bldg_idx": i,
+						"bldg_id": bid,
+						"item": item,
+						"px": float(cd["px"]),
+						"py": float(cd["py"]),
+						"start_frame": st_f % _v3_worker_hframes,
+						"is_operating": is_operating,
+					}
+					_v3_worker_entries.append(we)
+					bldg_child_list.append(we)
+					worker_idx += 1
+			if not bldg_child_list.is_empty():
+				_bldg_child_entries[i] = bldg_child_list
+
+			# G38 W1-B Layer 3: 優先採用 all_52_buildings_v3_sockets.json 之 36 組煙囪掛點與分級海風煙霧
+			var v3_smokes: Array = v3_entry.get("smoke_emitters", []) as Array
+			for sm_v in v3_smokes:
+				var smd: Dictionary = sm_v as Dictionary
+				var sx_px: float = float(int(smd.get("x_px", 512)))
+				var sy_px: float = float(int(smd.get("y_px", 360)))
+				var prof_name: String = String(smd.get("smoke_profile", "residential_hearth_smoke"))
+				_ensure_smoke_pool_size(smoke_idx + 1)
+				var cp: CPUParticles2D = _smoke_pool[smoke_idx]
+				var pdef: Dictionary = _apply_smoke_profile_to_node(cp, prof_name)
+				var w_dx: float = (-1.0 if flip_h else 1.0) * (sx_px - ax) * sc
+				var w_dy: float = (sy_px - ay) * sc
+				var w_pos := Vector2(anchor.x + w_dx, anchor.y + w_dy)
+				cp.position = w_pos
+				cp.scale = Vector2(g_scale, g_scale)
+				cp.set_meta("bldg_id", bid)
+				cp.set_meta("smoke_profile_req", prof_name)
+				_smoke_entries.append({
+					"cp": cp,
+					"bldg_id": bid,
+					"item": item,
+					"profile": prof_name,
+					"priority": int(pdef.get("priority", 1)),
+					"amount": maxi(1, int(pdef.get("amount", 4))),
+					"world_pos": w_pos,
+					"is_operating": is_operating,
+					"is_culled": false,
+				})
+				smoke_idx += 1
+		else:
+			# Fallback：僅當 v3 sockets JSON 完全無此建築時沿用舊掛點
 			var offsets: Array = _resolve_smoke_offsets(item, key)
 			for off_v in offsets:
-				if smoke_idx >= max_smoke:
-					break
 				var off_arr: Array = off_v as Array
 				var dx_px: float = float(int(off_arr[0]))
 				var dy_px: float = float(int(off_arr[1]))
 				var world_dx: float = (-dx_px if flip_h else dx_px) * sc
 				var world_dy: float = dy_px * sc
-				var cp: CPUParticles2D = _smoke_pool[smoke_idx]
-				cp.position = Vector2(anchor.x + world_dx, anchor.y + world_dy)
-				cp.scale = Vector2(g_scale, g_scale)
-				cp.visible = true
-				if not cp.emitting:
-					cp.emitting = true
+				_ensure_smoke_pool_size(smoke_idx + 1)
+				var cp_fb: CPUParticles2D = _smoke_pool[smoke_idx]
+				var fb_def: Dictionary = _apply_smoke_profile_to_node(cp_fb, "__legacy_default__")
+				var fb_pos := Vector2(anchor.x + world_dx, anchor.y + world_dy)
+				cp_fb.position = fb_pos
+				cp_fb.scale = Vector2(g_scale, g_scale)
+				cp_fb.set_meta("bldg_id", bid)
+				_smoke_entries.append({
+					"cp": cp_fb,
+					"bldg_id": bid,
+					"item": item,
+					"profile": "__legacy_default__",
+					"priority": int(fb_def.get("priority", 4)),
+					"amount": maxi(1, int(fb_def.get("amount", 6))),
+					"world_pos": fb_pos,
+					"is_operating": is_operating,
+					"is_culled": false,
+				})
 				smoke_idx += 1
 
 	for j in range(needed, _bldg_pool.size()):
@@ -1326,11 +1912,104 @@ func sync_draw_items(draw_items: Array, sprite_scale_permille: int, hovered_bldg
 		sp_off.frame = 0
 		_bldg_item_ids[j] = ""
 
-	_active_smoke_count = smoke_idx
-	for s_i in range(smoke_idx, max_smoke):
+	_v3_prop_active_slots = prop_idx
+	for p_off in range(prop_idx, _v3_prop_pool.size()):
+		var psp_off: Sprite2D = _v3_prop_pool[p_off]
+		psp_off.visible = false
+		psp_off.set_meta("bldg_id", "")
+		if _v3_park_root != null:
+			_attach_pooled_sprite(psp_off, _v3_park_root)
+
+	_v3_worker_active_slots = worker_idx
+	for w_off in range(worker_idx, _v3_worker_pool.size()):
+		var wsp_off: Sprite2D = _v3_worker_pool[w_off]
+		wsp_off.visible = false
+		wsp_off.set_meta("bldg_id", "")
+		if _v3_park_root != null:
+			_attach_pooled_sprite(wsp_off, _v3_park_root)
+
+	_smoke_active_slots = smoke_idx
+	for s_i in range(smoke_idx, _smoke_pool.size()):
 		var cp_off: CPUParticles2D = _smoke_pool[s_i]
 		cp_off.emitting = false
 		cp_off.visible = false
+		cp_off.set_meta("bldg_id", "")
+
+	_apply_smoke_budget()
+
+
+func update_vfx(delta: float, view_world_rect: Rect2 = Rect2()) -> void:
+	## 驅動 v3 子建築動態道具、工坊工人長條圖影格，並執行視窗外煙霧剔除與 250 粒子硬上限重分配。
+	var is_instant: bool = UIMotion.is_instant()
+	if is_instant:
+		for p_i in range(_v3_prop_active_slots):
+			var pe: Dictionary = _v3_prop_entries[p_i]
+			var psp: Sprite2D = pe["sprite"] as Sprite2D
+			if psp != null and is_instance_valid(psp):
+				psp.frame = 0
+		for w_i in range(_v3_worker_active_slots):
+			var we: Dictionary = _v3_worker_entries[w_i]
+			var wsp: Sprite2D = we["sprite"] as Sprite2D
+			if wsp != null and is_instance_valid(wsp):
+				wsp.frame = 0
+		return
+
+	var dt: float = minf(delta, 0.08)
+	_v3_prop_time_accum += dt
+	_v3_worker_time_accum += dt
+
+	var p_adv: int = int(floorf(_v3_prop_time_accum * _v3_prop_fps))
+	for p_i in range(_v3_prop_active_slots):
+		var pe: Dictionary = _v3_prop_entries[p_i]
+		var psp: Sprite2D = pe["sprite"] as Sprite2D
+		if psp != null and is_instance_valid(psp) and psp.visible:
+			psp.frame = (int(pe["start_frame"]) + p_adv) % _v3_prop_hframes
+
+	var w_adv: int = int(floorf(_v3_worker_time_accum * _v3_worker_fps))
+	for w_i in range(_v3_worker_active_slots):
+		var we: Dictionary = _v3_worker_entries[w_i]
+		var wsp: Sprite2D = we["sprite"] as Sprite2D
+		if wsp != null and is_instance_valid(wsp) and wsp.visible:
+			wsp.frame = (int(we["start_frame"]) + w_adv) % _v3_worker_hframes
+
+	if view_world_rect.size.x > 0.0 and view_world_rect.size.y > 0.0:
+		var cull_rect: Rect2 = view_world_rect.grow(_smoke_cull_margin_px)
+		var cull_changed: bool = false
+		for s_i in range(_smoke_active_slots):
+			var se: Dictionary = _smoke_entries[s_i]
+			var want_cull: bool = not cull_rect.has_point(se["world_pos"] as Vector2)
+			if bool(se["is_culled"]) != want_cull:
+				se["is_culled"] = want_cull
+				cull_changed = true
+		if cull_changed:
+			_apply_smoke_budget()
+
+
+func get_v3_prop_sprites() -> Array:
+	var out: Array = []
+	for i in range(_v3_prop_active_slots):
+		var sp: Sprite2D = _v3_prop_entries[i]["sprite"] as Sprite2D
+		if sp != null and is_instance_valid(sp):
+			out.append(sp)
+	return out
+
+
+func get_v3_worker_sprites() -> Array:
+	var out: Array = []
+	for i in range(_v3_worker_active_slots):
+		var sp: Sprite2D = _v3_worker_entries[i]["sprite"] as Sprite2D
+		if sp != null and is_instance_valid(sp):
+			out.append(sp)
+	return out
+
+
+func get_v3_smoke_emitters() -> Array:
+	var out: Array = []
+	for i in range(_smoke_active_slots):
+		var cp: CPUParticles2D = _smoke_entries[i]["cp"] as CPUParticles2D
+		if cp != null and is_instance_valid(cp):
+			out.append(cp)
+	return out
 
 
 func get_anim_building_sprites() -> Array:
@@ -1366,6 +2045,7 @@ func _apply_static_sort_y(i: int, sort_y: float) -> void:
 	sp.position = Vector2(anchor.x, sort_y)
 	sp.offset = Vector2(-ax, -ay - delta_y / sc)
 	_bldg_sort_y[i] = sort_y
+	_sync_bldg_children_local_pos(i)
 
 
 func update_hovered_building(hovered_bldg_id: String) -> void:
@@ -2017,6 +2697,16 @@ func get_stats() -> Dictionary:
 			role_counts[rid] = int(role_counts.get(rid, 0)) + 1
 			if rid == "lady" or rid == "tycoon":
 				rich_cnt += 1
+	var prop_vis_cnt: int = 0
+	for p_i in range(_v3_prop_active_slots):
+		var psp_s: Sprite2D = _v3_prop_entries[p_i]["sprite"] as Sprite2D
+		if psp_s != null and is_instance_valid(psp_s) and psp_s.visible:
+			prop_vis_cnt += 1
+	var worker_vis_cnt: int = 0
+	for w_i in range(_v3_worker_active_slots):
+		var wsp_s: Sprite2D = _v3_worker_entries[w_i]["sprite"] as Sprite2D
+		if wsp_s != null and is_instance_valid(wsp_s) and wsp_s.visible:
+			worker_vis_cnt += 1
 	var anim_bldg_cnt: int = get_anim_building_sprites().size()
 	return {
 		"port_tier": _port_tier,
@@ -2041,8 +2731,19 @@ func get_stats() -> Dictionary:
 		"petals_ready": _petal_particles != null and not _petal_frames.is_empty(),
 		"petals_month": _current_month,
 		"petals_season_frame": _current_season_frame,
+		"v3_sockets_loaded": _v3_sockets_loaded,
+		"socket_def_total": _v3_socket_def_total,
+		"smoke_def_total": _v3_smoke_def_total,
+		"socket_prop_pool_size": _v3_prop_pool.size(),
+		"socket_prop_active_count": prop_vis_cnt,
+		"socket_worker_pool_size": _v3_worker_pool.size(),
+		"socket_worker_active_count": worker_vis_cnt,
+		"socket_worker_hidden_idle_count": _v3_worker_hidden_idle_count,
 		"smoke_pool_size": _smoke_pool.size(),
 		"smoke_active_count": _active_smoke_count,
+		"smoke_hidden_idle_count": _smoke_hidden_idle_count,
+		"smoke_total_particles_active": _smoke_total_particles_active,
+		"smoke_particle_budget": _smoke_particle_budget,
 		"bldg_pool_size": _bldg_pool.size(),
 		"anim_building_count": anim_bldg_cnt,
 		"walkable_cell_count": _cell_world_pos.size(),
