@@ -1,0 +1,36 @@
+{
+  "asset_name": "City_Ming_Wks_T3_Silk_2x2",
+  "lot_type": "2x2",
+  "facing": "SW",
+  "rotation_z_deg": 0,
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "south_anchor_px": [
+    512,
+    837
+  ],
+  "ground_center_px": [
+    512,
+    656
+  ],
+  "lot_width_px": 724,
+  "hidden_parts": [
+    "AnimPart_SilkBrocade_01"
+  ],
+  "sockets": [
+    {
+      "socket_id": "AnimPart_SilkBrocade_01",
+      "prop_kind": "silk_brocade",
+      "anchor_x_px": 435,
+      "anchor_y_px": 570,
+      "bbox_x_px": 339,
+      "bbox_y_px": 452,
+      "bbox_w_px": 192,
+      "bbox_h_px": 236,
+      "z_order_hint": 10
+    }
+  ],
+  "smoke_emitters": []
+}

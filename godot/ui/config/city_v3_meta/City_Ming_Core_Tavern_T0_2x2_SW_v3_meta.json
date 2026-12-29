@@ -1,0 +1,67 @@
+{
+  "asset_name": "City_Ming_Core_Tavern_T0_2x2",
+  "lot_type": "2x2",
+  "facing": "SW",
+  "rotation_z_deg": 0,
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "south_anchor_px": [
+    512,
+    837
+  ],
+  "ground_center_px": [
+    512,
+    656
+  ],
+  "lot_width_px": 724,
+  "hidden_parts": [
+    "AnimPart_Flag_Wine:cloth_panel",
+    "AnimPart_Lantern_1",
+    "AnimPart_Lantern_2"
+  ],
+  "sockets": [
+    {
+      "socket_id": "AnimPart_Lantern_1",
+      "prop_kind": "lantern",
+      "anchor_x_px": 406,
+      "anchor_y_px": 558,
+      "bbox_x_px": 398,
+      "bbox_y_px": 545,
+      "bbox_w_px": 17,
+      "bbox_h_px": 27,
+      "z_order_hint": 10
+    },
+    {
+      "socket_id": "AnimPart_Flag_Wine",
+      "prop_kind": "flag",
+      "anchor_x_px": 374,
+      "anchor_y_px": 425,
+      "bbox_x_px": 353,
+      "bbox_y_px": 375,
+      "bbox_w_px": 43,
+      "bbox_h_px": 100,
+      "z_order_hint": 20
+    },
+    {
+      "socket_id": "AnimPart_Lantern_2",
+      "prop_kind": "lantern",
+      "anchor_x_px": 547,
+      "anchor_y_px": 630,
+      "bbox_x_px": 538,
+      "bbox_y_px": 616,
+      "bbox_w_px": 18,
+      "bbox_h_px": 27,
+      "z_order_hint": 30
+    }
+  ],
+  "smoke_emitters": [
+    {
+      "socket_id": "AnimPart_Chimney_1",
+      "x_px": 701,
+      "y_px": 438,
+      "smoke_profile": "hearth_cooking_smoke"
+    }
+  ]
+}

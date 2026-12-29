@@ -1582,7 +1582,12 @@
       "aliases": [],
       "width": 640,
       "height": 128,
-      "slice_margins": [60, 24, 18, 18],
+      "slice_margins": [
+        60,
+        24,
+        18,
+        18
+      ],
       "label": "商號消息橫籤"
     },
     {
@@ -6556,6 +6561,376 @@
       "width": 512,
       "height": 512,
       "label": "群雄逐鹿圓徽"
+    },
+    {
+      "key": "UI_Seal_Monopoly_City",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Monopoly_City.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "一城獨佔古青銅方印"
+    },
+    {
+      "key": "UI_Seal_Monopoly_Circle",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Monopoly_Circle.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "一圈霸主鎦金圓印"
+    },
+    {
+      "key": "UI_Seal_Monopoly_World",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Monopoly_World.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "天下大戶硃砂寶印"
+    },
+    {
+      "key": "UI_Icon_Workshop_Rebuild",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Workshop_Rebuild.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "工坊拆舊改建圖示"
+    },
+    {
+      "key": "UI_Empty_Vignette_AbacusLedger",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Empty_Vignette_AbacusLedger.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "貨殖算盤帳冊空態小景"
+    },
+    {
+      "key": "Naval_FX_HitSplinter",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_HitSplinter.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "實心彈命中木屑火花"
+    },
+    {
+      "key": "Naval_FX_SailTearBurst",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_SailTearBurst.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "鏈彈撕裂風帆碎片"
+    },
+    {
+      "key": "Naval_FX_ShipFireSmoke",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_ShipFireSmoke.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "船身受損燃燒濃煙"
+    },
+    {
+      "key": "Naval_FX_BoardingClash",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_BoardingClash.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "接舷肉搏刀光火花"
+    },
+    {
+      "key": "Naval_FX_WaterSplash_Tall",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_WaterSplash_Tall.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "落空高聳水柱特效"
+    },
+    {
+      "key": "City_Ming_Wall_Straight_1x1_NE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Straight_1x1_NE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景城垣 City_Ming_Wall_Straight_1x1_NE"
+    },
+    {
+      "key": "City_Ming_Wall_Straight_1x1_NW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Straight_1x1_NW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景城垣 City_Ming_Wall_Straight_1x1_NW"
+    },
+    {
+      "key": "City_Ming_Wall_Corner_1x1_S",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Corner_1x1_S.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景城垣 City_Ming_Wall_Corner_1x1_S"
+    },
+    {
+      "key": "City_Ming_Wall_Corner_1x1_E",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Corner_1x1_E.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景城垣 City_Ming_Wall_Corner_1x1_E"
+    },
+    {
+      "key": "City_Ming_Wall_Corner_1x1_N",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Corner_1x1_N.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景城垣 City_Ming_Wall_Corner_1x1_N"
+    },
+    {
+      "key": "City_Ming_Wall_Corner_1x1_W",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Corner_1x1_W.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景城垣 City_Ming_Wall_Corner_1x1_W"
+    },
+    {
+      "key": "Prop_Ming_Banner_Flag_SE_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Banner_Flag_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Banner_Flag_SE_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Banner_Flag_SW_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Banner_Flag_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Banner_Flag_SW_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Cloth_Drape_SE_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Cloth_Drape_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Cloth_Drape_SE_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Cloth_Drape_SW_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Cloth_Drape_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Cloth_Drape_SW_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Crane_Hoist_SE_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Crane_Hoist_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Crane_Hoist_SE_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Crane_Hoist_SW_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Crane_Hoist_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Crane_Hoist_SW_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Red_Lantern_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Red_Lantern_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Red_Lantern_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Tavern_Sign_SE_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Tavern_Sign_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Tavern_Sign_SE_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Tavern_Sign_SW_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Tavern_Sign_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Tavern_Sign_SW_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Waterwheel_SE_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Waterwheel_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Waterwheel_SE_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Waterwheel_SW_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Waterwheel_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Waterwheel_SW_strip4x1"
+    },
+    {
+      "key": "Worker_Forge_Smith_SE_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Forge_Smith_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Forge_Smith_SE_strip4x1"
+    },
+    {
+      "key": "Worker_Forge_Smith_SW_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Forge_Smith_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Forge_Smith_SW_strip4x1"
+    },
+    {
+      "key": "Worker_Lumber_Sawyers_SE_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Lumber_Sawyers_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Lumber_Sawyers_SE_strip4x1"
+    },
+    {
+      "key": "Worker_Lumber_Sawyers_SW_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Lumber_Sawyers_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Lumber_Sawyers_SW_strip4x1"
+    },
+    {
+      "key": "Worker_Oil_Hammer_SE_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Oil_Hammer_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Oil_Hammer_SE_strip4x1"
+    },
+    {
+      "key": "Worker_Oil_Hammer_SW_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Oil_Hammer_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Oil_Hammer_SW_strip4x1"
+    },
+    {
+      "key": "Worker_Ore_MinerCart_SE_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Ore_MinerCart_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Ore_MinerCart_SE_strip4x1"
+    },
+    {
+      "key": "Worker_Ore_MinerCart_SW_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Ore_MinerCart_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Ore_MinerCart_SW_strip4x1"
+    },
+    {
+      "key": "Worker_Salt_Treadle_SE_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Salt_Treadle_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Salt_Treadle_SE_strip4x1"
+    },
+    {
+      "key": "Worker_Salt_Treadle_SW_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Salt_Treadle_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Salt_Treadle_SW_strip4x1"
     }
   ],
   "steward_frame_icon_key": "UI_Frame_Steward_Medallion",

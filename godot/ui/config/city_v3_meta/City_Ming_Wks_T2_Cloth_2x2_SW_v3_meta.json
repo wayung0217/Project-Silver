@@ -1,0 +1,43 @@
+{
+  "asset_name": "City_Ming_Wks_T2_Cloth_2x2",
+  "lot_type": "2x2",
+  "facing": "SW",
+  "rotation_z_deg": 0,
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "south_anchor_px": [
+    512,
+    837
+  ],
+  "ground_center_px": [
+    512,
+    656
+  ],
+  "lot_width_px": 724,
+  "hidden_parts": [
+    "AnimPart_DryingCloth_01"
+  ],
+  "sockets": [
+    {
+      "socket_id": "AnimPart_DryingCloth_01",
+      "prop_kind": "drying_cloth",
+      "anchor_x_px": 530,
+      "anchor_y_px": 580,
+      "bbox_x_px": 452,
+      "bbox_y_px": 465,
+      "bbox_w_px": 156,
+      "bbox_h_px": 229,
+      "z_order_hint": 10
+    }
+  ],
+  "smoke_emitters": [
+    {
+      "socket_id": "AnimPart_Chimney_01",
+      "x_px": 720,
+      "y_px": 410,
+      "smoke_profile": "residential_hearth_smoke"
+    }
+  ]
+}
