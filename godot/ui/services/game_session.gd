@@ -37,6 +37,9 @@ const WorldBuilder = preload("res://core/world/world_builder.gd")
 const NavalCombatMod = preload("res://core/world/naval_combat.gd")
 const World = preload("res://core/world/world.gd")
 const WorldSave = preload("res://core/world/world_save.gd")
+const MarketShare = preload("res://core/economy/market_share.gd")
+const NpcNamePool = preload("res://core/world/npc_name_pool.gd")
+const NavalTacticalReadout = preload("res://ui/world_map/naval_tactical_readout.gd")
 const LivelihoodUIHelper = preload("res://ui/services/livelihood_ui_helper.gd")
 
 const DEFAULTS_PATH: String = "res://ui/config/new_game_defaults.json"
@@ -160,6 +163,7 @@ var _tier_rules: Dictionary = {}
 var _layout: Dictionary = {}
 var _default_layout_nodes: Dictionary = {}
 var _npc_name_pool_entries: Array = []
+var _npc_name_pool_dict: Dictionary = {}
 
 var _built: Dictionary = {}
 var _world: World = null
@@ -243,8 +247,10 @@ func _load_configs() -> void:
 
 	var pool_res: Dictionary = _parse_json_file(NPC_MERCHANT_NAME_POOL_PATH)
 	_npc_name_pool_entries.clear()
+	_npc_name_pool_dict = {}
 	if bool(pool_res.get("ok", false)) and (pool_res.get("value", null) is Dictionary):
 		var p_dict: Dictionary = pool_res["value"] as Dictionary
+		_npc_name_pool_dict = p_dict.duplicate(true)
 		var entries_v: Variant = p_dict.get("entries", [])
 		if entries_v is Array:
 			_npc_name_pool_entries = (entries_v as Array).duplicate(true)
@@ -941,6 +947,8 @@ func set_ai_audit_logger_enabled(enabled: bool, persist_setting: bool = true) ->
 	_ai_audit_enabled_override = 1 if enabled else 0
 	if persist_setting:
 		AIAuditLogger.save_enabled_setting(enabled)
+	if _world != null and _world.has_method("set_audit_capture_enabled"):
+		_world.set_audit_capture_enabled(enabled)
 	if enabled:
 		if _world != null and _ledger != null:
 			_ai_audit_logger.enable_mid_session(_world, _ledger, _build_ai_audit_meta())
@@ -1377,8 +1385,20 @@ func _lcg_next_npc(state_val: int) -> int:
 
 func _assign_npc_trader_names(name_seed: int, preserve_existing: bool = false) -> void:
 	var trader_ids: PackedStringArray = _collect_sorted_trader_ids()
-	var pool: PackedStringArray = _npc_pool_unique_names()
-	var pool_arr: Array[String] = []
+	var official_ids: Dictionary = {}
+	if _world != null and _world.has_method("official_staple_trader_ids_map"):
+		var off_v: Variant = _world.official_staple_trader_ids_map()
+		if off_v is Dictionary:
+			official_ids = (off_v as Dictionary).duplicate()
+	var pool_dict: Dictionary = _npc_name_pool_dict
+	if pool_dict.is_empty():
+		pool_dict = NpcNamePool.load_default_pool()
+	var tid_arr: Array = []
+	for tid_s in trader_ids:
+		tid_arr.append(String(tid_s))
+	var split_assigned: Dictionary = NpcNamePool.assign_split_pool_names(
+		pool_dict, tid_arr, official_ids, name_seed
+	)
 	var used_names: Dictionary = {}
 	var next_map: Dictionary = {}
 
@@ -1386,43 +1406,30 @@ func _assign_npc_trader_names(name_seed: int, preserve_existing: bool = false) -
 		for tid_k in _npc_trader_name_map.keys():
 			var k_s: String = String(tid_k)
 			var v_s: String = String(_npc_trader_name_map[tid_k]).strip_edges()
-			if not k_s.is_empty() and not v_s.is_empty():
+			if not k_s.is_empty() and not v_s.is_empty() and not v_s.begins_with("海商字號"):
 				next_map[k_s] = v_s
 				used_names[v_s] = true
 
-	for nm in pool:
-		if not used_names.has(nm):
-			pool_arr.append(nm)
-
-	var st: int = (absi(name_seed) ^ NPC_NAME_SEED_XOR) & NPC_NAME_LCG_MASK
-	if st == 0:
-		st = 1
-	for _w in range(NPC_NAME_LCG_WARMUP):
-		st = _lcg_next_npc(st)
-	for i in range(pool_arr.size() - 1, 0, -1):
-		st = _lcg_next_npc(st)
-		var j: int = st % (i + 1)
-		var tmp: String = pool_arr[i]
-		pool_arr[i] = pool_arr[j]
-		pool_arr[j] = tmp
-
-	var cursor: int = 0
+	var unused_fallback: Array[String] = []
+	for tid_u in split_assigned.keys():
+		var cand: String = String(split_assigned[tid_u]).strip_edges()
+		if not cand.is_empty() and not cand.begins_with("海商字號") and not used_names.has(cand):
+			unused_fallback.append(cand)
+	var fb_cursor: int = 0
 	for tid in trader_ids:
 		if next_map.has(tid):
 			continue
-		if cursor < pool_arr.size():
-			var pick: String = pool_arr[cursor]
+		var pick: String = String(split_assigned.get(tid, "")).strip_edges()
+		if not pick.is_empty() and not pick.begins_with("海商字號") and not used_names.has(pick):
 			next_map[tid] = pick
 			used_names[pick] = true
-			cursor += 1
+		elif fb_cursor < unused_fallback.size():
+			var alt_pick: String = unused_fallback[fb_cursor]
+			fb_cursor += 1
+			next_map[tid] = alt_pick
+			used_names[alt_pick] = true
 		else:
-			var fb_idx: int = next_map.size() + 1
-			var fb_name: String = "海商字號%d" % fb_idx
-			while used_names.has(fb_name):
-				fb_idx += 1
-				fb_name = "海商字號%d" % fb_idx
-			next_map[tid] = fb_name
-			used_names[fb_name] = true
+			next_map[tid] = "官運商號" if official_ids.has(tid) else "外港商號"
 
 	_npc_trader_name_seed = name_seed
 	_npc_trader_name_map = next_map
@@ -1445,20 +1452,17 @@ func trader_short_name(trader_id: String) -> String:
 		return _player_display_name
 	if _world != null and _world.has_method("trader_display_name"):
 		var w_disp: String = String(_world.trader_display_name(trader_id)).strip_edges()
-		if not w_disp.is_empty() and w_disp != trader_id:
+		if not w_disp.is_empty() and w_disp != trader_id and not w_disp.begins_with("海商字號"):
 			return w_disp
 	if _npc_trader_name_map.has(trader_id):
 		var mapped: String = String(_npc_trader_name_map[trader_id]).strip_edges()
-		if not mapped.is_empty():
+		if not mapped.is_empty() and not mapped.begins_with("海商字號"):
 			return mapped
-	if trader_id.begins_with("trader_") or trader_id.begins_with("official_") or trader_id.begins_with("rival_"):
-		var sorted_ids: PackedStringArray = _collect_sorted_trader_ids()
-		var idx: int = sorted_ids.find(trader_id)
-		if idx >= 0:
-			var pool: PackedStringArray = _npc_pool_unique_names()
-			if idx < pool.size():
-				return pool[idx]
-			return "海商字號%d" % (idx + 1)
+	if _world != null and _world.has_method("is_official_staple_trader") and bool(_world.is_official_staple_trader(trader_id)):
+		return "官運商號"
+	if trader_id.begins_with("official_"):
+		return "官運商號"
+	if trader_id.begins_with("trader_") or trader_id.begins_with("rival_"):
 		return "外港商號"
 	return trader_id
 
@@ -6896,6 +6900,534 @@ func execute_toggle_player_workshop_mothball(city_id: String, good_id: String, m
 	return execute_set_player_workshop_capacity(city_id, good_id, 0 if mothball else 100)
 
 
+# ── G38 W2A：自有工坊原地改建薄橋接 ──
+
+func _translate_rebuild_err(err_code: String) -> String:
+	match err_code:
+		"rebuild_disabled":
+			return "目前未開放工坊原地改建"
+		"unknown_city":
+			return "找不到指定港口"
+		"invalid_owner_type":
+			return "無效的業主帳戶"
+		"workshop_not_found":
+			return "找不到指定工坊"
+		"not_owner":
+			return "非本號所屬工坊"
+		"no_warehouse":
+			return "須先於本港設立商棧"
+		"standing_tier_too_low":
+			return "本商圈商引階位不足，暫無法改建"
+		"same_output_good":
+			return "目標特產與原工坊相同"
+		"not_specialty_good":
+			return "目標貨物非本港核准特產"
+		"recipe_not_found":
+			return "查無對應生產配方"
+		"zone_disallowed":
+			return "此地段受城規限制，無法改建為該類工坊"
+		"insufficient_funds":
+			return "本號庫銀不足"
+		_:
+			return _translate_shipyard_err(err_code, "工坊改建條件未符")
+
+
+func preview_player_workshop_rebuild(city_id: String, old_workshop_id: String, target_good_id: String) -> Dictionary:
+	if _world == null:
+		return {
+			"ok": false,
+			"can_rebuild": false,
+			"error": "RuntimeError",
+			"error_zh": "世界尚未初始化",
+			"message": "世界尚未初始化",
+		}
+	var q: Dictionary = _world.quote_workshop_rebuild(player_account_ref(), city_id, old_workshop_id, target_good_id)
+	var out: Dictionary = q.duplicate(true)
+	var city_zh: String = node_name_zh(city_id)
+	var old_gid: String = String(q.get("old_output_good_id", ""))
+	var old_g_zh: String = good_name_zh(old_gid) if not old_gid.is_empty() else ""
+	var tgt_g_zh: String = good_name_zh(target_good_id) if not target_good_id.is_empty() else ""
+	out["city_name_zh"] = _sanitize_no_slash_pipe(city_zh)
+	out["old_good_name_zh"] = _sanitize_no_slash_pipe(old_g_zh)
+	out["target_good_name_zh"] = _sanitize_no_slash_pipe(tgt_g_zh)
+
+	var cash_raw: int = int(q.get("cash_cost_raw", 0))
+	var bal_raw: int = int(q.get("balance_raw", 0))
+	out["cash_cost_display"] = "%s 兩" % format_money_raw(cash_raw, HUD_SILVER_DECIMALS)
+	out["balance_display"] = "%s 兩" % format_money_raw(bal_raw, HUD_SILVER_DECIMALS)
+
+	var req_mats_list: Array = []
+	var missing_mats_zh: Array = []
+	var req_mats_v: Variant = q.get("required_materials", null)
+	if req_mats_v is Dictionary:
+		var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
+		var qs: int = maxi(1, qty_scale())
+		var mat_keys: Array = (req_mats_v as Dictionary).keys()
+		mat_keys.sort()
+		for mk_v in mat_keys:
+			var mgid: String = String(mk_v)
+			var req_raw: int = int((req_mats_v as Dictionary)[mk_v])
+			if req_raw <= 0:
+				continue
+			var wh_raw: int = int(wh.quantity_of(mgid)) if wh != null else 0
+			var req_units: int = (req_raw + qs - 1) / qs
+			var wh_units: int = wh_raw / qs
+			var short_raw: int = maxi(0, req_raw - wh_raw)
+			var short_units: int = ((short_raw + qs - 1) / qs) if short_raw > 0 else 0
+			var mg_zh: String = _sanitize_no_slash_pipe(good_name_zh(mgid))
+			req_mats_list.append({
+				"good_id": mgid,
+				"good_name_zh": mg_zh,
+				"req_raw": req_raw,
+				"req_units": req_units,
+				"wh_units": wh_units,
+				"short_units": short_units,
+			})
+			if short_units > 0:
+				missing_mats_zh.append("%s %d 件" % [mg_zh, short_units])
+	out["required_materials_list"] = req_mats_list
+	out["missing_materials_zh"] = missing_mats_zh
+
+	var ok_b: bool = bool(out.get("ok", false))
+	var can_b: bool = bool(out.get("can_rebuild", false))
+	var err_code: String = String(out.get("error", ""))
+	if ok_b and can_b:
+		out["error_zh"] = ""
+		out["message"] = "可於%s原地改建為「%s工坊」（預付規費 %s）" % [
+			out["city_name_zh"],
+			out["target_good_name_zh"],
+			out["cash_cost_display"],
+		]
+	else:
+		var err_zh: String = _sanitize_no_slash_pipe(_translate_rebuild_err(err_code))
+		out["error_zh"] = err_zh
+		out["message"] = err_zh
+	return out
+
+
+func execute_player_workshop_rebuild(city_id: String, old_workshop_id: String, target_good_id: String) -> Dictionary:
+	if _world == null:
+		return {
+			"ok": false,
+			"error": "RuntimeError",
+			"error_zh": "世界尚未初始化",
+			"message": "世界尚未初始化",
+		}
+	var res: Dictionary = _world.rebuild_workshop(player_account_ref(), city_id, old_workshop_id, target_good_id)
+	if not bool(res.get("ok", false)):
+		var err_zh: String = _sanitize_no_slash_pipe(_translate_rebuild_err(String(res.get("error", ""))))
+		res["error_zh"] = err_zh
+		res["message"] = err_zh
+		return res
+	refresh_port_tiers()
+	_auto_enable_keeper_for_workshop(city_id, target_good_id)
+	var cash_raw: int = int(res.get("cash_cost_raw", 0))
+	res["cash_cost_display"] = "%s 兩" % format_money_raw(cash_raw, HUD_SILVER_DECIMALS)
+	res["message"] = "已於%s將舊工坊原地改建為「%s工坊」（預付規費 %s，可直投建材）" % [
+		_sanitize_no_slash_pipe(node_name_zh(city_id)),
+		_sanitize_no_slash_pipe(good_name_zh(target_good_id)),
+		res["cash_cost_display"],
+	]
+	return res
+
+
+# ── G38 W2A：貨殖市佔 3 層迷霧視圖與代表稱號 ──
+
+static func _sanitize_no_slash_pipe(raw: String) -> String:
+	return raw.replace("/", " ").replace("／", " ").replace("|", " ").replace("｜", " ").strip_edges()
+
+
+static func _seal_key_for_monopoly_tier(tier: String) -> String:
+	match tier:
+		"city":
+			return "UI_Seal_Monopoly_City"
+		"circle":
+			return "UI_Seal_Monopoly_Circle"
+		"world":
+			return "UI_Seal_Monopoly_World"
+		_:
+			return ""
+
+
+static func _monopoly_tier_rank(tier: String) -> int:
+	match tier:
+		"world":
+			return 3
+		"circle":
+			return 2
+		"city":
+			return 1
+		_:
+			return 0
+
+
+func _owner_display_name_zh(owner_key: String) -> String:
+	if owner_key.is_empty():
+		return ""
+	var sep: int = owner_key.find(":")
+	if sep <= 0 or sep >= owner_key.length() - 1:
+		return "外港商號"
+	var acct_t: String = owner_key.substr(0, sep)
+	var ent_id: String = owner_key.substr(sep + 1)
+	if acct_t == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER] and ent_id == _player_id:
+		return _sanitize_no_slash_pipe(player_display_name())
+	if acct_t == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
+		return _sanitize_no_slash_pipe(trader_short_name(ent_id))
+	if acct_t == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_LORD] or acct_t == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY] or acct_t == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]:
+		return _sanitize_no_slash_pipe("%s公庫" % node_name_zh(ent_id))
+	if acct_t == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.GOV]:
+		return _sanitize_no_slash_pipe(String(_gov_name_by_id.get(ent_id, "官府")))
+	return "外港商號"
+
+
+func _explored_port_ids_list() -> Array:
+	var out: Array = []
+	if _world == null:
+		return out
+	for cid_v in _world.list_city_ids():
+		var cid: String = String(cid_v)
+		if _visited_port_ids.has(cid):
+			out.append(cid)
+	out.sort()
+	return out
+
+
+func _circle_display_name_zh(circle_id: String) -> String:
+	if TRADE_CIRCLE_NAMES_ZH.has(circle_id):
+		return _sanitize_no_slash_pipe(String(TRADE_CIRCLE_NAMES_ZH[circle_id]))
+	if _gov_name_by_id.has(circle_id):
+		return _sanitize_no_slash_pipe(String(_gov_name_by_id[circle_id]))
+	return "海貿圈"
+
+
+static func _owner_share_bps_from_rec(rec: Dictionary, owner_key: String) -> int:
+	if owner_key.is_empty():
+		return 0
+	var ranks_v: Variant = rec.get("rankings", null)
+	if ranks_v is Array:
+		for r_v in (ranks_v as Array):
+			if r_v is Dictionary and String((r_v as Dictionary).get("owner_key", "")) == owner_key:
+				return int((r_v as Dictionary).get("share_bps", 0))
+	return 0
+
+
+func _leader_display_from_rec(rec: Dictionary) -> String:
+	if bool(rec.get("is_tied_top", false)):
+		return "並列第一"
+	var top_ok: String = String(rec.get("top_owner_key", ""))
+	if top_ok.is_empty():
+		return ""
+	return _owner_display_name_zh(top_ok)
+
+
+func player_representative_monopoly_title() -> Dictionary:
+	var default_title: String = "行商字號"
+	if _world == null:
+		return {
+			"has_title": false,
+			"tier": "",
+			"title_zh": default_title,
+			"good_id": "",
+			"good_name_zh": "",
+			"scope_name_zh": "",
+			"share_bps": 0,
+			"seal_asset_key": "",
+			"all_titles": [],
+		}
+	var owner_key: String = MarketShare.canonical_owner_key(player_account_ref())
+	var summary: Dictionary = _world.get_merchant_title_summary(owner_key)
+	var eng: Variant = _world.market_share_engine()
+	if eng != null and eng is Object:
+		var cfg_d: Dictionary = (eng as Object).call("config") as Dictionary
+		var cfg_def: String = _sanitize_no_slash_pipe(String(cfg_d.get("default_merchant_title", "")))
+		if not cfg_def.is_empty():
+			default_title = cfg_def
+	var raw_tier: String = String(summary.get("highest_tier", "none"))
+	var tier: String = "" if (raw_tier.is_empty() or raw_tier == "none") else raw_tier
+	var all_titles: Array = []
+	for bucket_pair in [
+		["world", summary.get("world_titles", [])],
+		["circle", summary.get("circle_titles", [])],
+		["city", summary.get("city_titles", [])],
+	]:
+		var lvl: String = String(bucket_pair[0])
+		var arr_v: Variant = bucket_pair[1]
+		if not (arr_v is Array):
+			continue
+		for item_v in (arr_v as Array):
+			if not (item_v is Dictionary):
+				continue
+			var it: Dictionary = item_v as Dictionary
+			var gid: String = String(it.get("good_id", ""))
+			var scope_id: String = String(it.get("scope_id", ""))
+			var scope_zh: String = "天下"
+			if lvl == "circle":
+				scope_zh = _circle_display_name_zh(String(it.get("circle_id", scope_id)))
+			elif lvl == "city":
+				scope_zh = _sanitize_no_slash_pipe(node_name_zh(String(it.get("city_id", scope_id))))
+			all_titles.append({
+				"tier": lvl,
+				"title_zh": _sanitize_no_slash_pipe(String(it.get("title", ""))),
+				"good_id": gid,
+				"good_name_zh": _sanitize_no_slash_pipe(good_name_zh(gid)),
+				"scope_id": scope_id,
+				"scope_name_zh": scope_zh,
+				"share_bps": int(it.get("share_bps", 0)),
+				"seal_asset_key": _seal_key_for_monopoly_tier(lvl),
+			})
+	var has_title: bool = (not tier.is_empty()) and (not all_titles.is_empty())
+	var disp_title: String = _sanitize_no_slash_pipe(String(summary.get("display_title", default_title)))
+	if disp_title.is_empty():
+		disp_title = default_title
+	if not has_title:
+		return {
+			"has_title": false,
+			"tier": "",
+			"title_zh": default_title,
+			"good_id": "",
+			"good_name_zh": "",
+			"scope_name_zh": "",
+			"share_bps": 0,
+			"seal_asset_key": "",
+			"all_titles": [],
+		}
+	var top_item: Dictionary = all_titles[0] as Dictionary
+	return {
+		"has_title": true,
+		"tier": tier,
+		"title_zh": disp_title,
+		"good_id": String(top_item["good_id"]),
+		"good_name_zh": String(top_item["good_name_zh"]),
+		"scope_name_zh": String(top_item["scope_name_zh"]),
+		"share_bps": int(top_item["share_bps"]),
+		"seal_asset_key": _seal_key_for_monopoly_tier(tier),
+		"all_titles": all_titles,
+	}
+
+
+func build_market_share_ui_data() -> Dictionary:
+	var owner_key: String = MarketShare.canonical_owner_key(player_account_ref())
+	if _world == null:
+		return {
+			"ok": false,
+			"day": 0,
+			"player_owner_key": owner_key,
+			"representative_title": player_representative_monopoly_title(),
+			"world_revealed": false,
+			"explored_port_count": 0,
+			"total_port_count": 0,
+			"goods_rows": [],
+			"has_any_player_production": false,
+		}
+	var snap: Dictionary = _world.get_market_share_snapshot()
+	var eng: Variant = _world.market_share_engine()
+	var all_city_ids: Array = []
+	for cid_v in _world.list_city_ids():
+		all_city_ids.append(String(cid_v))
+	all_city_ids.sort()
+	var explored_ports: Array = _explored_port_ids_list()
+	var explored_set: Dictionary = {}
+	for ep_v in explored_ports:
+		explored_set[String(ep_v)] = true
+	var world_rev: bool = false
+	if eng != null and eng is Object and (eng as Object).has_method("is_world_revealed"):
+		world_rev = bool((eng as Object).call("is_world_revealed", explored_ports))
+
+	var city_tables: Dictionary = snap.get("city_tables", {}) as Dictionary if (snap.get("city_tables", null) is Dictionary) else {}
+	var circle_tables: Dictionary = snap.get("circle_tables", {}) as Dictionary if (snap.get("circle_tables", null) is Dictionary) else {}
+	var world_tables: Dictionary = snap.get("world_tables", {}) as Dictionary if (snap.get("world_tables", null) is Dictionary) else {}
+
+	var circle_ids_set: Dictionary = {}
+	for cir_k in circle_tables.keys():
+		circle_ids_set[String(cir_k)] = true
+	for cid_c in all_city_ids:
+		var cid_cir: String = city_trade_circle_id(cid_c)
+		if not cid_cir.is_empty():
+			circle_ids_set[cid_cir] = true
+	var circle_ids_sorted: Array = circle_ids_set.keys()
+	circle_ids_sorted.sort()
+	var circle_revealed_map: Dictionary = {}
+	for cir_id in circle_ids_sorted:
+		var cir_rev: bool = false
+		if eng != null and eng is Object and (eng as Object).has_method("is_circle_revealed"):
+			cir_rev = bool((eng as Object).call("is_circle_revealed", explored_ports, cir_id))
+		circle_revealed_map[cir_id] = cir_rev
+
+	# 統計玩家目前在各城／各圈／各貨之實際在產工坊（用於判斷空態與未揭露圈關聯）
+	var player_ws_by_good: Dictionary = {}
+	var player_ws_good_circles: Dictionary = {}
+	var has_any_prod: bool = false
+	for cid_s in all_city_ids:
+		var sim: SingleCitySimulation = _world.get_city(cid_s)
+		if sim == null:
+			continue
+		var cir_of_city: String = city_trade_circle_id(cid_s)
+		for ws in sim.workshops():
+			if bool(ws.is_mothballed) or int(ws.full_output_qty_raw) <= 0:
+				continue
+			if MarketShare.canonical_owner_key(ws.owner_account) != owner_key:
+				continue
+			has_any_prod = true
+			var wg: String = String(ws.output_good_id)
+			player_ws_by_good[wg] = true
+			if explored_set.has(cid_s) and not cir_of_city.is_empty():
+				if not player_ws_good_circles.has(wg):
+					player_ws_good_circles[wg] = {}
+				(player_ws_good_circles[wg] as Dictionary)[cir_of_city] = true
+
+	var rep_title: Dictionary = player_representative_monopoly_title()
+	var best_title_by_good: Dictionary = {}
+	for t_v in (rep_title.get("all_titles", []) as Array):
+		if not (t_v is Dictionary):
+			continue
+		var td: Dictionary = t_v as Dictionary
+		var t_gid: String = String(td.get("good_id", ""))
+		var t_lvl: String = String(td.get("tier", ""))
+		var t_scope: String = String(td.get("scope_id", ""))
+		# 嚴格迷霧：未揭露之圈或天下稱號不得透過 goods_rows 劇透
+		if t_lvl == "world" and not world_rev:
+			continue
+		if t_lvl == "circle" and not bool(circle_revealed_map.get(t_scope, false)):
+			continue
+		if t_lvl == "city" and not explored_set.has(t_scope):
+			continue
+		var prev_rank: int = _monopoly_tier_rank(String((best_title_by_good.get(t_gid, {}) as Dictionary).get("tier", "")))
+		if _monopoly_tier_rank(t_lvl) > prev_rank:
+			best_title_by_good[t_gid] = td
+
+	var goods_rows: Array = []
+	for g_v in _active_goods_list:
+		var g_meta: Dictionary = g_v as Dictionary
+		var gid: String = String(g_meta.get("good_id", ""))
+		var g_zh: String = _sanitize_no_slash_pipe(String(g_meta.get("name_zh_tw", good_name_zh(gid))))
+
+		var player_city_shares: Array = []
+		for ep_c in explored_ports:
+			var cid_e: String = String(ep_c)
+			var c_map_v: Variant = city_tables.get(cid_e, null)
+			if not (c_map_v is Dictionary):
+				continue
+			var c_rec_v: Variant = (c_map_v as Dictionary).get(gid, null)
+			if not (c_rec_v is Dictionary):
+				continue
+			var c_rec: Dictionary = c_rec_v as Dictionary
+			var p_c_bps: int = _owner_share_bps_from_rec(c_rec, owner_key)
+			if p_c_bps <= 0:
+				continue
+			var c_zh: String = _sanitize_no_slash_pipe(node_name_zh(cid_e))
+			var c_win: bool = (String(c_rec.get("winner_owner_key", "")) == owner_key)
+			player_city_shares.append({
+				"city_id": cid_e,
+				"city_name_zh": c_zh,
+				"share_bps": p_c_bps,
+				"revealed": true,
+				"is_winner": c_win,
+				"is_tied_top": bool(c_rec.get("is_tied_top", false)),
+				"leader_name_zh": _leader_display_from_rec(c_rec),
+				"leader_share_bps": int(c_rec.get("top_share_bps", 0)),
+				"title_zh": ("%s%s獨佔" % [c_zh, g_zh]) if c_win else "",
+			})
+
+		var player_circle_shares: Array = []
+		var ws_cirs_for_g: Dictionary = player_ws_good_circles.get(gid, {}) as Dictionary if player_ws_good_circles.has(gid) else {}
+		for cir_id in circle_ids_sorted:
+			var cir_rev_b: bool = bool(circle_revealed_map.get(cir_id, false))
+			var cir_zh: String = _circle_display_name_zh(cir_id)
+			if not cir_rev_b:
+				if ws_cirs_for_g.has(cir_id):
+					player_circle_shares.append({
+						"circle_id": cir_id,
+						"circle_name_zh": cir_zh,
+						"share_bps": 0,
+						"revealed": false,
+						"is_winner": false,
+						"is_tied_top": false,
+						"leader_name_zh": "",
+						"leader_share_bps": 0,
+						"title_zh": "",
+					})
+				continue
+			var cir_map_v: Variant = circle_tables.get(cir_id, null)
+			if not (cir_map_v is Dictionary):
+				continue
+			var cir_rec_v: Variant = (cir_map_v as Dictionary).get(gid, null)
+			if not (cir_rec_v is Dictionary):
+				continue
+			var cir_rec: Dictionary = cir_rec_v as Dictionary
+			var p_cir_bps: int = _owner_share_bps_from_rec(cir_rec, owner_key)
+			if p_cir_bps <= 0:
+				continue
+			var cir_win: bool = (String(cir_rec.get("winner_owner_key", "")) == owner_key)
+			var cir_short: String = cir_zh.substr(0, cir_zh.length() - 1) if (cir_zh.ends_with("圈") and cir_zh.length() > 1) else cir_zh
+			player_circle_shares.append({
+				"circle_id": cir_id,
+				"circle_name_zh": cir_zh,
+				"share_bps": p_cir_bps,
+				"revealed": true,
+				"is_winner": cir_win,
+				"is_tied_top": bool(cir_rec.get("is_tied_top", false)),
+				"leader_name_zh": _leader_display_from_rec(cir_rec),
+				"leader_share_bps": int(cir_rec.get("top_share_bps", 0)),
+				"title_zh": ("%s%s霸主" % [cir_short, g_zh]) if cir_win else "",
+			})
+
+		var p_world_bps: int = 0
+		var w_leader_zh: String = ""
+		var w_leader_bps: int = 0
+		if world_rev and world_tables.has(gid) and (world_tables[gid] is Dictionary):
+			var w_rec: Dictionary = world_tables[gid] as Dictionary
+			p_world_bps = _owner_share_bps_from_rec(w_rec, owner_key)
+			w_leader_zh = _leader_display_from_rec(w_rec)
+			w_leader_bps = int(w_rec.get("top_share_bps", 0))
+
+		var best_td: Dictionary = best_title_by_good.get(gid, {}) as Dictionary if best_title_by_good.has(gid) else {}
+		var row_tier: String = String(best_td.get("tier", ""))
+		var row_title_zh: String = String(best_td.get("title_zh", ""))
+		var row_seal_key: String = _seal_key_for_monopoly_tier(row_tier)
+		var has_share_row: bool = (
+			p_world_bps > 0
+			or (not player_city_shares.is_empty())
+			or player_ws_by_good.has(gid)
+		)
+		if not has_share_row:
+			for cs_v in player_circle_shares:
+				if (cs_v is Dictionary) and int((cs_v as Dictionary).get("share_bps", 0)) > 0:
+					has_share_row = true
+					break
+		if has_share_row:
+			has_any_prod = true
+
+		goods_rows.append({
+			"good_id": gid,
+			"good_name_zh": g_zh,
+			"player_city_shares": player_city_shares,
+			"player_circle_shares": player_circle_shares,
+			"player_world_share_bps": p_world_bps,
+			"highest_tier": row_tier,
+			"highest_title_zh": row_title_zh,
+			"seal_asset_key": row_seal_key,
+			"has_any_share": has_share_row,
+			"world_revealed": world_rev,
+			"leader_name_zh": w_leader_zh,
+			"leader_share_bps": w_leader_bps,
+		})
+
+	var day_out: int = int(snap.get("last_computed_day", -1))
+	if day_out < 0:
+		day_out = int(_world.current_day())
+	return {
+		"ok": true,
+		"day": day_out,
+		"player_owner_key": owner_key,
+		"representative_title": rep_title,
+		"world_revealed": world_rev,
+		"explored_port_count": explored_ports.size(),
+		"total_port_count": all_city_ids.size(),
+		"goods_rows": goods_rows,
+		"has_any_player_production": has_any_prod,
+	}
+
+
 func view_state_hints() -> Dictionary:
 	return {
 		"selected_fleet_id": _selected_fleet_id_hint,
@@ -12232,7 +12764,7 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 			events_out.append(ev_c)
 	var grape_rng: int = int(cfg.get(GRAPE_RANGE_CFG_KEY, 0))
 	var b_axis_limit: int = int(b.axis_limit)
-	return {
+	var raw_view: Dictionary = {
 		"ok": true,
 		"battle_id": String(b.battle_id),
 		"location_label": String(b.location_label),
@@ -12260,6 +12792,7 @@ func naval_combat_view(battle_id: String) -> Dictionary:
 		"enemy_ships": active_e,
 		"round_events": events_out,
 	}
+	return NavalTacticalReadout.enrich_view(raw_view, _world, battle_id)
 
 
 func naval_combat_set_ship_order(battle_id: String, ship_id: String, order: String) -> bool:

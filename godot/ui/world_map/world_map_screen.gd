@@ -362,6 +362,7 @@ func _build_scene_nodes() -> void:
 	_naval_combat_modal.setup(_session, _assets, _tb)
 	_naval_combat_modal.modal_closed.connect(func() -> void: _on_submodal_closed(MODAL_NAVAL_COMBAT))
 	_naval_combat_modal.world_state_mutated.connect(_on_drawer_world_mutated)
+	_naval_combat_modal.battle_report_requested.connect(_on_naval_battle_report_requested)
 
 	_tavern_modal = TavernModal.new()
 	_tavern_modal.name = "TavernModal"
@@ -529,6 +530,14 @@ func open_naval_combat_modal(battle_id: String = "") -> void:
 
 func open_battle_report_modal(battle_id: String) -> void:
 	open_exclusive_modal(MODAL_BATTLE_REPORT, {"battle_id": battle_id})
+
+
+func _on_naval_battle_report_requested(battle_id: String) -> void:
+	if battle_id.is_empty():
+		return
+	if _active_modal_id == MODAL_BATTLE_REPORT and _battle_report_modal != null and _battle_report_modal.visible:
+		return
+	open_battle_report_modal(battle_id)
 
 
 func _on_sidebar_naval_combat_requested(battle_id: String) -> void:
