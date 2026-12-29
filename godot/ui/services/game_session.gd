@@ -711,7 +711,9 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 	_last_price_history_day = -1
 	_visited_port_ids.clear()
 	_fleet_custom_names.clear()
+	_port_pop_records.clear()
 	_refresh_visited_ports()
+	_seed_initial_port_pop_records()
 	_notice_restore_state(null)
 	_warmup_initial_30day_price_history()
 	record_daily_price_snapshot()
@@ -1030,6 +1032,88 @@ func is_player_mayor_at(port_id: String) -> bool:
 	return false
 
 
+func _format_snapshot_freshness_label(is_live: bool, obs_tick: int, cur_tick: int, tpd: int) -> String:
+	if is_live:
+		return "即時"
+	var eff_tpd: int = maxi(1, tpd)
+	if obs_tick == 0:
+		var base_age: int = maxi(0, cur_tick) / eff_tpd
+		if base_age >= 1:
+			return "開局快照（%d 日前）" % base_age
+		return "開局快照"
+	if obs_tick > 0:
+		var age_days: int = maxi(0, cur_tick - obs_tick) / eff_tpd
+		if age_days <= 0:
+			return "當日"
+		return "%d 日前" % age_days
+	return "開局快照"
+
+
+func _get_best_broker_intel_snapshot(city_id: String, observer_port_id: String = "") -> Dictionary:
+	var has_wh: bool = (_world != null and _world.get_player_warehouse(city_id, _player_id) != null)
+	var is_live: bool = has_live_port_access(city_id)
+	var cur_tick: int = _world.current_tick() if _world != null else 0
+	var tpd: int = maxi(1, ticks_per_day())
+	if is_live:
+		return {
+			"has_snap": true,
+			"snap": null,
+			"obs_tick": cur_tick,
+			"source": "live",
+			"source_label": "私棧即時" if has_wh else "駐船即時",
+			"is_live": true,
+			"is_baseline": false,
+			"age_days": 0,
+			"freshness_text": "即時",
+		}
+	var bi_v: Variant = _built.get("broker_intel", null)
+	var o_snap: TraderIntel.CityMarketIntel = null
+	var p_snap: TraderIntel.CityMarketIntel = null
+	if bi_v is BrokerIntel:
+		var bi: BrokerIntel = bi_v as BrokerIntel
+		var os_map: Dictionary = bi.owner_ledger_snapshot(_player_account_ref)
+		o_snap = os_map.get(city_id, null) as TraderIntel.CityMarketIntel
+		if not observer_port_id.is_empty():
+			var ps_map: Dictionary = bi.port_ledger_snapshot(observer_port_id)
+			p_snap = ps_map.get(city_id, null) as TraderIntel.CityMarketIntel
+	var chosen: TraderIntel.CityMarketIntel = null
+	var src: String = "none"
+	var src_lbl: String = "開局快照"
+	if o_snap != null and (p_snap == null or o_snap.observed_tick >= p_snap.observed_tick):
+		chosen = o_snap
+		src = "owner_ledger"
+		src_lbl = "開局快照" if o_snap.observed_tick == 0 else "私簿郵袋"
+	elif p_snap != null:
+		chosen = p_snap
+		src = "port_ledger"
+		src_lbl = "開局快照" if p_snap.observed_tick == 0 else "本所公簿"
+	if chosen == null:
+		return {
+			"has_snap": false,
+			"snap": null,
+			"obs_tick": -1,
+			"source": "none",
+			"source_label": "開局快照",
+			"is_live": false,
+			"is_baseline": true,
+			"age_days": maxi(0, cur_tick) / tpd,
+			"freshness_text": _format_snapshot_freshness_label(false, 0, cur_tick, tpd),
+		}
+	var ot: int = chosen.observed_tick
+	var age_d: int = maxi(0, cur_tick - ot) / tpd
+	return {
+		"has_snap": true,
+		"snap": chosen,
+		"obs_tick": ot,
+		"source": src,
+		"source_label": src_lbl,
+		"is_live": false,
+		"is_baseline": (ot == 0),
+		"age_days": age_d,
+		"freshness_text": _format_snapshot_freshness_label(false, ot, cur_tick, tpd),
+	}
+
+
 func has_real_broker_intel(port_id: String) -> bool:
 	if port_id.is_empty() or _world == null:
 		return false
@@ -1038,7 +1122,7 @@ func has_real_broker_intel(port_id: String) -> bool:
 		return false
 	var owner_snaps: Dictionary = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
 	var snap: TraderIntel.CityMarketIntel = owner_snaps.get(port_id, null) as TraderIntel.CityMarketIntel
-	return snap != null and snap.observed_tick > 0
+	return snap != null and snap.observed_tick >= 0
 
 
 func has_known_port_intel(port_id: String) -> bool:
@@ -1048,7 +1132,9 @@ func has_known_port_intel(port_id: String) -> bool:
 		return true
 	if _visited_port_ids.has(port_id):
 		return true
-	return has_real_broker_intel(port_id)
+	if has_real_broker_intel(port_id):
+		return true
+	return _world.get_city(port_id) != null
 
 
 func port_visibility_tier(port_id: String) -> int:
@@ -1068,12 +1154,12 @@ func port_intel_age_days(port_id: String) -> int:
 	if bi_v != null and (bi_v is BrokerIntel):
 		var owner_snaps: Dictionary = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
 		var snap: TraderIntel.CityMarketIntel = owner_snaps.get(port_id, null) as TraderIntel.CityMarketIntel
-		if snap != null and snap.observed_tick > 0:
+		if snap != null and snap.observed_tick >= 0:
 			var tpd: int = maxi(1, ticks_per_day())
 			return maxi(0, _world.current_tick() - snap.observed_tick) / tpd
 	if _visited_port_ids.has(port_id):
 		return 0
-	return -1
+	return maxi(0, _world.current_tick()) / maxi(1, ticks_per_day())
 
 
 func refresh_port_tiers() -> void:
@@ -3538,8 +3624,10 @@ func format_int_comma(val: int) -> String:
 	return prefix + _insert_commas(str(absi(val)))
 
 
-func format_tax_rate_pct(rate_if: PackedInt64Array) -> String:
-	var bf: Array = BigFrac.mul(BigFrac.from_int_frac(rate_if), BigFrac.from_int(100))
+func format_tax_rate_pct_bf(rate_bf: Array) -> String:
+	if rate_bf.is_empty():
+		return "0%"
+	var bf: Array = BigFrac.mul(rate_bf, BigFrac.from_int(100))
 	if bf.is_empty():
 		return "0%"
 	if BigInt.eq(bf[BigFrac.DEN], BigInt.from_int(1)):
@@ -3553,23 +3641,64 @@ func format_tax_rate_pct(rate_if: PackedInt64Array) -> String:
 	return "%s%%" % dec_str
 
 
+func format_tax_rate_pct(rate_if: PackedInt64Array) -> String:
+	return format_tax_rate_pct_bf(BigFrac.from_int_frac(rate_if))
+
+
+func _snapshot_base_trade_tax_bf(city_id: String, observer_port_id: String = "") -> Array:
+	if _world == null:
+		return BigFrac.zero()
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return BigFrac.zero()
+	if has_live_port_access(city_id):
+		return BigFrac.from_int_frac(sim.market().trade_tax_rate)
+	var intel: Dictionary = _get_best_broker_intel_snapshot(city_id, observer_port_id)
+	var snap: TraderIntel.CityMarketIntel = intel.get("snap", null) as TraderIntel.CityMarketIntel
+	if snap != null and snap.trade_tax_rate.size() >= 2:
+		return snap.trade_tax_rate
+	return BigFrac.from_int_frac(sim.market().trade_tax_rate)
+
+
+func _snapshot_effective_trade_tax_bf(city_id: String, observer_port_id: String = "") -> Array:
+	if _world == null:
+		return BigFrac.zero()
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return BigFrac.zero()
+	if has_live_port_access(city_id):
+		return BigFrac.from_int_frac(sim.market().effective_trade_tax_rate(_player_account_ref))
+	var base_bf: Array = _snapshot_base_trade_tax_bf(city_id, observer_port_id)
+	if is_polity_governance_active():
+		var pg: RefCounted = _world.polity_governance()
+		if pg != null and bool(pg.call("enabled")):
+			var mult_bf: Array = pg.call("tax_multiplier", city_id, _player_account_ref) as Array
+			if mult_bf.size() >= 2:
+				return BigFrac.mul(base_bf, mult_bf)
+	return base_bf
+
+
+func _snapshot_effective_trade_tax_bps(city_id: String, observer_port_id: String = "") -> int:
+	var eff_bf: Array = _snapshot_effective_trade_tax_bf(city_id, observer_port_id)
+	if eff_bf.size() < 2:
+		return 0
+	return BigFrac.round_half_to_even_int(BigFrac.mul(eff_bf, BigFrac.from_int(BASIS_POINTS_DEN)))
+
+
 func city_trade_tax_text(city_id: String) -> String:
 	if _world == null:
 		return "0%"
-	var sim: SingleCitySimulation = _world.get_city(city_id)
-	if sim == null:
+	if _world.get_city(city_id) == null:
 		return "0%"
-	return format_tax_rate_pct(sim.market().trade_tax_rate)
+	return format_tax_rate_pct_bf(_snapshot_base_trade_tax_bf(city_id))
 
 
 func city_effective_trade_tax_text(city_id: String) -> String:
 	if _world == null:
 		return "0%"
-	var sim: SingleCitySimulation = _world.get_city(city_id)
-	if sim == null:
+	if _world.get_city(city_id) == null:
 		return "0%"
-	var eff_if: PackedInt64Array = sim.market().effective_trade_tax_rate(_player_account_ref)
-	return format_tax_rate_pct(eff_if)
+	return format_tax_rate_pct_bf(_snapshot_effective_trade_tax_bf(city_id))
 
 
 func city_trade_tax_tooltip(city_id: String) -> String:
@@ -3819,10 +3948,15 @@ const MERCHANT_SORT_ASSETS: String = "assets"
 const MERCHANT_PERIOD_YEAR: String = "year"
 const MERCHANT_PERIOD_ALL: String = "all"
 const GAZETTE_SORT_POP: String = "pop"
+const GAZETTE_SORT_POP_TOTAL: String = "pop_total"
+const GAZETTE_SORT_POP_POOR: String = "pop_poor"
+const GAZETTE_SORT_POP_MIDDLE: String = "pop_middle"
+const GAZETTE_SORT_POP_RICH: String = "pop_rich"
 const GAZETTE_SORT_RICH: String = "rich"
 const GAZETTE_SORT_TAX: String = "tax"
+const GAZETTE_SORT_TAX_ASC: String = "tax_asc"
 const GAZETTE_SORT_NAME: String = "name"
-const UNKNOWN_PORT_LABEL: String = "未探明"
+const UNKNOWN_PORT_LABEL: String = "開局快照"
 const NO_VALUE_DASH: String = "—"
 
 var _merchant_ring: Array = []
@@ -3865,12 +3999,214 @@ func _port_class_pops(sim: SingleCitySimulation) -> Array:
 	return out
 
 
+func _seed_initial_port_pop_records() -> void:
+	if _world == null:
+		return
+	var wm: Dictionary = _bundle.get("world_map", {}) as Dictionary
+	var cities_arr: Array = wm.get("cities", []) as Array
+	var init_by_cid: Dictionary = {}
+	for c_v in cities_arr:
+		if not (c_v is Dictionary):
+			continue
+		var c: Dictionary = c_v as Dictionary
+		var cid_s: String = String(c.get("city_id", ""))
+		var ip_v: Variant = c.get("initial_populations", null)
+		if not cid_s.is_empty() and ip_v is Dictionary:
+			init_by_cid[cid_s] = ip_v as Dictionary
+	var cur_day: int = _world.current_day()
+	for cid_v in _world.list_city_ids():
+		var cid: String = String(cid_v)
+		if has_live_port_access(cid):
+			_record_port_population(cid)
+			continue
+		if _port_pop_records.has(cid):
+			continue
+		var ip: Dictionary = init_by_cid.get(cid, {}) as Dictionary
+		if not ip.is_empty():
+			var p_poor: int = maxi(0, int(ip.get("poor", 0)))
+			var p_mid: int = maxi(0, int(ip.get("middle", 0)))
+			var p_elite: int = maxi(0, int(ip.get("elite", 0)))
+			var p_rich: int = maxi(0, int(ip.get("rich", 0)))
+			_port_pop_records[cid] = {
+				"day": cur_day,
+				"is_baseline": true,
+				"total": p_poor + p_mid + p_elite + p_rich,
+				"classes": [p_poor, p_mid, p_elite, p_rich],
+			}
+
+
+static func _largest_remainder_scale(weights: Array, target_total: int) -> Array:
+	var n: int = weights.size()
+	var out: Array = []
+	out.resize(n)
+	for i in range(n):
+		out[i] = 0
+	if n == 0 or target_total <= 0:
+		return out
+	var w_sum: int = 0
+	for w in weights:
+		w_sum += maxi(0, int(w))
+	if w_sum <= 0:
+		out[0] = target_total
+		return out
+	var rems: Array = []
+	var assigned: int = 0
+	for i in range(n):
+		var num: int = maxi(0, int(weights[i])) * target_total
+		var q: int = num / w_sum
+		var r: int = num % w_sum
+		out[i] = q
+		assigned += q
+		rems.append({"idx": i, "rem": r})
+	var leftover: int = target_total - assigned
+	if leftover > 0:
+		rems.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			if int(a["rem"]) != int(b["rem"]):
+				return int(a["rem"]) > int(b["rem"])
+			return int(a["idx"]) < int(b["idx"]))
+		for k in range(mini(leftover, n)):
+			var idx: int = int((rems[k] as Dictionary)["idx"])
+			out[idx] = int(out[idx]) + 1
+	return out
+
+
+## G39-W1B 契約 4：統一港口階層人口快照（在場取即時，非在場取 broker_intel／已記錄或開局快照，絕不洩漏非在場港即時人口變化）。
+func build_port_demographics_snapshot(city_id: String, observer_port_id: String = "") -> Dictionary:
+	var empty_out: Dictionary = {
+		"city_id": city_id,
+		"pop_total": 0,
+		"pop_poor": 0,
+		"pop_middle": 0,
+		"pop_elite": 0,
+		"pop_rich": 0,
+		"pop_rich_only": 0,
+		"pop_classes": [0, 0, 0, 0],
+		"pop_poor_pct": 0,
+		"pop_middle_pct": 0,
+		"pop_rich_pct": 0,
+		"pop_breakdown_short_zh": "貧 0　中 0　富 0",
+		"is_live": false,
+		"is_baseline": true,
+		"freshness_text": "開局快照",
+	}
+	if _world == null or city_id.is_empty():
+		return empty_out
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return empty_out
+	var intel: Dictionary = _get_best_broker_intel_snapshot(city_id, observer_port_id)
+	var is_live: bool = bool(intel.get("is_live", false))
+	var cls4: Array = [0, 0, 0, 0]
+	var pop_total: int = 0
+	if is_live:
+		cls4 = _port_class_pops(sim)
+		pop_total = int(cls4[0]) + int(cls4[1]) + int(cls4[2]) + int(cls4[3])
+	else:
+		var rec: Dictionary = _port_pop_records.get(city_id, {}) as Dictionary
+		var rec_is_base: bool = bool(rec.get("is_baseline", false))
+		var rec_obs_tick: int = int(rec.get("obs_tick", int(rec.get("day", 0)) * maxi(1, ticks_per_day())))
+		if rec.has("classes") and (rec["classes"] as Array).size() >= 4:
+			var rc: Array = rec["classes"] as Array
+			cls4 = [maxi(0, int(rc[0])), maxi(0, int(rc[1])), maxi(0, int(rc[2])), maxi(0, int(rc[3]))]
+		else:
+			var wm: Dictionary = _bundle.get("world_map", {}) as Dictionary
+			for c_v in (wm.get("cities", []) as Array):
+				if c_v is Dictionary and String((c_v as Dictionary).get("city_id", "")) == city_id:
+					var ip: Dictionary = (c_v as Dictionary).get("initial_populations", {}) as Dictionary
+					cls4 = [
+						maxi(0, int(ip.get("poor", 0))),
+						maxi(0, int(ip.get("middle", 0))),
+						maxi(0, int(ip.get("elite", 0))),
+						maxi(0, int(ip.get("rich", 0))),
+					]
+					break
+		var snap_obj: TraderIntel.CityMarketIntel = intel.get("snap", null) as TraderIntel.CityMarketIntel
+		var cls_sum: int = int(cls4[0]) + int(cls4[1]) + int(cls4[2]) + int(cls4[3])
+		if not rec_is_base and rec.has("total") and int(rec["total"]) > 0 and (snap_obj == null or snap_obj.observed_tick <= rec_obs_tick):
+			pop_total = maxi(0, int(rec["total"]))
+			if pop_total != cls_sum and pop_total > 0:
+				cls4 = _largest_remainder_scale(cls4, pop_total)
+		elif snap_obj != null and snap_obj.total_population != null:
+			pop_total = maxi(0, int(snap_obj.total_population))
+			if pop_total != cls_sum and pop_total > 0:
+				cls4 = _largest_remainder_scale(cls4, pop_total)
+		else:
+			pop_total = cls_sum
+	var p_poor: int = int(cls4[0])
+	var p_mid: int = int(cls4[1])
+	var p_elite: int = int(cls4[2])
+	var p_rich_only: int = int(cls4[3])
+	var p_rich: int = p_elite + p_rich_only
+	var pcts: Array = _largest_remainder_scale([p_poor, p_mid, p_rich], 100) if pop_total > 0 else [0, 0, 0]
+	return {
+		"city_id": city_id,
+		"pop_total": pop_total,
+		"pop_poor": p_poor,
+		"pop_middle": p_mid,
+		"pop_elite": p_elite,
+		"pop_rich": p_rich,
+		"pop_rich_only": p_rich_only,
+		"pop_classes": [p_poor, p_mid, p_elite, p_rich_only],
+		"pop_poor_pct": int(pcts[0]),
+		"pop_middle_pct": int(pcts[1]),
+		"pop_rich_pct": int(pcts[2]),
+		"pop_breakdown_short_zh": "貧 %s　中 %s　富 %s" % [format_int_comma(p_poor), format_int_comma(p_mid), format_int_comma(p_rich)],
+		"is_live": is_live,
+		"is_baseline": bool(intel.get("is_baseline", false)),
+		"freshness_text": String(intel.get("freshness_text", "開局快照")),
+	}
+
+
+## G39-W1B 契約 4.2：大海圖懸停港口統一橋接資料（含快照港稅與完整三階層人口）。
+func build_sea_map_port_hover_data(city_id: String) -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {}
+	var sim: SingleCitySimulation = _world.get_city(city_id)
+	if sim == null:
+		return {}
+	var depth: String = city_harbor_depth(city_id)
+	var is_deep: bool = (depth == "deep")
+	var base_tax_txt: String = city_trade_tax_text(city_id)
+	var eff_tax_txt: String = city_effective_trade_tax_text(city_id)
+	var tax_bps: int = _snapshot_effective_trade_tax_bps(city_id)
+	var demo: Dictionary = build_port_demographics_snapshot(city_id)
+	var intel: Dictionary = _get_best_broker_intel_snapshot(city_id)
+	var spec_names: PackedStringArray = PackedStringArray()
+	for sp_v in city_specialty_goods_summary(city_id):
+		spec_names.append(String((sp_v as Dictionary).get("name_zh", "")))
+	return {
+		"city_id": city_id,
+		"name_zh": node_name_zh(city_id),
+		"depth_text": "深水" if is_deep else "淺水",
+		"harbor_depth": depth,
+		"known": true,
+		"is_known": true,
+		"is_live": bool(intel.get("is_live", false)),
+		"freshness_text": String(intel.get("freshness_text", "開局快照")),
+		"base_tax_text": base_tax_txt,
+		"effective_tax_text": eff_tax_txt,
+		"tax_text": "稅 %s" % eff_tax_txt,
+		"tax_rate_bps": tax_bps,
+		"specialty_text_zh": "・".join(spec_names) if not spec_names.is_empty() else "無",
+		"pop_total": int(demo["pop_total"]),
+		"pop_poor": int(demo["pop_poor"]),
+		"pop_middle": int(demo["pop_middle"]),
+		"pop_elite": int(demo["pop_elite"]),
+		"pop_rich": int(demo["pop_rich"]),
+		"pop_poor_pct": int(demo["pop_poor_pct"]),
+		"pop_middle_pct": int(demo["pop_middle_pct"]),
+		"pop_rich_pct": int(demo["pop_rich_pct"]),
+		"pop_breakdown_short_zh": String(demo["pop_breakdown_short_zh"]),
+	}
+
+
 func _record_port_population(city_id: String) -> void:
 	var sim: SingleCitySimulation = _world.get_city(city_id)
 	if sim == null:
 		return
 	_port_pop_records[city_id] = {
 		"day": _world.current_day(),
+		"is_baseline": false,
 		"total": sim.total_population(),
 		"classes": _port_class_pops(sim),
 	}
@@ -4173,18 +4509,19 @@ func _merchant_sort_value(row: Dictionary, sort_key: String) -> int:
 	return int(row["wealth_raw"])
 
 
-# ---- G12：海疆港誌（三級非全知）----
+# ---- G12／G39-W1B：海疆港誌（開局基準快照＋三階層人口＋實質港稅）----
 func build_port_gazetteer_data(sort_key: String = GAZETTE_SORT_POP) -> Dictionary:
 	var rows: Array = []
 	if _world == null:
-		return {"rows": rows}
-	var cur_day: int = _world.current_day()
+		return {"rows": rows, "sort_key": sort_key}
 	for cid_v in all_city_ids_sorted():
 		var cid: String = String(cid_v)
 		var sim: SingleCitySimulation = _world.get_city(cid)
 		if sim == null:
 			continue
-		var tier: int = port_visibility_tier(cid)
+		var intel: Dictionary = _get_best_broker_intel_snapshot(cid)
+		var is_live: bool = bool(intel.get("is_live", false))
+		var tier: int = VISIBILITY_TIER_LIVE if is_live else VISIBILITY_TIER_KNOWN
 		var is_deep_p: bool = (city_harbor_depth(cid) == "deep")
 		var depth_zh: String = "深水港" if is_deep_p else "淺水港"
 		var depth_short: String = "深水" if is_deep_p else "淺水"
@@ -4192,27 +4529,56 @@ func build_port_gazetteer_data(sort_key: String = GAZETTE_SORT_POP) -> Dictionar
 		var specs: PackedStringArray = PackedStringArray()
 		for sp_v in spec_list:
 			specs.append(String((sp_v as Dictionary).get("name_zh", "")))
+		var sy_insp: Dictionary = _world.inspect_shipyard(cid)
+		var sy_snap: Dictionary = sy_insp.get("snapshot", {}) if bool(sy_insp.get("ok", false)) else {}
+		var sy_tier: String = String(sy_snap.get("tier", "small"))
+		var sy_full_lbl: String = String(SHIPYARD_TIER_SHORT_LABELS.get(sy_tier, "小型船塢"))
+		var sy_short_lbl: String = "無"
+		if sy_tier == "large":
+			sy_short_lbl = "大型"
+		elif sy_tier == "medium":
+			sy_short_lbl = "中型"
+		elif sy_tier == "small":
+			sy_short_lbl = "小型"
+		var demo: Dictionary = build_port_demographics_snapshot(cid)
+		var tax_bps: int = _snapshot_effective_trade_tax_bps(cid)
+		var tax_txt: String = city_effective_trade_tax_text(cid)
+		var age_txt: String = String(intel.get("freshness_text", "開局快照"))
 		var row: Dictionary = {
 			"city_id": cid,
 			"name_zh": node_name_zh(cid),
 			"circle_zh": city_trade_circle_name_zh(cid),
 			"tier": tier,
+			"known": true,
+			"is_known": true,
+			"is_live": is_live,
+			"is_baseline": bool(intel.get("is_baseline", false)),
 			"depth_zh": depth_zh,
 			"depth_short": depth_short,
-			"shipyard_short": UNKNOWN_PORT_LABEL,
+			"shipyard_short": sy_short_lbl,
 			"specialty_goods": spec_list,
 			"specialty_text": "、".join(specs) if not specs.is_empty() else NO_VALUE_DASH,
 			"has_warehouse": _world.get_player_warehouse(cid, _player_id) != null,
 			"has_housing": false,
 			"has_workshop": false,
-			"pop_total": -1,
-			"pop_classes": [-1, -1, -1, -1],
-			"rich_count": -1,
-			"tax_raw_sort": -1,
-			"tax_text": UNKNOWN_PORT_LABEL,
-			"facility_text": depth_zh,
-			"age_text": UNKNOWN_PORT_LABEL,
-			"pop_text": UNKNOWN_PORT_LABEL,
+			"pop_total": int(demo["pop_total"]),
+			"pop_poor": int(demo["pop_poor"]),
+			"pop_middle": int(demo["pop_middle"]),
+			"pop_elite": int(demo["pop_elite"]),
+			"pop_rich": int(demo["pop_rich"]),
+			"pop_classes": demo["pop_classes"],
+			"pop_poor_pct": int(demo["pop_poor_pct"]),
+			"pop_middle_pct": int(demo["pop_middle_pct"]),
+			"pop_rich_pct": int(demo["pop_rich_pct"]),
+			"pop_breakdown_short_zh": String(demo["pop_breakdown_short_zh"]),
+			"rich_count": int(demo["pop_rich"]),
+			"tax_rate_bps": tax_bps,
+			"tax_raw_sort": tax_bps,
+			"tax_text": tax_txt,
+			"facility_text": "%s　%s" % [depth_zh, sy_full_lbl],
+			"age_text": age_txt,
+			"freshness_text": age_txt,
+			"pop_text": format_int_comma(int(demo["pop_total"])),
 		}
 		for hb_v in sim.housing_buildings():
 			if _is_player_owner_acct((hb_v as SingleCitySimulation.HousingBuildingSpec).owner_account):
@@ -4220,44 +4586,16 @@ func build_port_gazetteer_data(sort_key: String = GAZETTE_SORT_POP) -> Dictionar
 		for ws_v in sim.workshops():
 			if _is_player_owner_acct((ws_v as SingleCitySimulation.WorkshopState).owner_account):
 				row["has_workshop"] = true
-		if tier != VISIBILITY_TIER_UNKNOWN:
-			var sy_insp: Dictionary = _world.inspect_shipyard(cid)
-			var sy_snap: Dictionary = sy_insp.get("snapshot", {}) if bool(sy_insp.get("ok", false)) else {}
-			var sy_tier: String = String(sy_snap.get("tier", "small"))
-			var sy_full_lbl: String = String(SHIPYARD_TIER_SHORT_LABELS.get(sy_tier, "小型船塢"))
-			var sy_short_lbl: String = "無"
-			if sy_tier == "large":
-				sy_short_lbl = "大型"
-			elif sy_tier == "medium":
-				sy_short_lbl = "中型"
-			elif sy_tier == "small":
-				sy_short_lbl = "小型"
-			row["shipyard_short"] = sy_short_lbl
-			row["facility_text"] = "%s　%s" % [depth_zh, sy_full_lbl]
-			row["tax_text"] = city_effective_trade_tax_text(cid)
-			row["tax_raw_sort"] = sim.market().effective_trade_tax_rate(_player_account_ref)[0]
-			var rec: Dictionary = {}
-			if tier == VISIBILITY_TIER_LIVE:
-				rec = {"day": cur_day, "total": sim.total_population(), "classes": _port_class_pops(sim)}
-				row["age_text"] = "即時"
-			else:
-				rec = _port_pop_records.get(cid, {})
-				var age: int = port_intel_age_days(cid)
-				if not rec.is_empty():
-					age = maxi(0, cur_day - int(rec["day"]))
-				row["age_text"] = "今日" if age <= 0 else "%d 日前" % age
-			if not rec.is_empty():
-				var cl: Array = rec["classes"]
-				row["pop_total"] = int(rec["total"])
-				row["pop_classes"] = cl
-				row["rich_count"] = int(cl[RESIDENT_CLASS_DISPLAY_ORDER.size() - 1])
-				row["pop_text"] = format_int_comma(int(rec["total"]))
-			else:
-				row["pop_text"] = "人口未載"
 		rows.append(row)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if sort_key == GAZETTE_SORT_NAME:
 			return String(a["name_zh"]) < String(b["name_zh"])
+		if sort_key == GAZETTE_SORT_TAX_ASC:
+			var ta: int = int(a["tax_rate_bps"])
+			var tb: int = int(b["tax_rate_bps"])
+			if ta != tb:
+				return ta < tb
+			return String(a["city_id"]) < String(b["city_id"])
 		var ka: int = _gazette_sort_value(a, sort_key)
 		var kb: int = _gazette_sort_value(b, sort_key)
 		if ka != kb:
@@ -4268,11 +4606,17 @@ func build_port_gazetteer_data(sort_key: String = GAZETTE_SORT_POP) -> Dictionar
 
 func _gazette_sort_value(row: Dictionary, sort_key: String) -> int:
 	match sort_key:
-		GAZETTE_SORT_RICH:
-			return int(row["rich_count"])
-		GAZETTE_SORT_TAX:
-			return int(row["tax_raw_sort"])
-	return int(row["pop_total"])
+		GAZETTE_SORT_POP_POOR:
+			return int(row.get("pop_poor", 0))
+		GAZETTE_SORT_POP_MIDDLE:
+			return int(row.get("pop_middle", 0))
+		GAZETTE_SORT_POP_RICH, GAZETTE_SORT_RICH:
+			return int(row.get("pop_rich", row.get("rich_count", 0)))
+		GAZETTE_SORT_TAX, GAZETTE_SORT_TAX_ASC:
+			return int(row.get("tax_rate_bps", row.get("tax_raw_sort", 0)))
+		GAZETTE_SORT_POP_TOTAL, GAZETTE_SORT_POP:
+			return int(row.get("pop_total", 0))
+	return int(row.get("pop_total", 0))
 
 
 func build_port_info_popup_data(city_id: String) -> Dictionary:
@@ -4286,37 +4630,29 @@ func build_port_info_popup_data(city_id: String) -> Dictionary:
 	var sy_insp: Dictionary = _world.inspect_shipyard(city_id)
 	var sy_snap: Dictionary = sy_insp.get("snapshot", {}) if bool(sy_insp.get("ok", false)) else {}
 	var sy_tier: String = String(sy_snap.get("tier", "small"))
-	var tier: int = port_visibility_tier(city_id)
-	var can_enter: bool = (tier == VISIBILITY_TIER_LIVE)
-	var age_days: int = port_intel_age_days(city_id)
-	var intel_status_text: String = ""
-	if tier == VISIBILITY_TIER_KNOWN:
-		intel_status_text = "今日情報" if age_days <= 0 else "%d 日前情報" % age_days
-	elif tier == VISIBILITY_TIER_UNKNOWN:
-		intel_status_text = "尚未派船造訪"
+	var intel: Dictionary = _get_best_broker_intel_snapshot(city_id)
+	var is_live: bool = bool(intel.get("is_live", false))
+	var tier: int = VISIBILITY_TIER_LIVE if is_live else VISIBILITY_TIER_KNOWN
+	var can_enter: bool = is_live
+	var age_days: int = int(intel.get("age_days", 0))
+	var freshness_txt: String = String(intel.get("freshness_text", "開局快照"))
+	var intel_status_text: String = "" if is_live else freshness_txt
 
-	var pop: int = 0
-	var pop_text: String = "未探明"
-	var cur_day: int = int(_world.current_day())
-	if tier == VISIBILITY_TIER_KNOWN:
-		var rec: Dictionary = _port_pop_records.get(city_id, {})
-		if not rec.is_empty():
-			var rec_age: int = maxi(0, cur_day - int(rec["day"]))
-			pop = int(rec["total"])
-			pop_text = "%s 人（今日）" % format_int_comma(pop) if rec_age <= 0 else "%s 人（%d日前）" % [format_int_comma(pop), rec_age]
-		else:
-			pop_text = "人口未載"
+	var demo: Dictionary = build_port_demographics_snapshot(city_id)
+	var pop: int = int(demo["pop_total"])
+	var pop_text: String = "%s 人" % format_int_comma(pop) if is_live else "%s 人（%s）" % [format_int_comma(pop), freshness_txt]
+	var base_tax_txt: String = city_trade_tax_text(city_id)
+	var eff_tax_txt: String = city_effective_trade_tax_text(city_id)
+	var tax_bps: int = _snapshot_effective_trade_tax_bps(city_id)
 	var urgent: Array = []
 	var p_fleets: Array = []
 	var m_cnt: int = -1
 	var is_p_mayor: bool = false
 	var gov_holder: Variant = _world.polity_governance().call("governor_of_city", city_id) if is_polity_governance_active() else sim.governor_account()
-	var gov_disp: String = "未探明"
+	var gov_disp: String = "待親訪確認"
 	if _is_global_broadcast_buy_orders_enabled():
 		urgent = port_active_buy_orders_summary(city_id)
 	if can_enter:
-		pop = sim.total_population()
-		pop_text = "%s 人" % format_int_comma(pop)
 		if not _is_global_broadcast_buy_orders_enabled():
 			urgent = port_active_buy_orders_summary(city_id)
 		var grp: Dictionary = fleets_by_discrete_node().get(city_id, {"player_fleets": [], "merchant_fleets": [], "hostile_fleets": []})
@@ -4355,17 +4691,34 @@ func build_port_info_popup_data(city_id: String) -> Dictionary:
 		"depth_short": "港：深" if is_deep else "港：淺",
 		"shipyard_tier": sy_tier,
 		"shipyard_tier_zh": String(SHIPYARD_TIER_SHORT_LABELS.get(sy_tier, "小型船塢")),
-		"tax_text": city_trade_tax_text(city_id),
+		"tax_text": base_tax_txt,
+		"base_tax_text": base_tax_txt,
+		"effective_tax_text": eff_tax_txt,
+		"tax_rate_bps": tax_bps,
 		"population": pop,
+		"pop_total": pop,
+		"pop_poor": int(demo["pop_poor"]),
+		"pop_middle": int(demo["pop_middle"]),
+		"pop_elite": int(demo["pop_elite"]),
+		"pop_rich": int(demo["pop_rich"]),
+		"pop_poor_pct": int(demo["pop_poor_pct"]),
+		"pop_middle_pct": int(demo["pop_middle_pct"]),
+		"pop_rich_pct": int(demo["pop_rich_pct"]),
+		"pop_breakdown_short_zh": String(demo["pop_breakdown_short_zh"]),
 		"population_text": pop_text,
 		"urgent_orders": urgent,
 		"has_urgent": not urgent.is_empty(),
 		"docked_player_fleets": p_fleets,
 		"docked_merchant_count": m_cnt,
 		"has_player_warehouse": _world.get_player_warehouse(city_id, _player_id) != null,
+		"known": true,
+		"is_known": true,
+		"is_live": is_live,
+		"is_baseline": bool(intel.get("is_baseline", false)),
 		"visibility_tier": tier,
 		"can_enter_city": can_enter,
 		"intel_age_days": age_days,
+		"freshness_text": freshness_txt,
 		"intel_status_text": intel_status_text,
 	}
 
@@ -5006,6 +5359,7 @@ func build_market_counter_rows(
 					var r_avg_raw: int = int(q.get("right_total_raw", 0)) / r_eff_n
 					right_impact = ((ss_raw - r_avg_raw) * 100) >= (BATCH_PRICE_IMPACT_WARN_PCT * ss_raw)
 
+		var c_prof: Dictionary = build_good_consumer_profile(gid)
 		rows.append({
 			"good_id": gid,
 			"name_zh": String(g.get("name_zh_tw", gid)),
@@ -5026,6 +5380,11 @@ func build_market_counter_rows(
 			"left_impact": left_impact,
 			"right_impact": right_impact,
 			"has_player_stock": has_player_stock,
+			"consumer_profile": c_prof,
+			"consumer_summary_zh": String(c_prof["consumer_summary_zh"]),
+			"target_port_hint_zh": String(c_prof["target_port_hint_zh"]),
+			"consumer_role_tags": c_prof["consumer_role_tags"],
+			"is_workshop_input_only": bool(c_prof["is_workshop_input_only"]),
 			"quotes": q,
 		})
 	Int128Math.clear_error()
@@ -5133,43 +5492,47 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 
 	var holdings: Dictionary = _player_global_good_holdings(good_id)
 
-	# 卡片 3：[A1] 只讀已探明之本港 PortBrokerLedger（濾除未親訪外港 observed_tick==0 開局假種子）
+	# 卡片 3：[A1/G39-W1B] 讀在場即時或 broker_intel 快照（含第 0 天開局基準快照，嚴禁偷讀非在場港即時價／需求）
 	var bi_v: Variant = _built.get("broker_intel", null)
-	var port_snaps: Dictionary = {}
-	var owner_snaps: Dictionary = {}
 	var global_broadcast_orders: bool = true
 	if bi_v != null and (bi_v is BrokerIntel):
-		var bi: BrokerIntel = bi_v as BrokerIntel
-		port_snaps = bi.port_ledger_snapshot(port_id)
-		owner_snaps = bi.owner_ledger_snapshot(_player_account_ref)
-		global_broadcast_orders = bool(bi.config().get("global_broadcast_buy_orders", true))
-	var local_cap: Dictionary = TraderIntel.capture_live_city_intel(_world.world_ctx(), port_id, cur_tick, true)
-	if bool(local_cap.get("ok", false)):
-		port_snaps[port_id] = local_cap["intel"]
+		global_broadcast_orders = bool((bi_v as BrokerIntel).config().get("global_broadcast_buy_orders", true))
+	var qs_i: int = maxi(1, qty_scale())
 
-	# G9C 右下卡：嚴格排除當前所在本港，僅從本號私簿已知外港（observed_tick > 0 或已設棧/停泊外港）取前 3 高賣／前 3 低買
+	# G9C/G39-W1B 右下卡：嚴格排除當前所在本港；優先推薦「有本地實需」之高價賣出港，絕不把零需求天花板價港推為首選
 	var ext_rows: Array = []
 	for cid_v in _world.list_city_ids():
 		var cid: String = String(cid_v)
 		if cid == port_id:
 			continue
-		var is_live_e: bool = has_live_port_access(cid)
-		var osnap: TraderIntel.CityMarketIntel = owner_snaps.get(cid, null) as TraderIntel.CityMarketIntel
-		var has_real_snap: bool = (osnap != null and osnap.observed_tick > 0)
+		var intel_e: Dictionary = _get_best_broker_intel_snapshot(cid, port_id)
+		var is_live_e: bool = bool(intel_e.get("is_live", false))
+		var is_base_e: bool = bool(intel_e.get("is_baseline", false))
 		var e_px_bf: Array = []
-		var e_age_days: int = 0
+		var e_dem_bf: Array = BigFrac.zero()
+		var e_stock_raw: int = 0
+		var e_age_days: int = int(intel_e.get("age_days", 0))
+		var e_age_text: String = String(intel_e.get("freshness_text", "開局快照"))
 		if is_live_e:
 			var e_sim: SingleCitySimulation = _world.get_city(cid)
 			if e_sim != null:
 				e_px_bf = BigFrac.from_int_frac(e_sim.market().current_price(good_id))
+				e_stock_raw = e_sim.market().max_buyable_quantity(good_id)
+				var dc_v: Variant = e_sim.market().daily_consumption.get(good_id, null)
+				if dc_v is PackedInt64Array:
+					e_dem_bf = BigFrac.from_int_frac(dc_v as PackedInt64Array)
 			e_age_days = 0
-		elif has_real_snap:
-			e_px_bf = osnap.current_price_big(good_id)
-			e_age_days = maxi(0, cur_tick - osnap.observed_tick) / tpd
+			e_age_text = "即時"
 		else:
-			continue
+			var snap_e: TraderIntel.CityMarketIntel = intel_e.get("snap", null) as TraderIntel.CityMarketIntel
+			if snap_e == null:
+				continue
+			e_px_bf = snap_e.current_price_big(good_id)
+			e_stock_raw = snap_e.stock_of(good_id)
+			e_dem_bf = snap_e.true_consumption_of(good_id)
 		if e_px_bf.is_empty():
 			continue
+		var dem_info_e: Dictionary = _classify_demand_metrics(e_dem_bf, qs_i)
 		var has_urg: bool = false
 		var urg_px_txt: String = ""
 		var eff_sell_bf: Array = e_px_bf
@@ -5187,35 +5550,68 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 		ext_rows.append({
 			"city_id": cid,
 			"name_zh": node_name_zh(cid),
+			"known": true,
+			"is_known": true,
+			"is_baseline": is_base_e,
+			"source_label": String(intel_e.get("source_label", "開局快照")),
 			"price_bf": e_px_bf,
 			"price_text": "%s 兩" % format_frac_decimal(e_px_bf, HUD_SILVER_DECIMALS),
 			"eff_sell_bf": eff_sell_bf,
 			"eff_sell_text": "%s 兩" % format_frac_decimal(eff_sell_bf, HUD_SILVER_DECIMALS),
+			"stock_raw": e_stock_raw,
+			"stock_units": e_stock_raw / qs_i,
 			"age_days": e_age_days,
-			"age_text": "即時" if is_live_e else _format_intel_age_text(e_age_days),
+			"age_text": e_age_text,
+			"freshness_text": e_age_text,
 			"is_live": is_live_e,
 			"has_urgent": has_urg,
 			"urgent_price_text": urg_px_txt,
+			"est_daily_demand_raw": int(dem_info_e["est_daily_demand_raw"]),
+			"est_daily_demand_units": int(dem_info_e["est_daily_demand_units"]),
+			"has_real_demand": bool(dem_info_e["has_real_demand"]),
+			"demand_status_zh": String(dem_info_e["demand_status_zh"]),
 		})
 
 	var sell_sorted: Array = ext_rows.duplicate()
 	sell_sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ad: bool = bool(a.get("has_real_demand", false))
+		var bd: bool = bool(b.get("has_real_demand", false))
+		if ad != bd:
+			return ad
 		var c: int = BigFrac.cmp(a["eff_sell_bf"] as Array, b["eff_sell_bf"] as Array)
 		if c != 0:
 			return c > 0
+		var da: int = int(a.get("est_daily_demand_raw", 0))
+		var db: int = int(b.get("est_daily_demand_raw", 0))
+		if da != db:
+			return da > db
 		return String(a["city_id"]) < String(b["city_id"]))
+	var real_demand_sells: Array = []
+	for sr_v in sell_sorted:
+		if bool((sr_v as Dictionary).get("has_real_demand", false)):
+			real_demand_sells.append(sr_v)
+	var has_real_demand_sell_port: bool = not real_demand_sells.is_empty()
+	var sell_rec_note_zh: String = "" if has_real_demand_sell_port else "各外港暫無本地需求"
+	var broker_top_sell: Array = (
+		real_demand_sells.slice(0, mini(3, real_demand_sells.size()))
+		if has_real_demand_sell_port
+		else sell_sorted.slice(0, mini(3, sell_sorted.size()))
+	)
+
 	var buy_sorted: Array = ext_rows.duplicate()
 	buy_sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var a_stk: bool = int(a.get("stock_raw", 0)) > 0
+		var b_stk: bool = int(b.get("stock_raw", 0)) > 0
+		if a_stk != b_stk:
+			return a_stk
 		var c: int = BigFrac.cmp(a["price_bf"] as Array, b["price_bf"] as Array)
 		if c != 0:
 			return c < 0
 		return String(a["city_id"]) < String(b["city_id"]))
-	var broker_top_sell: Array = sell_sorted.slice(0, mini(3, sell_sorted.size()))
 	var broker_top_buy: Array = buy_sorted.slice(0, mini(3, buy_sorted.size()))
 	var has_outer_intel: bool = not ext_rows.is_empty()
 
 	# 本港基本面（日產、日耗、港存可撐天數與本港活躍急單）
-	var qs_i: int = maxi(1, qty_scale())
 	var loc_prod_map: Dictionary = sim.active_daily_production_by_good()
 	var loc_prod_raw: int = 0
 	if loc_prod_map.has(good_id):
@@ -5278,6 +5674,7 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 					ws_consumer_names.append(good_name_zh(out_gid_c))
 	var full_role_txt: String = good_industry_role_text(good_id)
 	var concise_role_txt: String = full_role_txt.split("（")[0]
+	var c_prof: Dictionary = build_good_consumer_profile(good_id)
 
 	return {
 		"port_id": port_id,
@@ -5288,6 +5685,11 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 		"unit_space_text": "",
 		"industry_role_text": full_role_txt,
 		"concise_role_text": concise_role_txt,
+		"consumer_profile": c_prof,
+		"consumer_summary_zh": String(c_prof["consumer_summary_zh"]),
+		"target_port_hint_zh": String(c_prof["target_port_hint_zh"]),
+		"consumer_role_tags": c_prof["consumer_role_tags"],
+		"is_workshop_input_only": bool(c_prof["is_workshop_input_only"]),
 		"workshop_consumers_text": "、".join(ws_consumer_names),
 		"base_price_raw": base_price_raw,
 		"base_price_text": "%s 兩" % format_frac_decimal(base_bf, HUD_SILVER_DECIMALS),
@@ -5316,6 +5718,9 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 		"player_weighted_avg_raw": int(holdings["weighted_avg_raw"]),
 		"broker_top_sell": broker_top_sell,
 		"broker_top_buy": broker_top_buy,
+		"external_port_rows": sell_sorted,
+		"has_real_demand_sell_port": has_real_demand_sell_port,
+		"sell_recommendation_note_zh": sell_rec_note_zh,
 		"has_outer_intel": has_outer_intel,
 		"broker_source_tag": "owner_external_rank_no_self",
 		"owner_highest": broker_top_sell[0] if not broker_top_sell.is_empty() else {},
@@ -5398,28 +5803,32 @@ func build_city_info_data(city_id: String) -> Dictionary:
 	if sim == null:
 		return {}
 	var mkt: Market = sim.market()
-	var pops: Dictionary = sim.populations()
-	var total_pop: int = sim.total_population()
-
-	var is_live: bool = has_live_port_access(city_id)
-	var fog_tier: int = 1 if is_live else 3
-	var intel_snap: TraderIntel.CityMarketIntel = null
+	var intel: Dictionary = _get_best_broker_intel_snapshot(city_id)
+	var is_live: bool = bool(intel.get("is_live", false))
+	var fog_tier: int = 1 if is_live else 2
+	var intel_snap: TraderIntel.CityMarketIntel = intel.get("snap", null) as TraderIntel.CityMarketIntel
 	var owner_snaps_all: Dictionary = {}
-	var age_days: int = 0
+	var age_days: int = int(intel.get("age_days", 0))
 	var bi_v: Variant = _built.get("broker_intel", null)
 	if bi_v is BrokerIntel:
 		owner_snaps_all = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
 	var tpd_info: int = maxi(1, int(_world.config().get("ticks_per_day", 24)))
-	if not is_live:
-		var cand: TraderIntel.CityMarketIntel = owner_snaps_all.get(city_id, null) as TraderIntel.CityMarketIntel
-		if cand != null and cand.observed_tick > 0:
-			intel_snap = cand
-			fog_tier = 2
-			age_days = maxi(0, (_world.current_tick() - cand.observed_tick) / tpd_info)
+	var demo: Dictionary = build_port_demographics_snapshot(city_id)
+	var demo_cls4: Array = demo.get("pop_classes", [0, 0, 0, 0]) as Array
+	var total_pop: int = int(demo["pop_total"])
 
 	var liv: Dictionary = LivelihoodUIHelper.build_class_livelihood_rows(
-		self, sim, _bundle, fog_tier, intel_snap, age_days, qty_scale()
+		self, sim, _bundle, fog_tier, intel_snap, age_days, qty_scale(), demo_cls4
 	)
+	liv["pop_total"] = total_pop
+	liv["pop_poor"] = int(demo["pop_poor"])
+	liv["pop_middle"] = int(demo["pop_middle"])
+	liv["pop_elite"] = int(demo["pop_elite"])
+	liv["pop_rich"] = int(demo["pop_rich"])
+	liv["pop_poor_pct"] = int(demo["pop_poor_pct"])
+	liv["pop_middle_pct"] = int(demo["pop_middle_pct"])
+	liv["pop_rich_pct"] = int(demo["pop_rich_pct"])
+	liv["pop_breakdown_short_zh"] = String(demo["pop_breakdown_short_zh"])
 	var growth_guide: Dictionary = LivelihoodUIHelper.build_city_growth_action_guide(
 		self, sim, _bundle, liv, city_id, qty_scale(), owner_snaps_all, _world.current_tick(), tpd_info
 	)
@@ -5429,10 +5838,11 @@ func build_city_info_data(city_id: String) -> Dictionary:
 	var eff_full: bool = bool(liv.get("is_full", false))
 
 	var class_rows: Array = []
-	for cls_i in RESIDENT_CLASS_DISPLAY_ORDER:
-		var cnt: int = int(pops.get(cls_i, 0))
-		var pct_bf: Array = BigFrac.make_ints(cnt, total_pop) if total_pop > 0 else BigFrac.zero()
-		var ratio_bp: int = (cnt * BASIS_POINTS_DEN) / total_pop if total_pop > 0 else 0
+	for idx_c in range(RESIDENT_CLASS_DISPLAY_ORDER.size()):
+		var cls_i: int = RESIDENT_CLASS_DISPLAY_ORDER[idx_c]
+		var cnt: int = int(demo_cls4[idx_c]) if idx_c < demo_cls4.size() else 0
+		var pct_bf: Array = BigFrac.make_ints(cnt, eff_pop) if eff_pop > 0 else BigFrac.zero()
+		var ratio_bp: int = (cnt * BASIS_POINTS_DEN) / eff_pop if eff_pop > 0 else 0
 		class_rows.append({
 			"class_id": cls_i,
 			"name_zh": String(WORKER_CLASS_NAMES.get(cls_i, "居民")),
@@ -5468,10 +5878,25 @@ func build_city_info_data(city_id: String) -> Dictionary:
 		"harbor_depth": depth,
 		"depth_label_zh": "深水良港" if depth == HarborLighterage.DEPTH_DEEP else "淺水泊港",
 		"tax_text": city_trade_tax_text(city_id),
+		"effective_tax_text": city_effective_trade_tax_text(city_id),
+		"tax_rate_bps": _snapshot_effective_trade_tax_bps(city_id),
+		"known": true,
+		"is_known": true,
 		"fog_tier": fog_tier,
 		"is_live": is_live,
+		"is_baseline": bool(intel.get("is_baseline", false)),
+		"freshness_text": String(intel.get("freshness_text", "開局快照")),
 		"age_days": age_days,
 		"total_population": eff_pop,
+		"pop_total": eff_pop,
+		"pop_poor": int(demo["pop_poor"]),
+		"pop_middle": int(demo["pop_middle"]),
+		"pop_elite": int(demo["pop_elite"]),
+		"pop_rich": int(demo["pop_rich"]),
+		"pop_poor_pct": int(demo["pop_poor_pct"]),
+		"pop_middle_pct": int(demo["pop_middle_pct"]),
+		"pop_rich_pct": int(demo["pop_rich_pct"]),
+		"pop_breakdown_short_zh": String(demo["pop_breakdown_short_zh"]),
 		"total_population_text": "%s 人" % format_int_comma(eff_pop),
 		"total_beds": eff_beds,
 		"vacant_beds": eff_vacant,
@@ -7612,6 +8037,8 @@ func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -
 			if not vp_s.is_empty():
 				_visited_port_ids[vp_s] = true
 	_refresh_visited_ports()
+	_port_pop_records.clear()
+	_seed_initial_port_pop_records()
 	_notice_restore_state(ui_st.get("stage2_notice_state", null))
 
 	_port_tier_ratchet = (ui_st.get("port_tier_ratchet", {}) as Dictionary).duplicate(true)
@@ -9414,7 +9841,7 @@ func auto_route_quote_reference(port_id: String, good_id: String) -> Dictionary:
 			"price_raw": 0,
 			"base_raw": base_raw,
 			"base_text": base_txt,
-			"label": "市情未探明（基準 %s）" % base_txt,
+			"label": "暫無快照（基準 %s）" % base_txt,
 		}
 	var sim: SingleCitySimulation = _world.get_city(port_id)
 	if sim == null:
@@ -9425,7 +9852,7 @@ func auto_route_quote_reference(port_id: String, good_id: String) -> Dictionary:
 			"price_raw": 0,
 			"base_raw": base_raw,
 			"base_text": base_txt,
-			"label": "市情未探明（基準 %s）" % base_txt,
+			"label": "暫無快照（基準 %s）" % base_txt,
 		}
 	if has_live_port_access(port_id):
 		var cur_bf: Array = BigFrac.from_int_frac(sim.market().current_price(good_id))
@@ -9449,16 +9876,23 @@ func auto_route_quote_reference(port_id: String, good_id: String) -> Dictionary:
 	if bi_v is BrokerIntel:
 		var owner_snaps: Dictionary = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
 		var o_snap: TraderIntel.CityMarketIntel = owner_snaps.get(port_id, null) as TraderIntel.CityMarketIntel
-		if o_snap != null and o_snap.observed_tick > 0:
+		if o_snap != null and o_snap.observed_tick >= 0:
 			var tpd: int = maxi(1, ticks_per_day())
 			var age_days: int = maxi(0, _world.current_tick() - o_snap.observed_tick) / tpd
+			var is_base: bool = (o_snap.observed_tick == 0)
 			if o_snap.stocks_by_good.has(good_id):
 				var old_bf: Array = o_snap.current_price_big(good_id)
 				if not old_bf.is_empty():
 					var old_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(old_bf, m_scale_bf))
 					var old_txt: String = format_money_raw(old_raw, HUD_SILVER_DECIMALS)
+					var lbl_txt: String = ""
+					if is_base:
+						lbl_txt = ("開局快照 %s 兩（基準 %s）" % [old_txt, base_txt]) if age_days <= 0 else ("開局快照 %s 兩（%d 日前 · 基準 %s）" % [old_txt, age_days, base_txt])
+					else:
+						lbl_txt = ("舊情 %s 兩（當日 · 基準 %s）" % [old_txt, base_txt]) if age_days <= 0 else ("舊情 %s 兩（%d 日前 · 基準 %s）" % [old_txt, age_days, base_txt])
 					return {
-						"tier": "delayed",
+						"tier": "baseline" if is_base else "delayed",
+						"is_baseline": is_base,
 						"has_bead": false,
 						"bead_pct": 50,
 						"age_days": age_days,
@@ -9466,7 +9900,7 @@ func auto_route_quote_reference(port_id: String, good_id: String) -> Dictionary:
 						"base_raw": base_raw,
 						"price_text": old_txt,
 						"base_text": base_txt,
-						"label": "舊情 %s 兩（%d 日前 · 基準 %s）" % [old_txt, age_days, base_txt],
+						"label": lbl_txt,
 					}
 	return {
 		"tier": "fog",
@@ -9475,7 +9909,7 @@ func auto_route_quote_reference(port_id: String, good_id: String) -> Dictionary:
 		"price_raw": 0,
 		"base_raw": base_raw,
 		"base_text": base_txt,
-		"label": "市情未探明（基準 %s）" % base_txt,
+		"label": "暫無快照（基準 %s）" % base_txt,
 	}
 
 
@@ -9678,7 +10112,7 @@ const AUTO_ROUTE_SPECIALTY_FILL_SAFE_PCT: int = 90
 const AUTO_ROUTE_WORKSHOP_RAW_RESERVE_DAYS: int = 10
 
 
-## G13：依 G8D 三級非全知戰爭迷霧讀取港口商品已知日耗（嚴禁偷窺未探明外港即時日耗）。
+## G13／G39-W1B：讀取港口商品已知日耗（在場取即時，非在場取 broker_intel 快照含第 0 天基準快照，嚴禁偷窺非在場港即時日耗）。
 func known_port_daily_consumption_bf(port_id: String, good_id: String) -> Dictionary:
 	if _world == null or port_id.is_empty() or good_id.is_empty():
 		return {"known": false, "tier": "fog", "daily_bf": BigFrac.zero(), "age_days": -1}
@@ -9687,22 +10121,28 @@ func known_port_daily_consumption_bf(port_id: String, good_id: String) -> Dictio
 		if sim != null:
 			var dc_v: Variant = sim.market().daily_consumption.get(good_id, null)
 			var daily_bf: Array = BigFrac.from_int_frac(dc_v as PackedInt64Array) if (dc_v is PackedInt64Array) else BigFrac.zero()
-			return {"known": true, "tier": "live", "daily_bf": daily_bf, "age_days": 0}
+			return {"known": true, "tier": "live", "daily_bf": daily_bf, "age_days": 0, "is_baseline": false}
 	var bi_v: Variant = _built.get("broker_intel", null)
 	if bi_v is BrokerIntel:
 		var owner_snaps: Dictionary = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
 		var snap: TraderIntel.CityMarketIntel = owner_snaps.get(port_id, null) as TraderIntel.CityMarketIntel
-		if snap != null and snap.observed_tick > 0:
+		if snap != null and snap.observed_tick >= 0:
 			var tpd: int = maxi(1, ticks_per_day())
 			var age_days: int = maxi(0, _world.current_tick() - snap.observed_tick) / tpd
 			var bf_val: Array = snap.true_consumption_of(good_id)
 			if bf_val.is_empty():
 				bf_val = snap.consumption_of(good_id)
-			return {"known": true, "tier": "delayed", "daily_bf": bf_val, "age_days": age_days}
-	return {"known": false, "tier": "fog", "daily_bf": BigFrac.zero(), "age_days": -1}
+			return {
+				"known": true,
+				"tier": "baseline" if snap.observed_tick == 0 else "delayed",
+				"daily_bf": bf_val,
+				"age_days": age_days,
+				"is_baseline": (snap.observed_tick == 0),
+			}
+	return {"known": false, "tier": "fog", "daily_bf": BigFrac.zero(), "age_days": -1, "is_baseline": false}
 
 
-## G13：買入「智能配額」純整數計算（已探明港依「已知日耗 × 往返天數」與單品艙容上限取小；未探明港採保守艙容比例）。
+## G13／G39-W1B：買入「智能配額」純整數計算（依即時或牙行／開局快照日耗與往返天數計算，無本地需求者提示保守試探）。
 func suggest_auto_route_smart_buy_qty(fleet_id: String, stops: Array, stop_idx: int, good_id: String) -> Dictionary:
 	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
 	if fl == null or good_id.is_empty():
@@ -9726,7 +10166,7 @@ func suggest_auto_route_smart_buy_qty(fleet_id: String, stops: Array, stop_idx: 
 	var target_pid: String = ""
 	var target_info: Dictionary = {}
 	if n >= 2:
-		# 優先序 1：後續站點中有賣出／卸棧此貨且已探明
+		# 優先序 1：後續站點中有賣出／卸棧此貨且具快照
 		for step in range(1, n):
 			var idx: int = (stop_idx + step) % n
 			var st: Dictionary = stops[idx] as Dictionary
@@ -9744,14 +10184,14 @@ func suggest_auto_route_smart_buy_qty(fleet_id: String, stops: Array, stop_idx: 
 					target_pid = pid
 					target_info = info1
 					break
-		# 優先序 2：緊鄰下一站已探明
+		# 優先序 2：緊鄰下一站具快照
 		if target_pid.is_empty():
 			var next_pid: String = String((stops[(stop_idx + 1) % n] as Dictionary).get("port_id", ""))
 			var info2: Dictionary = known_port_daily_consumption_bf(next_pid, good_id)
 			if bool(info2.get("known", false)):
 				target_pid = next_pid
 				target_info = info2
-		# 優先序 3：其餘後續站點任一已探明
+		# 優先序 3：其餘後續站點任一具快照
 		if target_pid.is_empty():
 			for step in range(2, n):
 				var idx3: int = (stop_idx + step) % n
@@ -9769,7 +10209,12 @@ func suggest_auto_route_smart_buy_qty(fleet_id: String, stops: Array, stop_idx: 
 		var cap_limit: int = maxi(1, BigFrac.floor_int(BigFrac.div(safe_cap_bf, unit_sp_bf)))
 		var qty: int = clampi(mini(demand_units, cap_limit), AUTO_ROUTE_SMART_QTY_MIN_UNITS, max_hold_units)
 		var tier_s: String = String(target_info.get("tier", "live"))
-		var tier_zh: String = "即時" if tier_s == "live" else ("%d 日前舊情" % int(target_info.get("age_days", 0)))
+		var age_d: int = int(target_info.get("age_days", 0))
+		var tier_zh: String = "即時"
+		if tier_s == "baseline":
+			tier_zh = "開局快照" if age_d <= 0 else ("開局快照（%d 日前）" % age_d)
+		elif tier_s != "live":
+			tier_zh = "當日快照" if age_d <= 0 else ("%d 日前舊情" % age_d)
 		return {
 			"ok": true,
 			"qty_units": qty,
@@ -9790,7 +10235,7 @@ func suggest_auto_route_smart_buy_qty(fleet_id: String, stops: Array, stop_idx: 
 		"tier": "fog",
 		"target_port_id": "",
 		"loop_days": loop_days,
-		"message": "目標港未探明，已採保守艙容配額：%d 件" % qty_fog,
+		"message": "目標港暫無日耗快照，已採保守艙容配額：%d 件" % qty_fog,
 	}
 
 
@@ -10135,9 +10580,19 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "", include_templates: bo
 					"min_margin_bps": int(act.get("min_margin_bps", def_min_margin_bps)),
 				})
 			var st_specs: Array = city_specialty_goods_summary(pid)
-			var st_spec_names: PackedStringArray = PackedStringArray()
+			var st_spec_ids: Array[String] = []
+			var st_spec_names: Array[String] = []
+			var st_spec_names_psa: PackedStringArray = PackedStringArray()
 			for ss_v in st_specs:
-				st_spec_names.append(String((ss_v as Dictionary).get("name_zh", "")))
+				var ss_d: Dictionary = ss_v as Dictionary
+				var sg_id: String = String(ss_d.get("good_id", ""))
+				var sg_nm: String = String(ss_d.get("name_zh", ""))
+				if not sg_id.is_empty():
+					st_spec_ids.append(sg_id)
+				if not sg_nm.is_empty():
+					st_spec_names.append(sg_nm)
+					st_spec_names_psa.append(sg_nm)
+			var st_demo: Dictionary = build_port_demographics_snapshot(pid)
 			ui_stops.append({
 				"stop_index": s_idx,
 				"port_id": pid,
@@ -10147,8 +10602,17 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "", include_templates: bo
 				"has_warehouse": _world.get_player_warehouse(pid, _player_id) != null,
 				"lighterage_warn": fl.has_deep_draft_ship and depth == "shallow",
 				"effective_tax_text": _format_effective_tax_pct_text(pid),
+				"tax_rate_bps": _snapshot_effective_trade_tax_bps(pid),
+				"pop_total": int(st_demo["pop_total"]),
+				"pop_poor": int(st_demo["pop_poor"]),
+				"pop_middle": int(st_demo["pop_middle"]),
+				"pop_rich": int(st_demo["pop_rich"]),
+				"pop_breakdown_short_zh": String(st_demo["pop_breakdown_short_zh"]),
 				"specialty_goods": st_specs,
-				"specialty_names_text": "、".join(st_spec_names) if not st_spec_names.is_empty() else "—",
+				"specialty_good_ids": st_spec_ids,
+				"specialty_names_zh": st_spec_names,
+				"specialty_text_zh": "・".join(st_spec_names_psa) if not st_spec_names_psa.is_empty() else "無",
+				"specialty_names_text": "、".join(st_spec_names_psa) if not st_spec_names_psa.is_empty() else "—",
 				"actions": ui_actions,
 			})
 
@@ -10166,9 +10630,19 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "", include_templates: bo
 		var cid: String = String(cid_v)
 		var c_depth: String = city_harbor_depth(cid)
 		var c_specs: Array = city_specialty_goods_summary(cid)
-		var c_spec_names: PackedStringArray = PackedStringArray()
+		var c_spec_ids: Array[String] = []
+		var c_spec_names: Array[String] = []
+		var c_spec_names_psa: PackedStringArray = PackedStringArray()
 		for cs_v in c_specs:
-			c_spec_names.append(String((cs_v as Dictionary).get("name_zh", "")))
+			var cs_d: Dictionary = cs_v as Dictionary
+			var cg_id: String = String(cs_d.get("good_id", ""))
+			var cg_nm: String = String(cs_d.get("name_zh", ""))
+			if not cg_id.is_empty():
+				c_spec_ids.append(cg_id)
+			if not cg_nm.is_empty():
+				c_spec_names.append(cg_nm)
+				c_spec_names_psa.append(cg_nm)
+		var c_demo: Dictionary = build_port_demographics_snapshot(cid)
 		var v_ticks: int = _estimate_leg_voyage_ticks(fl, last_pid, cid)
 		var tpd: int = maxi(1, ticks_per_day())
 		port_opts.append({
@@ -10178,9 +10652,18 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "", include_templates: bo
 			"has_warehouse": _world.get_player_warehouse(cid, _player_id) != null,
 			"lighterage_warn": fl.has_deep_draft_ship and c_depth == "shallow",
 			"effective_tax_text": _format_effective_tax_pct_text(cid),
+			"tax_rate_bps": _snapshot_effective_trade_tax_bps(cid),
+			"pop_total": int(c_demo["pop_total"]),
+			"pop_poor": int(c_demo["pop_poor"]),
+			"pop_middle": int(c_demo["pop_middle"]),
+			"pop_rich": int(c_demo["pop_rich"]),
+			"pop_breakdown_short_zh": String(c_demo["pop_breakdown_short_zh"]),
 			"leg_days_from_prev": maxi(1, (v_ticks + tpd - 1) / tpd) if v_ticks > 0 else 0,
 			"specialty_goods": c_specs,
-			"specialty_names_text": "、".join(c_spec_names) if not c_spec_names.is_empty() else "—",
+			"specialty_good_ids": c_spec_ids,
+			"specialty_names_zh": c_spec_names,
+			"specialty_text_zh": "・".join(c_spec_names_psa) if not c_spec_names_psa.is_empty() else "無",
+			"specialty_names_text": "、".join(c_spec_names_psa) if not c_spec_names_psa.is_empty() else "—",
 		})
 
 	port_opts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -10384,7 +10867,7 @@ func estimate_auto_route_stop_plan(fleet_id: String, draft_spec: Dictionary, sto
 		var cpid: String = String((cs_v as Dictionary)["port_id"])
 		if not AutoRoute._has_live_player_presence(_world, cur_pid, cpid, _player_id):
 			var snap_v: Variant = snaps_d.get(cpid, null)
-			if not (snap_v is Object and int((snap_v as Object).get("observed_tick")) > 0):
+			if not (snap_v is Object and int((snap_v as Object).get("observed_tick")) >= 0):
 				has_fog_stops = true
 				break
 
@@ -10418,13 +10901,10 @@ func estimate_auto_route_stop_plan(fleet_id: String, draft_spec: Dictionary, sto
 			if prio_t == 0:
 				tip = "優先保留自家工坊原料缺口：%s" % tip
 			elif not tgt_name.is_empty() and not usp_txt.is_empty():
-				var intel_zh: String = "即時"
-				if fog_t == "delayed":
-					var age_d: int = maxi(0, (cur_tick_i - tgt_obs) / tpd_i) if tgt_obs > 0 else 0
-					intel_zh = "今日" if age_d <= 0 else ("%d 日前" % age_d)
+				var intel_zh: String = _format_snapshot_freshness_label(fog_t == "live", tgt_obs, cur_tick_i, tpd_i)
 				tip = "每格預估淨利 %s 兩，預計運往【%s】出售（情報：%s）" % [usp_txt, tgt_name, intel_zh]
 			elif fog_t == "fog":
-				tip = "下游含未探明港，先以保守試探量裝船，親訪或收牙行情報後自動放量"
+				tip = "下游暫以開局快照與保守試探量裝船，親訪或收牙行情報後自動更新"
 		elif mode_p == AutoRoute.ACTION_MODE_AUTO and at_p == AutoRoute.ACTION_SELL_TO_MARKET:
 			if not hold_name.is_empty():
 				tip = "本港暫緩出售，留待【%s】高價變現（預估多賺 %d%%）" % [hold_name, hold_pct]
@@ -11970,13 +12450,15 @@ func _player_fleet_total_cargo_by_good() -> Dictionary:
 	return out
 
 
-func _guild_intel_freshness_label(vis_tier: int, age_days: int) -> String:
+func _guild_intel_freshness_label(vis_tier: int, age_days: int, is_baseline: bool = false) -> String:
 	if vis_tier == VISIBILITY_TIER_LIVE:
 		return "即時"
-	if vis_tier == VISIBILITY_TIER_UNKNOWN:
-		return "未探明"
+	if is_baseline:
+		if age_days >= 1:
+			return "開局快照（%d 日前）" % age_days
+		return "開局快照"
 	if age_days <= 0:
-		return "今日"
+		return "當日"
 	return "%d 日前" % age_days
 
 
@@ -12041,7 +12523,7 @@ func build_broker_guild_ui_data(
 	var player_t: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
 	var home_pid: String = player_home_port_id()
 
-	# [A2] 預先整理 16 港三級視野與鮮度（嚴格濾除未親訪外港 observed_tick==0 冷啟動假種子）
+	# [A2/G39-W1B] 預先整理 18 港視野與鮮度（使用 broker_intel 第 0 天基準快照，絕不偷讀非在場港即時價／稅）
 	var port_meta: Dictionary = {}
 	var live_port_count: int = 0
 	var known_port_count: int = 0
@@ -12055,22 +12537,23 @@ func build_broker_guild_ui_data(
 		var has_docked: bool = docked_ports.has(cid)
 		var is_live: bool = has_wh or has_docked
 		var raw_snap: TraderIntel.CityMarketIntel = owner_snaps.get(cid, null) as TraderIntel.CityMarketIntel
-		var has_real_snap: bool = (raw_snap != null and (raw_snap.observed_tick > 0 or _visited_port_ids.has(cid)))
-		var vis_tier: int = VISIBILITY_TIER_LIVE if is_live else (VISIBILITY_TIER_KNOWN if (has_real_snap or _visited_port_ids.has(cid)) else VISIBILITY_TIER_UNKNOWN)
-		var snap: TraderIntel.CityMarketIntel = raw_snap if (vis_tier != VISIBILITY_TIER_UNKNOWN and has_real_snap) else null
-		var has_snap: bool = (snap != null)
+		var has_snap: bool = (not is_live and raw_snap != null and raw_snap.observed_tick >= 0)
+		var is_baseline: bool = (has_snap and raw_snap.observed_tick == 0)
+		var vis_tier: int = VISIBILITY_TIER_LIVE if is_live else VISIBILITY_TIER_KNOWN
+		var snap: TraderIntel.CityMarketIntel = raw_snap if has_snap else null
 		if is_live:
 			live_port_count += 1
-		if vis_tier <= VISIBILITY_TIER_KNOWN:
-			known_port_count += 1
-		var age_days: int = -1
-		if is_live:
-			age_days = 0
-		elif has_snap:
-			age_days = maxi(0, cur_tick - snap.observed_tick) / tpd
-		var freshness: String = "live" if is_live else ("snapshot" if vis_tier == VISIBILITY_TIER_KNOWN else "unknown")
-		var freshness_label: String = _guild_intel_freshness_label(vis_tier, age_days)
-		var tax_bf: Array = BigFrac.from_int_frac(sim.market().trade_tax_rate)
+		known_port_count += 1
+		var age_days: int = 0
+		if not is_live:
+			if has_snap:
+				age_days = maxi(0, cur_tick - snap.observed_tick) / tpd
+			else:
+				age_days = maxi(0, cur_tick) / tpd
+				is_baseline = true
+		var freshness: String = "live" if is_live else ("baseline" if is_baseline else "snapshot")
+		var freshness_label: String = _guild_intel_freshness_label(vis_tier, age_days, is_baseline)
+		var tax_bf: Array = _snapshot_base_trade_tax_bf(cid)
 		var buy_mult_bf: Array = BigFrac.add(one_bf, tax_bf)
 		var sell_mult_bf: Array = BigFrac.sub(one_bf, tax_bf)
 		if BigFrac.sign_of(sell_mult_bf) < 0:
@@ -12081,6 +12564,7 @@ func build_broker_guild_ui_data(
 			"has_wh": has_wh,
 			"has_docked": has_docked,
 			"is_live": is_live,
+			"is_baseline": is_baseline,
 			"vis_tier": vis_tier,
 			"snap": snap,
 			"has_snap": has_snap,
@@ -12091,7 +12575,7 @@ func build_broker_guild_ui_data(
 			"sell_mult_bf": sell_mult_bf,
 		}
 
-	# ---------- 分頁一左：單貨 16 港比價表（三級視野遮蔽） ----------
+	# ---------- 分頁一左：單貨 18 港比價表（開局基準快照＋實需狀態） ----------
 	var price_rows: Array = []
 	var best_buy_raw: int = -1
 	var best_sell_raw: int = -1
@@ -12111,24 +12595,31 @@ func build_broker_guild_ui_data(
 
 		var spot_bf: Array = []
 		var stock_raw: int = 0
+		var dem_bf: Array = BigFrac.zero()
 		var is_spec: bool = sim.market().is_specialty(eff_good_id)
 		var known: bool = false
 		if is_live:
 			spot_bf = BigFrac.from_int_frac(sim.market().current_price(eff_good_id))
 			stock_raw = sim.market().max_buyable_quantity(eff_good_id)
+			var dc_v: Variant = sim.market().daily_consumption.get(eff_good_id, null)
+			if dc_v is PackedInt64Array:
+				dem_bf = BigFrac.from_int_frac(dc_v as PackedInt64Array)
 			known = not spot_bf.is_empty()
 		elif has_snap:
 			spot_bf = snap.current_price_big(eff_good_id)
 			stock_raw = snap.stock_of(eff_good_id)
+			is_spec = snap.is_specialty(eff_good_id)
+			dem_bf = snap.true_consumption_of(eff_good_id)
 			known = not spot_bf.is_empty()
 
+		var dem_info: Dictionary = _classify_demand_metrics(dem_bf, q_scale)
 		var buy_ref_raw: int = -1
 		var sell_ref_raw: int = -1
-		var buy_ref_text: String = "未探明"
-		var sell_ref_text: String = "未探明"
+		var buy_ref_text: String = "暫無報價"
+		var sell_ref_text: String = "暫無報價"
 		var stock_units: int = -1
 		var stock_text: String = "—"
-		var supply_text: String = "未探明"
+		var supply_text: String = String(dem_info["demand_status_zh"])
 		if known:
 			var buy_bf: Array = BigFrac.mul(spot_bf, buy_mult_bf)
 			var sell_bf: Array = BigFrac.mul(spot_bf, sell_mult_bf)
@@ -12141,7 +12632,7 @@ func build_broker_guild_ui_data(
 			supply_text = _guild_supply_status_label(sim, eff_good_id, stock_raw, is_live)
 			if stock_raw > 0 and (best_buy_raw < 0 or buy_ref_raw < best_buy_raw):
 				best_buy_raw = buy_ref_raw
-			if best_sell_raw < 0 or sell_ref_raw > best_sell_raw:
+			if bool(dem_info["has_real_demand"]) and (best_sell_raw < 0 or sell_ref_raw > best_sell_raw):
 				best_sell_raw = sell_ref_raw
 
 		var wh_units: int = (wh.quantity_of(eff_good_id) / q_scale) if wh != null else 0
@@ -12149,7 +12640,9 @@ func build_broker_guild_ui_data(
 			"city_id": cid,
 			"name_zh": node_name_zh(cid),
 			"known": known,
+			"is_known": known,
 			"is_live": is_live,
+			"is_baseline": bool(pm["is_baseline"]),
 			"visibility_tier": vis_tier,
 			"freshness": String(pm["freshness"]),
 			"freshness_label": String(pm["freshness_label"]),
@@ -12162,6 +12655,10 @@ func build_broker_guild_ui_data(
 			"stock_units": stock_units,
 			"stock_text": stock_text,
 			"supply_status_text": supply_text,
+			"est_daily_demand_raw": int(dem_info["est_daily_demand_raw"]),
+			"est_daily_demand_units": int(dem_info["est_daily_demand_units"]),
+			"has_real_demand": bool(dem_info["has_real_demand"]),
+			"demand_status_zh": String(dem_info["demand_status_zh"]),
 			"player_wh_units": wh_units,
 			"player_wh_text": format_int_comma(wh_units) if wh != null else "—",
 			"has_warehouse": wh != null,
@@ -12175,7 +12672,7 @@ func build_broker_guild_ui_data(
 		if bool(pr["known"]):
 			if best_buy_raw >= 0 and int(pr["stock_raw"]) > 0 and int(pr["buy_ref_raw"]) == best_buy_raw:
 				pr["is_best_buy"] = true
-			if best_sell_raw >= 0 and int(pr["sell_ref_raw"]) == best_sell_raw:
+			if best_sell_raw >= 0 and bool(pr["has_real_demand"]) and int(pr["sell_ref_raw"]) == best_sell_raw:
 				pr["is_best_sell"] = true
 
 	price_rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -12190,7 +12687,7 @@ func build_broker_guild_ui_data(
 				return ab < bb
 		return String(a["city_id"]) < String(b["city_id"]))
 
-	# ---------- 分頁一右：已探明港口跨港套利排行 ----------
+	# ---------- 分頁一右：跨港套利排行（實需優先） ----------
 	var avg_speed_bf: Array = _base_trade_ship_speed_bf()
 	var chart: SeaChart = _world.sea_chart()
 	var arbitrage_rows: Array = []
@@ -12207,6 +12704,7 @@ func build_broker_guild_ui_data(
 		var best_sell_bf: Array = []
 		var best_sell_live: bool = false
 		var best_sell_fresh_lbl: String = ""
+		var best_sell_has_demand: bool = false
 		for cid_v in city_ids:
 			var cid: String = String(cid_v)
 			if not port_meta.has(cid):
@@ -12222,27 +12720,41 @@ func build_broker_guild_ui_data(
 			var snap: TraderIntel.CityMarketIntel = pm["snap"] as TraderIntel.CityMarketIntel
 			var spot_bf: Array = []
 			var stock_raw: int = 0
+			var dem_bf: Array = BigFrac.zero()
 			if is_live:
 				spot_bf = BigFrac.from_int_frac(sim.market().current_price(gid))
 				stock_raw = sim.market().max_buyable_quantity(gid)
+				var dc_v: Variant = sim.market().daily_consumption.get(gid, null)
+				if dc_v is PackedInt64Array:
+					dem_bf = BigFrac.from_int_frac(dc_v as PackedInt64Array)
 			elif bool(pm["has_snap"]):
 				spot_bf = snap.current_price_big(gid)
 				stock_raw = snap.stock_of(gid)
+				dem_bf = snap.true_consumption_of(gid)
 			if spot_bf.is_empty():
 				continue
 			var b_bf: Array = BigFrac.mul(spot_bf, pm["buy_mult_bf"] as Array)
 			var s_bf: Array = BigFrac.mul(spot_bf, pm["sell_mult_bf"] as Array)
+			var has_dem: bool = (BigFrac.sign_of(dem_bf) > 0)
 			if stock_raw > 0:
 				if best_buy_cid.is_empty() or BigFrac.cmp(b_bf, best_buy_bf) < 0:
 					best_buy_cid = cid
 					best_buy_bf = b_bf
 					best_buy_live = is_live
 					best_buy_fresh_lbl = String(pm["freshness_label"])
-			if best_sell_cid.is_empty() or BigFrac.cmp(s_bf, best_sell_bf) > 0:
+			var take_sell: bool = false
+			if best_sell_cid.is_empty():
+				take_sell = true
+			elif has_dem != best_sell_has_demand:
+				take_sell = has_dem
+			elif BigFrac.cmp(s_bf, best_sell_bf) > 0:
+				take_sell = true
+			if take_sell:
 				best_sell_cid = cid
 				best_sell_bf = s_bf
 				best_sell_live = is_live
 				best_sell_fresh_lbl = String(pm["freshness_label"])
+				best_sell_has_demand = has_dem
 		if best_buy_cid.is_empty() or best_sell_cid.is_empty() or best_buy_cid == best_sell_cid:
 			continue
 		var spread_bf: Array = BigFrac.sub(best_sell_bf, best_buy_bf)
@@ -12285,10 +12797,15 @@ func build_broker_guild_ui_data(
 			"profit_per_hr_raw": pph_raw,
 			"profit_per_hr_text": format_money_raw(pph_raw, HUD_SILVER_DECIMALS),
 			"both_live": (best_buy_live and best_sell_live),
+			"has_real_demand": best_sell_has_demand,
 			"freshness_text": fresh_pair,
 		})
 
 	arbitrage_rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ad: bool = bool(a.get("has_real_demand", false))
+		var bd: bool = bool(b.get("has_real_demand", false))
+		if ad != bd:
+			return ad
 		var c: int = BigFrac.cmp(a["profit_per_hr_bf"] as Array, b["profit_per_hr_bf"] as Array)
 		if c != 0:
 			return c > 0
@@ -12372,7 +12889,7 @@ func build_broker_guild_ui_data(
 			return String(a["city_id"]) < String(b["city_id"])
 		return String(a["order_id"]) < String(b["order_id"]))
 
-	# ---------- 分頁三：[A2] 十六港商情總覽（三級視野遮蔽未探明港人口／市長／急單） ----------
+	# ---------- 分頁三：十八港商情總覽（開局基準快照＋三階層人口） ----------
 	var overview_rows: Array = []
 	for cid_v in city_ids:
 		var cid: String = String(cid_v)
@@ -12394,9 +12911,10 @@ func build_broker_guild_ui_data(
 		for sg_v in sim.market().specialty_goods:
 			pub_spec_names.append(good_name_zh(String(sg_v)))
 		var spec_txt: String = "、".join(pub_spec_names) if not pub_spec_names.is_empty() else "—"
-		var pop: int = 0
-		var pop_txt: String = "未探明"
-		var mayor_lbl: String = "未探明"
+		var demo: Dictionary = build_port_demographics_snapshot(cid)
+		var pop: int = int(demo["pop_total"])
+		var pop_txt: String = "%s 人" % format_int_comma(pop)
+		var mayor_lbl: String = "待親訪確認"
 		var is_p_mayor: bool = false
 		if vis_tier == VISIBILITY_TIER_LIVE:
 			var gov_holder: Variant = _world.polity_governance().call("governor_of_city", cid) if is_polity_governance_active() else sim.governor_account()
@@ -12405,11 +12923,6 @@ func build_broker_guild_ui_data(
 				if ga.size() >= 2 and String(ga[0]) == player_t and String(ga[1]) == _player_id:
 					is_p_mayor = true
 			mayor_lbl = "本號執政" if is_p_mayor else _municipal_account_display_name(gov_holder)
-			pop = sim.total_population()
-			pop_txt = "%s 人" % format_int_comma(pop)
-		elif vis_tier == VISIBILITY_TIER_KNOWN:
-			pop_txt = "待探"
-			mayor_lbl = "待探"
 
 		overview_rows.append({
 			"city_id": cid,
@@ -12419,14 +12932,27 @@ func build_broker_guild_ui_data(
 			"is_deep": is_deep,
 			"shipyard_tier_label": String(SHIPYARD_TIER_SHORT_LABELS.get(sy_tier, "小型船塢")),
 			"tax_rate_text": city_trade_tax_text(cid),
+			"tax_rate_bps": _snapshot_effective_trade_tax_bps(cid),
 			"specialties_text": spec_txt,
 			"population": pop,
+			"pop_total": pop,
+			"pop_poor": int(demo["pop_poor"]),
+			"pop_middle": int(demo["pop_middle"]),
+			"pop_elite": int(demo["pop_elite"]),
+			"pop_rich": int(demo["pop_rich"]),
+			"pop_poor_pct": int(demo["pop_poor_pct"]),
+			"pop_middle_pct": int(demo["pop_middle_pct"]),
+			"pop_rich_pct": int(demo["pop_rich_pct"]),
+			"pop_breakdown_short_zh": String(demo["pop_breakdown_short_zh"]),
 			"population_text": pop_txt,
 			"warehouse_status_label": wh_lbl,
 			"has_warehouse": has_wh,
 			"mayor_label": mayor_lbl,
 			"is_player_mayor": is_p_mayor,
+			"known": true,
+			"is_known": true,
 			"is_live": is_live,
+			"is_baseline": bool(pm["is_baseline"]),
 			"visibility_tier": vis_tier,
 			"freshness": String(pm["freshness"]),
 			"freshness_label": String(pm["freshness_label"]),
@@ -13969,6 +14495,196 @@ func format_cargo_space_text(good_id: String) -> String:
 	return "%s 格" % dec
 
 
+const DEMAND_STATUS_LOW_THRESHOLD_UNITS: int = 3
+const DEMAND_STATUS_HIGH_THRESHOLD_UNITS: int = 10
+
+
+func _classify_demand_metrics(dem_bf: Array, qs_i: int) -> Dictionary:
+	var eff_qs: int = maxi(1, qs_i)
+	var dem_raw: int = 0
+	if not dem_bf.is_empty() and BigFrac.sign_of(dem_bf) > 0:
+		dem_raw = maxi(0, BigFrac.round_half_to_even_int(BigFrac.mul(dem_bf, BigFrac.from_int(eff_qs))))
+	var dem_units: int = 0
+	var has_real: bool = (dem_raw > 0)
+	if has_real:
+		dem_units = (dem_raw + eff_qs / 2) / eff_qs
+		if dem_units <= 0:
+			dem_units = 1
+	var status_zh: String = "無本地需求"
+	if has_real:
+		if dem_units < DEMAND_STATUS_LOW_THRESHOLD_UNITS:
+			status_zh = "需求偏低"
+		elif dem_units < DEMAND_STATUS_HIGH_THRESHOLD_UNITS:
+			status_zh = "需求平穩"
+		else:
+			status_zh = "需求旺盛"
+	return {
+		"est_daily_demand_raw": dem_raw,
+		"est_daily_demand_units": dem_units,
+		"has_real_demand": has_real,
+		"demand_status_zh": status_zh,
+	}
+
+
+## G39-W1B 契約 2：由核心經濟資料（consumption、recipes、ship_types）動態推導商品消費階層與用途定位，嚴禁寫死 20 種商品。
+func build_good_consumer_profile(good_id: String) -> Dictionary:
+	var cons_root: Dictionary = _bundle.get("consumption", {}) as Dictionary
+	var per_cap: Dictionary = cons_root.get("per_capita_daily", {}) as Dictionary
+	var nec_map: Dictionary = cons_root.get("necessity_shortage_penalties", {}) as Dictionary
+	var bon_map: Dictionary = cons_root.get("consumer_good_bonuses", {}) as Dictionary
+
+	var cls_enum_order: Array[int] = [
+		Settlement.ResidentClass.POOR,
+		Settlement.ResidentClass.MIDDLE,
+		Settlement.ResidentClass.ELITE,
+		Settlement.ResidentClass.RICH,
+	]
+	var cls_key_by_enum: Dictionary = {
+		Settlement.ResidentClass.POOR: "poor",
+		Settlement.ResidentClass.MIDDLE: "middle",
+		Settlement.ResidentClass.ELITE: "elite",
+		Settlement.ResidentClass.RICH: "rich",
+	}
+	var cls_short_zh: Dictionary = {
+		"poor": "貧民",
+		"middle": "中產",
+		"elite": "精英",
+		"rich": "富戶",
+	}
+	var cls_bon_tag_zh: Dictionary = {
+		"poor": "貧民日用",
+		"middle": "中產日用",
+		"elite": "精英雅玩",
+		"rich": "富戶雅玩",
+	}
+
+	var consumer_classes: Array[String] = []
+	var role_tags: Array[String] = []
+	var nec_classes: Array[String] = []
+	var bon_classes: Array[String] = []
+	for cls_i in cls_enum_order:
+		var ck: String = String(cls_key_by_enum[cls_i])
+		var pc_d: Dictionary = LivelihoodUIHelper._class_table(per_cap, cls_i)
+		var rate_bf: Array = LivelihoodUIHelper._parse_raw_rate(pc_d.get(good_id, null))
+		if not rate_bf.is_empty() and BigFrac.sign_of(rate_bf) > 0:
+			consumer_classes.append(ck)
+		var nec_d: Dictionary = LivelihoodUIHelper._class_table(nec_map, cls_i)
+		var bon_d: Dictionary = LivelihoodUIHelper._class_table(bon_map, cls_i)
+		if nec_d.has(good_id):
+			nec_classes.append(ck)
+			role_tags.append("%s必需" % String(cls_short_zh[ck]))
+		elif bon_d.has(good_id):
+			bon_classes.append(ck)
+			role_tags.append(String(cls_bon_tag_zh[ck]))
+
+	if nec_classes.is_empty() and bon_classes.is_empty() and not consumer_classes.is_empty():
+		role_tags.append("日常修繕")
+
+	var ws_seen: Dictionary = {}
+	var consuming_ws_names: Array[String] = []
+	var recipes_v: Variant = _bundle.get("recipes", [])
+	if recipes_v is Array:
+		for r_v in (recipes_v as Array):
+			if not (r_v is Dictionary):
+				continue
+			var r: Dictionary = r_v as Dictionary
+			var in_map: Dictionary = r.get("inputs_per_worker_per_day", {}) as Dictionary
+			if not in_map.has(good_id):
+				continue
+			var in_bf: Array = LivelihoodUIHelper._parse_raw_rate(in_map.get(good_id, null))
+			if in_bf.is_empty() or BigFrac.sign_of(in_bf) <= 0:
+				continue
+			var out_gid: String = String(r.get("output_good_id", ""))
+			if not out_gid.is_empty() and not ws_seen.has(out_gid):
+				ws_seen[out_gid] = true
+				consuming_ws_names.append("%s工坊" % good_name_zh(out_gid))
+	consuming_ws_names.sort()
+
+	var is_ship_mat: bool = false
+	var ships_v: Variant = _bundle.get("ship_types", [])
+	if ships_v is Array:
+		for s_v in (ships_v as Array):
+			if not (s_v is Dictionary):
+				continue
+			var bm: Dictionary = (s_v as Dictionary).get("build_materials", {}) as Dictionary
+			if bm.has(good_id):
+				var qty_bf: Array = LivelihoodUIHelper._parse_raw_rate(bm.get(good_id, null))
+				if not qty_bf.is_empty() and BigFrac.sign_of(qty_bf) > 0:
+					is_ship_mat = true
+					break
+
+	if not consuming_ws_names.is_empty():
+		role_tags.append("工坊原料")
+	if is_ship_mat:
+		role_tags.append("造船建材")
+
+	var is_ws_only: bool = consumer_classes.is_empty() and (not consuming_ws_names.is_empty() or is_ship_mat)
+
+	var summary_parts: PackedStringArray = PackedStringArray()
+	if is_ws_only:
+		var ws_join: String = ""
+		if consuming_ws_names.size() == 1 and not is_ship_mat:
+			ws_join = "%s原料（無居民直耗）" % consuming_ws_names[0]
+		elif not consuming_ws_names.is_empty() and is_ship_mat:
+			ws_join = "工坊原料・造船建材（無居民直耗）"
+		elif not consuming_ws_names.is_empty():
+			ws_join = "%s原料（無居民直耗）" % "・".join(consuming_ws_names.slice(0, mini(2, consuming_ws_names.size())))
+		else:
+			ws_join = "造船建材（無居民直耗）"
+		summary_parts = PackedStringArray([ws_join])
+	else:
+		if nec_classes.size() == cls_enum_order.size():
+			summary_parts.append("全階層必需品")
+		else:
+			var added: int = 0
+			for tg in role_tags:
+				if tg == "工坊原料" or tg == "造船建材":
+					continue
+				summary_parts.append(tg)
+				added += 1
+				if added >= 3:
+					break
+		if not consuming_ws_names.is_empty():
+			summary_parts.append("兼工坊原料")
+		elif is_ship_mat:
+			summary_parts.append("兼造船建材")
+
+	var consumer_summary_zh: String = "・".join(summary_parts) if not summary_parts.is_empty() else "一般商貨"
+
+	var target_port_hint_zh: String = "宜銷人口密集之港"
+	if is_ws_only:
+		if consuming_ws_names.size() == 1 and not is_ship_mat:
+			target_port_hint_zh = "宜銷設有%s之港" % consuming_ws_names[0]
+		elif not consuming_ws_names.is_empty() and is_ship_mat:
+			target_port_hint_zh = "宜銷大中型船塢與相關工坊港"
+		elif not consuming_ws_names.is_empty():
+			target_port_hint_zh = "宜銷設有%s等工坊之港" % "、".join(consuming_ws_names.slice(0, mini(2, consuming_ws_names.size())))
+		elif is_ship_mat:
+			target_port_hint_zh = "宜銷大中型船塢港"
+	elif nec_classes.size() == cls_enum_order.size():
+		target_port_hint_zh = "宜銷總人口密集之港"
+	elif consumer_classes.has("poor") and consumer_classes.has("middle"):
+		target_port_hint_zh = "宜銷貧民與中產密集港"
+	elif consumer_classes.has("elite") or consumer_classes.has("rich"):
+		if consumer_classes.has("middle"):
+			target_port_hint_zh = "宜銷中產與富戶密集港"
+		else:
+			target_port_hint_zh = "宜銷精英與富戶密集港"
+	elif consumer_classes.has("middle"):
+		target_port_hint_zh = "宜銷中產密集港"
+
+	return {
+		"good_id": good_id,
+		"consumer_role_tags": role_tags,
+		"consumer_classes": consumer_classes,
+		"is_workshop_input_only": is_ws_only,
+		"is_shipbuilding_material": is_ship_mat,
+		"consuming_workshop_names_zh": consuming_ws_names,
+		"consumer_summary_zh": consumer_summary_zh,
+		"target_port_hint_zh": target_port_hint_zh,
+	}
+
+
 func good_industry_role_text(good_id: String) -> String:
 	return LivelihoodUIHelper.good_industry_role_text(_bundle, self, good_id)
 
@@ -14702,18 +15418,10 @@ func build_macro_stats_ui_data(
 func build_broker_guild_v2_prices_by_good(good_id: String, observer_port_id: String) -> Array:
 	if _world == null:
 		return []
-	var bi_v: Variant = _built.get("broker_intel", null)
-	var owner_snaps: Dictionary = {}
-	var port_snaps: Dictionary = {}
-	if bi_v is BrokerIntel:
-		owner_snaps = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
-		if not observer_port_id.is_empty():
-			port_snaps = (bi_v as BrokerIntel).port_ledger_snapshot(observer_port_id)
 	var cur_tick: int = _world.current_tick()
 	var tpd: int = maxi(1, ticks_per_day())
 	var q_scale: int = maxi(1, qty_scale())
 	var m_scale_bf: Array = BigFrac.from_int(money_scale())
-	var docked_set: Dictionary = _player_docked_port_set()
 	var out: Array = []
 
 	for cid_v in all_city_ids_sorted():
@@ -14721,50 +15429,43 @@ func build_broker_guild_v2_prices_by_good(good_id: String, observer_port_id: Str
 		var sim: SingleCitySimulation = _world.get_city(cid)
 		if sim == null:
 			continue
-		var has_wh: bool = (_world.get_player_warehouse(cid, _player_id) != null)
-		var has_docked: bool = docked_set.has(cid)
-		var is_live: bool = has_wh or has_docked
-		var is_spec: bool = sim.market().is_specialty(good_id)
+		var intel: Dictionary = _get_best_broker_intel_snapshot(cid, observer_port_id)
+		var is_live: bool = bool(intel.get("is_live", false))
+		var is_baseline: bool = bool(intel.get("is_baseline", false))
+		var age_days: int = int(intel.get("age_days", 0))
+		var src_lbl: String = String(intel.get("source_label", "開局快照"))
+		var fresh_txt: String = String(intel.get("freshness_text", _format_snapshot_freshness_label(is_live, 0, cur_tick, tpd)))
 		var depth_zh: String = "深水" if city_harbor_depth(cid) == "deep" else "淺水"
+		var is_spec: bool = sim.market().is_specialty(good_id)
 
 		var known: bool = false
-		var src_lbl: String = "未探明"
-		var age_days: int = -1
 		var spot_bf: Array = []
 		var stock_raw: int = 0
+		var dem_bf: Array = BigFrac.zero()
 		if is_live:
 			known = true
-			src_lbl = "私棧即時" if has_wh else "駐船即時"
-			age_days = 0
 			spot_bf = BigFrac.from_int_frac(sim.market().current_price(good_id))
 			stock_raw = sim.market().max_buyable_quantity(good_id)
+			var dc_v: Variant = sim.market().daily_consumption.get(good_id, null)
+			if dc_v is PackedInt64Array:
+				dem_bf = BigFrac.from_int_frac(dc_v as PackedInt64Array)
 		else:
-			var o_snap: TraderIntel.CityMarketIntel = owner_snaps.get(cid, null) as TraderIntel.CityMarketIntel
-			var p_snap: TraderIntel.CityMarketIntel = port_snaps.get(cid, null) as TraderIntel.CityMarketIntel
-			var o_ok: bool = (o_snap != null and o_snap.observed_tick > 0)
-			var p_ok: bool = (p_snap != null and p_snap.observed_tick > 0)
-			if o_ok and (not p_ok or o_snap.observed_tick >= p_snap.observed_tick):
+			var chosen_snap: TraderIntel.CityMarketIntel = intel.get("snap", null) as TraderIntel.CityMarketIntel
+			if chosen_snap != null:
 				known = true
-				src_lbl = "私簿郵袋"
-				age_days = maxi(0, cur_tick - o_snap.observed_tick) / tpd
-				spot_bf = o_snap.current_price_big(good_id)
-				stock_raw = o_snap.stock_of(good_id)
-			elif p_ok:
-				known = true
-				src_lbl = "本所公簿"
-				age_days = maxi(0, cur_tick - p_snap.observed_tick) / tpd
-				spot_bf = p_snap.current_price_big(good_id)
-				stock_raw = p_snap.stock_of(good_id)
+				is_spec = chosen_snap.is_specialty(good_id)
+				spot_bf = chosen_snap.current_price_big(good_id)
+				stock_raw = chosen_snap.stock_of(good_id)
+				dem_bf = chosen_snap.true_consumption_of(good_id)
 
 		var px_raw: int = -1
-		var px_txt: String = "未探明"
-		var stk_txt: String = "未探明"
-		var fresh_txt: String = "未探明"
+		var px_txt: String = "暫無報價"
+		var stk_txt: String = "暫無報價"
 		if known and not spot_bf.is_empty():
 			px_raw = BigFrac.round_half_to_even_int(BigFrac.mul(spot_bf, m_scale_bf))
 			px_txt = "%s 兩" % format_money_raw(px_raw, HUD_SILVER_DECIMALS)
 			stk_txt = "%d 件" % (stock_raw / q_scale)
-			fresh_txt = "即時" if is_live else ("%d 日前" % age_days)
+		var dem_info: Dictionary = _classify_demand_metrics(dem_bf, q_scale)
 
 		out.append({
 			"city_id": cid,
@@ -14772,7 +15473,9 @@ func build_broker_guild_v2_prices_by_good(good_id: String, observer_port_id: Str
 			"depth_label": depth_zh,
 			"is_specialty": is_spec,
 			"known": known,
+			"is_known": known,
 			"is_live": is_live,
+			"is_baseline": is_baseline,
 			"source_label": src_lbl,
 			"price_raw": px_raw,
 			"price_text": px_txt,
@@ -14780,6 +15483,10 @@ func build_broker_guild_v2_prices_by_good(good_id: String, observer_port_id: Str
 			"age_days": age_days,
 			"freshness_text": fresh_txt,
 			"freshness_color": _freshness_color(is_live, age_days) if known else G9C_INK_SUB,
+			"est_daily_demand_raw": int(dem_info["est_daily_demand_raw"]),
+			"est_daily_demand_units": int(dem_info["est_daily_demand_units"]),
+			"has_real_demand": bool(dem_info["has_real_demand"]),
+			"demand_status_zh": String(dem_info["demand_status_zh"]),
 		})
 
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -14806,40 +15513,20 @@ func build_broker_guild_v2_port_detail(city_id: String, observer_port_id: String
 		var sg: Dictionary = sg_v as Dictionary
 		spec_set[String(sg["good_id"])] = true
 		spec_names.append(String(sg["name_zh"]))
-	var st_info: Dictionary = player_circle_standing_info(city_id)
 	var base_tax_txt: String = city_trade_tax_text(city_id)
-	var eff_tax_txt: String = String(st_info.get("effective_tax_pct_text", base_tax_txt))
+	var eff_tax_txt: String = city_effective_trade_tax_text(city_id)
 	var depth_zh: String = "深水良港" if city_harbor_depth(city_id) == "deep" else "淺水泊港"
 
-	var bi_v: Variant = _built.get("broker_intel", null)
-	var o_snap: TraderIntel.CityMarketIntel = null
-	var p_snap: TraderIntel.CityMarketIntel = null
-	if bi_v is BrokerIntel:
-		var os_map: Dictionary = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref)
-		var ps_map: Dictionary = (bi_v as BrokerIntel).port_ledger_snapshot(observer_port_id) if not observer_port_id.is_empty() else {}
-		o_snap = os_map.get(city_id, null) as TraderIntel.CityMarketIntel
-		p_snap = ps_map.get(city_id, null) as TraderIntel.CityMarketIntel
-
-	var is_live: bool = has_live_port_access(city_id)
-	var o_ok: bool = (o_snap != null and o_snap.observed_tick > 0)
-	var p_ok: bool = (p_snap != null and p_snap.observed_tick > 0)
-	var chosen_snap: TraderIntel.CityMarketIntel = null
-	var known: bool = is_live
-	var src_lbl: String = "即時市況" if is_live else "該港市情尚未探明"
-	var age_days: int = 0 if is_live else -1
-	var cur_tick: int = _world.current_tick()
-	var tpd: int = maxi(1, ticks_per_day())
-	if not is_live:
-		if o_ok and (not p_ok or o_snap.observed_tick >= p_snap.observed_tick):
-			chosen_snap = o_snap
-			known = true
-			src_lbl = "私簿郵袋"
-			age_days = maxi(0, cur_tick - o_snap.observed_tick) / tpd
-		elif p_ok:
-			chosen_snap = p_snap
-			known = true
-			src_lbl = "本所公簿"
-			age_days = maxi(0, cur_tick - p_snap.observed_tick) / tpd
+	var intel: Dictionary = _get_best_broker_intel_snapshot(city_id, observer_port_id)
+	var is_live: bool = bool(intel.get("is_live", false))
+	var chosen_snap: TraderIntel.CityMarketIntel = intel.get("snap", null) as TraderIntel.CityMarketIntel
+	var known: bool = is_live or (chosen_snap != null)
+	var src_lbl: String = String(intel.get("source_label", "開局快照"))
+	if is_live:
+		src_lbl = "即時市況"
+	var age_days: int = int(intel.get("age_days", 0))
+	var fresh_hdr: String = String(intel.get("freshness_text", "開局快照"))
+	var demo: Dictionary = build_port_demographics_snapshot(city_id, observer_port_id)
 
 	var m_scale_bf: Array = BigFrac.from_int(money_scale())
 	var q_scale: int = maxi(1, qty_scale())
@@ -14848,21 +15535,21 @@ func build_broker_guild_v2_port_detail(city_id: String, observer_port_id: String
 		var gid: String = String((g_v as Dictionary)["good_id"])
 		var base_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(good_base_price_bf(gid), m_scale_bf))
 		var is_spec: bool = spec_set.has(gid)
-		var px_txt: String = "未探明"
-		var stk_txt: String = "未探明"
-		var fresh_txt: String = "未探明"
+		var px_txt: String = "暫無報價"
+		var stk_txt: String = "暫無報價"
+		var fresh_txt: String = fresh_hdr
 		if is_live:
 			var l_px: Array = BigFrac.from_int_frac(sim.market().current_price(gid))
 			var l_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(l_px, m_scale_bf))
 			px_txt = "%s 兩" % format_money_raw(l_raw, HUD_SILVER_DECIMALS)
 			stk_txt = "%d 件" % (sim.market().max_buyable_quantity(gid) / q_scale)
 			fresh_txt = "即時"
-		elif known and chosen_snap != null:
+		elif chosen_snap != null:
 			var s_px: Array = chosen_snap.current_price_big(gid)
 			var s_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(s_px, m_scale_bf))
 			px_txt = "%s 兩" % format_money_raw(s_raw, HUD_SILVER_DECIMALS)
 			stk_txt = "%d 件" % (chosen_snap.stock_of(gid) / q_scale)
-			fresh_txt = "%d 日前" % age_days
+			fresh_txt = fresh_hdr
 		rows.append({
 			"good_id": gid,
 			"name_zh": good_name_zh(gid),
@@ -14880,8 +15567,22 @@ func build_broker_guild_v2_port_detail(city_id: String, observer_port_id: String
 		"polity_circle_text": "%s · %s" % [city_local_polity_label(city_id), city_trade_circle_name_zh(city_id)],
 		"depth_text": depth_zh,
 		"tax_text": "%s（本號實質 %s）" % [base_tax_txt, eff_tax_txt],
+		"tax_rate_bps": _snapshot_effective_trade_tax_bps(city_id, observer_port_id),
 		"specialties_text": "、".join(spec_names) if not spec_names.is_empty() else "—",
+		"pop_total": int(demo["pop_total"]),
+		"pop_poor": int(demo["pop_poor"]),
+		"pop_middle": int(demo["pop_middle"]),
+		"pop_elite": int(demo["pop_elite"]),
+		"pop_rich": int(demo["pop_rich"]),
+		"pop_poor_pct": int(demo["pop_poor_pct"]),
+		"pop_middle_pct": int(demo["pop_middle_pct"]),
+		"pop_rich_pct": int(demo["pop_rich_pct"]),
+		"pop_breakdown_short_zh": String(demo["pop_breakdown_short_zh"]),
 		"known": known,
+		"is_known": known,
+		"is_live": is_live,
+		"is_baseline": bool(intel.get("is_baseline", false)),
+		"freshness_text": fresh_hdr,
 		"source_label": src_lbl,
 		"rows": rows,
 	}
@@ -14934,7 +15635,7 @@ func build_broker_guild_v2_buy_orders(origin_port_id: String, good_filter: Strin
 		var is_live: bool = has_live_port_access(cid)
 		var tier_here: int = int(pg.call("standing_tier_for_city", _player_account_ref, cid)) if pg != null else 0
 		var o_snap: TraderIntel.CityMarketIntel = owner_snaps.get(cid, null) as TraderIntel.CityMarketIntel
-		var has_snap: bool = (o_snap != null and o_snap.observed_tick > 0)
+		var has_snap: bool = (o_snap != null and o_snap.observed_tick >= 0)
 		var age_days: int = 0 if is_live else (maxi(0, cur_tick - o_snap.observed_tick) / tpd if has_snap else -1)
 		if not is_live and not has_snap and tier_here < 1:
 			continue
@@ -15120,7 +15821,7 @@ func build_broker_guild_trade_circles() -> Array:
 			if has_wh:
 				wh_count += 1
 			var is_live: bool = has_live_port_access(pid)
-			var head_txt: String = "未探明"
+			var head_txt: String = "待親訪確認"
 			if is_live:
 				var sim: SingleCitySimulation = _world.get_city(pid)
 				var holder: Variant = pg.call("governor_of_city", pid) if pg != null else (sim.governor_account() if sim != null else null)
@@ -16561,28 +17262,43 @@ func get_workshop_cross_port_preview(city_id: String, good_id: String) -> Dictio
 	var owner_snaps: Dictionary = (bi_v as BrokerIntel).owner_ledger_snapshot(_player_account_ref) if bi_v is BrokerIntel else {}
 	var best_port_id: String = ""
 	var best_port_px_bf: Array = []
+	var best_has_demand: bool = false
 	for ocid_v in _world.list_city_ids():
 		var ocid: String = String(ocid_v)
 		if ocid == city_id:
 			continue
-		var vis_tier: int = port_visibility_tier(ocid)
+		var is_live_o: bool = has_live_port_access(ocid)
 		var px_bf: Array = []
-		if vis_tier == VISIBILITY_TIER_LIVE:
+		var dem_bf: Array = BigFrac.zero()
+		if is_live_o:
 			var osim: SingleCitySimulation = _world.get_city(ocid)
 			if osim != null:
 				var opx_if: PackedInt64Array = osim.market().current_price(good_id)
 				if not opx_if.is_empty():
 					px_bf = BigFrac.from_int_frac(opx_if)
+				var dc_v: Variant = osim.market().daily_consumption.get(good_id, null)
+				if dc_v is PackedInt64Array:
+					dem_bf = BigFrac.from_int_frac(dc_v as PackedInt64Array)
 		else:
 			var osnap: TraderIntel.CityMarketIntel = owner_snaps.get(ocid, null) as TraderIntel.CityMarketIntel
-			if osnap != null and osnap.observed_tick > 0:
+			if osnap != null and osnap.observed_tick >= 0:
 				px_bf = osnap.current_price_big(good_id)
+				dem_bf = osnap.true_consumption_of(good_id)
 		if not px_bf.is_empty():
-			if best_port_px_bf.is_empty() or BigFrac.cmp(px_bf, best_port_px_bf) > 0:
+			var has_dem: bool = (BigFrac.sign_of(dem_bf) > 0)
+			var is_better: bool = false
+			if best_port_px_bf.is_empty():
+				is_better = true
+			elif has_dem != best_has_demand:
+				is_better = has_dem
+			elif BigFrac.cmp(px_bf, best_port_px_bf) > 0:
+				is_better = true
+			if is_better:
 				best_port_px_bf = px_bf
 				best_port_id = ocid
+				best_has_demand = has_dem
 	if best_port_id.is_empty():
-		return {"ok": false, "reason_zh": "待探明外港市價"}
+		return {"ok": false, "reason_zh": "暫無外港市價快照"}
 
 	var rev_bf: Array = BigFrac.mul(BigFrac.make_ints(out_raw, qs), best_port_px_bf)
 	var inp_cost_bf: Array = BigFrac.zero()
@@ -17154,12 +17870,105 @@ func build_filtered_private_intel_view(good_id: String, selected_port_ids: Array
 	if eff_ports.is_empty():
 		for cid_v in _world.list_city_ids():
 			eff_ports.append(String(cid_v))
+	var summary: Dictionary = bms.query_filtered_player_summary(_world, good_id, eff_ports, period_id).duplicate(true)
+	var bi_v: Variant = _built.get("broker_intel", null)
+	if bi_v is BrokerIntel and int(summary.get("valid_port_count", 0)) < eff_ports.size():
+		var m_scale_i: int = maxi(1, money_scale())
+		var q_scale_i: int = maxi(1, qty_scale())
+		var cur_tick_i: int = _world.current_tick()
+		var tpd_i: int = maxi(1, ticks_per_day())
+		var valid_cnt: int = 0
+		var sum_px: int = 0
+		var prod_sum: int = 0
+		var cons_sum: int = 0
+		var min_pid: String = ""
+		var min_px: int = -1
+		var max_pid: String = ""
+		var max_px: int = -1
+		var oldest_age: int = -1
+		var ref_px: int = int(summary.get("ref_price_raw", 0))
+		for cid_v in eff_ports:
+			var cid: String = String(cid_v)
+			var sim: SingleCitySimulation = _world.get_city(cid)
+			if sim == null:
+				continue
+			var intel: Dictionary = _get_best_broker_intel_snapshot(cid)
+			var px_bf: Array = []
+			var p_raw: int = 0
+			var c_raw: int = 0
+			var age_d: int = 0
+			if bool(intel.get("is_live", false)):
+				px_bf = BigFrac.from_int_frac(sim.market().current_price(good_id))
+				var lp_map: Dictionary = sim.active_daily_production_by_good()
+				if lp_map.has(good_id):
+					var lpv: Variant = lp_map[good_id]
+					if lpv is Array:
+						p_raw = BigFrac.round_half_to_even_int(BigFrac.mul(lpv as Array, BigFrac.from_int(q_scale_i)))
+					elif lpv is PackedInt64Array:
+						p_raw = BigFrac.round_half_to_even_int(BigFrac.mul(BigFrac.from_int_frac(lpv as PackedInt64Array), BigFrac.from_int(q_scale_i)))
+				var dc_v: Variant = sim.market().daily_consumption.get(good_id, null)
+				if dc_v is PackedInt64Array:
+					c_raw = BigFrac.round_half_to_even_int(BigFrac.mul(BigFrac.from_int_frac(dc_v as PackedInt64Array), BigFrac.from_int(q_scale_i)))
+			else:
+				var snap: TraderIntel.CityMarketIntel = intel.get("snap", null) as TraderIntel.CityMarketIntel
+				if snap == null:
+					continue
+				px_bf = snap.current_price_big(good_id)
+				var lp_bf: Array = snap.local_production_of(good_id)
+				if not lp_bf.is_empty():
+					p_raw = BigFrac.round_half_to_even_int(BigFrac.mul(lp_bf, BigFrac.from_int(q_scale_i)))
+				var tc_bf: Array = snap.true_consumption_of(good_id)
+				if not tc_bf.is_empty():
+					c_raw = BigFrac.round_half_to_even_int(BigFrac.mul(tc_bf, BigFrac.from_int(q_scale_i)))
+				age_d = maxi(0, cur_tick_i - snap.observed_tick) / tpd_i
+			if px_bf.is_empty():
+				continue
+			var px_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(px_bf, BigFrac.from_int(m_scale_i)))
+			if px_raw < 0:
+				continue
+			valid_cnt += 1
+			sum_px += px_raw
+			prod_sum += p_raw
+			cons_sum += c_raw
+			if min_pid.is_empty() or px_raw < min_px:
+				min_pid = cid
+				min_px = px_raw
+			if max_pid.is_empty() or px_raw > max_px:
+				max_pid = cid
+				max_px = px_raw
+			if oldest_age < 0 or age_d > oldest_age:
+				oldest_age = age_d
+		if valid_cnt > 0:
+			var avg_px: int = (sum_px + valid_cnt / 2) / valid_cnt
+			var has_sp: bool = (valid_cnt >= 2 and not min_pid.is_empty() and not max_pid.is_empty() and max_pid != min_pid and max_px > min_px)
+			var spread_raw: int = (max_px - min_px) if has_sp else 0
+			var spread_cell: int = 0
+			if has_sp:
+				var sp_if: PackedInt64Array = good_cargo_space(good_id)
+				if sp_if.size() >= 2 and int(sp_if[0]) > 0:
+					spread_cell = (spread_raw * int(sp_if[1]) + int(sp_if[0]) / 2) / int(sp_if[0])
+			summary["selected_port_count"] = eff_ports.size()
+			summary["valid_port_count"] = valid_cnt
+			summary["avg_price_raw"] = avg_px
+			summary["avg_vs_ref_pct"] = (((avg_px - ref_px) * 100 + ref_px / 2) / ref_px) if ref_px > 0 else 0
+			summary["daily_prod_sum_raw"] = prod_sum
+			summary["daily_cons_sum_raw"] = cons_sum
+			summary["daily_net_balance_raw"] = prod_sum - cons_sum
+			summary["has_spread"] = has_sp
+			summary["min_port_id"] = min_pid if has_sp else ""
+			summary["min_price_raw"] = min_px if has_sp else -1
+			summary["max_port_id"] = max_pid if has_sp else ""
+			summary["max_price_raw"] = max_px if has_sp else -1
+			summary["spread_raw"] = spread_raw
+			summary["spread_per_cell_raw"] = spread_cell
+			summary["oldest_intel_age_days"] = oldest_age
+			summary["uses_baseline_snapshot"] = true
 	return {
 		"ok": true,
 		"good_id": good_id,
 		"period_id": period_id,
 		"selected_port_ids": eff_ports,
 		"series": bms.query_filtered_player_series(good_id, eff_ports, period_id),
-		"summary": bms.query_filtered_player_summary(_world, good_id, eff_ports, period_id),
+		"summary": summary,
 	}
 

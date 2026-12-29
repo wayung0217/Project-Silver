@@ -240,7 +240,7 @@ func _run_all() -> void:
 	var hk_p_before: Dictionary = _find_row_by_city(p_rows_before, TEST_HOME_PORT)
 	var fz_p_before: Dictionary = _find_row_by_city(p_rows_before, TEST_OUTER_PORT)
 	_assert_true(bool(hk_p_before.get("is_live", false)) and String(hk_p_before.get("freshness_text", "")) == "即時", "母港香港應標示即時")
-	_assert_true(not bool(fz_p_before.get("is_live", true)) and not bool(fz_p_before.get("known", true)) and String(fz_p_before.get("freshness_text", "")) == "未探明", "未探明月港應遮蔽並標示未探明（實際='%s'）" % String(fz_p_before.get("freshness_text", "")))
+	_assert_true(not bool(fz_p_before.get("is_live", true)) and bool(fz_p_before.get("known", false)) and String(fz_p_before.get("freshness_text", "")) == "開局快照", "G39-W1B: 非在場月港開局應顯示第 0 天基準快照且標示開局快照（實際='%s'）" % String(fz_p_before.get("freshness_text", "")))
 
 	# [A6] 無船停泊月港時，隔空開立商棧必須被阻擋
 	var est_fz_blocked: Dictionary = session.execute_establish_player_warehouse(TEST_OUTER_PORT)

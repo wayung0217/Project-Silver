@@ -118,7 +118,7 @@ func _run() -> void:
 	_assert_true(not (pop_d.get("urgent_orders", []) as Array).is_empty(), "未駐留港口浮窗資料應帶公開急單摘要")
 	if not session.has_live_port_access(far_port):
 		_assert_true(not bool(pop_d.get("can_enter_city", true)), "公開急單廣播不可解鎖進入城內")
-		_assert_eq_str(String(pop_d.get("population_text", "")), "未探明", "公開急單廣播不可洩漏外港人口")
+		_assert_true("開局快照" in String(pop_d.get("population_text", "")) and not ("未探明" in String(pop_d.get("population_text", ""))), "G39-W1B: 外港人口應顯示開局基準快照（actual=%s）" % String(pop_d.get("population_text", "")))
 
 	# 3. 驗證天下商號榜修正：不再漏算 TRADER 私家商棧數與庫存估值
 	var rank_d: Dictionary = session.build_merchant_ranking_data(GameSession.MERCHANT_PERIOD_ALL, GameSession.MERCHANT_SORT_ASSETS)

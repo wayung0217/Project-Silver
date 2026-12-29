@@ -137,7 +137,7 @@ func _run() -> void:
 	if not session.has_live_port_access("yazhou"):
 		_assert_true(bool(far_card.get("live", false)), "G27: 公開急單廣播啟用時，外港急單懸停小卡應與 AI 對等即時顯示")
 		var far_info: Dictionary = session.build_port_info_popup_data("yazhou")
-		_assert_eq_str(String(far_info.get("population_text", "")), "未探明", "G27: 外港人口仍受三級迷霧保護")
+		_assert_true("開局快照" in String(far_info.get("population_text", "")) and not ("未探明" in String(far_info.get("population_text", ""))), "G39-W1B: 外港人口應顯示開局基準快照（got='%s'）" % String(far_info.get("population_text", "")))
 
 	# ---- 6. 大海圖：懸停強度、離開回落、雙軌船牌 ----
 	var canvas: SeaMapCanvas = screen.find_child("SeaMapCanvas", true, false) as SeaMapCanvas
@@ -256,7 +256,7 @@ func _run() -> void:
 	var gz_rows: Array = gz["rows"]
 	_assert_eq_int(gz_rows.size(), PORT_TOTAL, "海疆港誌應列全圖 18 座港口")
 	var live_cnt: int = 0
-	var unk_cnt: int = 0
+	var snap_cnt: int = 0
 	for gr_v in gz_rows:
 		var gr: Dictionary = gr_v
 		var tier: int = int(gr["tier"])
@@ -267,13 +267,13 @@ func _run() -> void:
 			for cv in gr["pop_classes"]:
 				cls_sum += int(cv)
 			_assert_eq_int(cls_sum, int(gr["pop_total"]), "四階層人口加總應等於總人口")
-		elif tier == GameSession.VISIBILITY_TIER_UNKNOWN:
-			unk_cnt += 1
-			_assert_eq_str(String(gr["pop_text"]), "未探明", "未探明港不得洩漏人口")
-			_assert_eq_int(int(gr["pop_total"]), -1, "未探明港人口欄必為空")
-			_assert_eq_str(String(gr["tax_text"]), "未探明", "未探明港不顯示實質港稅")
+		else:
+			snap_cnt += 1
+			_assert_true(int(gr["pop_total"]) > 0 and not ("未探明" in String(gr["pop_text"])), "G39-W1B: 非在場港應顯示快照人口")
+			_assert_true(not ("未探明" in String(gr["tax_text"])), "G39-W1B: 非在場港應顯示快照實質港稅")
+			_assert_true("開局快照" in String(gr["age_text"]) or "日前" in String(gr["age_text"]) or "當日" == String(gr["age_text"]), "G39-W1B: 非在場港時效應誠實標示（actual=%s）" % String(gr["age_text"]))
 	_assert_true(live_cnt >= 1, "至少母港為即時")
-	_assert_true(unk_cnt >= 1, "開局應仍有未探明港口")
+	_assert_true(snap_cnt >= 1, "G39-W1B: 開局應有非在場基準快照港口")
 	acc.set_active_tab(AccountingModal.TAB_GAZETTE)
 	await process_frame
 	var gp: Control = acc.get_gazette_page()
