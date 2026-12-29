@@ -236,9 +236,9 @@ func _run_all() -> void:
 	var sys_m: Control = screen.find_child("SystemMenuModal", true, false) as Control
 	_assert_true(sys_m == null or not sys_m.visible, "REQ-10 第 5 層大海圖右鍵絕不應彈出系統選單")
 
-	# ── 4. 大帳房 2.0 四主分頁 × 四子分頁 × 私簿勾選 × 海疆港誌 11 欄 + 零斜線 ──
-	_assert_eq_int(AccountingModal.TAB_LABELS.size(), 4, "大帳房應有 4 主分頁")
-	_assert_eq_int(AccountingModal.GAZETTE_COLUMNS.size(), 11, "海疆港誌應為 11 欄")
+	# ── 4. 大帳房 2.0 五主分頁 × 四子分頁 × 私簿勾選 × 海疆港誌 14 欄 + 零斜線 ──
+	_assert_eq_int(AccountingModal.TAB_LABELS.size(), 5, "大帳房應有 5 主分頁")
+	_assert_eq_int(AccountingModal.GAZETTE_COLUMNS.size(), 14, "G39-W2B 海疆港誌應為 14 欄")
 	# 推進 2 日累積歷史與帳冊數據
 	for _d in range(2):
 		session.step_day()

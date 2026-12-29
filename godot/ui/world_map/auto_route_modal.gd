@@ -1640,6 +1640,13 @@ func _render_map_tab() -> void:
 					np.append(String(nid_v))
 				if np.size() >= 2:
 					legs.append(np)
+	var spec_map: Dictionary = {}
+	for p_v in (_last_data.get("port_options", []) as Array):
+		var pd: Dictionary = p_v as Dictionary
+		var cid: String = String(pd.get("city_id", ""))
+		if not cid.is_empty():
+			spec_map[cid] = _port_specialty_text_zh(pd)
+	_map_canvas.set_port_specialties(spec_map)
 	_map_canvas.set_route_state(stop_pids, legs, _selected_stop_idx, _draft_enabled)
 	if _lbl_map_selected_stop != null:
 		if n <= 0:
@@ -1647,7 +1654,10 @@ func _render_map_tab() -> void:
 		else:
 			var si: int = clampi(_selected_stop_idx, 0, n - 1)
 			var pid: String = stop_pids[si]
-			_lbl_map_selected_stop.text = "目前選中：第 %d 站　%s" % [si + 1, _session.node_name_zh(pid)]
+			var sel_spec: String = String(spec_map.get(pid, "無"))
+			if sel_spec.is_empty():
+				sel_spec = "無"
+			_lbl_map_selected_stop.text = "目前選中：第 %d 站　%s　特產：%s" % [si + 1, _session.node_name_zh(pid), sel_spec]
 	var has_sel: bool = (n > 0 and _selected_stop_idx >= 0 and _selected_stop_idx < n)
 	if _btn_map_edit_stop != null:
 		_btn_map_edit_stop.disabled = not has_sel
@@ -1671,6 +1681,32 @@ func _on_stop_selected_on_map(stop_idx: int) -> void:
 	_render_map_tab()
 
 
+func _port_specialty_text_zh(p: Dictionary) -> String:
+	var direct: String = String(p.get("specialty_text_zh", "")).strip_edges()
+	if not direct.is_empty():
+		return direct
+	var names_raw: Variant = p.get("specialty_names_zh", null)
+	if names_raw is Array:
+		var psa := PackedStringArray()
+		for nv in (names_raw as Array):
+			var ns: String = String(nv).strip_edges()
+			if not ns.is_empty():
+				psa.append(ns)
+		if not psa.is_empty():
+			return "・".join(psa)
+	var goods_raw: Variant = p.get("specialty_goods", null)
+	if goods_raw is Array:
+		var gpsa := PackedStringArray()
+		for gv in (goods_raw as Array):
+			if gv is Dictionary:
+				var gnm: String = String((gv as Dictionary).get("name_zh", "")).strip_edges()
+				if not gnm.is_empty():
+					gpsa.append(gnm)
+		if not gpsa.is_empty():
+			return "・".join(gpsa)
+	return "無"
+
+
 func _render_port_options(data: Dictionary) -> void:
 	if _opt_add_port == null or _opt_add_port.get_popup().visible:
 		return
@@ -1689,9 +1725,10 @@ func _render_port_options(data: Dictionary) -> void:
 			var wh_mark: String = "棧 " if bool(p.get("has_warehouse", false)) else ""
 			var leg_d: int = int(p.get("leg_days_from_prev", 0))
 			var day_txt: String = ("%d 日" % leg_d) if leg_d > 0 else "本港"
-			_opt_add_port.add_item("%s%s 稅 %s %s" % [wh_mark, String(p["name_zh"]), String(p.get("effective_tax_text", "0.00%")), day_txt])
+			var spec_txt: String = _port_specialty_text_zh(p)
+			_opt_add_port.add_item("%s%s 稅 %s %s　特產：%s" % [wh_mark, String(p["name_zh"]), String(p.get("effective_tax_text", "0.00%")), day_txt, spec_txt])
 			_opt_add_port.set_item_metadata(i, String(p["city_id"]))
-			_opt_add_port.set_item_tooltip(i, "特產：%s" % String(p.get("specialty_names_text", "—")))
+			_opt_add_port.set_item_tooltip(i, "特產：%s" % spec_txt)
 
 
 func _render_template_options(data: Dictionary) -> void:
@@ -1792,6 +1829,12 @@ func _render_stop_chain() -> void:
 		var counts_lbl: Label = slot["counts"] as Label
 		counts_lbl.text = "卸賣（%d） 裝買（%d）" % [sell_cnt, buy_cnt]
 		counts_lbl.add_theme_color_override("font_color", INK_DARK if is_sel else INK_SUB)
+		var spec_lbl: Label = slot["spec"] as Label
+		var p_opt: Dictionary = _find_port_opt(pid)
+		var spec_txt: String = _port_specialty_text_zh(p_opt) if not p_opt.is_empty() else "無"
+		spec_lbl.text = "特產：%s" % spec_txt
+		spec_lbl.tooltip_text = "特產：%s" % spec_txt
+		spec_lbl.add_theme_color_override("font_color", INK_DARK if is_sel else INK_SUB)
 		(slot["btn_up"] as Button).disabled = (i == 0)
 		(slot["btn_dn"] as Button).disabled = (i == need - 1)
 
@@ -1820,6 +1863,12 @@ func _create_stop_chain_card(idx: int) -> Dictionary:
 	seal.setup(_assets, _tb, "駁", 24)
 	seal.tooltip_text = "本隊含深吃水船，停靠淺水港須付駁船規費"
 	top_r.add_child(seal)
+	var spec_l := _make_label("", 12, INK_BRONZE)
+	spec_l.name = "LblStopSpecialty_%d" % idx
+	spec_l.clip_text = true
+	spec_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	spec_l.mouse_filter = Control.MOUSE_FILTER_PASS
+	sel_vb.add_child(spec_l)
 	var counts_l := _make_label("", 12, INK_SUB)
 	sel_vb.add_child(counts_l)
 
@@ -1842,6 +1891,7 @@ func _create_stop_chain_card(idx: int) -> Dictionary:
 		"card": card,
 		"title": title_l,
 		"seal": seal,
+		"spec": spec_l,
 		"counts": counts_l,
 		"btn_up": btn_up,
 		"btn_dn": btn_dn,
@@ -1933,12 +1983,9 @@ func _update_cargo_est_bar(est_load_cells: int, cap_int: int, est_res: Dictionar
 		return
 	var safe_cap: int = maxi(1, cap_int)
 	var fill_pct: int = int(est_res.get("est_load_fill_pct_int", clampi((est_load_cells * 100) / safe_cap, 0, 100)))
-	var has_fog: bool = bool(est_res.get("has_fog_stops", false))
 	_lbl_cargo_est.text = "預估裝艙：%d 格（總容 %d 格，滿載 %d%%）" % [est_load_cells, cap_int, fill_pct]
 	if est_load_cells > cap_int:
 		_lbl_cargo_warn.text = "超出艙容，將按淨利順序裝滿即止"
-	elif has_fog and fill_pct < 60:
-		_lbl_cargo_warn.text = "航線含未探明港採保守試探，實訪或收牙行情報後自動放量"
 	else:
 		_lbl_cargo_warn.text = ""
 
