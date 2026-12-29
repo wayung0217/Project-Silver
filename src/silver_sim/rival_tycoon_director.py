@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 from silver_sim.auto_route import (
     ACTION_MODE_AUTO,
+    ACTION_MODE_FULL,
     CREW_REFILL_MIN,
     AutoRouteAction,
     AutoRouteActionType,
@@ -40,6 +41,7 @@ from silver_sim.rival_fleet_evolver import (
     compute_rival_capital_guard,
     resolve_rival_profile,
 )
+from silver_sim.sea_chart import compute_voyage_ticks
 from silver_sim.settlement import ResidentClass
 from silver_sim.warehouse import WarehouseOwnerType
 
@@ -78,6 +80,15 @@ ZOMBIE_RELOC_POOL_SPAN: int = 4
 HOUSING_MAT_BUF_NUM: int = 3
 HOUSING_MAT_BUF_DEN: int = 2
 REBUILD_SCORE_FLOOR: int = -(10**9)
+# G38 W1A CI 修復：宿敵專線航程上限與距離扣分（單位：ticks / 評分點；對應 max_cargo_hold_ticks 比例）
+DEFAULT_TRADER_MAX_CARGO_HOLD_TICKS: int = 336  # 無設定時備援最長持倉 tick 數（14 日）
+LINER_MAX_ONE_WAY_HOLD_NUM: int = 1  # 優先專線單程航時上限比例分子（1/2 = 168 ticks = 7 日）
+LINER_MAX_ONE_WAY_HOLD_DEN: int = 2  # 優先專線單程航時上限比例分母
+LINER_FALLBACK_ONE_WAY_HOLD_NUM: int = 3  # 無近程港時之備援單程航時上限分子（3/4 = 252 ticks）
+LINER_FALLBACK_ONE_WAY_HOLD_DEN: int = 4  # 無近程港時之備援單程航時上限分母
+LINER_MAX_MULTI_STOP_DELIVERY_NUM: int = 2  # Template A 多站運料總航時上限分子（2/3 = 224 ticks）
+LINER_MAX_MULTI_STOP_DELIVERY_DEN: int = 3  # Template A 多站運料總航時上限分母
+LINER_DISTANCE_PENALTY_PER_DAY: int = 6  # Template B 航距每增 1 日之評分扣減（避免跨全圖馬拉松）
 
 
 def compute_deterministic_dwell_ticks(
@@ -1690,6 +1701,35 @@ class RivalTycoonDirector:
                 return idx
         return 0
 
+    @staticmethod
+    def _max_cargo_hold_ticks(world: Any) -> int:
+        tai = getattr(world, "trader_ai_handler", None)
+        tai_cfg = getattr(tai, "config", None) if tai is not None else None
+        val = getattr(tai_cfg, "max_cargo_hold_ticks", None) if tai_cfg is not None else None
+        if val is not None and int(val) > 0:
+            return int(val)
+        wcfg = getattr(world, "config", None)
+        val2 = getattr(wcfg, "trader_max_cargo_hold_ticks", None) if wcfg is not None else None
+        if val2 is not None and int(val2) > 0:
+            return int(val2)
+        return DEFAULT_TRADER_MAX_CARGO_HOLD_TICKS
+
+    @staticmethod
+    def _est_fleet_leg_ticks(world: Any, fl: Any, port_a: str, port_b: str) -> int:
+        sc = getattr(world, "sea_chart", None)
+        if sc is None or fl is None or not port_a or not port_b or port_a == port_b:
+            return -1
+        try:
+            rt = sc.shortest_route(port_a, port_b)
+        except Exception:
+            return -1
+        spd = getattr(fl, "speed_cells_per_tick", None)
+        if spd is None or spd <= 0:
+            return -1
+        wcfg = getattr(world, "config", None)
+        min_vt = int(getattr(wcfg, "min_voyage_ticks", 1)) if wcfg is not None else 1
+        return int(compute_voyage_ticks(rt.total_distance_cells, spd, min_voyage_ticks=min_vt))
+
     def _build_template_a_route(
         self,
         world: MultiCityWorld,
@@ -1707,6 +1747,28 @@ class RivalTycoonDirector:
         if not other_ports or world.get_trader_warehouse(ws_port, trader_id) is None:
             return None
 
+        hold_ticks = self._max_cargo_hold_ticks(world)
+        max_leg_ticks = (hold_ticks * LINER_MAX_ONE_WAY_HOLD_NUM) // LINER_MAX_ONE_WAY_HOLD_DEN
+        fallback_leg_ticks = (
+            hold_ticks * LINER_FALLBACK_ONE_WAY_HOLD_NUM
+        ) // LINER_FALLBACK_ONE_WAY_HOLD_DEN
+        max_delivery_ticks = (
+            hold_ticks * LINER_MAX_MULTI_STOP_DELIVERY_NUM
+        ) // LINER_MAX_MULTI_STOP_DELIVERY_DEN
+
+        pref_ports: list[str] = []
+        fb_ports: list[str] = []
+        for cp in other_ports:
+            leg_t = self._est_fleet_leg_ticks(world, fl, cp, ws_port)
+            if leg_t <= 0 or leg_t > fallback_leg_ticks:
+                continue
+            fb_ports.append(cp)
+            if leg_t <= max_leg_ticks:
+                pref_ports.append(cp)
+        cand_ports = pref_ports if pref_ports else fb_ports
+        if not cand_ports:
+            return None
+
         distinct_inputs: list[str] = []
         for ig, _iq in ws.full_input_demands:
             ig_s = str(ig)
@@ -1721,7 +1783,7 @@ class RivalTycoonDirector:
             for in_gid in distinct_inputs:
                 best_sup_key: tuple[int, Fraction, str] | None = None
                 best_sup = ""
-                for cp in other_ports:
+                for cp in cand_ports:
                     if cp not in by_supplier and len(by_supplier) >= MAX_TEMPLATE_A_SUPPLIER_STOPS:
                         continue
                     is_spec = self._known_port_is_specialty(world, live_ports, snap_by_port, cp, in_gid)
@@ -1746,6 +1808,26 @@ class RivalTycoonDirector:
             if not by_supplier:
                 return None
             sup_ports = sorted(by_supplier.keys())
+            if len(sup_ports) >= 2:
+                chain_ticks = 0
+                chain_ok = True
+                for s_i in range(len(sup_ports) - 1):
+                    seg_t = self._est_fleet_leg_ticks(world, fl, sup_ports[s_i], sup_ports[s_i + 1])
+                    if seg_t <= 0:
+                        chain_ok = False
+                        break
+                    chain_ticks += seg_t
+                last_t = self._est_fleet_leg_ticks(world, fl, sup_ports[-1], ws_port)
+                if last_t <= 0:
+                    chain_ok = False
+                else:
+                    chain_ticks += last_t
+                if not chain_ok or chain_ticks > max_delivery_ticks:
+                    keep_port = min(
+                        sup_ports,
+                        key=lambda p: (self._est_fleet_leg_ticks(world, fl, p, ws_port), p),
+                    )
+                    sup_ports = [keep_port]
             all_chosen_inputs: list[str] = []
             for sp in sup_ports:
                 acts: list[AutoRouteAction] = []
@@ -1777,7 +1859,7 @@ class RivalTycoonDirector:
                 AutoRouteAction(
                     action_type=AutoRouteActionType.UNLOAD_TO_WAREHOUSE,
                     good_id=in_gid,
-                    mode=ACTION_MODE_AUTO,
+                    mode=ACTION_MODE_FULL,
                 )
                 for in_gid in all_chosen_inputs
             ]
@@ -1792,7 +1874,7 @@ class RivalTycoonDirector:
         else:
             best_dest_key: tuple[int, Fraction, str] | None = None
             dest_port = ""
-            for cp in other_ports:
+            for cp in cand_ports:
                 is_spec_out = self._known_port_is_specialty(
                     world, live_ports, snap_by_port, cp, out_gid
                 )
@@ -1871,13 +1953,22 @@ class RivalTycoonDirector:
             else getattr(world, "city_circles", {})
         )
 
+        hold_ticks = self._max_cargo_hold_ticks(world)
+        max_leg_ticks = (hold_ticks * LINER_MAX_ONE_WAY_HOLD_NUM) // LINER_MAX_ONE_WAY_HOLD_DEN
+        fallback_leg_ticks = (
+            hold_ticks * LINER_FALLBACK_ONE_WAY_HOLD_NUM
+        ) // LINER_FALLBACK_ONE_WAY_HOLD_DEN
+        tpd = max(1, int(getattr(world.config, "ticks_per_day", 24)))
+
         goods_by_port: dict[str, list[str]] = {
             pid: self._known_port_tradable_goods(world, live_ports, snap_by_port, pid)
             for pid in sorted_known
         }
 
-        best_key: tuple[int, int, str, str] | None = None
-        best_pick: tuple[str, str, str, str] | None = None
+        best_pref_key: tuple[int, int, str, str] | None = None
+        best_pref_pick: tuple[str, str, str, str] | None = None
+        best_fb_key: tuple[int, int, str, str] | None = None
+        best_fb_pick: tuple[str, str, str, str] | None = None
 
         for i in range(len(sorted_known)):
             pa = sorted_known[i]
@@ -1890,9 +1981,8 @@ class RivalTycoonDirector:
                 common_goods = sorted(goods_a & set(goods_by_port.get(pb, ())))
                 if not common_goods:
                     continue
-                try:
-                    world.sea_chart.shortest_route(pa, pb)
-                except Exception:
+                leg_ticks = self._est_fleet_leg_ticks(world, fl, pa, pb)
+                if leg_ticks <= 0 or leg_ticks > fallback_leg_ticks:
                     continue
 
                 best_ab_gid = ""
@@ -1943,13 +2033,20 @@ class RivalTycoonDirector:
                 score -= SAME_ROUTE_CROWDING_PENALTY * int(pair_counts.get(pk, 0))
                 if pk in avoid_pairs:
                     score -= AVOID_PAIR_PENALTY
+                score -= (leg_ticks * LINER_DISTANCE_PENALTY_PER_DAY) // tpd
 
                 tie_h = _deterministic_str_hash(f"{trader_id}|{doc}|{pa}|{pb}") % HASH_TIE_MOD
                 ck = (-score, tie_h, pa, pb)
-                if best_key is None or ck < best_key:
-                    best_key = ck
-                    best_pick = (pa, pb, best_ab_gid, best_ba_gid)
+                if leg_ticks <= max_leg_ticks:
+                    if best_pref_key is None or ck < best_pref_key:
+                        best_pref_key = ck
+                        best_pref_pick = (pa, pb, best_ab_gid, best_ba_gid)
+                else:
+                    if best_fb_key is None or ck < best_fb_key:
+                        best_fb_key = ck
+                        best_fb_pick = (pa, pb, best_ab_gid, best_ba_gid)
 
+        best_pick = best_pref_pick if best_pref_pick is not None else best_fb_pick
         if best_pick is None:
             return None
         pa, pb, gid_ab, gid_ba = best_pick
@@ -2035,7 +2132,13 @@ class RivalTycoonDirector:
         max_ind_liners = self._max_liners(cash) if ind_on else 0
 
         trader_fleets = sorted(
-            (f for f in world.fleet_registry.list_fleets() if f.owner_account == acct),
+            (
+                f
+                for f in world.fleet_registry.list_fleets()
+                if f.owner_account == acct
+                and f.ships
+                and f.ships[0].ship_type.is_ai_trade_ship
+            ),
             key=lambda f: f.fleet_id,
         )
         active_liners = [f for f in trader_fleets if world._has_active_auto_route(f)]  # noqa: SLF001
@@ -2216,6 +2319,8 @@ class RivalTycoonDirector:
                     tick_idx=tick_idx,
                     is_liner=False,
                 )
+            if chosen_fl.cargo_hold.list_active_goods():
+                continue
             world.set_merchant_auto_route(chosen_fl.fleet_id, new_route)
             self._liner_assigned_day[chosen_fl.fleet_id] = day_index
             self._liners_assigned += 1
@@ -2305,6 +2410,18 @@ class RivalTycoonDirector:
                 self._liners_detached += 1
                 self._orphan_liners_detached += 1
                 detached += 1
+                cur_tick_o = int(getattr(world, "current_tick", 0))
+                if (
+                    fl.status is FleetStatus.DOCKED
+                    and fl.current_port_id
+                    and not fl.in_combat
+                ):
+                    clear_fleet_hold_safely(
+                        world, fl, fl.current_port_id, tick_idx=cur_tick_o, is_liner=False
+                    )
+                    self._pending_clear_fleets.pop(fl.fleet_id, None)
+                else:
+                    self._pending_clear_fleets[fl.fleet_id] = True
         return detached
 
     def on_workshop_ownership_lost(

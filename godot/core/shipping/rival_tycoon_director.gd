@@ -17,6 +17,7 @@ const RivalFleetEvolver = preload("res://core/shipping/rival_fleet_evolver.gd")
 const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
 const FixedPoint = preload("res://core/num/fixed_point.gd")
 const Settlement = preload("res://core/economy/settlement.gd")
+const SeaChart = preload("res://core/world/sea_chart.gd")
 
 const FNV_OFFSET_64: int = -3750763034362895579  # 0xcbf29ce484222325 two's complement signed int64
 const FNV_PRIME_64: int = 1099511628211  # 0x100000001b3
@@ -60,6 +61,15 @@ const ZOMBIE_RELOC_POOL_SPAN: int = 4
 const HOUSING_MAT_BUF_NUM: int = 3
 const HOUSING_MAT_BUF_DEN: int = 2
 const REBUILD_SCORE_FLOOR: int = -100000000
+# G38 W1A CI 修復：宿敵專線航程上限與距離扣分（單位：ticks / 評分點；對應 max_cargo_hold_ticks 比例）
+const DEFAULT_TRADER_MAX_CARGO_HOLD_TICKS: int = 336  # 無設定時備援最長持倉 tick 數（14 日）
+const LINER_MAX_ONE_WAY_HOLD_NUM: int = 1  # 優先專線單程航時上限比例分子（1/2 = 168 ticks = 7 日）
+const LINER_MAX_ONE_WAY_HOLD_DEN: int = 2  # 優先專線單程航時上限比例分母
+const LINER_FALLBACK_ONE_WAY_HOLD_NUM: int = 3  # 無近程港時之備援單程航時上限分子（3/4 = 252 ticks）
+const LINER_FALLBACK_ONE_WAY_HOLD_DEN: int = 4  # 無近程港時之備援單程航時上限分母
+const LINER_MAX_MULTI_STOP_DELIVERY_NUM: int = 2  # Template A 多站運料總航時上限分子（2/3 = 224 ticks）
+const LINER_MAX_MULTI_STOP_DELIVERY_DEN: int = 3  # Template A 多站運料總航時上限分母
+const LINER_DISTANCE_PENALTY_PER_DAY: int = 6  # Template B 航距每增 1 日之評分扣減（避免跨全圖馬拉松）
 
 var _raw_cfg: Dictionary = {}
 var _enabled: bool = true
@@ -1733,6 +1743,42 @@ static func _start_stop_index_for_fleet(fl: Fleet.FleetInstance, stops: Array) -
 	return 0
 
 
+static func _max_cargo_hold_ticks(world: Variant) -> int:
+	if world != null and world.has_method("trader_ai_handler"):
+		var tai: Variant = world.call("trader_ai_handler")
+		if tai != null and (tai as Object).has_method("config"):
+			var tcfg: Dictionary = (tai as Object).call("config") as Dictionary
+			var v1: int = int(tcfg.get("max_cargo_hold_ticks", 0))
+			if v1 > 0:
+				return v1
+	if world != null and world.has_method("config"):
+		var wcfg: Dictionary = world.call("config") as Dictionary
+		var v2: int = int(wcfg.get("trader_max_cargo_hold_ticks", 0))
+		if v2 > 0:
+			return v2
+	return DEFAULT_TRADER_MAX_CARGO_HOLD_TICKS
+
+
+static func _est_fleet_leg_ticks(world: Variant, fl: Fleet.FleetInstance, port_a: String, port_b: String) -> int:
+	if world == null or fl == null or port_a.is_empty() or port_b.is_empty() or port_a == port_b:
+		return -1
+	var sc: Variant = world.sea_chart()
+	if sc == null:
+		return -1
+	var rt: Dictionary = (sc as SeaChart).shortest_route(port_a, port_b)
+	if not bool(rt.get("ok", false)):
+		return -1
+	var total_dist: PackedInt64Array = (rt["route"] as Dictionary)["total"] as PackedInt64Array
+	var spd: PackedInt64Array = fl.speed_cells_per_tick
+	if spd.size() < 2 or int(spd[0]) <= 0:
+		return -1
+	var min_vt: int = int((world.config() as Dictionary).get("min_voyage_ticks", 1))
+	var vt_r: Dictionary = SeaChart.compute_voyage_ticks(total_dist, spd, min_vt)
+	if not bool(vt_r.get("ok", false)):
+		return -1
+	return int(vt_r["value"])
+
+
 func _build_template_a_route(
 		world: Variant,
 		trader_id: String,
@@ -1746,6 +1792,24 @@ func _build_template_a_route(
 		fl: Fleet.FleetInstance) -> Variant:
 	var out_gid: String = String(ws.output_good_id)
 	if other_ports.is_empty() or world.get_trader_warehouse(ws_port, trader_id) == null:
+		return null
+
+	var hold_ticks: int = _max_cargo_hold_ticks(world)
+	var max_leg_ticks: int = int((hold_ticks * LINER_MAX_ONE_WAY_HOLD_NUM) / LINER_MAX_ONE_WAY_HOLD_DEN)
+	var fallback_leg_ticks: int = int((hold_ticks * LINER_FALLBACK_ONE_WAY_HOLD_NUM) / LINER_FALLBACK_ONE_WAY_HOLD_DEN)
+	var max_delivery_ticks: int = int((hold_ticks * LINER_MAX_MULTI_STOP_DELIVERY_NUM) / LINER_MAX_MULTI_STOP_DELIVERY_DEN)
+
+	var pref_ports: Array[String] = []
+	var fb_ports: Array[String] = []
+	for cp_f in other_ports:
+		var leg_t: int = _est_fleet_leg_ticks(world, fl, cp_f, ws_port)
+		if leg_t <= 0 or leg_t > fallback_leg_ticks:
+			continue
+		fb_ports.append(cp_f)
+		if leg_t <= max_leg_ticks:
+			pref_ports.append(cp_f)
+	var cand_ports: Array[String] = pref_ports if not pref_ports.is_empty() else fb_ports
+	if cand_ports.is_empty():
 		return null
 
 	var distinct_inputs: Array[String] = []
@@ -1763,7 +1827,7 @@ func _build_template_a_route(
 			var best_sup: String = ""
 			var best_sc: int = 0
 			var best_px_bf: Array = []
-			for cp in other_ports:
+			for cp in cand_ports:
 				if (not by_supplier.has(cp)) and by_supplier.size() >= MAX_TEMPLATE_A_SUPPLIER_STOPS:
 					continue
 				var is_spec: bool = _known_port_is_specialty(world, live_ports, snap_by_port, cp, in_gid)
@@ -1802,6 +1866,30 @@ func _build_template_a_route(
 			return null
 		var sup_ports: Array = by_supplier.keys()
 		sup_ports.sort()
+		if sup_ports.size() >= 2:
+			var chain_ticks: int = 0
+			var chain_ok: bool = true
+			for s_i in range(sup_ports.size() - 1):
+				var seg_t: int = _est_fleet_leg_ticks(world, fl, String(sup_ports[s_i]), String(sup_ports[s_i + 1]))
+				if seg_t <= 0:
+					chain_ok = false
+					break
+				chain_ticks += seg_t
+			var last_t: int = _est_fleet_leg_ticks(world, fl, String(sup_ports[sup_ports.size() - 1]), ws_port)
+			if last_t <= 0:
+				chain_ok = false
+			else:
+				chain_ticks += last_t
+			if (not chain_ok) or chain_ticks > max_delivery_ticks:
+				var keep_port: String = String(sup_ports[0])
+				var keep_dist: int = _est_fleet_leg_ticks(world, fl, keep_port, ws_port)
+				for k_i in range(1, sup_ports.size()):
+					var kp: String = String(sup_ports[k_i])
+					var kd: int = _est_fleet_leg_ticks(world, fl, kp, ws_port)
+					if kd < keep_dist or (kd == keep_dist and kp < keep_port):
+						keep_port = kp
+						keep_dist = kd
+				sup_ports = [keep_port]
 		var all_chosen_inputs: Array[String] = []
 		for sp_v in sup_ports:
 			var sp: String = String(sp_v)
@@ -1818,14 +1906,14 @@ func _build_template_a_route(
 
 		var ws_acts: Array = []
 		for ig_w in all_chosen_inputs:
-			ws_acts.append(AutoRoute.make_action(AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE, ig_w, null, null, null, null, false, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO))
+			ws_acts.append(AutoRoute.make_action(AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE, ig_w, null, null, null, null, false, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_FULL))
 		ws_acts.append(AutoRoute.make_action(AutoRoute.ACTION_LOAD_FROM_WAREHOUSE, out_gid, null, null, null, null, false, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO))
 		stops.append(AutoRoute.make_stop(ws_port, ws_acts))
 	else:
 		var dest_port: String = ""
 		var best_d_sc: int = 0
 		var best_d_px: Array = []
-		for cp2 in other_ports:
+		for cp2 in cand_ports:
 			var is_spec_out: bool = _known_port_is_specialty(world, live_ports, snap_by_port, cp2, out_gid)
 			var px_out_bf: Array = _known_port_price_bf(world, live_ports, snap_by_port, cp2, out_gid)
 			var sc_d: int = 0 if is_spec_out else SPECIALTY_SUPPLIER_BONUS
@@ -1901,6 +1989,11 @@ func _build_template_b_route(
 	if sc == null:
 		return null
 
+	var hold_ticks: int = _max_cargo_hold_ticks(world)
+	var max_leg_ticks: int = int((hold_ticks * LINER_MAX_ONE_WAY_HOLD_NUM) / LINER_MAX_ONE_WAY_HOLD_DEN)
+	var fallback_leg_ticks: int = int((hold_ticks * LINER_FALLBACK_ONE_WAY_HOLD_NUM) / LINER_FALLBACK_ONE_WAY_HOLD_DEN)
+	var tpd: int = maxi(1, int((world.config() as Dictionary).get("ticks_per_day", 24)))
+
 	var goods_by_port: Dictionary = {}
 	for pid in sorted_known:
 		var glist: Array[String] = _known_port_tradable_goods(world, live_ports, snap_by_port, pid)
@@ -1909,13 +2002,21 @@ func _build_template_b_route(
 			gmap[g] = true
 		goods_by_port[pid] = {"list": glist, "map": gmap}
 
-	var has_best: bool = false
-	var best_score: int = 0
-	var best_tie: int = 0
-	var best_pa: String = ""
-	var best_pb: String = ""
-	var best_ab: String = ""
-	var best_ba: String = ""
+	var has_pref: bool = false
+	var pref_score: int = 0
+	var pref_tie: int = 0
+	var pref_pa: String = ""
+	var pref_pb: String = ""
+	var pref_ab: String = ""
+	var pref_ba: String = ""
+
+	var has_fb: bool = false
+	var fb_score: int = 0
+	var fb_tie: int = 0
+	var fb_pa: String = ""
+	var fb_pb: String = ""
+	var fb_ab: String = ""
+	var fb_ba: String = ""
 
 	for i in range(sorted_known.size()):
 		var pa: String = sorted_known[i]
@@ -1932,8 +2033,8 @@ func _build_template_b_route(
 					common.append(g_c)
 			if common.is_empty():
 				continue
-			var r_res: Dictionary = sc.shortest_route(pa, pb)
-			if not bool(r_res.get("ok", false)):
+			var leg_ticks: int = _est_fleet_leg_ticks(world, fl, pa, pb)
+			if leg_ticks <= 0 or leg_ticks > fallback_leg_ticks:
 				continue
 
 			var ab_gid: String = ""
@@ -1981,28 +2082,55 @@ func _build_template_b_route(
 			sc_pair -= SAME_ROUTE_CROWDING_PENALTY * int(pair_counts.get(pk, 0))
 			if avoid_pairs.has(pk):
 				sc_pair -= AVOID_PAIR_PENALTY
+			sc_pair -= int((leg_ticks * LINER_DISTANCE_PENALTY_PER_DAY) / tpd)
 
 			var tie_h: int = RivalFleetEvolver._deterministic_str_hash("%s|%s|%s|%s" % [trader_id, doc, pa, pb]) % HASH_TIE_MOD
-			var better_p: bool = false
-			if not has_best:
-				better_p = true
-			elif sc_pair != best_score:
-				better_p = sc_pair > best_score
-			elif tie_h != best_tie:
-				better_p = tie_h < best_tie
-			elif pa != best_pa:
-				better_p = pa < best_pa
+			if leg_ticks <= max_leg_ticks:
+				var better_p: bool = false
+				if not has_pref:
+					better_p = true
+				elif sc_pair != pref_score:
+					better_p = sc_pair > pref_score
+				elif tie_h != pref_tie:
+					better_p = tie_h < pref_tie
+				elif pa != pref_pa:
+					better_p = pa < pref_pa
+				else:
+					better_p = pb < pref_pb
+				if better_p:
+					has_pref = true
+					pref_score = sc_pair
+					pref_tie = tie_h
+					pref_pa = pa
+					pref_pb = pb
+					pref_ab = ab_gid
+					pref_ba = ba_gid
 			else:
-				better_p = pb < best_pb
-			if better_p:
-				has_best = true
-				best_score = sc_pair
-				best_tie = tie_h
-				best_pa = pa
-				best_pb = pb
-				best_ab = ab_gid
-				best_ba = ba_gid
+				var better_f: bool = false
+				if not has_fb:
+					better_f = true
+				elif sc_pair != fb_score:
+					better_f = sc_pair > fb_score
+				elif tie_h != fb_tie:
+					better_f = tie_h < fb_tie
+				elif pa != fb_pa:
+					better_f = pa < fb_pa
+				else:
+					better_f = pb < fb_pb
+				if better_f:
+					has_fb = true
+					fb_score = sc_pair
+					fb_tie = tie_h
+					fb_pa = pa
+					fb_pb = pb
+					fb_ab = ab_gid
+					fb_ba = ba_gid
 
+	var has_best: bool = has_pref or has_fb
+	var best_pa: String = pref_pa if has_pref else fb_pa
+	var best_pb: String = pref_pb if has_pref else fb_pb
+	var best_ab: String = pref_ab if has_pref else fb_ab
+	var best_ba: String = pref_ba if has_pref else fb_ba
 	if not has_best:
 		return null
 	var acts_a: Array = []
@@ -2064,6 +2192,11 @@ func _review_liners(
 	for fl_v in world.fleet_registry().list_fleets():
 		var fl: Fleet.FleetInstance = fl_v
 		if String(fl.owner_account_ref[0]) == trader_type and String(fl.owner_account_ref[1]) == trader_id:
+			if fl.ships.is_empty():
+				continue
+			var first_st: Dictionary = fl.ships[0]["ship_type"]
+			if not bool(first_st.get("is_ai_trade_ship", false)):
+				continue
 			trader_fleets.append(fl)
 			if bool(world.has_active_auto_route(fl)):
 				active_liners.append(fl)
@@ -2235,6 +2368,8 @@ func _review_liners(
 		var ctrl_new: AutoRoute.RouteController = new_route as AutoRoute.RouteController
 		if (not chosen_fl.cargo_hold.list_active_goods().is_empty()) and chosen_fl.current_port_id != null:
 			AutoRoute.clear_fleet_hold_safely(world, chosen_fl, String(chosen_fl.current_port_id), tick_idx, false)
+		if not chosen_fl.cargo_hold.list_active_goods().is_empty():
+			continue
 		var sr: Dictionary = world.set_merchant_auto_route(chosen_fl.fleet_id, ctrl_new)
 		if bool(sr.get("ok", false)):
 			_liner_assigned_day[chosen_fl.fleet_id] = day_index
@@ -2342,10 +2477,17 @@ func detach_orphaned_liners_for_trader(
 			_liners_detached += 1
 			_orphan_liners_detached += 1
 			detached += 1
+			var det_port_o: String = String(fl_o.current_port_id) if fl_o.current_port_id != null else ""
+			if fl_o.status == Fleet.STATUS_DOCKED and (not det_port_o.is_empty()) and (not fl_o.in_combat):
+				var cur_tick_o: int = int(world.current_tick()) if world.has_method("current_tick") else 0
+				AutoRoute.clear_fleet_hold_safely(world, fl_o, det_port_o, cur_tick_o, false)
+				_pending_clear_fleets.erase(fl_o.fleet_id)
+			else:
+				_pending_clear_fleets[fl_o.fleet_id] = true
 			_audit_event(world, "liner_detach", {
 				"trader_id": trader_id,
 				"fleet_id": fl_o.fleet_id,
-				"port_id": String(fl_o.current_port_id) if fl_o.current_port_id != null else "",
+				"port_id": det_port_o,
 				"route_id": rname_o,
 				"good_id": old_gid_o,
 				"reason": "orphan_workshop",

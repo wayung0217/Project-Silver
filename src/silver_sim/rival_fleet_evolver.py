@@ -981,7 +981,7 @@ class RivalFleetEvolver:
                         and not fl.is_repairing(tick_idx)
                         and len(fl.ships) < self._resolved_profile.trade_fleet.max_ships_per_fleet
                     ):
-                        sb.claim_order(
+                        claim_res_a = sb.claim_order(
                             world=world,
                             order_id=order.order_id,
                             claimant_account=order.buyer_account,
@@ -989,6 +989,10 @@ class RivalFleetEvolver:
                             current_day=day_index,
                             current_tick=tick_idx,
                         )
+                        tai_a = getattr(world, "trader_ai_handler", None)
+                        rec_fn_a = getattr(tai_a, "record_external_ship_claim", None) if tai_a is not None else None
+                        if callable(rec_fn_a):
+                            rec_fn_a(fl, str(claim_res_a.ship_id), int(claim_res_a.crew_assigned))
                         continue
                 except Exception:
                     pass
@@ -1005,7 +1009,7 @@ class RivalFleetEvolver:
                 new_fid = f"{tid}_fleet_{seq}"
             self._next_fleet_seq[tid] = seq + 1
             try:
-                sb.claim_order(
+                claim_res_b = sb.claim_order(
                     world=world,
                     order_id=order.order_id,
                     claimant_account=order.buyer_account,
@@ -1022,6 +1026,11 @@ class RivalFleetEvolver:
                     world.accounting_engine.register_fleet_owner(
                         new_fid, order.buyer_account
                     )
+                tai_b = getattr(world, "trader_ai_handler", None)
+                rec_fn_b = getattr(tai_b, "record_external_ship_claim", None) if tai_b is not None else None
+                if callable(rec_fn_b):
+                    new_fl = world.fleet_registry.get_fleet(new_fid)
+                    rec_fn_b(new_fl, str(claim_res_b.ship_id), int(claim_res_b.crew_assigned))
             except Exception:
                 continue
 

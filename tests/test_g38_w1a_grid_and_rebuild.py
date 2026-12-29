@@ -137,10 +137,10 @@ def test_cross_seawall_dock_shipyard_and_integrity_rules() -> None:
 
         if tid == "DeepBay_SE":
             assert (dock.gx, dock.gy) == (61, 41)
-            assert (shipyard.gx, shipyard.gy) == (61, 32)
+            assert (shipyard.gx, shipyard.gy) == (61, 34)
         else:
             assert (dock.gx, dock.gy) == (41, 61)
-            assert (shipyard.gx, shipyard.gy) == (32, 61)
+            assert (shipyard.gx, shipyard.gy) == (34, 61)
 
         for b in (dock, shipyard):
             quay_cnt = 0

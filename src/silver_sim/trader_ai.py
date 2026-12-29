@@ -6222,6 +6222,24 @@ class TrampTraderAI:
             for fid in sorted(self._fleet_stats.keys())
         }
 
+    def record_external_ship_claim(
+        self,
+        fleet: Fleet | None,
+        ship_id: str,
+        crew_assigned: int,
+    ) -> None:
+        """冪等登記外部演化器（RivalFleetEvolver）領取之新造船隻與標準水手編制。"""
+        if not ship_id or ship_id in self._added_ship_crews:
+            return
+        crew_c = max(0, int(crew_assigned))
+        self._added_ship_crews[ship_id] = crew_c
+        self._ships_added += 1
+        self._crew_added += crew_c
+        if fleet is not None:
+            stats = self._get_fleet_stats(fleet)
+            stats.ships_added += 1
+            stats.crew_added += crew_c
+
     def _get_fleet_stats(self, fleet: Fleet) -> _MutableFleetTelemetry:
         stats = self._fleet_stats.get(fleet.fleet_id)
         if stats is None:

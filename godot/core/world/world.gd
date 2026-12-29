@@ -24,6 +24,7 @@ const SingleCitySimulation = preload("res://core/economy/simulation.gd")
 const Accounting = preload("res://core/economy/accounting.gd")
 
 const SeaChart = preload("res://core/world/sea_chart.gd")
+const CargoHold = preload("res://core/shipping/cargo_hold.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 const AutoRoute = preload("res://core/shipping/auto_route.gd")
 const HullRepair = preload("res://core/shipping/hull_repair.gd")
@@ -4404,7 +4405,22 @@ func advance_tick() -> Dictionary:
 				var dwell_until: int = get_fleet_dwell_until_tick(fl.fleet_id)
 				if dwell_until > 0:
 					if tick_idx < dwell_until:
-						continue
+						var has_overdue_cargo: bool = false
+						if (_trader_ai_handler as Object).has_method("config"):
+							var t_cfg: Dictionary = (_trader_ai_handler as Object).call("config") as Dictionary
+							var max_hops_d: int = int(t_cfg.get("max_cargo_hops", 0))
+							var max_hold_d: int = int(t_cfg.get("max_cargo_hold_ticks", 0))
+							if max_hops_d > 0 or max_hold_d > 0:
+								for gid_ov in fl.cargo_hold.list_active_goods():
+									var age_ov: Variant = fl.cargo_hold.lot_age_of(gid_ov)
+									if age_ov == null:
+										continue
+									var age_p: PackedInt64Array = age_ov
+									if (max_hops_d > 0 and int(age_p[CargoHold.AGE_HOPS]) >= max_hops_d) or (max_hold_d > 0 and (tick_idx - int(age_p[CargoHold.AGE_FIRST_TICK])) >= max_hold_d):
+										has_overdue_cargo = true
+										break
+						if not has_overdue_cargo:
+							continue
 					set_fleet_dwell_until_tick(fl.fleet_id, 0)
 				var t_tr: int = Time.get_ticks_usec() if track_time else 0
 				var tr_res: Variant = (_trader_ai_handler as Object).call(

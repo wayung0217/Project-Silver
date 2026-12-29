@@ -1,7 +1,7 @@
 {
   "data_files": {
     "city_grid_templates.json": {
-      "sha256": "baba937c70421c31d9557d2817824dbaaa2cf95c3d449a86cceb5a9e5a8deb2e",
+      "sha256": "ccccb58b34d83b4940686c434908d9aaf9e72a8a487f9556de9bd8a2df093cce",
       "top_level_key_count": 8
     },
     "consumption.json": {

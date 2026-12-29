@@ -544,3 +544,217 @@ def test_g38_w1a_trader_advisor_excludes_auto_routes_and_protects_2_tramps() -> 
     assert f3.fleet_id not in handler._mandates  # noqa: SLF001
     assert f1.fleet_id not in handler._mandates  # noqa: SLF001
     assert f2.fleet_id not in handler._mandates  # noqa: SLF001
+
+
+def test_g38_w1a_ci_fix_claim_telemetry_sync_and_idempotency() -> None:
+    built = _build_world(rival_count=4, preset_id="wealthy")
+    w = built.world
+    tai = w.trader_ai_handler
+    assert tai is not None
+    ev = w.rival_fleet_evolver
+    sb = w.shipbuilding_manager
+    assert ev is not None and sb is not None
+    tid = ev.active_rival_ids[0]
+    acct = AccountId(AccountType.TRADER, tid)
+    home = ev._rival_home_ports[tid]  # noqa: SLF001
+    _fund_account(w, acct, 300000)
+
+    before_ships = tai.telemetry.ships_added
+    before_crew = tai.telemetry.crew_added
+    # 直接驗證 record_external_ship_claim 冪等性
+    fl0 = next(f for f in w.fleet_registry.list_fleets() if f.owner_account == acct)
+    tai.record_external_ship_claim(fl0, "idem_ship_1", 17)
+    tai.record_external_ship_claim(fl0, "idem_ship_1", 17)
+    assert tai.telemetry.ships_added == before_ships + 1
+    assert tai.telemetry.crew_added == before_crew + 17
+
+    # 驗證 Track B / Track A _claim_ready_orders 領船後會自動累加 trader_ai 遙測
+    order = sb.place_order(
+        world=w,
+        port_id=home,
+        buyer_account=acct,
+        ship_type_id="shachuan",
+        target_fleet_id=None,
+        approved_day=1,
+    )
+    from silver_sim.shipbuilding import ShipbuildingStatus
+
+    order.status = ShipbuildingStatus.READY_FOR_PICKUP
+    order.ready_day = 1
+    order.ready_tick = 24
+    pre_s = tai.telemetry.ships_added
+    pre_c = tai.telemetry.crew_added
+    ev._claim_ready_orders(w, day_index=10, tick_idx=240)  # noqa: SLF001
+    assert tai.telemetry.ships_added == pre_s + 1
+    std_crew = sb._ship_types["shachuan"].standard_crew  # noqa: SLF001
+    assert tai.telemetry.crew_added == pre_c + std_crew
+
+
+def test_g38_w1a_ci_fix_template_a_full_unload_and_distance_preference() -> None:
+    built = _build_world(rival_count=4, preset_id="wealthy")
+    w = built.world
+    d = w.rival_tycoon_director
+    assert d is not None
+    tid = d.active_rival_ids[0]
+    acct = AccountId(AccountType.TRADER, tid)
+    home = d._rival_home_ports[tid]  # noqa: SLF001
+    fl = next(f for f in w.fleet_registry.list_fleets() if f.owner_account == acct)
+    _fund_account(w, acct, 300000)
+    w.establish_trader_warehouse(trader_id=tid, city_id=home, fee_raw=5000 * w.config.money_scale)
+
+    from silver_sim.auto_route import ACTION_MODE_FULL
+
+    # 確認所有港中找出距 home 最近與最遠之兩港
+    other_with_dist = sorted(
+        (d._est_fleet_leg_ticks(w, fl, home, p), p)  # noqa: SLF001
+        for p in w.list_city_ids()
+        if p != home and d._est_fleet_leg_ticks(w, fl, home, p) > 0  # noqa: SLF001
+    )
+    assert len(other_with_dist) >= 2
+    near_ticks, near_port = other_with_dist[0]
+    far_ticks, far_port = other_with_dist[-1]
+    assert near_ticks <= 168
+
+    fake_ws = SimpleNamespace(
+        workshop_id="ws_full_u",
+        owner_account=acct,
+        tier=2,
+        output_good_id="porcelain",
+        is_mothballed=False,
+        active_workers=20,
+        full_input_demands=(("timber", Quantity(raw=2 * w.config.qty_scale, scale=w.config.qty_scale)),),
+    )
+    kp, lp, sp = d._known_port_context(w, tid)  # noqa: SLF001
+    route_a = d._build_template_a_route(  # noqa: SLF001
+        w, tid, home, fake_ws, [near_port, far_port], lp, sp, set(), 2, fl
+    )
+    assert route_a is not None
+    unload_modes = [
+        act.mode
+        for stop in route_a.stops
+        for act in stop.actions
+        if act.action_type is AutoRouteActionType.UNLOAD_TO_WAREHOUSE
+    ]
+    assert unload_modes == [ACTION_MODE_FULL]
+
+    # Template B：同時給近港與遠港（遠港價差略高），優先 1/2 持倉上限內之近港
+    known_pair = {home, near_port, far_port}
+    _set_city_stock(w, home, "silk", 400)
+    _set_city_stock(w, near_port, "silk", 5)
+    _set_city_stock(w, far_port, "silk", 1)
+    if far_ticks > 168:
+        route_b = d._build_template_b_route(  # noqa: SLF001
+            w, tid, w.rival_build_catalog, known_pair, known_pair, {}, {}, set(), 2, fl
+        )
+        assert route_b is not None
+        stop_ids = {s.port_id for s in route_b.stops}
+        assert far_port not in stop_ids
+        assert near_port in stop_ids
+
+
+def test_g38_w1a_ci_fix_trader_liner_overdue_liquidation_vs_player_immunity() -> None:
+    from silver_sim.auto_route import execute_player_auto_route_at_port
+    from silver_sim.fleet import CargoLotAge
+
+    built = _build_world(rival_count=4, preset_id="steady", seed=42)
+    w = built.world
+    q_scale = w.config.qty_scale
+    m_scale = w.config.money_scale
+    player_acct = AccountId(AccountType.PLAYER, "p_imm")
+    w.ledger.register_account(player_acct, Money(raw=500000 * m_scale, scale=m_scale))
+
+    # 1) TRADER 專線船隊在無商棧港停靠，攜帶超齡貨物（hops=3 >= max_hops-1），應於 Step 1 清倉且不計入 record_loop_trade_qty
+    tid = w.rival_tycoon_director.active_rival_ids[0]
+    acct = AccountId(AccountType.TRADER, tid)
+    no_wh_port = next(p for p in sorted(w.list_city_ids()) if w.get_trader_warehouse(p, tid) is None)
+    other_port = next(p for p in sorted(w.list_city_ids()) if p != no_wh_port)
+    t_fl = _clone_extra_fleet(w, acct, "ov_tr", no_wh_port)
+
+    t_fl.cargo_hold.deposit_with_total_cost(
+        "rice",
+        Quantity(raw=5 * q_scale, scale=q_scale),
+        Money(raw=50 * m_scale, scale=m_scale),
+        loaded_tick=0,
+        source_lot_age=CargoLotAge(hops_held=3, first_loaded_tick=0),
+    )
+    _set_city_stock(w, no_wh_port, "rice", 10)
+    t_route = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(
+                port_id=no_wh_port,
+                actions=(AutoRouteAction(AutoRouteActionType.BUY_FROM_MARKET, "rice", mode=ACTION_MODE_AUTO),),
+            ),
+            AutoRouteStop(
+                port_id=other_port,
+                actions=(AutoRouteAction(AutoRouteActionType.SELL_TO_MARKET, "rice", mode=ACTION_MODE_AUTO, protect_cost_basis=True),),
+            ),
+        ),
+        sea_chart=w.sea_chart,
+        enabled=True,
+        auto_pause_on_empty_loops=True,
+        empty_loop_pause_threshold=2,
+        route_name=f"{LINER_PREFIX_COM}{no_wh_port}_{other_port}",
+    )
+    w.set_merchant_auto_route(t_fl.fleet_id, t_route)
+    execute_player_auto_route_at_port(
+        fleet=t_fl,
+        auto_route=t_route,
+        market=w.get_city(no_wh_port).market,
+        player_warehouse=None,
+        ledger=w.ledger,
+        round_index=10,
+        current_tick=240,
+        port_min_stay_ticks=w.config.port_min_stay_ticks,
+        per_good_spaces=w.config.per_good_cargo_spaces,
+        default_good_cargo_space=w.config.default_good_cargo_space,
+        hull_repair_manager=w.hull_repair_manager,
+        world_ref=w,
+        tavern_manager=w.tavern_manager,
+    )
+    assert t_fl.cargo_hold.quantity_of("rice").raw == 0
+    assert t_route._current_loop_trade_qty_raw == 0  # noqa: SLF001
+
+    # 2) PLAYER 玩家船隊在完全相同超齡條件下不得被強制清倉（低價港未達保本底價時維持持倉）
+    p_port = next(p for p in sorted(w.list_city_ids()) if w.get_player_warehouse(p, "p_imm") is None)
+    p_other = next(p for p in sorted(w.list_city_ids()) if p != p_port)
+    _set_city_stock(w, p_port, "rice", 50000)
+    p_fl = _clone_extra_fleet(w, player_acct, "ov_pl", p_port)
+    p_fl.cargo_hold.deposit_with_total_cost(
+        "rice",
+        Quantity(raw=5 * q_scale, scale=q_scale),
+        Money(raw=5000 * m_scale, scale=m_scale),
+        loaded_tick=0,
+        source_lot_age=CargoLotAge(hops_held=3, first_loaded_tick=0),
+    )
+    p_route = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(
+                port_id=p_port,
+                actions=(AutoRouteAction(AutoRouteActionType.SELL_TO_MARKET, "rice", mode=ACTION_MODE_AUTO, protect_cost_basis=True),),
+            ),
+            AutoRouteStop(
+                port_id=p_other,
+                actions=(AutoRouteAction(AutoRouteActionType.BUY_FROM_MARKET, "rice", mode=ACTION_MODE_AUTO),),
+            ),
+        ),
+        sea_chart=w.sea_chart,
+        enabled=True,
+        route_name="player_keep",
+    )
+    execute_player_auto_route_at_port(
+        fleet=p_fl,
+        auto_route=p_route,
+        market=w.get_city(p_port).market,
+        player_warehouse=None,
+        ledger=w.ledger,
+        round_index=10,
+        current_tick=240,
+        port_min_stay_ticks=w.config.port_min_stay_ticks,
+        per_good_spaces=w.config.per_good_cargo_spaces,
+        default_good_cargo_space=w.config.default_good_cargo_space,
+        hull_repair_manager=w.hull_repair_manager,
+        world_ref=w,
+        tavern_manager=w.tavern_manager,
+    )
+    assert p_fl.cargo_hold.quantity_of("rice").raw == 5 * q_scale
+

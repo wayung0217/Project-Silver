@@ -366,6 +366,22 @@ func fleet_telemetry_snapshot() -> Dictionary:
 	return out
 
 
+func record_external_ship_claim(
+		fleet: Fleet.FleetInstance,
+		ship_id: String,
+		crew_assigned: int) -> void:
+	if ship_id.is_empty() or _added_ship_crews.has(ship_id):
+		return
+	var crew_c: int = maxi(0, crew_assigned)
+	_added_ship_crews[ship_id] = crew_c
+	_ships_added += 1
+	_crew_added += crew_c
+	if fleet != null:
+		var stats: Dictionary = _get_fleet_stats(fleet)
+		stats["ships_added"] = int(stats["ships_added"]) + 1
+		stats["crew_added"] = int(stats["crew_added"]) + crew_c
+
+
 func _get_fleet_stats(fleet: Fleet.FleetInstance) -> Dictionary:
 	if not _fleet_stats.has(fleet.fleet_id):
 		_fleet_stats[fleet.fleet_id] = TraderIntel.make_mutable_fleet_telemetry(fleet.fleet_id, fleet.home_port_id)

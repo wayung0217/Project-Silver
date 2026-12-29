@@ -950,6 +950,10 @@ class MultiCityWorld:
     def has_player_warehouse(self, city_id: str, player_id: str) -> bool:
         return self.get_player_warehouse(city_id, player_id) is not None
 
+    @property
+    def trader_ai_handler(self) -> TraderPortHandler | None:
+        return self._trader_ai_handler
+
     def set_trader_ai_handler(self, handler: TraderPortHandler | None) -> None:
         self._trader_ai_handler = handler
         if self._phase_timings is not None and handler is not None:
@@ -2576,7 +2580,22 @@ class MultiCityWorld:
                     dwell_until = self.get_fleet_dwell_until_tick(fl.fleet_id)
                     if dwell_until > 0:
                         if tick_idx < dwell_until:
-                            continue
+                            tai_cfg = getattr(self._trader_ai_handler, "config", None)
+                            max_hops_d = int(getattr(tai_cfg, "max_cargo_hops", 0)) if tai_cfg is not None else 0
+                            max_hold_d = int(getattr(tai_cfg, "max_cargo_hold_ticks", 0)) if tai_cfg is not None else 0
+                            has_overdue_cargo = False
+                            if max_hops_d > 0 or max_hold_d > 0:
+                                for gid_ov in fl.cargo_hold.list_active_goods():
+                                    age_ov = fl.cargo_hold.lot_age_of(gid_ov)
+                                    if age_ov is None:
+                                        continue
+                                    if (max_hops_d > 0 and age_ov.hops_held >= max_hops_d) or (
+                                        max_hold_d > 0 and (tick_idx - age_ov.first_loaded_tick) >= max_hold_d
+                                    ):
+                                        has_overdue_cargo = True
+                                        break
+                            if not has_overdue_cargo:
+                                continue
                         self.set_fleet_dwell_until_tick(fl.fleet_id, 0)
                     t_tr = time.perf_counter() if timings is not None else 0.0
                     try:

@@ -138,7 +138,7 @@ def _build_sw_template(
     # 6 座核心市政設施（G38 模組 A.1：碼頭與造船塢跨駁岸配置，1 格駁岸 gy=61 + 2 格近海 gy=62..63）
     civic_buildings: list[dict[str, Any]] = [
         {"id": "bldg_dock", "kind": "dock", "sub_id": "dock", "gx": 41, "gy": 61, "w": 3, "h": 3, "asset_key": default_dock_asset_key},
-        {"id": "bldg_shipyard", "kind": "shipyard", "sub_id": "shipyard", "gx": 32, "gy": 61, "w": 3, "h": 3, "asset_key": shipyard_asset_key},
+        {"id": "bldg_shipyard", "kind": "shipyard", "sub_id": "shipyard", "gx": 34, "gy": 61, "w": 3, "h": 3, "asset_key": shipyard_asset_key},
         {"id": "bldg_yamen", "kind": "yamen", "sub_id": "yamen", "gx": 41, "gy": 39, "w": 3, "h": 3, "asset_key": "City_Ming_Core_Yamen_3x3"},
         {"id": "bldg_market", "kind": "market", "sub_id": "market", "gx": 47, "gy": 45, "w": 3, "h": 3, "asset_key": "City_Ming_Core_Market_3x3"},
         {"id": "bldg_broker", "kind": "broker", "sub_id": "broker", "gx": 37, "gy": 45, "w": 2, "h": 2, "asset_key": "City_Ming_Core_Broker_2x2"},

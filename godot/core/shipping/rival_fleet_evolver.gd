@@ -777,6 +777,11 @@ func _claim_ready_orders(world: Variant, day_index: int, tick_idx: int) -> void:
 				if bool(cr_a.get("ok", false)):
 					if world.has_method("_consume_accounting_events"):
 						world._consume_accounting_events(cr_a.get("accounting_events", []))
+					if world.has_method("trader_ai_handler"):
+						var tai_a: Variant = world.call("trader_ai_handler")
+						if tai_a != null and (tai_a as Object).has_method("record_external_ship_claim"):
+							var rec_a: Dictionary = cr_a.get("receipt", {}) as Dictionary
+							(tai_a as Object).call("record_external_ship_claim", fl, String(rec_a.get("ship_id", "")), int(rec_a.get("crew_assigned", 0)))
 					continue
 			var wait_base_day: int = int(order["ready_day"]) if order.get("ready_day", null) != null else day_index
 			if day_index - wait_base_day < 30:
@@ -798,6 +803,12 @@ func _claim_ready_orders(world: Variant, day_index: int, tick_idx: int) -> void:
 			var ae = world.accounting_engine()
 			if ae != null:
 				ae.register_fleet_owner(new_fid, buyer)
+			if world.has_method("trader_ai_handler"):
+				var tai_b: Variant = world.call("trader_ai_handler")
+				if tai_b != null and (tai_b as Object).has_method("record_external_ship_claim"):
+					var rec_b: Dictionary = cr_b.get("receipt", {}) as Dictionary
+					var new_fl: Fleet.FleetInstance = world.fleet_registry().get_fleet(new_fid)
+					(tai_b as Object).call("record_external_ship_claim", new_fl, String(rec_b.get("ship_id", "")), int(rec_b.get("crew_assigned", 0)))
 
 
 func _known_shipyard_context(world: Variant, trader_id: String) -> Dictionary:
