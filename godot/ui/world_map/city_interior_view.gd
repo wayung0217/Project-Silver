@@ -1937,6 +1937,79 @@ class BuildingOverlayController extends RefCounted:
 		}
 
 
+const DEMO_COL_POOR: Color = Color("#806039")
+const DEMO_COL_MIDDLE: Color = Color("#688286")
+const DEMO_COL_RICH: Color = Color("#C7A366")
+const DEMO_COL_FRAME: Color = Color("#3A312B")
+const DEMO_COL_BG: Color = Color("#EAE2D3")
+const DEMO_COL_SEAM: Color = Color("#F7F2E7")
+const CITY_BANNER_DEFAULT_W: float = 408.0
+const CITY_BANNER_MIN_W: float = 340.0
+
+
+class CityDemographicsBar extends Control:
+	var _poor: int = 0
+	var _middle: int = 0
+	var _rich: int = 0
+	var _total: int = 0
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(0.0, 12.0)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mouse_filter = Control.MOUSE_FILTER_PASS
+
+	func set_counts(poor: int, middle: int, rich: int, total_override: int = -1) -> void:
+		_poor = maxi(0, poor)
+		_middle = maxi(0, middle)
+		_rich = maxi(0, rich)
+		var sum_c: int = _poor + _middle + _rich
+		_total = total_override if total_override >= 0 else sum_c
+		queue_redraw()
+
+	func get_counts() -> Array[int]:
+		return [_poor, _middle, _rich]
+
+	func get_total() -> int:
+		return _total
+
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		if w <= 2.0 or h <= 2.0:
+			return
+		draw_rect(Rect2(Vector2.ZERO, Vector2(w, h)), DEMO_COL_FRAME, true)
+		var inner := Rect2(Vector2(1.0, 1.0), Vector2(maxf(0.0, w - 2.0), maxf(0.0, h - 2.0)))
+		draw_rect(inner, DEMO_COL_BG, true)
+		var denom: int = maxi(_total, _poor + _middle + _rich)
+		if denom <= 0 or inner.size.x <= 1.0:
+			return
+		var vals: Array[int] = [_poor, _middle, _rich]
+		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH]
+		var nz: int = 0
+		for v in vals:
+			if v > 0:
+				nz += 1
+		var seam_w: float = 1.0
+		var usable_w: float = maxf(0.0, inner.size.x - float(maxi(0, nz - 1)) * seam_w)
+		var cur_x: float = inner.position.x
+		var drawn: int = 0
+		var rem: int = nz
+		for i in range(3):
+			if vals[i] <= 0:
+				continue
+			if drawn > 0:
+				draw_rect(Rect2(Vector2(cur_x, inner.position.y), Vector2(seam_w, inner.size.y)), DEMO_COL_SEAM, true)
+				cur_x += seam_w
+			var seg_w: float = maxf(0.0, inner.end.x - cur_x) if rem == 1 else clampf(roundf(usable_w * float(vals[i]) / float(denom)), 2.0, usable_w)
+			draw_rect(Rect2(Vector2(cur_x, inner.position.y), Vector2(seg_w, inner.size.y)), cols[i], true)
+			cur_x += seg_w
+			drawn += 1
+			rem -= 1
+		# 左上 45° 受光柔邊與底緣內影
+		draw_line(inner.position, Vector2(inner.end.x, inner.position.y), Color(1.0, 0.973, 0.922, 0.28), 1.0)
+		draw_line(Vector2(inner.position.x, inner.end.y - 0.5), Vector2(inner.end.x, inner.end.y - 0.5), Color(0.133, 0.106, 0.090, 0.22), 1.0)
+
+
 var _session: GameSession = null
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -1970,9 +2043,19 @@ var _landmark_buttons: Dictionary = {}
 var _building_buttons: Dictionary = {}
 var _building_sub_labels: Dictionary = {}
 
+var _banner_panel: PanelContainer = null
 var _banner_icon: TextureRect = null
 var _banner_title: Label = null
+var _banner_meta_lbl: Label = null
+var _banner_info_tag: Label = null
 var _banner_sub: Label = null
+var _banner_mood_lbl: Label = null
+var _banner_pop_total_lbl: Label = null
+var _banner_pop_pct_lbl: Label = null
+var _banner_pop_bar: CityDemographicsBar = null
+var _banner_poor_lbl: Label = null
+var _banner_mid_lbl: Label = null
+var _banner_rich_lbl: Label = null
 var _build_toggle_btn: Button = null
 var _recenter_btn: Button = null
 var _hover_card: PanelContainer = null
@@ -2239,92 +2322,201 @@ func _build_ui() -> void:
 	_landmark_buttons["bldg_warehouse"] = wh_btn
 	_building_buttons["bldg_warehouse"] = wh_btn
 
-	# 左上角深烏木金邊城池橫匾（G25 可點擊開啟當城城情總覽，附古銅［城情］小印）
-	var banner := PanelContainer.new()
-	banner.name = "CityInteriorBanner"
-	banner.anchor_left = 0.0
-	banner.anchor_top = 0.0
-	banner.offset_left = 20.0
-	banner.offset_top = 16.0
-	banner.offset_right = 568.0
-	banner.offset_bottom = 86.0
-	banner.mouse_filter = Control.MOUSE_FILTER_STOP
-	banner.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	banner.tooltip_text = "點擊查看本港城情、住房床位與四階層民心明細"
-	_tb.style_ebony_plaque_banner(banner, 14, 10)
-	banner.mouse_entered.connect(func() -> void:
-		banner.modulate = Color(1.08, 1.05, 1.00, 1.0)
+	# 左上角明代古籍卷軸城市名牌卡（G39-W2C 去 AI 感重塑：烏木嵌銅題匾＋溫潤熟宣紙＋三階層人口分佈條）
+	_banner_panel = PanelContainer.new()
+	_banner_panel.name = "CityInteriorBanner"
+	_banner_panel.anchor_left = 0.0
+	_banner_panel.anchor_top = 0.0
+	_banner_panel.offset_left = 20.0
+	_banner_panel.offset_top = 16.0
+	_banner_panel.offset_right = 20.0 + CITY_BANNER_DEFAULT_W
+	_banner_panel.offset_bottom = 16.0
+	_banner_panel.custom_minimum_size = Vector2(CITY_BANNER_DEFAULT_W, 0.0)
+	_banner_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_banner_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_banner_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_banner_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_banner_panel.tooltip_text = "點擊查看本港城情、住房床位與四階層民心明細"
+	var banner_frame_sb := StyleBoxTexture.new()
+	banner_frame_sb.texture = _assets.get_parchment_popup_texture()
+	banner_frame_sb.texture_margin_left = 10.0
+	banner_frame_sb.texture_margin_top = 10.0
+	banner_frame_sb.texture_margin_right = 10.0
+	banner_frame_sb.texture_margin_bottom = 10.0
+	banner_frame_sb.content_margin_left = 2.0
+	banner_frame_sb.content_margin_top = 2.0
+	banner_frame_sb.content_margin_right = 2.0
+	banner_frame_sb.content_margin_bottom = 2.0
+	_banner_panel.add_theme_stylebox_override("panel", banner_frame_sb)
+	_banner_panel.mouse_entered.connect(func() -> void:
+		_banner_panel.modulate = Color(1.03, 1.02, 1.00, 1.0)
 	)
-	banner.mouse_exited.connect(func() -> void:
-		banner.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	_banner_panel.mouse_exited.connect(func() -> void:
+		_banner_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
 	)
-	banner.gui_input.connect(func(ev: InputEvent) -> void:
+	_banner_panel.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton:
 			var mb: InputEventMouseButton = ev as InputEventMouseButton
 			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 				building_route_requested.emit("city_info", {"city_id": _city_id, "port_id": _city_id, "building_id": "bldg_city_banner"})
 	)
-	add_child(banner)
-	_tb.attach_drop_shadow(banner, Vector2(6.0, 8.0), 14, Color(0.06, 0.05, 0.04, 0.50), 5)
+	add_child(_banner_panel)
+	_tb.attach_parchment_surface(_banner_panel, 2.0)
+	_tb.attach_drop_shadow(_banner_panel, Vector2(5.0, 7.0), 12, Color(0.06, 0.05, 0.04, 0.42), 4)
 
-	var bhb := HBoxContainer.new()
-	bhb.mouse_filter = Control.MOUSE_FILTER_PASS
-	bhb.add_theme_constant_override("separation", 10)
-	banner.add_child(bhb)
+	var banner_vb := VBoxContainer.new()
+	banner_vb.name = "CityBannerRootVBox"
+	banner_vb.mouse_filter = Control.MOUSE_FILTER_PASS
+	banner_vb.add_theme_constant_override("separation", 0)
+	_banner_panel.add_child(banner_vb)
 
-	var icon_badge := PanelContainer.new()
-	icon_badge.mouse_filter = Control.MOUSE_FILTER_PASS
-	icon_badge.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(3, 3, Color(0.45, 0.39, 0.33, 1.0)))
-	bhb.add_child(icon_badge)
+	# 頂部烏木嵌銅題匾條（無嵌套灰框，呈現古籍匾額質感）
+	var hdr_bar := PanelContainer.new()
+	hdr_bar.name = "CityBannerHeader"
+	hdr_bar.mouse_filter = Control.MOUSE_FILTER_PASS
+	hdr_bar.custom_minimum_size = Vector2(0.0, 42.0)
+	hdr_bar.add_theme_stylebox_override("panel", _assets.build_configured_stylebox("UI_Plaque_Header_Ebony", [26, 24, 5, 5]))
+	banner_vb.add_child(hdr_bar)
+
+	var hdr_hb := HBoxContainer.new()
+	hdr_hb.mouse_filter = Control.MOUSE_FILTER_PASS
+	hdr_hb.add_theme_constant_override("separation", 8)
+	hdr_bar.add_child(hdr_hb)
 
 	_banner_icon = TextureRect.new()
-	_banner_icon.custom_minimum_size = Vector2(38.0, 38.0)
+	_banner_icon.name = "CityBannerIcon"
+	_banner_icon.custom_minimum_size = Vector2(24.0, 24.0)
+	_banner_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_banner_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_banner_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_banner_icon.mouse_filter = Control.MOUSE_FILTER_PASS
 	_banner_icon.add_to_group("ui_decorative")
-	icon_badge.add_child(_banner_icon)
-
-	var bvb := VBoxContainer.new()
-	bvb.mouse_filter = Control.MOUSE_FILTER_PASS
-	bvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bvb.add_theme_constant_override("separation", 2)
-	bhb.add_child(bvb)
-
-	var btitle_hb := HBoxContainer.new()
-	btitle_hb.mouse_filter = Control.MOUSE_FILTER_PASS
-	btitle_hb.add_theme_constant_override("separation", 8)
-	bvb.add_child(btitle_hb)
+	hdr_hb.add_child(_banner_icon)
 
 	_banner_title = Label.new()
 	_banner_title.name = "CityBannerTitle"
 	_banner_title.text = "城內總覽"
 	_banner_title.mouse_filter = Control.MOUSE_FILTER_PASS
+	_banner_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_banner_title.add_theme_font_override("font", _tb.bold_font())
 	_banner_title.add_theme_font_size_override("font_size", 18)
-	_banner_title.add_theme_color_override("font_color", Color(0.965, 0.890, 0.729))
-	btitle_hb.add_child(_banner_title)
+	_banner_title.add_theme_color_override("font_color", _assets.color_of("hud_text_ivory", Color("#FFF8EB")))
+	hdr_hb.add_child(_banner_title)
 
-	var banner_tag := Label.new()
-	banner_tag.name = "CityBannerInfoTag"
-	banner_tag.text = "［城情］"
-	banner_tag.mouse_filter = Control.MOUSE_FILTER_PASS
-	banner_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	banner_tag.add_theme_font_override("font", _tb.bold_font())
-	banner_tag.add_theme_font_size_override("font_size", 12)
-	banner_tag.add_theme_color_override("font_color", Color("#C9A263"))
-	btitle_hb.add_child(banner_tag)
+	_banner_meta_lbl = Label.new()
+	_banner_meta_lbl.name = "CityBannerMeta"
+	_banner_meta_lbl.text = "商港"
+	_banner_meta_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_banner_meta_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_banner_meta_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_banner_meta_lbl.clip_text = true
+	_banner_meta_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_banner_meta_lbl.add_theme_font_size_override("font_size", 12)
+	_banner_meta_lbl.add_theme_color_override("font_color", _assets.color_of("ebony_header_sub", Color("#D9C7A8")))
+	hdr_hb.add_child(_banner_meta_lbl)
+
+	_banner_info_tag = Label.new()
+	_banner_info_tag.name = "CityBannerInfoTag"
+	_banner_info_tag.text = "城情"
+	_banner_info_tag.mouse_filter = Control.MOUSE_FILTER_PASS
+	_banner_info_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_banner_info_tag.add_theme_font_override("font", _tb.bold_font())
+	_banner_info_tag.add_theme_font_size_override("font_size", 12)
+	_banner_info_tag.add_theme_color_override("font_color", _assets.color_of("tab_active_hi", Color("#EAD09E")))
+	hdr_hb.add_child(_banner_info_tag)
+
+	# 下方溫潤宣紙區（直接落墨，零嵌套灰框）
+	var body_pad := MarginContainer.new()
+	body_pad.name = "CityBannerBodyMargin"
+	body_pad.mouse_filter = Control.MOUSE_FILTER_PASS
+	body_pad.add_theme_constant_override("margin_left", 14)
+	body_pad.add_theme_constant_override("margin_right", 14)
+	body_pad.add_theme_constant_override("margin_top", 8)
+	body_pad.add_theme_constant_override("margin_bottom", 10)
+	banner_vb.add_child(body_pad)
+
+	var body_vb := VBoxContainer.new()
+	body_vb.name = "CityBannerBodyVBox"
+	body_vb.mouse_filter = Control.MOUSE_FILTER_PASS
+	body_vb.add_theme_constant_override("separation", 6)
+	body_pad.add_child(body_vb)
+
+	# 城況列：實質港稅（左）＋ 民心狀態（右）
+	var status_row := HBoxContainer.new()
+	status_row.name = "CityBannerStatusRow"
+	status_row.mouse_filter = Control.MOUSE_FILTER_PASS
+	status_row.add_theme_constant_override("separation", 10)
+	body_vb.add_child(status_row)
 
 	_banner_sub = Label.new()
 	_banner_sub.name = "CityBannerSub"
-	_banner_sub.text = "商港概況"
+	_banner_sub.text = "港稅 2.0%"
+	_banner_sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_banner_sub.clip_text = true
 	_banner_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_banner_sub.mouse_filter = Control.MOUSE_FILTER_PASS
-	_banner_sub.add_theme_font_size_override("font_size", 12)
-	_banner_sub.add_theme_color_override("font_color", Color(0.851, 0.780, 0.659))
+	_banner_sub.add_theme_font_size_override("font_size", 13)
+	_banner_sub.add_theme_color_override("font_color", _assets.color_of("secondary_ink", Color("#5C4938")))
 	_tb.apply_numeric_font(_banner_sub)
-	bvb.add_child(_banner_sub)
+	status_row.add_child(_banner_sub)
+
+	_banner_mood_lbl = Label.new()
+	_banner_mood_lbl.name = "CityBannerMood"
+	_banner_mood_lbl.text = "民心 安穩"
+	_banner_mood_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_banner_mood_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_banner_mood_lbl.add_theme_font_override("font", _tb.bold_font())
+	_banner_mood_lbl.add_theme_font_size_override("font_size", 13)
+	_banner_mood_lbl.add_theme_color_override("font_color", _assets.color_of("profit_green", Color("#26593C")))
+	status_row.add_child(_banner_mood_lbl)
+
+	var div_b := UIInkDivider.new()
+	div_b.setup(_assets, 6, 1)
+	div_b.mouse_filter = Control.MOUSE_FILTER_PASS
+	body_vb.add_child(div_b)
+
+	# 人口分佈區：總人口與上限 ＋ 三段古籍礦物比例條 ＋ 單行三階層人數
+	var pop_hdr := HBoxContainer.new()
+	pop_hdr.name = "CityBannerPopHeader"
+	pop_hdr.mouse_filter = Control.MOUSE_FILTER_PASS
+	pop_hdr.add_theme_constant_override("separation", 8)
+	body_vb.add_child(pop_hdr)
+
+	_banner_pop_total_lbl = Label.new()
+	_banner_pop_total_lbl.name = "CityBannerPopTotal"
+	_banner_pop_total_lbl.text = "常住 0 人"
+	_banner_pop_total_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_banner_pop_total_lbl.clip_text = true
+	_banner_pop_total_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_banner_pop_total_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_banner_pop_total_lbl.add_theme_font_size_override("font_size", 13)
+	_banner_pop_total_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink", Color("#1E1815")))
+	_tb.apply_bold_numeric_font(_banner_pop_total_lbl)
+	pop_hdr.add_child(_banner_pop_total_lbl)
+
+	_banner_pop_pct_lbl = Label.new()
+	_banner_pop_pct_lbl.name = "CityBannerPopPct"
+	_banner_pop_pct_lbl.text = "貧 0%　中 0%　富 0%"
+	_banner_pop_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_banner_pop_pct_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_banner_pop_pct_lbl.add_theme_font_size_override("font_size", 12)
+	_banner_pop_pct_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink", Color("#5C4938")))
+	_tb.apply_numeric_font(_banner_pop_pct_lbl)
+	pop_hdr.add_child(_banner_pop_pct_lbl)
+
+	_banner_pop_bar = CityDemographicsBar.new()
+	_banner_pop_bar.name = "CityBannerPopBar"
+	body_vb.add_child(_banner_pop_bar)
+
+	var leg_row := HBoxContainer.new()
+	leg_row.name = "CityBannerPopLegend"
+	leg_row.mouse_filter = Control.MOUSE_FILTER_PASS
+	leg_row.add_theme_constant_override("separation", 14)
+	body_vb.add_child(leg_row)
+
+	_banner_poor_lbl = _make_demo_legend_pair(leg_row, DEMO_COL_POOR, "CityBannerPopPoor", "貧民 0")
+	_banner_mid_lbl = _make_demo_legend_pair(leg_row, DEMO_COL_MIDDLE, "CityBannerPopMid", "中產 0")
+	_banner_rich_lbl = _make_demo_legend_pair(leg_row, DEMO_COL_RICH, "CityBannerPopRich", "富戶 0")
 
 	# 右上角營建切換鈕（複用 UI_Icon_Stat_Build）與視角回正小鈕
 	_build_toggle_btn = Button.new()
@@ -2519,7 +2711,39 @@ func _apply_camera_transform() -> void:
 	_reposition_landmarks()
 
 
+func _make_demo_legend_pair(parent: HBoxContainer, swatch_col: Color, lbl_name: String, init_txt: String) -> Label:
+	var pair := HBoxContainer.new()
+	pair.mouse_filter = Control.MOUSE_FILTER_PASS
+	pair.add_theme_constant_override("separation", 5)
+	parent.add_child(pair)
+
+	var sw := ColorRect.new()
+	sw.color = swatch_col
+	sw.custom_minimum_size = Vector2(8.0, 8.0)
+	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sw.add_to_group("ui_decorative")
+	pair.add_child(sw)
+
+	var lbl := Label.new()
+	lbl.name = lbl_name
+	lbl.text = init_txt
+	lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink", Color("#1E1815")))
+	_tb.apply_numeric_font(lbl)
+	pair.add_child(lbl)
+	return lbl
+
+
 func _layout_floating_panels(vw: float, vh: float) -> void:
+	if _banner_panel != null:
+		var bw: float = clampf(CITY_BANNER_DEFAULT_W, CITY_BANNER_MIN_W, maxf(CITY_BANNER_MIN_W, vw - 280.0))
+		_banner_panel.custom_minimum_size = Vector2(bw, 0.0)
+		_banner_panel.offset_left = 20.0
+		_banner_panel.offset_top = 16.0
+		_banner_panel.offset_right = 20.0 + bw
+		_banner_panel.reset_size()
 	if _build_toolbar_panel != null:
 		var tb_w: float = maxf(640.0, vw - 40.0)
 		var tb_h: float = 224.0
@@ -2707,42 +2931,79 @@ func refresh() -> void:
 			_overlay_ctrl.sync_overlays(_life)
 
 	_banner_icon.texture = _assets.get_port_texture(port_tier)
-	_banner_title.text = "%s城內" % String(ci.get("name_zh", _city_id))
-	var wall_lbl: String = String(_last_snapshot.get("wall_stage_label_zh", "無牆聚落"))
+	_banner_title.text = String(ci.get("name_zh", _city_id))
+	var wall_lbl: String = _sanitize_ui_text(String(_last_snapshot.get("wall_stage_label_zh", "無牆聚落")))
+	var depth_raw: String = String(ci.get("harbor_depth", ""))
+	var depth_short: String = "深水" if depth_raw == "deep" else ("淺水" if depth_raw == "shallow" else _sanitize_ui_text(String(ci.get("depth_label_zh", ""))))
 	var eff_tax_txt: String = _sanitize_ui_text(_session.city_effective_trade_tax_text(_city_id))
 	var is_live_b: bool = bool(_last_snapshot.get("is_live", false))
 	var liv_b: Dictionary = ci.get("livelihood", {}) as Dictionary
-	var pop_bed_txt: String = "未探明"
-	var liv_state_txt: String = "未探明"
-	var sub_col: Color = Color(0.851, 0.780, 0.659)
+	var pop_total_b: int = int(ci.get("pop_total", ci.get("total_population", 0)))
+	var pop_poor_b: int = maxi(0, int(ci.get("pop_poor", 0)))
+	var pop_mid_b: int = maxi(0, int(ci.get("pop_middle", 0)))
+	var pop_rich_b: int = maxi(0, int(ci.get("pop_rich", 0)))
+	var pop_elite_b: int = maxi(0, int(ci.get("pop_elite", 0)))
+	var pop_poor_pct_b: int = int(ci.get("pop_poor_pct", 0))
+	var pop_mid_pct_b: int = int(ci.get("pop_middle_pct", 0))
+	var pop_rich_pct_b: int = int(ci.get("pop_rich_pct", 0))
+	var t_bed_b: int = int(liv_b.get("total_beds", ci.get("total_beds", 0)))
+	var fresh_b: String = _sanitize_ui_text(String(ci.get("freshness_text", "即時" if is_live_b else "開局快照")))
+
+	if _banner_meta_lbl != null:
+		_banner_meta_lbl.text = "%s　%s" % [wall_lbl, depth_short] if not depth_short.is_empty() else wall_lbl
+	if _banner_info_tag != null:
+		_banner_info_tag.text = "城情" if is_live_b else fresh_b
+
+	var liv_state_txt: String = "開局快照"
+	var mood_col: Color = _assets.color_of("secondary_ink", Color("#5C4938"))
 	if is_live_b and not liv_b.is_empty():
-		var t_pop_b: int = int(liv_b.get("total_pop", ci.get("total_population", 0)))
-		var t_bed_b: int = int(liv_b.get("total_beds", 0))
-		pop_bed_txt = "%s 人（%s 床）" % [_session.format_int_comma(t_pop_b), _session.format_int_comma(t_bed_b)]
-		liv_state_txt = String(liv_b.get("banner_state_text", "安穩"))
+		liv_state_txt = _sanitize_ui_text(String(liv_b.get("banner_state_text", "安穩")))
 		var tone_b: String = String(liv_b.get("banner_state_tone", "normal"))
 		if tone_b == "danger":
-			sub_col = Color("#F28B7D")
+			mood_col = _assets.color_of("loss_red", Color("#9A2B22"))
 		elif tone_b == "amber":
-			sub_col = Color("#F2C46D")
+			mood_col = Color("#8C5D18")
 		elif tone_b == "good":
-			sub_col = Color("#8FD4A4")
+			mood_col = _assets.color_of("profit_green", Color("#26593C"))
 		else:
-			sub_col = Color(0.851, 0.780, 0.659)
-	elif int(ci.get("fog_tier", 3)) == 2:
-		var t_pop_2: int = int(ci.get("total_population", 0))
-		var t_bed_2: int = int(ci.get("total_beds", 0))
-		pop_bed_txt = "%s 人（%s 床）" % [_session.format_int_comma(t_pop_2), _session.format_int_comma(t_bed_2)] if t_bed_2 > 0 else ("%s 人" % _session.format_int_comma(t_pop_2))
-		liv_state_txt = String(liv_b.get("banner_state_text", "歷史情報"))
-	_banner_sub.text = "%s　%s　港稅 %s　人口 %s　民心 %s" % [
-		wall_lbl,
-		_sanitize_ui_text(String(ci.get("depth_label_zh", ""))),
-		eff_tax_txt,
-		pop_bed_txt,
-		liv_state_txt,
-	]
-	_banner_sub.add_theme_color_override("font_color", sub_col)
-	_banner_sub.tooltip_text = "%s\n點擊橫匾查看城情、床位與四階層民心明細" % _sanitize_ui_text(_session.city_trade_tax_tooltip(_city_id))
+			mood_col = _assets.color_of("secondary_ink", Color("#5C4938"))
+	else:
+		liv_state_txt = _sanitize_ui_text(String(liv_b.get("banner_state_text", fresh_b)))
+		if liv_state_txt.is_empty():
+			liv_state_txt = fresh_b
+
+	var tax_tip_b: String = "%s\n點擊城牌查看城情、床位與四階層民心明細" % _sanitize_ui_text(_session.city_trade_tax_tooltip(_city_id))
+	_banner_sub.text = "港稅 %s" % eff_tax_txt
+	_banner_sub.tooltip_text = tax_tip_b
+	if _banner_mood_lbl != null:
+		_banner_mood_lbl.text = "民心 %s" % liv_state_txt
+		_banner_mood_lbl.add_theme_color_override("font_color", mood_col)
+		_banner_mood_lbl.tooltip_text = tax_tip_b
+
+	if _banner_pop_total_lbl != null:
+		if t_bed_b > 0:
+			_banner_pop_total_lbl.text = "常住 %s 人（上限 %s）" % [_session.format_int_comma(pop_total_b), _session.format_int_comma(t_bed_b)]
+		else:
+			_banner_pop_total_lbl.text = "常住 %s 人（%s）" % [_session.format_int_comma(pop_total_b), fresh_b]
+	if _banner_pop_pct_lbl != null:
+		_banner_pop_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%" % [pop_poor_pct_b, pop_mid_pct_b, pop_rich_pct_b]
+	if _banner_pop_bar != null:
+		_banner_pop_bar.set_counts(pop_poor_b, pop_mid_b, pop_rich_b, pop_total_b)
+		_banner_pop_bar.tooltip_text = "總人口 %s 人　貧民 %s　中產 %s　富戶 %s（含士紳 %s）" % [
+			_session.format_int_comma(pop_total_b),
+			_session.format_int_comma(pop_poor_b),
+			_session.format_int_comma(pop_mid_b),
+			_session.format_int_comma(pop_rich_b),
+			_session.format_int_comma(pop_elite_b),
+		]
+	if _banner_poor_lbl != null:
+		_banner_poor_lbl.text = "貧民 %s" % _session.format_int_comma(pop_poor_b)
+	if _banner_mid_lbl != null:
+		_banner_mid_lbl.text = "中產 %s" % _session.format_int_comma(pop_mid_b)
+	if _banner_rich_lbl != null:
+		_banner_rich_lbl.text = "富戶 %s" % _session.format_int_comma(pop_rich_b)
+	if _banner_panel != null:
+		_banner_panel.reset_size()
 
 	_refresh_quay_fleets()
 	if _build_mode:

@@ -29,6 +29,82 @@ const PLAYER_BADGE_H: float = 34.0
 const MERCHANT_BADGE_H: float = 28.0
 const STANDING_SHORT_NAMES: Array[String] = ["無階", "一階", "二階", "三階"]
 
+const DEMO_COL_POOR: Color = Color("#806039")
+const DEMO_COL_MIDDLE: Color = Color("#688286")
+const DEMO_COL_RICH: Color = Color("#C7A366")
+const DEMO_COL_FRAME: Color = Color("#3A312B")
+const DEMO_COL_BG: Color = Color("#EAE2D3")
+const DEMO_COL_SEAM: Color = Color("#F7F2E7")
+
+
+class PopRatioBar extends Control:
+	var _poor: int = 0
+	var _middle: int = 0
+	var _rich: int = 0
+	var _total: int = 0
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(0.0, 12.0)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mouse_filter = Control.MOUSE_FILTER_PASS
+
+	func set_counts(poor: int, middle: int, rich: int, total_override: int = -1) -> void:
+		_poor = maxi(0, poor)
+		_middle = maxi(0, middle)
+		_rich = maxi(0, rich)
+		var sum_c: int = _poor + _middle + _rich
+		_total = total_override if total_override >= 0 else sum_c
+		queue_redraw()
+
+	func get_counts() -> Array[int]:
+		return [_poor, _middle, _rich]
+
+	func get_total() -> int:
+		return _total
+
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		if w <= 2.0 or h <= 2.0:
+			return
+		var outer := Rect2(Vector2.ZERO, Vector2(w, h))
+		draw_rect(outer, DEMO_COL_FRAME, true)
+		var inner := Rect2(Vector2(1.0, 1.0), Vector2(maxf(0.0, w - 2.0), maxf(0.0, h - 2.0)))
+		draw_rect(inner, DEMO_COL_BG, true)
+		var denom: int = maxi(_total, _poor + _middle + _rich)
+		if denom <= 0 or inner.size.x <= 1.0:
+			return
+		var vals: Array[int] = [_poor, _middle, _rich]
+		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH]
+		var non_zero: int = 0
+		for v in vals:
+			if v > 0:
+				non_zero += 1
+		var seam_w: float = 1.0
+		var usable_w: float = maxf(0.0, inner.size.x - float(maxi(0, non_zero - 1)) * seam_w)
+		var cur_x: float = inner.position.x
+		var drawn_segs: int = 0
+		var active_rem: int = non_zero
+		for i in range(3):
+			if vals[i] <= 0:
+				continue
+			if drawn_segs > 0:
+				draw_rect(Rect2(Vector2(cur_x, inner.position.y), Vector2(seam_w, inner.size.y)), DEMO_COL_SEAM, true)
+				cur_x += seam_w
+			var seg_w: float = 0.0
+			if active_rem == 1:
+				seg_w = maxf(0.0, (inner.position.x + inner.size.x) - cur_x)
+			else:
+				seg_w = clampf(roundf(usable_w * float(vals[i]) / float(denom)), 2.0, usable_w)
+			if seg_w > 0.0:
+				draw_rect(Rect2(Vector2(cur_x, inner.position.y), Vector2(seg_w, inner.size.y)), cols[i], true)
+			cur_x += seg_w
+			drawn_segs += 1
+			active_rem -= 1
+		# 左上 45° 受光柔邊與底緣內影
+		draw_line(inner.position, Vector2(inner.end.x, inner.position.y), Color(1.0, 0.973, 0.922, 0.28), 1.0)
+		draw_line(Vector2(inner.position.x, inner.end.y - 0.5), Vector2(inner.end.x, inner.end.y - 0.5), Color(0.133, 0.106, 0.090, 0.22), 1.0)
+
 var _session: GameSession = null
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -56,6 +132,10 @@ var _depth_lbl: Label = null
 var _tax_lbl: Label = null
 var _pop_lbl: Label = null
 var _shipyard_lbl: Label = null
+var _demo_sec: VBoxContainer = null
+var _demo_pct_lbl: Label = null
+var _demo_bar: PopRatioBar = null
+var _demo_counts_lbl: Label = null
 var _spec_row: HFlowContainer = null
 var _urgent_box: PanelContainer = null
 var _urgent_hdr_lbl: Label = null
@@ -199,6 +279,71 @@ func _build_ui() -> void:
 		_standing_lbl.clip_text = false
 		_standing_lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		_standing_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	# 2a. 三階層人口分佈條（直接落墨宣紙，零嵌套灰框）
+	_demo_sec = VBoxContainer.new()
+	_demo_sec.name = "PortDemographicsSection"
+	_demo_sec.mouse_filter = Control.MOUSE_FILTER_PASS
+	_demo_sec.add_theme_constant_override("separation", 3)
+	_body_vb.add_child(_demo_sec)
+
+	var demo_top := HBoxContainer.new()
+	demo_top.mouse_filter = Control.MOUSE_FILTER_PASS
+	demo_top.add_theme_constant_override("separation", 4)
+	_demo_sec.add_child(demo_top)
+
+	var demo_cap := Label.new()
+	demo_cap.text = "階層分佈"
+	demo_cap.mouse_filter = Control.MOUSE_FILTER_PASS
+	demo_cap.add_theme_font_size_override("font_size", 12)
+	demo_cap.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	demo_top.add_child(demo_cap)
+
+	_demo_pct_lbl = Label.new()
+	_demo_pct_lbl.name = "PortPopPctLabel"
+	_demo_pct_lbl.text = "貧 0%　中 0%　富 0%"
+	_demo_pct_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_demo_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_demo_pct_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_demo_pct_lbl.add_theme_font_size_override("font_size", 12)
+	_demo_pct_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
+	_tb.apply_numeric_font(_demo_pct_lbl)
+	demo_top.add_child(_demo_pct_lbl)
+
+	_demo_bar = PopRatioBar.new()
+	_demo_bar.name = "PortPopRatioBar"
+	_demo_sec.add_child(_demo_bar)
+
+	var demo_leg := HBoxContainer.new()
+	demo_leg.mouse_filter = Control.MOUSE_FILTER_PASS
+	demo_leg.add_theme_constant_override("separation", 8)
+	_demo_sec.add_child(demo_leg)
+
+	var leg_swatches := HBoxContainer.new()
+	leg_swatches.mouse_filter = Control.MOUSE_FILTER_PASS
+	leg_swatches.add_theme_constant_override("separation", 3)
+	leg_swatches.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	demo_leg.add_child(leg_swatches)
+	for sw_c in [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH]:
+		var sw := ColorRect.new()
+		sw.color = sw_c
+		sw.custom_minimum_size = Vector2(7.0, 7.0)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sw.add_to_group("ui_decorative")
+		leg_swatches.add_child(sw)
+
+	_demo_counts_lbl = Label.new()
+	_demo_counts_lbl.name = "PortPopBreakdownLabel"
+	_demo_counts_lbl.text = "貧 0　中 0　富 0"
+	_demo_counts_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_demo_counts_lbl.clip_text = true
+	_demo_counts_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_demo_counts_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_demo_counts_lbl.add_theme_font_size_override("font_size", 12)
+	_demo_counts_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	_tb.apply_numeric_font(_demo_counts_lbl)
+	demo_leg.add_child(_demo_counts_lbl)
 
 	# 2b. 公開特產圖示列（非機密靜態資訊，全 18 港皆顯）
 	_spec_row = HFlowContainer.new()
@@ -582,7 +727,20 @@ func refresh() -> void:
 	var tax_base: String = String(tax_info.get("base_pct_text", tax_eff))
 	var tax_txt: String = ("%s（基 %s）" % [tax_eff, tax_base]) if tax_eff != tax_base else ("%s（原稅）" % tax_base)
 	var tax_tip: String = String(tax_info.get("tooltip_text", ""))
-	var pop_txt: String = String(data.get("population_text", "未探明"))
+	var pop_txt: String = String(data.get("population_text", "開局快照")).replace("/", "　").replace("／", "　").replace("|", "　").replace("｜", "　")
+	var pop_total: int = int(data.get("pop_total", data.get("population", 0)))
+	var pop_poor: int = int(data.get("pop_poor", 0))
+	var pop_mid: int = int(data.get("pop_middle", 0))
+	var pop_rich: int = int(data.get("pop_rich", 0))
+	var pop_elite: int = int(data.get("pop_elite", 0))
+	var pop_poor_pct: int = int(data.get("pop_poor_pct", 0))
+	var pop_mid_pct: int = int(data.get("pop_middle_pct", 0))
+	var pop_rich_pct: int = int(data.get("pop_rich_pct", 0))
+	var pop_short_raw: String = String(data.get("pop_breakdown_short_zh", "貧 0　中 0　富 0"))
+	var pop_short: String = pop_short_raw.replace("/", "　").replace("／", "　").replace("|", "　").replace("｜", "　").replace("・", "　")
+	var freshness_txt: String = String(data.get("freshness_text", "即時" if can_enter else "開局快照"))
+	if intel_status_txt.is_empty():
+		intel_status_txt = freshness_txt
 	var sy_txt: String = String(data.get("shipyard_tier_zh", "小型船塢"))
 	var st_txt: String = ""
 	var st_tip: String = ""
@@ -604,7 +762,9 @@ func refresh() -> void:
 	var sig_parts: PackedStringArray = PackedStringArray([
 		_port_id, city_zh, "1" if can_enter else "0", intel_status_txt,
 		str(urgents.size()), ";".join(urg_sig), "1" if has_wh else "0", "1" if is_mayor else "0",
-		gtitle_zh, gov_txt, circle_txt, depth_txt, tax_txt, tax_tip, pop_txt, sy_txt, st_txt, st_tip, str(m_cnt),
+		gtitle_zh, gov_txt, circle_txt, depth_txt, tax_txt, tax_tip, pop_txt,
+		"%d:%d:%d:%d:%s" % [pop_total, pop_poor, pop_mid, pop_rich, pop_short],
+		sy_txt, st_txt, st_tip, str(m_cnt),
 		sel_docked_port,
 	])
 	for sg_v in specs:
@@ -622,7 +782,7 @@ func refresh() -> void:
 	_last_render_sig = new_sig
 
 	if _plaque != null:
-		_plaque.set_title(city_zh, intel_status_txt if not can_enter else "")
+		_plaque.set_title(city_zh, intel_status_txt)
 		var status_icons: Array = []
 		if has_wh:
 			status_icons.append({
@@ -697,6 +857,27 @@ func refresh() -> void:
 	if _tax_lbl.get_parent() != null and _tax_lbl.get_parent().get_parent() is Control:
 		(_tax_lbl.get_parent().get_parent() as Control).tooltip_text = tax_tip
 	_pop_lbl.text = pop_txt
+	var pop_tip: String = "總人口 %s 人　貧民 %s　中產 %s　富戶 %s（含士紳 %s）　時效 %s" % [
+		_session.format_int_comma(pop_total),
+		_session.format_int_comma(pop_poor),
+		_session.format_int_comma(pop_mid),
+		_session.format_int_comma(pop_rich),
+		_session.format_int_comma(pop_elite),
+		freshness_txt,
+	]
+	_pop_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_pop_lbl.tooltip_text = pop_tip
+	if _pop_lbl.get_parent() != null and _pop_lbl.get_parent().get_parent() is Control:
+		(_pop_lbl.get_parent().get_parent() as Control).tooltip_text = pop_tip
+	if _demo_bar != null:
+		_demo_bar.set_counts(pop_poor, pop_mid, pop_rich, pop_total)
+		_demo_bar.tooltip_text = pop_tip
+	if _demo_pct_lbl != null:
+		_demo_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%" % [pop_poor_pct, pop_mid_pct, pop_rich_pct]
+	if _demo_counts_lbl != null:
+		_demo_counts_lbl.text = pop_short
+	if _demo_sec != null:
+		_demo_sec.tooltip_text = pop_tip
 	_shipyard_lbl.text = sy_txt
 	if _standing_lbl != null:
 		_standing_lbl.text = st_txt
@@ -892,6 +1073,10 @@ func get_controls() -> Dictionary:
 		"depth_label": _depth_lbl,
 		"tax_label": _tax_lbl,
 		"pop_label": _pop_lbl,
+		"demographics_section": _demo_sec,
+		"pop_ratio_bar": _demo_bar,
+		"pop_pct_label": _demo_pct_lbl,
+		"pop_breakdown_label": _demo_counts_lbl,
 		"shipyard_label": _shipyard_lbl,
 		"standing_label": _standing_lbl,
 		"fleets_box": _fleets_box,
