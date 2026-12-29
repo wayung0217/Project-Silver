@@ -11,6 +11,7 @@ signal city_build_requested(city_id: String, kind: String, sub_id: String)
 
 const BigFrac = preload("res://core/num/big_frac.gd")
 const Market = preload("res://core/economy/market.gd")
+const Pricing = preload("res://core/economy/pricing.gd")
 const Settlement = preload("res://core/economy/settlement.gd")
 const SingleCitySimulation = preload("res://core/economy/simulation.gd")
 const Warehouse = preload("res://core/economy/warehouse.gd")
@@ -31,6 +32,8 @@ const FRAME_MARGIN_PX: int = 36
 const SCROLL_GUTTER_PX: int = 16
 const TAB_SINGLE: int = 0
 const TAB_GROUP: int = 1
+const REBUILD_ICON_KEY: String = "UI_Icon_Workshop_Rebuild"
+const REBUILD_ICON_MAX_PX: int = 18
 const CARD_BAMBOO_TINT: Color = Color(0.95, 0.93, 0.89, 1.0)
 const CARD_INNER_TINT: Color = Color(0.93, 0.89, 0.81, 1.0)
 const CARD_DISTRESSED_TINT: Color = Color(0.95, 0.87, 0.85, 1.0)
@@ -46,6 +49,26 @@ const WS_CLASS_LABELS_ZH: Dictionary = {
 	Settlement.ResidentClass.MIDDLE: "中產",
 	Settlement.ResidentClass.ELITE: "士紳",
 	Settlement.ResidentClass.RICH: "富豪",
+}
+
+const REBUILD_ERROR_ZH: Dictionary = {
+	"rebuild_disabled": "本世暫未開放工坊原地改建",
+	"unknown_city": "查無此港口資料",
+	"invalid_owner_type": "權屬身分不符，無法改建",
+	"workshop_not_found": "查無原工坊資料，請重整後再試",
+	"not_owner": "僅可改建本號自有工坊",
+	"no_warehouse": "須先於本港設立本號商棧",
+	"standing_tier_too_low": "於本貿易圈聲望不足，暫不可改建",
+	"same_output_good": "目標品項與原工坊相同，請改選他項",
+	"not_specialty_good": "此品項非本港特產，不可改建",
+	"recipe_not_found": "查無此特產之工坊配方",
+	"zone_disallowed": "原址地段不符目標工坊分區限制",
+	"insufficient_funds": "本號現銀不足，無法支付改建規費",
+	"insufficient_materials": "本港商棧建材不足，無法動工改建",
+	"remaining_inventory": "原工坊仍有原料或成品未清",
+	"has_inventory": "原工坊仍有原料或成品未清",
+	"workshop_busy": "原工坊尚在施工或處理中",
+	"rebuild_rejected": "暫不符合原地改建條件",
 }
 
 const DEFAULT_CAP_TIERS: Array = [100, 80, 60, 40, 20, 0]
@@ -118,7 +141,12 @@ var _single_group_hint_lbl: Label = null
 var _single_mat_lbl: Label = null
 var _single_supply_lbl: Label = null
 var _single_btn_wh: Button = null
+var _single_btn_rebuild: Button = null
 var _single_btn_group: Button = null
+var _single_rebuild_ui: Dictionary = {}
+var _single_rebuild_expanded: bool = false
+var _single_rebuild_for_ws_id: String = ""
+var _single_rebuild_target_good_id: String = ""
 
 # Tab 1: 同業群組（含群組總覽、立項建廠、在建工地與可併購工坊）
 var _group_panel: Control = null
@@ -129,6 +157,10 @@ var _group_empty_lbl: Label = null
 var _cards_vbox: VBoxContainer = null
 var _capacity_buttons: Dictionary = {}
 var _mothball_buttons: Dictionary = {}
+var _group_rebuild_buttons: Dictionary = {}
+var _group_rebuild_open_good: String = ""
+var _group_rebuild_for_ws_id: String = ""
+var _group_rebuild_target_good_id: String = ""
 var _group_keys: Array = []
 var _group_cards: Dictionary = {}
 var _last_was_override: bool = false
@@ -747,6 +779,9 @@ func _build_tab_single() -> void:
 	_single_btn_wh.pressed.connect(func() -> void: open_warehouse_requested.emit(_city_id))
 	c4_hb.add_child(_single_btn_wh)
 
+	_single_btn_rebuild = _make_rebuild_entry_button("BtnSingleWsRebuild", _on_single_rebuild_pressed)
+	c4_hb.add_child(_single_btn_rebuild)
+
 	_single_btn_group = Button.new()
 	_single_btn_group.name = "BtnSingleWsGoGroup"
 	_single_btn_group.text = "前往同業群組"
@@ -756,6 +791,15 @@ func _build_tab_single() -> void:
 	UIMotion.attach_button_feedback(_single_btn_group)
 	_single_btn_group.pressed.connect(func() -> void: switch_tab(TAB_GROUP))
 	c4_hb.add_child(_single_btn_group)
+
+	# 內嵌素宣紙「原地改建」展開列（零灰盒、零雙層彈窗）
+	_single_rebuild_ui = _build_inline_rebuild_drawer(
+		"WorkshopSingleRebuildDrawer",
+		_on_single_rebuild_target_selected,
+		_on_single_rebuild_confirm_pressed,
+		_collapse_single_rebuild_drawer
+	)
+	_single_body.add_child(_single_rebuild_ui["root"] as VBoxContainer)
 
 
 func _build_tab_group() -> void:
@@ -1085,6 +1129,7 @@ func open_modal(city_id: String, workshops_override: Variant = null, focus_works
 	_workshops_override = workshops_override
 	_selected_ws_id = focus_workshop_id
 	_selected_ws_idx = 0
+	_collapse_rebuild_drawers()
 	if initial_tab >= 0:
 		_active_tab_idx = clampi(initial_tab, TAB_SINGLE, TAB_GROUP)
 	else:
@@ -1101,6 +1146,7 @@ func close_modal() -> void:
 	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
 		visible = false
 		_workshops_override = null
+		_collapse_rebuild_drawers()
 		modal_closed.emit()
 	, UIMotion.is_instant())
 
@@ -1116,7 +1162,10 @@ func select_workshop(idx: int) -> void:
 	if rows.is_empty():
 		return
 	_selected_ws_idx = clampi(idx, 0, rows.size() - 1)
-	_selected_ws_id = String((rows[_selected_ws_idx] as Dictionary).get("workshop_id", ""))
+	var new_id: String = String((rows[_selected_ws_idx] as Dictionary).get("workshop_id", ""))
+	if new_id != _single_rebuild_for_ws_id:
+		_collapse_single_rebuild_drawer()
+	_selected_ws_id = new_id
 	if visible:
 		_render_single_building_tab()
 
@@ -1128,6 +1177,8 @@ func select_workshop_by_id(workshop_id: String) -> bool:
 	for i in range(rows.size()):
 		if String((rows[i] as Dictionary).get("workshop_id", "")) == workshop_id:
 			_selected_ws_idx = i
+			if workshop_id != _single_rebuild_for_ws_id:
+				_collapse_single_rebuild_drawer()
 			_selected_ws_id = workshop_id
 			if visible:
 				_render_single_building_tab()
@@ -1235,6 +1286,559 @@ func execute_toggle_mothball(good_id: String, mothball: bool) -> Dictionary:
 	return res
 
 
+func _make_rebuild_entry_button(node_name: String, cb: Callable) -> Button:
+	var btn := Button.new()
+	btn.name = node_name
+	btn.text = "原地改建"
+	btn.icon = _assets.get_texture(REBUILD_ICON_KEY)
+	btn.expand_icon = true
+	btn.add_theme_constant_override("icon_max_width", REBUILD_ICON_MAX_PX)
+	btn.custom_minimum_size = Vector2(122.0, 34.0)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn.add_theme_font_size_override("font_size", 14)
+	btn.tooltip_text = "沿用原址地契改建為本港其他特產工坊"
+	_tb.style_compact_secondary_button(btn, [10, 4])
+	UIMotion.attach_button_feedback(btn)
+	btn.pressed.connect(cb)
+	return btn
+
+
+func _build_inline_rebuild_drawer(
+		node_name: String,
+		on_target_selected: Callable,
+		on_confirm: Callable,
+		on_cancel: Callable) -> Dictionary:
+	var root := VBoxContainer.new()
+	root.name = node_name
+	root.visible = false
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.add_theme_constant_override("separation", 8)
+
+	var top_div := UIInkDivider.new()
+	top_div.setup(_assets, 8, 1)
+	root.add_child(top_div)
+
+	var hdr_hb := HBoxContainer.new()
+	hdr_hb.add_theme_constant_override("separation", 12)
+	root.add_child(hdr_hb)
+
+	var title_l := Label.new()
+	title_l.text = "原地改建方案"
+	title_l.add_theme_font_override("font", _tb.bold_font())
+	title_l.add_theme_font_size_override("font_size", 14)
+	title_l.add_theme_color_override("font_color", INK_DARK)
+	hdr_hb.add_child(title_l)
+
+	var keep_l := Label.new()
+	keep_l.name = "%s_KeepHint" % node_name
+	keep_l.text = "沿用原址地契，免拆遷重選地格"
+	keep_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	keep_l.add_theme_font_size_override("font_size", 12)
+	keep_l.add_theme_color_override("font_color", INK_BRONZE)
+	hdr_hb.add_child(keep_l)
+
+	var sel_hb := HBoxContainer.new()
+	sel_hb.add_theme_constant_override("separation", 10)
+	root.add_child(sel_hb)
+
+	var sel_cap := Label.new()
+	sel_cap.text = "目標工坊"
+	sel_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sel_cap.add_theme_font_size_override("font_size", 13)
+	sel_cap.add_theme_color_override("font_color", INK_SUB)
+	sel_hb.add_child(sel_cap)
+
+	var opt := OptionButton.new()
+	opt.name = "%s_TargetOpt" % node_name
+	opt.custom_minimum_size = Vector2(280.0, 34.0)
+	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt.item_selected.connect(on_target_selected)
+	sel_hb.add_child(opt)
+
+	var cost_l := Label.new()
+	cost_l.name = "%s_CostLbl" % node_name
+	cost_l.text = ""
+	cost_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cost_l.add_theme_font_size_override("font_size", 13)
+	cost_l.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_bold_numeric_font(cost_l)
+	root.add_child(cost_l)
+
+	var mats_l := Label.new()
+	mats_l.name = "%s_MatsLbl" % node_name
+	mats_l.text = ""
+	mats_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mats_l.add_theme_font_size_override("font_size", 12)
+	mats_l.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(mats_l)
+	root.add_child(mats_l)
+
+	var reason_l := Label.new()
+	reason_l.name = "%s_ReasonLbl" % node_name
+	reason_l.visible = false
+	reason_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	reason_l.add_theme_font_override("font", _tb.bold_font())
+	reason_l.add_theme_font_size_override("font_size", 13)
+	reason_l.add_theme_color_override("font_color", INK_LOSS)
+	root.add_child(reason_l)
+
+	var act_hb := HBoxContainer.new()
+	act_hb.add_theme_constant_override("separation", 10)
+	root.add_child(act_hb)
+
+	var act_sp := Control.new()
+	act_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	act_hb.add_child(act_sp)
+
+	var btn_cancel := Button.new()
+	btn_cancel.name = "%s_BtnCancel" % node_name
+	btn_cancel.text = "取消"
+	btn_cancel.custom_minimum_size = Vector2(88.0, 34.0)
+	btn_cancel.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(btn_cancel, [12, 4])
+	UIMotion.attach_button_feedback(btn_cancel)
+	btn_cancel.pressed.connect(on_cancel)
+	act_hb.add_child(btn_cancel)
+
+	var btn_confirm := Button.new()
+	btn_confirm.name = "%s_BtnConfirm" % node_name
+	btn_confirm.text = "確認改建"
+	btn_confirm.custom_minimum_size = Vector2(114.0, 34.0)
+	btn_confirm.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_primary_button(btn_confirm, [12, 4])
+	UIMotion.attach_button_feedback(btn_confirm)
+	btn_confirm.pressed.connect(on_confirm)
+	act_hb.add_child(btn_confirm)
+
+	var bot_div := UIInkDivider.new()
+	bot_div.setup(_assets, 8, 1)
+	root.add_child(bot_div)
+
+	return {
+		"root": root,
+		"keep_lbl": keep_l,
+		"opt": opt,
+		"cost_lbl": cost_l,
+		"mats_lbl": mats_l,
+		"reason_lbl": reason_l,
+		"btn_confirm": btn_confirm,
+		"btn_cancel": btn_cancel,
+	}
+
+
+func _call_preview_workshop_rebuild(city_id: String, old_workshop_id: String, target_good_id: String) -> Dictionary:
+	if _session == null or not _session.is_ready() or city_id.is_empty() or old_workshop_id.is_empty() or target_good_id.is_empty():
+		return {"ok": false, "can_rebuild": false, "error": "rebuild_rejected"}
+	if _session.has_method("preview_player_workshop_rebuild"):
+		var pv: Variant = _session.call("preview_player_workshop_rebuild", city_id, old_workshop_id, target_good_id)
+		if pv is Dictionary:
+			return (pv as Dictionary).duplicate(true)
+	var w: Variant = _session.world()
+	if w != null and w.has_method("quote_workshop_rebuild"):
+		return (w.call("quote_workshop_rebuild", _session.player_account_ref(), city_id, old_workshop_id, target_good_id) as Dictionary).duplicate(true)
+	return {"ok": false, "can_rebuild": false, "error": "rebuild_disabled"}
+
+
+func _call_execute_workshop_rebuild(city_id: String, old_workshop_id: String, target_good_id: String) -> Dictionary:
+	if _session == null or not _session.is_ready() or city_id.is_empty() or old_workshop_id.is_empty() or target_good_id.is_empty():
+		return {"ok": false, "error": "rebuild_rejected"}
+	if _session.has_method("execute_player_workshop_rebuild"):
+		var ev: Variant = _session.call("execute_player_workshop_rebuild", city_id, old_workshop_id, target_good_id)
+		if ev is Dictionary:
+			return (ev as Dictionary).duplicate(true)
+	var w: Variant = _session.world()
+	if w != null and w.has_method("rebuild_workshop"):
+		return (w.call("rebuild_workshop", _session.player_account_ref(), city_id, old_workshop_id, target_good_id) as Dictionary).duplicate(true)
+	return {"ok": false, "error": "rebuild_disabled"}
+
+
+func _is_player_owned_completed_workshop(workshop_id: String) -> bool:
+	if _session == null or not _session.is_ready() or workshop_id.is_empty() or bool(_last_data.get("is_override_mode", false)):
+		return false
+	var w: Variant = _session.world()
+	if w == null:
+		return false
+	var sim: SingleCitySimulation = w.get_city(_city_id)
+	if sim == null:
+		return false
+	var pa_ref: Array = _session.player_account_ref()
+	if pa_ref.size() < 2:
+		return false
+	for ws_v in sim.workshops():
+		var ws: SingleCitySimulation.WorkshopState = ws_v
+		if ws.workshop_id == workshop_id:
+			return ws.owner_account.size() >= 2 and String(ws.owner_account[0]) == String(pa_ref[0]) and String(ws.owner_account[1]) == String(pa_ref[1])
+	return false
+
+
+func _first_owned_workshop_id_for_good(good_id: String) -> String:
+	if good_id.is_empty() or bool(_last_data.get("is_override_mode", false)):
+		return ""
+	for wr_v in (_last_data.get("workshops", []) as Array):
+		var wr: Dictionary = wr_v
+		if String(wr.get("output_good_id", "")) == good_id:
+			var wid: String = String(wr.get("workshop_id", ""))
+			if _is_player_owned_completed_workshop(wid):
+				return wid
+	return ""
+
+
+func _list_rebuild_targets_for_workshop(old_workshop_id: String) -> Array:
+	var out: Array = []
+	var old_ws: SingleCitySimulation.WorkshopState = _find_workshop_state(old_workshop_id)
+	if old_ws == null:
+		return out
+	var old_good: String = old_ws.output_good_id
+	for opt_v in (_last_data.get("buildable_workshops", []) as Array):
+		var o: Dictionary = opt_v
+		var gid: String = String(o.get("output_good_id", ""))
+		if gid.is_empty() or gid == old_good:
+			continue
+		var out_clean: String = _clean_unit_text(String(o.get("full_output_text", "")))
+		out.append({
+			"good_id": gid,
+			"label": "%s工坊（%s　%s）" % [
+				String(o.get("output_good_name_zh", _session.good_name_zh(gid))),
+				String(o.get("tier_label", "初階")),
+				out_clean if not out_clean.is_empty() else "特產工坊",
+			],
+		})
+	return out
+
+
+func _looks_like_error_code(s: String) -> bool:
+	var trimmed: String = s.strip_edges()
+	if trimmed.is_empty():
+		return false
+	for i in range(trimmed.length()):
+		var ch: int = trimmed.unicode_at(i)
+		var is_ascii_code: bool = (ch >= 97 and ch <= 122) or (ch >= 65 and ch <= 90) or (ch >= 48 and ch <= 57) or ch == 95
+		if not is_ascii_code:
+			return false
+	return true
+
+
+func _format_rebuild_reason_zh(res: Dictionary) -> String:
+	var r_zh: String = String(res.get("reason_zh", "")).strip_edges()
+	if not r_zh.is_empty() and not _looks_like_error_code(r_zh):
+		return _clean_unit_text(r_zh)
+	var msg: String = String(res.get("message", "")).strip_edges()
+	if not msg.is_empty() and not _looks_like_error_code(msg):
+		return _clean_unit_text(msg)
+	var err_code: String = String(res.get("error", "")).strip_edges()
+	if REBUILD_ERROR_ZH.has(err_code):
+		return String(REBUILD_ERROR_ZH[err_code])
+	return "暫不符合原地改建條件"
+
+
+func _format_rebuild_materials_summary(quote: Dictionary) -> Dictionary:
+	var wh: Warehouse = _session.world().get_player_warehouse(_city_id, _session.player_id()) if (_session != null and _session.world() != null) else null
+	var parts: PackedStringArray = PackedStringArray()
+	var has_short: bool = false
+	var mat_rows_v: Variant = quote.get("material_rows", null)
+	if mat_rows_v is Array and not (mat_rows_v as Array).is_empty():
+		for mr_v in (mat_rows_v as Array):
+			var mr: Dictionary = mr_v
+			var mgid: String = String(mr.get("good_id", ""))
+			var req_raw: int = int(mr.get("required_raw", 0))
+			var have_raw: int = int(mr.get("warehouse_stock_raw", wh.quantity_of(mgid) if wh != null else 0))
+			var short_raw: int = maxi(0, req_raw - have_raw)
+			if short_raw > 0:
+				has_short = true
+			var mname: String = String(mr.get("name_zh", _session.good_name_zh(mgid)))
+			var tail: String = ("（缺 %s 件）" % _session.format_qty_raw(short_raw, 0)) if short_raw > 0 else "（已齊）"
+			parts.append("%s：現存 %s 件，需 %s 件%s" % [mname, _session.format_qty_raw(have_raw, 0), _session.format_qty_raw(req_raw, 0), tail])
+	else:
+		var req_map_v: Variant = quote.get("required_materials", {})
+		if req_map_v is Dictionary:
+			var req_map: Dictionary = req_map_v as Dictionary
+			var keys: Array = req_map.keys()
+			keys.sort()
+			for k_v in keys:
+				var mgid2: String = String(k_v)
+				var req_raw2: int = int(req_map[k_v])
+				var have_raw2: int = wh.quantity_of(mgid2) if wh != null else 0
+				var short_raw2: int = maxi(0, req_raw2 - have_raw2)
+				if short_raw2 > 0:
+					has_short = true
+				var mname2: String = _session.good_name_zh(mgid2)
+				var tail2: String = ("（缺 %s 件）" % _session.format_qty_raw(short_raw2, 0)) if short_raw2 > 0 else "（已齊）"
+				parts.append("%s：現存 %s 件，需 %s 件%s" % [mname2, _session.format_qty_raw(have_raw2, 0), _session.format_qty_raw(req_raw2, 0), tail2])
+	var text: String = "本港商棧建材：無須額外建材" if parts.is_empty() else ("本港商棧建材：" + "　".join(parts))
+	return {"text": _clean_unit_text(text), "has_shortfall": has_short}
+
+
+func _render_rebuild_drawer_state(ui: Dictionary, old_workshop_id: String, preferred_target_good: String) -> String:
+	var root: VBoxContainer = ui.get("root", null) as VBoxContainer
+	if root == null:
+		return ""
+	var opt: OptionButton = ui["opt"] as OptionButton
+	var keep_l: Label = ui["keep_lbl"] as Label
+	var cost_l: Label = ui["cost_lbl"] as Label
+	var mats_l: Label = ui["mats_lbl"] as Label
+	var reason_l: Label = ui["reason_lbl"] as Label
+	var btn_confirm: Button = ui["btn_confirm"] as Button
+
+	if not _is_player_owned_completed_workshop(old_workshop_id):
+		root.visible = false
+		return ""
+
+	var targets: Array = _list_rebuild_targets_for_workshop(old_workshop_id)
+	var opt_entries: Array = []
+	var selected_gid: String = ""
+	for t_v in targets:
+		var t: Dictionary = t_v
+		var gid: String = String(t["good_id"])
+		opt_entries.append({"meta": gid, "label": _clean_unit_text(String(t["label"])), "disabled": false})
+		if gid == preferred_target_good:
+			selected_gid = gid
+	if selected_gid.is_empty() and not targets.is_empty():
+		selected_gid = String((targets[0] as Dictionary)["good_id"])
+	ThemeBuilder.sync_option_button_items(opt, opt_entries, selected_gid, "本港無其他可改建特產")
+
+	keep_l.text = "沿用原址地契，免拆遷重選地格"
+	if selected_gid.is_empty():
+		cost_l.text = "本港尚無其他可改建之特產工坊品項"
+		mats_l.text = ""
+		reason_l.visible = true
+		reason_l.text = "本港僅有一種特產配方，無法改建為其他工坊"
+		reason_l.add_theme_color_override("font_color", INK_LOSS)
+		btn_confirm.disabled = true
+		UIMotion.sync_button_state(btn_confirm)
+		root.visible = true
+		return ""
+
+	var quote: Dictionary = _call_preview_workshop_rebuild(_city_id, old_workshop_id, selected_gid)
+	var dec: int = GameSession.HUD_SILVER_DECIMALS
+	var ok_q: bool = bool(quote.get("ok", false))
+	var can_rb: bool = ok_q and bool(quote.get("can_rebuild", false))
+	var cash_raw: int = int(quote.get("cash_cost_raw", 0))
+	var bal_raw: int = int(quote.get("balance_raw", _session.player_silver_raw()))
+	var days: int = int(quote.get("build_days", 0))
+	if ok_q:
+		cost_l.text = "改建規費 %s 兩　本號現銀 %s 兩　工期 %d 天" % [
+			_session.format_money_raw(cash_raw, dec),
+			_session.format_money_raw(bal_raw, dec),
+			days,
+		]
+	else:
+		cost_l.text = "改建估價暫不可用"
+
+	var gx: int = int(quote.get("fixed_gx", -1))
+	var gy: int = int(quote.get("fixed_gy", -1))
+	var facing: String = String(quote.get("fixed_facing", ""))
+	if gx >= 0 and gy >= 0:
+		keep_l.tooltip_text = "保留原址格位（%d，%d）與朝向" % [gx, gy] + (("（%s）" % facing) if not facing.is_empty() else "")
+	else:
+		keep_l.tooltip_text = "沿用原工坊地契與朝向，免拆遷重選地格"
+
+	var mat_info: Dictionary = _format_rebuild_materials_summary(quote)
+	mats_l.text = String(mat_info["text"])
+	var has_short: bool = bool(mat_info["has_shortfall"])
+	mats_l.add_theme_color_override("font_color", INK_LOSS if has_short else INK_SUB)
+
+	if not can_rb:
+		reason_l.visible = true
+		reason_l.text = _format_rebuild_reason_zh(quote)
+		reason_l.add_theme_color_override("font_color", INK_LOSS)
+	elif has_short:
+		reason_l.visible = true
+		reason_l.text = "本港商棧建材尚有缺口，立項後須自商棧或船艙補齊建材方可動工"
+		reason_l.add_theme_color_override("font_color", INK_BRONZE)
+	else:
+		reason_l.visible = false
+		reason_l.text = ""
+
+	btn_confirm.disabled = not can_rb
+	btn_confirm.tooltip_text = ("確認原地改建為%s工坊" % _session.good_name_zh(selected_gid)) if can_rb else reason_l.text
+	UIMotion.sync_button_state(btn_confirm)
+	root.visible = true
+	return selected_gid
+
+
+func _collapse_single_rebuild_drawer() -> void:
+	_single_rebuild_expanded = false
+	_single_rebuild_for_ws_id = ""
+	_single_rebuild_target_good_id = ""
+	var root: VBoxContainer = _single_rebuild_ui.get("root", null) as VBoxContainer
+	if root != null:
+		root.visible = false
+
+
+func _collapse_group_rebuild_drawer() -> void:
+	_group_rebuild_open_good = ""
+	_group_rebuild_for_ws_id = ""
+	_group_rebuild_target_good_id = ""
+	for gc_v in _group_cards.values():
+		var gc: Dictionary = gc_v
+		var rb_ui: Dictionary = gc.get("rebuild_ui", {}) as Dictionary
+		var root: VBoxContainer = rb_ui.get("root", null) as VBoxContainer
+		if root != null:
+			root.visible = false
+
+
+func _collapse_rebuild_drawers() -> void:
+	_collapse_single_rebuild_drawer()
+	_collapse_group_rebuild_drawer()
+
+
+func _on_single_rebuild_pressed() -> void:
+	if not _is_player_owned_completed_workshop(_selected_ws_id):
+		return
+	if _single_rebuild_expanded and _single_rebuild_for_ws_id == _selected_ws_id:
+		_collapse_single_rebuild_drawer()
+		return
+	_single_rebuild_expanded = true
+	_single_rebuild_for_ws_id = _selected_ws_id
+	_single_rebuild_target_good_id = _render_rebuild_drawer_state(_single_rebuild_ui, _selected_ws_id, _single_rebuild_target_good_id)
+
+
+func _on_single_rebuild_target_selected(idx: int) -> void:
+	var opt: OptionButton = _single_rebuild_ui.get("opt", null) as OptionButton
+	if opt == null or idx < 0:
+		return
+	_single_rebuild_target_good_id = String(opt.get_item_metadata(idx))
+	_single_rebuild_target_good_id = _render_rebuild_drawer_state(_single_rebuild_ui, _single_rebuild_for_ws_id, _single_rebuild_target_good_id)
+
+
+func _on_single_rebuild_confirm_pressed() -> void:
+	if _single_rebuild_for_ws_id.is_empty() or _single_rebuild_target_good_id.is_empty():
+		return
+	execute_rebuild_workshop(_single_rebuild_for_ws_id, _single_rebuild_target_good_id)
+
+
+func _on_group_rebuild_pressed(good_id: String) -> void:
+	var wid: String = _first_owned_workshop_id_for_good(good_id)
+	if wid.is_empty():
+		return
+	if _group_rebuild_open_good == good_id and _group_rebuild_for_ws_id == wid:
+		_collapse_group_rebuild_drawer()
+		return
+	_collapse_group_rebuild_drawer()
+	_group_rebuild_open_good = good_id
+	_group_rebuild_for_ws_id = wid
+	if _group_cards.has(good_id):
+		var rb_ui: Dictionary = (_group_cards[good_id] as Dictionary).get("rebuild_ui", {}) as Dictionary
+		_group_rebuild_target_good_id = _render_rebuild_drawer_state(rb_ui, wid, "")
+
+
+func _on_group_rebuild_target_selected(good_id: String, idx: int) -> void:
+	if not _group_cards.has(good_id):
+		return
+	var rb_ui: Dictionary = (_group_cards[good_id] as Dictionary).get("rebuild_ui", {}) as Dictionary
+	var opt: OptionButton = rb_ui.get("opt", null) as OptionButton
+	if opt == null or idx < 0:
+		return
+	_group_rebuild_target_good_id = String(opt.get_item_metadata(idx))
+	_group_rebuild_target_good_id = _render_rebuild_drawer_state(rb_ui, _group_rebuild_for_ws_id, _group_rebuild_target_good_id)
+
+
+func execute_rebuild_workshop(old_workshop_id: String, target_good_id: String) -> Dictionary:
+	if _session == null or not _session.is_ready() or _city_id.is_empty():
+		return {"ok": false, "error": "rebuild_rejected"}
+	var res: Dictionary = _call_execute_workshop_rebuild(_city_id, old_workshop_id, target_good_id)
+	if bool(res.get("ok", false)):
+		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
+		_collapse_rebuild_drawers()
+		var msg: String = _clean_unit_text(String(res.get("message", "")))
+		if msg.is_empty() or _looks_like_error_code(msg):
+			msg = "已原地立項改建為%s工坊（沿用原址地契）" % _session.good_name_zh(target_good_id)
+		_set_status(msg, true)
+		refresh()
+		world_state_mutated.emit(msg)
+	else:
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		var err_zh: String = _format_rebuild_reason_zh(res)
+		_set_status(err_zh, false)
+	return res
+
+
+func _compute_buildable_breakeven(city_id: String, good_id: String, opt_view: Dictionary, raw_opt: Dictionary) -> Dictionary:
+	if _session == null or not _session.is_ready() or city_id.is_empty() or good_id.is_empty():
+		return {"ok": false, "revealed": false}
+	if not _session.has_live_port_access(city_id):
+		return {"ok": false, "revealed": false}
+	var w: Variant = _session.world()
+	if w == null:
+		return {"ok": false, "revealed": false}
+	var sim: SingleCitySimulation = w.get_city(city_id)
+	if sim == null:
+		return {"ok": false, "revealed": false}
+	var mkt: Market = sim.market()
+	if mkt == null or raw_opt.is_empty():
+		return {"ok": false, "revealed": true}
+	var out_raw: int = int(raw_opt.get("full_output_qty_raw", opt_view.get("full_output_qty_raw", 0)))
+	if out_raw <= 0:
+		return {"ok": false, "revealed": true}
+	var pa_ref: Array = _session.player_account_ref()
+	var m_scale: int = maxi(1, _session.money_scale())
+	var q_scale: int = maxi(1, _session.qty_scale())
+	var out_qty_bf: Array = BigFrac.make_ints(out_raw, q_scale)
+	var wcls: int = int(raw_opt.get("worker_class", opt_view.get("worker_class", Settlement.ResidentClass.POOR)))
+	var req_workers: int = int(raw_opt.get("max_workers", opt_view.get("max_workers", 0)))
+	var lr_raw: int = int(raw_opt.get("daily_land_rent_raw", opt_view.get("daily_land_rent_raw", 0)))
+
+	var t_eff_if: PackedInt64Array = mkt.effective_trade_tax_rate(pa_ref)
+	var t_eff_bf: Array = BigFrac.from_int_frac(t_eff_if) if not t_eff_if.is_empty() else BigFrac.zero()
+	var inp_cost_bf: Array = BigFrac.zero()
+	for pair_v in (raw_opt.get("full_input_demands", []) as Array):
+		if pair_v is Array and (pair_v as Array).size() >= 2:
+			var ig: String = String((pair_v as Array)[0])
+			var iq_raw: int = int((pair_v as Array)[1])
+			var ig_px_if: PackedInt64Array = mkt.current_price(ig)
+			var ig_px_bf: Array = BigFrac.from_int_frac(ig_px_if) if not ig_px_if.is_empty() else BigFrac.zero()
+			inp_cost_bf = BigFrac.add(inp_cost_bf, BigFrac.mul(BigFrac.make_ints(iq_raw, q_scale), ig_px_bf))
+	var inp_taxed_bf: Array = BigFrac.mul(inp_cost_bf, BigFrac.add(BigFrac.one(), t_eff_bf))
+
+	var sim_cfg: Dictionary = sim.config()
+	var wages_map: Dictionary = sim_cfg.get("wages_by_class", {}) as Dictionary
+	var w_unit_v: Variant = wages_map.get(wcls, wages_map.get(str(wcls), null))
+	var w_unit_bf: Array = BigFrac.zero()
+	if w_unit_v is Array and (w_unit_v as Array).size() == 2:
+		w_unit_bf = w_unit_v as Array
+	elif w_unit_v is PackedInt64Array and not (w_unit_v as PackedInt64Array).is_empty():
+		w_unit_bf = BigFrac.from_int_frac(w_unit_v as PackedInt64Array)
+	elif w_unit_v is int:
+		w_unit_bf = BigFrac.make_ints(int(w_unit_v), m_scale)
+	var wage_bf: Array = BigFrac.mul(BigFrac.from_int(req_workers), w_unit_bf)
+	var rent_bf: Array = BigFrac.make_ints(lr_raw, m_scale)
+	var total_cost_bf: Array = BigFrac.add(BigFrac.add(inp_taxed_bf, wage_bf), rent_bf)
+	var breakeven_bf: Array = BigFrac.div(total_cost_bf, out_qty_bf)
+	var spot_if: PackedInt64Array = mkt.current_price(good_id)
+	var spot_bf: Array = BigFrac.from_int_frac(spot_if) if not spot_if.is_empty() else BigFrac.zero()
+	var band: int = mkt.current_band(good_id)
+
+	var breakeven_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(breakeven_bf, BigFrac.from_int(m_scale)))
+	var spot_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(spot_bf, BigFrac.from_int(m_scale)))
+	var below_breakeven: bool = BigFrac.cmp(spot_bf, breakeven_bf) < 0
+	var is_glut: bool = (band == Pricing.BAND_4_GLUT)
+
+	var dec: int = GameSession.HUD_SILVER_DECIMALS
+	var be_txt: String = _session.format_frac_decimal(breakeven_bf, dec)
+	var sp_txt: String = _session.format_frac_decimal(spot_bf, dec)
+	var alert_txt: String = ""
+	if below_breakeven and is_glut:
+		alert_txt = "市價低於保本，本港貨滿價低"
+	elif below_breakeven:
+		alert_txt = "市價低於保本，建坊即虧"
+	elif is_glut:
+		alert_txt = "本港貨滿價低，慎防積壓"
+
+	return {
+		"ok": true,
+		"revealed": true,
+		"breakeven_raw": breakeven_raw,
+		"spot_raw": spot_raw,
+		"breakeven_text": "保本單價 每件 %s 兩" % be_txt,
+		"spot_text": "本港市價 每件 %s 兩" % sp_txt,
+		"compare_text": "保本單價 每件 %s 兩　本港市價 每件 %s 兩" % [be_txt, sp_txt],
+		"below_breakeven": below_breakeven,
+		"is_glut": is_glut,
+		"band": band,
+		"alert_text": alert_txt,
+	}
+
+
 func _set_status(msg: String, ok_tone: bool) -> void:
 	if _status_lbl == null:
 		return
@@ -1279,9 +1883,11 @@ func refresh() -> void:
 		if _group_empty_box != null:
 			_group_empty_box.visible = true
 		_group_empty_lbl.visible = true
+		_collapse_rebuild_drawers()
 		_clear_children(_cards_vbox)
 		_capacity_buttons.clear()
 		_mothball_buttons.clear()
+		_group_rebuild_buttons.clear()
 		_group_keys.clear()
 		_group_cards.clear()
 	else:
@@ -1606,6 +2212,16 @@ func _render_single_building_tab() -> void:
 	_single_supply_lbl.text = "商棧原料儲備：%s" % String(diag["supply_days_text"])
 	_single_supply_lbl.add_theme_color_override("font_color", INK_LOSS if bool(diag["is_short_grp"]) else INK_SUB)
 
+	var can_show_rebuild: bool = _is_player_owned_completed_workshop(_selected_ws_id)
+	if _single_btn_rebuild != null:
+		_single_btn_rebuild.visible = can_show_rebuild
+	if not can_show_rebuild:
+		_collapse_single_rebuild_drawer()
+	elif _single_rebuild_expanded and _single_rebuild_for_ws_id == _selected_ws_id:
+		_single_rebuild_target_good_id = _render_rebuild_drawer_state(_single_rebuild_ui, _selected_ws_id, _single_rebuild_target_good_id)
+	else:
+		_collapse_single_rebuild_drawer()
+
 
 func _render_buildable_workshops() -> void:
 	var opts: Array = _last_data.get("buildable_workshops", []) as Array
@@ -1747,6 +2363,31 @@ func _render_buildable_workshops() -> void:
 			_tb.apply_bold_numeric_font(cp_val)
 			cp_vb.add_child(cp_val)
 
+			var be_row := HBoxContainer.new()
+			be_row.name = "WorkshopBreakevenRow_%s" % gid
+			be_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			be_row.add_theme_constant_override("separation", 12)
+			card_vb.add_child(be_row)
+
+			var be_lbl := Label.new()
+			be_lbl.name = "BreakevenCompareVal_%s" % gid
+			be_lbl.text = "保本單價 每件 0.00 兩"
+			be_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			be_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			be_lbl.add_theme_font_size_override("font_size", 13)
+			be_lbl.add_theme_color_override("font_color", INK_DARK)
+			_tb.apply_bold_numeric_font(be_lbl)
+			be_row.add_child(be_lbl)
+
+			var be_alert_lbl := Label.new()
+			be_alert_lbl.name = "BreakevenAlertLbl_%s" % gid
+			be_alert_lbl.visible = false
+			be_alert_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			be_alert_lbl.add_theme_font_override("font", _tb.bold_font())
+			be_alert_lbl.add_theme_font_size_override("font_size", 12)
+			be_alert_lbl.add_theme_color_override("font_color", INK_LOSS)
+			be_row.add_child(be_alert_lbl)
+
 			var labor_note_lbl := Label.new()
 			labor_note_lbl.name = "WorkshopLaborShortageHint_%s" % gid
 			labor_note_lbl.visible = false
@@ -1762,6 +2403,8 @@ func _render_buildable_workshops() -> void:
 				"r2": r2,
 				"lp_val": lp_val,
 				"cp_val": cp_val,
+				"be_lbl": be_lbl,
+				"be_alert_lbl": be_alert_lbl,
 				"labor_note_lbl": labor_note_lbl,
 				"btn": btn,
 				"grid_btn": btn_grid_w,
@@ -1769,6 +2412,14 @@ func _render_buildable_workshops() -> void:
 
 	var first_block_reason: String = ""
 	var dec: int = GameSession.HUD_SILVER_DECIMALS
+	var is_port_live: bool = _session != null and _session.has_live_port_access(_city_id)
+	var raw_opts_by_good: Dictionary = {}
+	if is_port_live and _session.world() != null:
+		var raw_list_r: Dictionary = _session.world().list_player_buildable_workshops(_session.player_account_ref(), _city_id)
+		if bool(raw_list_r.get("ok", false)):
+			for ro_v in (raw_list_r.get("options", []) as Array):
+				var ro: Dictionary = ro_v
+				raw_opts_by_good[String(ro.get("output_good_id", ""))] = ro
 	for o_v2 in opts:
 		var o2: Dictionary = o_v2
 		var gid2: String = String(o2["output_good_id"])
@@ -1796,14 +2447,33 @@ func _render_buildable_workshops() -> void:
 			_clean_unit_text(String(o2["daily_land_rent_text"])),
 		]
 
+		var be_info: Dictionary = _compute_buildable_breakeven(_city_id, gid2, o2, raw_opts_by_good.get(gid2, {}) as Dictionary)
+		var be_lbl2: Label = rec["be_lbl"] as Label
+		var be_alert2: Label = rec["be_alert_lbl"] as Label
+		if not bool(be_info.get("revealed", false)):
+			be_lbl2.text = "本港市價未探明，暫不試算保本單價"
+			be_lbl2.add_theme_color_override("font_color", INK_SUB)
+			be_alert2.visible = false
+		elif bool(be_info.get("ok", false)):
+			be_lbl2.text = String(be_info["compare_text"])
+			be_lbl2.add_theme_color_override("font_color", INK_LOSS if bool(be_info.get("below_breakeven", false)) else INK_DARK)
+			var alert_s: String = String(be_info.get("alert_text", ""))
+			be_alert2.visible = not alert_s.is_empty()
+			be_alert2.text = alert_s
+			be_alert2.add_theme_color_override("font_color", INK_LOSS)
+		else:
+			be_lbl2.text = "暫無保本單價試算"
+			be_lbl2.add_theme_color_override("font_color", INK_SUB)
+			be_alert2.visible = false
+
 		var prof_d: Dictionary = {}
-		if _session != null and _session.has_method("estimate_workshop_build_profitability"):
+		if is_port_live and _session != null and _session.has_method("estimate_workshop_build_profitability"):
 			var pd_v: Variant = _session.call("estimate_workshop_build_profitability", _city_id, gid2)
 			if pd_v is Dictionary:
 				prof_d = pd_v as Dictionary
 
 		var lp_lbl: Label = rec["lp_val"] as Label
-		var local_txt: String = String(o2.get("local_est_profit_str", "")).strip_edges()
+		var local_txt: String = String(o2.get("local_est_profit_str", "")).strip_edges() if is_port_live else ""
 		var local_raw: int = 0
 		var has_local: bool = false
 		if not local_txt.is_empty():
@@ -1820,7 +2490,7 @@ func _render_buildable_workshops() -> void:
 			lp_lbl.text = _clean_unit_text(local_txt)
 			lp_lbl.add_theme_color_override("font_color", INK_PROFIT if local_raw > 0 else (INK_LOSS if local_raw < 0 else INK_DARK))
 		else:
-			lp_lbl.text = "暫無估價"
+			lp_lbl.text = "市價未探明" if not is_port_live else "暫無估價"
 			lp_lbl.add_theme_color_override("font_color", INK_SUB)
 
 		var cross_d: Dictionary = {}
@@ -2138,9 +2808,11 @@ func _render_empty_state() -> void:
 
 func _render_populated_state() -> void:
 	if bool(_last_data.get("is_override_mode", false)):
+		_collapse_group_rebuild_drawer()
 		_clear_children(_cards_vbox)
 		_capacity_buttons.clear()
 		_mothball_buttons.clear()
+		_group_rebuild_buttons.clear()
 		_group_keys.clear()
 		_group_cards.clear()
 		_last_was_override = true
@@ -2155,9 +2827,11 @@ func _render_populated_state() -> void:
 
 	if _last_was_override or new_g_keys != _group_keys or _group_cards.is_empty():
 		_last_was_override = false
+		_collapse_group_rebuild_drawer()
 		_clear_children(_cards_vbox)
 		_capacity_buttons.clear()
 		_mothball_buttons.clear()
+		_group_rebuild_buttons.clear()
 		_group_cards.clear()
 		_group_keys = new_g_keys.duplicate()
 		for i in range(groups.size()):
@@ -2273,6 +2947,12 @@ func _render_populated_state() -> void:
 			spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			ctrl_hb.add_child(spacer)
 
+			var cap_rb_g: String = gid
+			var rb_btn: Button = _make_rebuild_entry_button("BtnWsRebuild_%s" % gid, func() -> void: _on_group_rebuild_pressed(cap_rb_g))
+			rb_btn.custom_minimum_size = Vector2(122.0, 32.0)
+			ctrl_hb.add_child(rb_btn)
+			_group_rebuild_buttons[gid] = rb_btn
+
 			var card_state: Dictionary = {"cur_moth": is_moth, "last_moth": is_moth, "last_cap": cur_cap_pct}
 			var mb := Button.new()
 			mb.name = "BtnWsMothball_%s" % gid
@@ -2289,6 +2969,16 @@ func _render_populated_state() -> void:
 			ctrl_hb.add_child(mb)
 			_mothball_buttons[gid] = mb
 
+			var grp_rb_ui: Dictionary = _build_inline_rebuild_drawer(
+				"WorkshopGroupRebuildDrawer_%s" % gid,
+				func(sel_i: int) -> void: _on_group_rebuild_target_selected(cap_rb_g, sel_i),
+				func() -> void:
+					if not _group_rebuild_for_ws_id.is_empty() and not _group_rebuild_target_good_id.is_empty():
+						execute_rebuild_workshop(_group_rebuild_for_ws_id, _group_rebuild_target_good_id),
+				_collapse_group_rebuild_drawer
+			)
+			vb.add_child(grp_rb_ui["root"] as VBoxContainer)
+
 			_group_cards[gid] = {
 				"nm_l": nm_l,
 				"sub_l": sub_l,
@@ -2303,6 +2993,8 @@ func _render_populated_state() -> void:
 				"acct_stmt": acct_stmt,
 				"cap_map": g_cap_map,
 				"mb_btn": mb,
+				"rb_btn": rb_btn,
+				"rebuild_ui": grp_rb_ui,
 				"state": card_state,
 			}
 
@@ -2396,6 +3088,23 @@ func _render_populated_state() -> void:
 			"",
 			1 if gross_raw > 0 else (-1 if gross_raw < 0 else 0)
 		)
+
+		var owned_wid_g: String = _first_owned_workshop_id_for_good(gid2)
+		var rb_btn2: Button = gc["rb_btn"] as Button
+		rb_btn2.visible = not owned_wid_g.is_empty()
+		var rb_ui2: Dictionary = gc["rebuild_ui"] as Dictionary
+		if _group_rebuild_open_good == gid2 and not owned_wid_g.is_empty():
+			if _group_rebuild_for_ws_id != owned_wid_g:
+				_group_rebuild_for_ws_id = owned_wid_g
+			_group_rebuild_target_good_id = _render_rebuild_drawer_state(rb_ui2, _group_rebuild_for_ws_id, _group_rebuild_target_good_id)
+		else:
+			var rb_root2: VBoxContainer = rb_ui2.get("root", null) as VBoxContainer
+			if rb_root2 != null:
+				rb_root2.visible = false
+			if _group_rebuild_open_good == gid2:
+				_group_rebuild_open_good = ""
+				_group_rebuild_for_ws_id = ""
+				_group_rebuild_target_good_id = ""
 
 
 func _add_stat_pair(grid: GridContainer, cap_txt: String, val_txt: String, val_col: Color) -> void:
@@ -2527,6 +3236,10 @@ func get_controls() -> Dictionary:
 		"single_diag_label": _single_diag_lbl,
 		"single_unit_cost_label": _single_unit_formula_lbl,
 		"single_daily_pnl_label": _single_net_lbl,
+		"single_rebuild_button": _single_btn_rebuild,
+		"single_rebuild_ui": _single_rebuild_ui,
+		"group_rebuild_buttons": _group_rebuild_buttons,
+		"buildable_cards": _buildable_cards,
 		"acq_panel": _acq_panel,
 		"acq_buttons": _acq_buttons,
 		"acq_rows": _acq_row_cache,
