@@ -2,7 +2,7 @@ extends Control
 ## G9C Stage 3「牙行商會總館三分頁彈窗」（x=40, y=80, w=1480, h=960）：
 ## 1. 分頁一「天下供需與價位統計」：掛載共用 MacroStatsTableView（公簿 / 私簿 / 公私差）；
 ## 2. 分頁二「四海貨價與急單明細」：三子視圖（按貨品比價 / 按海港查閱 / 已知海港急單榜），
-##    嚴守三級戰爭迷霧（開局公開水文特產，未探明港嚴隱市價與急單），零 OptionButton、零 UIBeadGauge；
+##    開局直出全 18 港基準快照（時效顯示 即時 / 開局快照 / N 日前），十三要衝風聞錄維持目擊傳聞制，零 OptionButton、零 UIBeadGauge；
 ## 3. 分頁三「海疆海寇風聞」：【十三要衝海寇風聞錄】（嚴格非全知，獨立寬裕呈現）；
 ## 4. 全動態列與切換鈕採 M7-3 物件池原地更新，跨 Tick 絕不拆毀重建，全捲軸預留 16px 安全軌道。
 
@@ -417,13 +417,14 @@ func _build_sub_by_good(host: Control) -> void:
 	vb.add_child(_by_good_title_lbl)
 
 	_make_table_header(vb, [
-		{"title": "港口", "ratio": 1.0, "align": HORIZONTAL_ALIGNMENT_LEFT},
-		{"title": "水深", "ratio": 0.7, "align": HORIZONTAL_ALIGNMENT_CENTER},
-		{"title": "特產", "ratio": 0.65, "align": HORIZONTAL_ALIGNMENT_CENTER},
-		{"title": "來源", "ratio": 0.95, "align": HORIZONTAL_ALIGNMENT_CENTER},
-		{"title": "參考市價", "ratio": 1.15, "align": HORIZONTAL_ALIGNMENT_RIGHT},
-		{"title": "港存現貨", "ratio": 0.95, "align": HORIZONTAL_ALIGNMENT_RIGHT},
-		{"title": "鮮度", "ratio": 0.85, "align": HORIZONTAL_ALIGNMENT_RIGHT},
+		{"title": "港口", "ratio": 0.95, "align": HORIZONTAL_ALIGNMENT_LEFT},
+		{"title": "水深", "ratio": 0.62, "align": HORIZONTAL_ALIGNMENT_CENTER},
+		{"title": "特產", "ratio": 0.55, "align": HORIZONTAL_ALIGNMENT_CENTER},
+		{"title": "來源", "ratio": 0.85, "align": HORIZONTAL_ALIGNMENT_CENTER},
+		{"title": "需求", "ratio": 0.90, "align": HORIZONTAL_ALIGNMENT_CENTER},
+		{"title": "參考市價", "ratio": 1.05, "align": HORIZONTAL_ALIGNMENT_RIGHT},
+		{"title": "港存現貨", "ratio": 0.88, "align": HORIZONTAL_ALIGNMENT_RIGHT},
+		{"title": "鮮度", "ratio": 0.80, "align": HORIZONTAL_ALIGNMENT_RIGHT},
 	])
 
 	var list_vb: VBoxContainer = _make_gutter_scroll(vb, "ByGoodScroll")
@@ -438,17 +439,19 @@ func _build_sub_by_good(host: Control) -> void:
 		var rp := PanelContainer.new()
 		rp.name = "ByGoodRow_%d" % i
 		rp.custom_minimum_size = Vector2(0.0, 22.0)
+		rp.mouse_filter = Control.MOUSE_FILTER_PASS
 		rp.add_theme_stylebox_override("panel", _row_sb_empty)
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 8)
-		var l_port := _make_cell_lbl("—", 1.0, HORIZONTAL_ALIGNMENT_LEFT, 14, INK_DARK)
-		var l_dep := _make_cell_lbl("—", 0.7, HORIZONTAL_ALIGNMENT_CENTER, 13, INK_SUB)
-		var l_spec := _make_cell_lbl("", 0.65, HORIZONTAL_ALIGNMENT_CENTER, 13, INK_NEG)
-		var l_src := _make_cell_lbl("—", 0.95, HORIZONTAL_ALIGNMENT_CENTER, 13, INK_SUB)
-		var l_px := _make_cell_lbl("—", 1.15, HORIZONTAL_ALIGNMENT_RIGHT, 14, INK_DARK, true)
-		var l_stk := _make_cell_lbl("—", 0.95, HORIZONTAL_ALIGNMENT_RIGHT, 14, INK_DARK, true)
-		var l_fresh := _make_cell_lbl("—", 0.85, HORIZONTAL_ALIGNMENT_RIGHT, 13, INK_SUB)
-		for l in [l_port, l_dep, l_spec, l_src, l_px, l_stk, l_fresh]:
+		var l_port := _make_cell_lbl("—", 0.95, HORIZONTAL_ALIGNMENT_LEFT, 14, INK_DARK)
+		var l_dep := _make_cell_lbl("—", 0.62, HORIZONTAL_ALIGNMENT_CENTER, 13, INK_SUB)
+		var l_spec := _make_cell_lbl("", 0.55, HORIZONTAL_ALIGNMENT_CENTER, 13, INK_NEG)
+		var l_src := _make_cell_lbl("—", 0.85, HORIZONTAL_ALIGNMENT_CENTER, 13, INK_SUB)
+		var l_dem := _make_cell_lbl("—", 0.90, HORIZONTAL_ALIGNMENT_CENTER, 13, INK_SUB)
+		var l_px := _make_cell_lbl("—", 1.05, HORIZONTAL_ALIGNMENT_RIGHT, 14, INK_DARK, true)
+		var l_stk := _make_cell_lbl("—", 0.88, HORIZONTAL_ALIGNMENT_RIGHT, 14, INK_DARK, true)
+		var l_fresh := _make_cell_lbl("—", 0.80, HORIZONTAL_ALIGNMENT_RIGHT, 13, INK_SUB)
+		for l in [l_port, l_dep, l_spec, l_src, l_dem, l_px, l_stk, l_fresh]:
 			hb.add_child(l)
 		rp.add_child(hb)
 		list_vb.add_child(rp)
@@ -458,6 +461,7 @@ func _build_sub_by_good(host: Control) -> void:
 			"dep": l_dep,
 			"spec": l_spec,
 			"src": l_src,
+			"dem": l_dem,
 			"px": l_px,
 			"stk": l_stk,
 			"fresh": l_fresh,
@@ -1182,6 +1186,9 @@ func _refresh_tab_macro() -> void:
 		_macro_table.selected_good_id()
 	)
 	_macro_table.update_data(d)
+	var unk_btn: Button = _macro_table.find_child("BtnToggleUnknownPorts", true, false) as Button
+	if unk_btn != null and ("未探明" in unk_btn.text):
+		unk_btn.text = unk_btn.text.replace("未探明港口", "其餘海港")
 	_last_data["macro"] = d
 
 
@@ -1211,19 +1218,37 @@ func _refresh_sub_by_good() -> void:
 		rp.visible = true
 		var r: Dictionary = rows[i] as Dictionary
 		var fcol: Color = r.get("freshness_color", INK_SUB) as Color
-		(w["port"] as Label).text = String(r.get("name_zh", "—"))
+		var has_dem: bool = bool(r.get("has_real_demand", true))
+		var dem_status: String = String(r.get("demand_status_zh", "—"))
+		var port_lbl: Label = w["port"] as Label
+		port_lbl.text = String(r.get("name_zh", "—"))
+		port_lbl.add_theme_color_override("font_color", INK_DARK if has_dem else INK_SUB)
 		(w["dep"] as Label).text = String(r.get("depth_label", "—"))
 		(w["spec"] as Label).text = "特產" if bool(r.get("is_specialty", false)) else ""
-		(w["src"] as Label).text = String(r.get("source_label", "—"))
+		(w["src"] as Label).text = String(r.get("source_label", "開局快照"))
+		var deml: Label = w.get("dem", null) as Label
+		if deml != null:
+			var dem_units: int = int(r.get("est_daily_demand_units", 0))
+			if has_dem and dem_units > 0:
+				deml.text = "%s（日耗 %d）" % [dem_status, dem_units]
+			else:
+				deml.text = dem_status
+			if not has_dem:
+				deml.add_theme_color_override("font_color", INK_SUB)
+			elif dem_status == "需求旺盛":
+				deml.add_theme_color_override("font_color", INK_POS)
+			else:
+				deml.add_theme_color_override("font_color", INK_DARK if dem_status == "需求平穩" else INK_SUB)
 		var pxl: Label = w["px"] as Label
-		pxl.text = String(r.get("price_text", "未探明"))
-		pxl.add_theme_color_override("font_color", INK_DARK if bool(r.get("known", false)) else INK_SUB)
+		pxl.text = String(r.get("price_text", "暫無報價"))
+		pxl.add_theme_color_override("font_color", (INK_DARK if has_dem else INK_SUB) if bool(r.get("known", false)) else INK_SUB)
 		var stkl: Label = w["stk"] as Label
-		stkl.text = String(r.get("stock_text", "未探明"))
+		stkl.text = String(r.get("stock_text", "暫無報價"))
 		stkl.add_theme_color_override("font_color", INK_DARK if bool(r.get("known", false)) else INK_SUB)
 		var frl: Label = w["fresh"] as Label
-		frl.text = String(r.get("freshness_text", "未探明"))
+		frl.text = String(r.get("freshness_text", "開局快照"))
 		frl.add_theme_color_override("font_color", fcol)
+		rp.tooltip_text = "" if has_dem else "此港無本地需求，運去恐難脫手"
 
 
 func _refresh_sub_by_port() -> void:
@@ -1237,7 +1262,7 @@ func _refresh_sub_by_port() -> void:
 	_port_hdr_depth_lbl.text = String(d.get("depth_text", "—"))
 	_port_hdr_tax_lbl.text = String(d.get("tax_text", "—"))
 	_port_hdr_spec_lbl.text = String(d.get("specialties_text", "—"))
-	_port_hdr_src_lbl.text = "市情來源：%s" % String(d.get("source_label", "該港市情尚未探明"))
+	_port_hdr_src_lbl.text = "市情來源：%s" % String(d.get("source_label", "開局快照"))
 	var rows: Array = d.get("rows", []) as Array
 	for i in range(_by_port_rows.size()):
 		var w: Dictionary = _by_port_rows[i]
@@ -1252,13 +1277,15 @@ func _refresh_sub_by_port() -> void:
 		(w["spec"] as Label).text = "特產" if bool(r.get("is_specialty", false)) else ""
 		(w["base"] as Label).text = String(r.get("base_price_text", "—"))
 		var pxl: Label = w["px"] as Label
-		pxl.text = String(r.get("price_text", "未探明"))
-		pxl.add_theme_color_override("font_color", INK_DARK if String(r.get("price_text", "")) != "未探明" else INK_SUB)
+		var px_txt: String = String(r.get("price_text", "暫無報價"))
+		pxl.text = px_txt
+		pxl.add_theme_color_override("font_color", INK_DARK if px_txt != "暫無報價" else INK_SUB)
 		var stkl: Label = w["stk"] as Label
-		stkl.text = String(r.get("stock_text", "未探明"))
-		stkl.add_theme_color_override("font_color", INK_DARK if String(r.get("stock_text", "")) != "未探明" else INK_SUB)
+		var stk_txt: String = String(r.get("stock_text", "暫無報價"))
+		stkl.text = stk_txt
+		stkl.add_theme_color_override("font_color", INK_DARK if stk_txt != "暫無報價" else INK_SUB)
 		var frl: Label = w["fresh"] as Label
-		frl.text = String(r.get("freshness_text", "未探明"))
+		frl.text = String(r.get("freshness_text", "開局快照"))
 		frl.add_theme_color_override("font_color", fcol)
 
 

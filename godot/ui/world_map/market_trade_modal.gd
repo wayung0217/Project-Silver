@@ -73,6 +73,7 @@ const INK_PROFIT := Color("#1F5E46")
 const INK_LOSS := Color("#8E261E")
 const INK_BLUE := Color("#2B5B84")
 const INK_BRONZE := Color("#6E5229")
+const INK_WORKSHOP_RAW := Color("#9C4A1A")
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -125,12 +126,16 @@ var _counter_footer_lbl: Label = null
 var _row_widgets: Dictionary = {}
 var _ordered_good_ids: PackedStringArray = PackedStringArray()
 
-# 右上卡：產品資訊卡（素宣紙，4 層直出決策情報、零 [詳]、零盒中盒）
+# 右上卡：產品資訊卡（素宣紙，直出決策情報、零 [詳]、零盒中盒）
 var _intel_icon: TextureRect = null
 var _intel_title_lbl: Label = null
 var _intel_spec_lbl: Label = null
 var _intel_role_lbl: Label = null
 var _intel_band_lbl: Label = null
+var _intel_consumer_row: HBoxContainer = null
+var _intel_consumer_tag_lbl: Label = null
+var _intel_consumer_summary_lbl: Label = null
+var _intel_target_port_hint_lbl: Label = null
 var _intel_base_val_lbl: Label = null
 var _intel_prod_val_lbl: Label = null
 var _intel_cons_val_lbl: Label = null
@@ -149,6 +154,7 @@ var _preview_sell_lbl: Label = null
 var _preview_sell_impact_tag: Label = null
 var _preview_sell_sub_lbl: Label = null
 var _preview_transfer_lbl: Label = null
+var _broker_sell_title_lbl: Label = null
 var _broker_sell_box: VBoxContainer = null
 var _broker_buy_box: VBoxContainer = null
 var _sell_rank_cards: Array = []
@@ -818,10 +824,10 @@ func _build_right_intel_pane(parent: Control) -> void:
 	right_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.size_flags_stretch_ratio = 1.0
-	right_vb.add_theme_constant_override("separation", 6)
+	right_vb.add_theme_constant_override("separation", 4)
 	parent.add_child(right_vb)
 
-	# ── 框 1：產品資訊卡（素底雙紅欄宣紙、零 [詳]、零盒中盒、4 層直出決策情報）──
+	# ── 框 1：產品資訊卡（素底雙紅欄宣紙、零 [詳]、零盒中盒、直出決策情報）──
 	var trend_card := UIPaperGridFrame.new()
 	trend_card.setup(_assets, _tb, [], false)
 	trend_card.name = "TrendPaperGrid"
@@ -829,7 +835,7 @@ func _build_right_intel_pane(parent: Control) -> void:
 	right_vb.add_child(trend_card)
 
 	var tv: VBoxContainer = trend_card.body_container()
-	tv.add_theme_constant_override("separation", 4)
+	tv.add_theme_constant_override("separation", 3)
 
 	# 層 1：標題列（圖示 36×36 ＋ 貨名 ＋ 特產朱印 ｜ 右側：精簡消費定位 ＋ 供需色字）
 	var hdr_hb := HBoxContainer.new()
@@ -888,6 +894,50 @@ func _build_right_intel_pane(parent: Control) -> void:
 	var div_m1 := UIInkDivider.new()
 	div_m1.setup(_assets, 2, 0)
 	tv.add_child(div_m1)
+
+	# 銷路定位列（緊接商品名稱／產地之下、消耗拆解之上；零灰盒嵌套，雙行防擠壓）
+	var consumer_vb := VBoxContainer.new()
+	consumer_vb.name = "IntelConsumerPositionBox"
+	consumer_vb.add_theme_constant_override("separation", 1)
+	tv.add_child(consumer_vb)
+
+	_intel_consumer_row = HBoxContainer.new()
+	_intel_consumer_row.name = "IntelConsumerPositionRow"
+	_intel_consumer_row.add_theme_constant_override("separation", 8)
+	consumer_vb.add_child(_intel_consumer_row)
+
+	_intel_consumer_tag_lbl = Label.new()
+	_intel_consumer_tag_lbl.name = "IntelConsumerRoleTag"
+	_intel_consumer_tag_lbl.text = "銷路定位"
+	_intel_consumer_tag_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_intel_consumer_tag_lbl.add_theme_font_override("font", _tb.bold_font())
+	_intel_consumer_tag_lbl.add_theme_font_size_override("font_size", 12)
+	_intel_consumer_tag_lbl.add_theme_color_override("font_color", INK_PROFIT)
+	_intel_consumer_row.add_child(_intel_consumer_tag_lbl)
+
+	_intel_consumer_summary_lbl = Label.new()
+	_intel_consumer_summary_lbl.name = "IntelConsumerSummaryLabel"
+	_intel_consumer_summary_lbl.text = "—"
+	_intel_consumer_summary_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_intel_consumer_summary_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_intel_consumer_summary_lbl.clip_text = true
+	_intel_consumer_summary_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_intel_consumer_summary_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_intel_consumer_summary_lbl.add_theme_font_override("font", _tb.bold_font())
+	_intel_consumer_summary_lbl.add_theme_font_size_override("font_size", 12)
+	_intel_consumer_summary_lbl.add_theme_color_override("font_color", INK_DARK)
+	_intel_consumer_row.add_child(_intel_consumer_summary_lbl)
+
+	_intel_target_port_hint_lbl = Label.new()
+	_intel_target_port_hint_lbl.name = "IntelTargetPortHintLabel"
+	_intel_target_port_hint_lbl.text = ""
+	_intel_target_port_hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_intel_target_port_hint_lbl.clip_text = true
+	_intel_target_port_hint_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_intel_target_port_hint_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_intel_target_port_hint_lbl.add_theme_font_size_override("font_size", 12)
+	_intel_target_port_hint_lbl.add_theme_color_override("font_color", INK_SUB)
+	consumer_vb.add_child(_intel_target_port_hint_lbl)
 
 	# 層 2：核心三指標並排（3 等寬欄，無嵌套粗框）
 	var stat_hb := HBoxContainer.new()
@@ -959,7 +1009,7 @@ func _build_right_intel_pane(parent: Control) -> void:
 
 	_trend_chart = PriceTrendChart.new()
 	_trend_chart.name = "MarketPriceTrendChart"
-	_trend_chart.custom_minimum_size = Vector2(0.0, 108.0)
+	_trend_chart.custom_minimum_size = Vector2(0.0, 84.0)
 	_trend_chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cv.add_child(_trend_chart)
 
@@ -1109,11 +1159,13 @@ func _build_right_intel_pane(parent: Control) -> void:
 	broker_split.add_child(sell_col)
 
 	var sell_lbl := Label.new()
-	sell_lbl.text = "已知高價宜售港"
+	sell_lbl.name = "BrokerSellTitleLabel"
+	sell_lbl.text = "已知實需高價宜售港"
 	sell_lbl.add_theme_font_override("font", _tb.bold_font())
 	sell_lbl.add_theme_font_size_override("font_size", 12)
 	sell_lbl.add_theme_color_override("font_color", INK_PROFIT)
 	sell_col.add_child(sell_lbl)
+	_broker_sell_title_lbl = sell_lbl
 
 	_broker_sell_box = VBoxContainer.new()
 	_broker_sell_box.name = "BrokerTopSellBox"
@@ -1195,11 +1247,15 @@ func _make_preview_icon_row(icon_key: String, text_col: Color) -> Dictionary:
 func _build_pooled_broker_card(box: VBoxContainer, node_name: String) -> Dictionary:
 	var card := PanelContainer.new()
 	card.name = node_name
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
 	card.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3))
 	box.add_child(card)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 1)
+	card.add_child(vb)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 5)
-	card.add_child(row)
+	vb.add_child(row)
 	var nl := Label.new()
 	nl.text = ""
 	nl.add_theme_font_override("font", _tb.bold_font())
@@ -1221,7 +1277,15 @@ func _build_pooled_broker_card(box: VBoxContainer, node_name: String) -> Diction
 	pl.add_theme_color_override("font_color", INK_DARK)
 	_tb.apply_bold_numeric_font(pl)
 	row.add_child(pl)
-	return {"card": card, "name": nl, "price": pl, "age": al}
+	var dl := Label.new()
+	dl.name = "DemandStatusLabel"
+	dl.text = ""
+	dl.clip_text = true
+	dl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	dl.add_theme_font_size_override("font_size", 12)
+	dl.add_theme_color_override("font_color", INK_SUB)
+	vb.add_child(dl)
+	return {"card": card, "name": nl, "price": pl, "age": al, "demand": dl}
 
 
 
@@ -1716,6 +1780,43 @@ func _refresh_intel_panel() -> void:
 	var concise_role_txt: String = String(intel.get("concise_role_text", full_role_txt.split("（")[0]))
 	_intel_role_lbl.text = concise_role_txt
 	_intel_role_lbl.tooltip_text = full_role_txt
+	var is_ws_only: bool = bool(intel.get("is_workshop_input_only", false))
+	var c_tags: Array = intel.get("consumer_role_tags", []) as Array
+	var c_summary: String = String(intel.get("consumer_summary_zh", ""))
+	var c_hint: String = String(intel.get("target_port_hint_zh", ""))
+	if c_summary.is_empty():
+		c_summary = concise_role_txt
+	if _intel_consumer_tag_lbl != null:
+		if is_ws_only:
+			_intel_consumer_tag_lbl.text = "工坊原料"
+			_intel_consumer_tag_lbl.add_theme_color_override("font_color", INK_LOSS)
+		elif not c_tags.is_empty():
+			_intel_consumer_tag_lbl.text = String(c_tags[0])
+			_intel_consumer_tag_lbl.add_theme_color_override("font_color", INK_PROFIT)
+		else:
+			_intel_consumer_tag_lbl.text = "銷路定位"
+			_intel_consumer_tag_lbl.add_theme_color_override("font_color", INK_PROFIT)
+	if _intel_consumer_summary_lbl != null:
+		_intel_consumer_summary_lbl.text = c_summary
+		_intel_consumer_summary_lbl.add_theme_color_override("font_color", INK_WORKSHOP_RAW if is_ws_only else INK_DARK)
+	if _intel_target_port_hint_lbl != null:
+		_intel_target_port_hint_lbl.text = c_hint
+		_intel_target_port_hint_lbl.add_theme_color_override("font_color", INK_LOSS if is_ws_only else INK_SUB)
+	var c_tip_parts: PackedStringArray = PackedStringArray()
+	if not c_tags.is_empty():
+		var tg_s: PackedStringArray = PackedStringArray()
+		for tg_v in c_tags:
+			tg_s.append(String(tg_v))
+		c_tip_parts.append("定位：%s" % "、".join(tg_s))
+	if not c_summary.is_empty():
+		c_tip_parts.append(c_summary)
+	if not c_hint.is_empty():
+		c_tip_parts.append(c_hint)
+	var c_tip: String = "\n".join(c_tip_parts)
+	if _intel_consumer_summary_lbl != null:
+		_intel_consumer_summary_lbl.tooltip_text = c_tip
+	if _intel_target_port_hint_lbl != null:
+		_intel_target_port_hint_lbl.tooltip_text = c_tip
 	var origin_txt: String = String(intel.get("specialty_origin_text", "各港工坊加工品"))
 	_specialty_origin_lbl.text = "特產產地：%s" % origin_txt
 
@@ -1884,51 +1985,95 @@ func _refresh_intel_panel() -> void:
 		else:
 			_preview_sell_lbl.add_theme_color_override("font_color", INK_PROFIT if s_pnl_raw >= 0 else INK_LOSS)
 
-	# ── 框 3 下區：外港前三排行（原地更新，零重建）──
+	# ── 框 3 下區：外港前三排行（原地更新，零重建；賣出推薦嚴格過濾無實需假高價港）──
 	var has_outer: bool = bool(intel.get("has_outer_intel", false))
-	var b_sell: Array = intel.get("broker_top_sell", []) as Array
-	var b_buy: Array = intel.get("broker_top_buy", []) as Array
-	_update_rank_pool(_sell_rank_cards, b_sell, has_outer, true)
-	_update_rank_pool(_buy_rank_cards, b_buy, has_outer, false)
+	var has_real_sell: bool = bool(intel.get("has_real_demand_sell_port", false))
+	var sell_note_zh: String = String(intel.get("sell_recommendation_note_zh", "各外港暫無本地需求"))
+	if sell_note_zh.is_empty():
+		sell_note_zh = "各外港暫無本地需求"
+	var raw_sell: Array = intel.get("broker_top_sell", []) as Array
+	var b_sell: Array = []
+	if has_real_sell:
+		for s_it_v in raw_sell:
+			var s_it: Dictionary = s_it_v as Dictionary
+			if bool(s_it.get("has_real_demand", false)):
+				b_sell.append(s_it)
+	var b_buy: Array = (intel.get("broker_top_buy", []) as Array).duplicate()
+	if _broker_sell_title_lbl != null:
+		if has_real_sell and not b_sell.is_empty():
+			_broker_sell_title_lbl.text = "已知實需高價宜售港"
+			_broker_sell_title_lbl.add_theme_color_override("font_color", INK_PROFIT)
+		else:
+			_broker_sell_title_lbl.text = "已知高價宜售港（無實需）"
+			_broker_sell_title_lbl.add_theme_color_override("font_color", INK_SUB)
+	_update_rank_pool(_sell_rank_cards, b_sell, has_outer, true, sell_note_zh if not has_real_sell else "尚無外港商訊", "切忌運往無本地需求港" if not has_real_sell else "待船隊親訪或郵袋傳回")
+	_update_rank_pool(_buy_rank_cards, b_buy, has_outer, false, "尚無外港商訊", "待船隊親訪或郵袋傳回")
 
 
-func _update_rank_pool(pool: Array, items: Array, has_outer: bool, is_sell: bool) -> void:
-	var show_empty: bool = (not has_outer or items.is_empty())
+func _update_rank_pool(pool: Array, items: Array, has_outer: bool, is_sell: bool, empty_title: String = "尚無外港商訊", empty_sub: String = "待船隊親訪或郵袋傳回") -> void:
+	var sorted_items: Array = items.duplicate()
+	sorted_items.sort_custom(func(a_v: Variant, b_v: Variant) -> bool:
+		var a: Dictionary = a_v as Dictionary
+		var b: Dictionary = b_v as Dictionary
+		var ad: bool = bool(a.get("has_real_demand", false))
+		var bd: bool = bool(b.get("has_real_demand", false))
+		if ad != bd:
+			return ad
+		return false)
+	var show_empty: bool = (not has_outer or sorted_items.is_empty())
 	for i in range(pool.size()):
 		var slot: Dictionary = pool[i] as Dictionary
 		var card: PanelContainer = slot["card"] as PanelContainer
 		var nl: Label = slot["name"] as Label
 		var pl: Label = slot["price"] as Label
 		var al: Label = slot["age"] as Label
+		var dl: Label = slot.get("demand", null) as Label
 		if show_empty:
 			if i == 0:
 				card.visible = true
-				nl.text = "尚無外港商訊"
+				nl.text = empty_title
 				nl.add_theme_color_override("font_color", INK_SUB)
 				pl.text = ""
-				al.text = "待船隊親訪或郵袋傳回"
+				al.text = ""
+				if dl != null:
+					dl.text = empty_sub
+					dl.add_theme_color_override("font_color", INK_SUB)
+				card.tooltip_text = "%s\n%s" % [empty_title, empty_sub]
 			else:
 				card.visible = false
 			continue
-		if i >= items.size():
+		if i >= sorted_items.size():
 			card.visible = false
 			continue
-		var it: Dictionary = items[i] as Dictionary
+		var it: Dictionary = sorted_items[i] as Dictionary
+		var has_dem: bool = bool(it.get("has_real_demand", false))
+		var dem_status: String = String(it.get("demand_status_zh", "無本地需求"))
+		var dem_units: int = int(it.get("est_daily_demand_units", 0))
 		card.visible = true
 		nl.text = String(it.get("name_zh", "—"))
-		nl.add_theme_color_override("font_color", INK_DARK)
 		var px_s: String = String(it.get("price_text", "—"))
 		var has_urg: bool = (is_sell and bool(it.get("has_urgent", false)))
 		if has_urg:
 			px_s = "%s 急" % String(it.get("urgent_price_text", px_s))
 		pl.text = px_s
-		if has_urg:
-			pl.add_theme_color_override("font_color", INK_PROFIT)
-		elif is_sell:
-			pl.add_theme_color_override("font_color", INK_PROFIT)
-		else:
-			pl.add_theme_color_override("font_color", INK_BLUE)
 		al.text = String(it.get("age_text", ""))
+		if has_dem:
+			nl.add_theme_color_override("font_color", INK_DARK)
+			pl.add_theme_color_override("font_color", INK_PROFIT if is_sell else INK_BLUE)
+			al.add_theme_color_override("font_color", INK_SUB)
+			var dem_txt: String = ("%s（日耗 %d 件）" % [dem_status, dem_units]) if dem_units > 0 else dem_status
+			if dl != null:
+				dl.text = dem_txt
+				dl.add_theme_color_override("font_color", INK_PROFIT if dem_status == "需求旺盛" else INK_SUB)
+			card.tooltip_text = "%s　%s　%s" % [nl.text, px_s, dem_txt]
+		else:
+			nl.add_theme_color_override("font_color", INK_SUB)
+			pl.add_theme_color_override("font_color", INK_SUB)
+			al.add_theme_color_override("font_color", INK_SUB)
+			if dl != null:
+				dl.text = "無本地需求　此港無本地需求，運去恐難脫手"
+				dl.add_theme_color_override("font_color", INK_SUB)
+			card.tooltip_text = "此港無本地需求，運去恐難脫手"
 
 
 func get_frame_panel() -> PanelContainer:
@@ -1992,8 +2137,13 @@ func get_controls() -> Dictionary:
 		"preview_sell_label": _preview_sell_lbl,
 		"preview_sell_sub_label": _preview_sell_sub_lbl,
 		"preview_transfer_label": _preview_transfer_lbl,
+		"broker_sell_title_label": _broker_sell_title_lbl,
 		"broker_sell_box": _broker_sell_box,
 		"broker_buy_box": _broker_buy_box,
+		"consumer_position_row": _intel_consumer_row,
+		"consumer_role_tag_label": _intel_consumer_tag_lbl,
+		"consumer_summary_label": _intel_consumer_summary_lbl,
+		"target_port_hint_label": _intel_target_port_hint_lbl,
 		"specialty_origin_label": _specialty_origin_lbl,
 	}
 
