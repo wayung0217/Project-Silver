@@ -44,6 +44,7 @@ const NavalCombat = preload("res://core/world/naval_combat.gd")
 const PirateDirector = preload("res://core/world/pirate_director.gd")
 const CityGrid = preload("res://core/world/city_grid.gd")
 const PropertyAcquisition = preload("res://core/economy/property_acquisition.gd")
+const MarketShareEngine = preload("res://core/economy/market_share.gd")
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -266,6 +267,7 @@ var _official_staple_service: Variant = null
 var _rival_fleet_evolver: Variant = null
 var _rival_tycoon_director: Variant = null
 var _warehouse_keeper: Variant = null
+var _market_share_engine: Variant = null
 var _trader_display_names: Dictionary = {}
 var _trader_actor_tiers: Dictionary = {}
 var _official_staple_trader_ids_map: Dictionary = {}
@@ -285,6 +287,11 @@ var _fleet_dwell_until_tick: Dictionary = {}
 var _last_tick_warnings: Array = []
 var _day_start_goods: Dictionary = {}
 var _phase_timings_usec: Variant = null
+
+# 暫態唯讀審計緩衝（預設關閉、嚴禁進入 export_save_state / WorldSave）
+var _audit_capture_enabled: bool = false
+var _audit_events: Array = []
+var _audit_trade_ctx: Dictionary = {}
 
 # 可重用 world_ctx 快取結構
 var _world_ctx: Dictionary = {}
@@ -575,6 +582,7 @@ func _init_reusable_world_ctx() -> void:
 		"get_player_warehouse": Callable(self, "get_player_warehouse"),
 		"has_player_warehouse": Callable(self, "has_player_warehouse"),
 		"official_staple_trader_ids_map": _official_staple_trader_ids_map,
+		"world_ref": self,
 	}
 
 
@@ -887,6 +895,129 @@ func set_warehouse_keeper(k: Variant) -> void:
 	_warehouse_keeper = k
 
 
+func market_share_engine() -> Variant:
+	return _market_share_engine
+
+
+func set_market_share_engine(eng: Variant) -> void:
+	_market_share_engine = eng
+
+
+func get_market_share_snapshot() -> Dictionary:
+	if _market_share_engine == null or not (_market_share_engine is Object):
+		return {}
+	return (_market_share_engine as Object).call("snapshot") as Dictionary
+
+
+func get_merchant_title_summary(owner_key: String) -> Dictionary:
+	if _market_share_engine == null or not (_market_share_engine is Object):
+		return {}
+	return (_market_share_engine as Object).call("get_merchant_title_summary", owner_key) as Dictionary
+
+
+func set_audit_capture_enabled(enabled: bool) -> void:
+	_audit_capture_enabled = enabled
+	_audit_trade_ctx.clear()
+	Market.audit_fields_enabled = enabled
+	BuyOrders.audit_fields_enabled = enabled
+	HullRepairManager.audit_fields_enabled = enabled
+	PropertyAcquisition.audit_fields_enabled = enabled
+	Shipbuilding.audit_fields_enabled = enabled
+
+
+func is_audit_capture_enabled() -> bool:
+	return _audit_capture_enabled
+
+
+func set_audit_trade_context(ctx: Dictionary) -> void:
+	if not _audit_capture_enabled:
+		return
+	_audit_trade_ctx = ctx.duplicate(true)
+
+
+func clear_audit_trade_context() -> void:
+	if _audit_trade_ctx.is_empty():
+		return
+	_audit_trade_ctx.clear()
+
+
+func record_audit_event(kind_or_ev: Variant, payload: Dictionary = {}) -> void:
+	if not _audit_capture_enabled:
+		return
+	var out: Dictionary = {}
+	if kind_or_ev is Dictionary:
+		out = (kind_or_ev as Dictionary).duplicate(true)
+	else:
+		out = payload.duplicate(true)
+		var k_str: String = String(kind_or_ev)
+		if not out.has("kind") and not out.has("ev"):
+			out["kind"] = k_str
+		if not out.has("action") and not k_str.is_empty():
+			out["action"] = k_str
+		if not out.has("ev"):
+			if k_str in ["liner_assign", "liner_detach", "build_workshop", "rebuild_workshop", "acquire_workshop", "reopen_workshop", "build_housing", "acquire_housing", "open_warehouse"]:
+				out["ev"] = "ai_industry"
+			elif k_str in ["ship_order", "ship_delivered", "ship_repair", "ship_purchase"]:
+				out["ev"] = "ai_shipyard"
+	if out.has("trader_id") and not out.has("account_id"):
+		out["account_id"] = String(out["trader_id"])
+	if not out.has("day"):
+		out["day"] = int(out.get("day_index", active_round_index()))
+	if not out.has("tick"):
+		out["tick"] = _current_tick
+	_audit_events.append(out)
+
+
+func record_audit_accounting_events(events: Array, ctx: Dictionary = {}) -> void:
+	if not _audit_capture_enabled or events.is_empty():
+		return
+	var trader_type: String = String(Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER])
+	var use_ctx: Dictionary = ctx if not ctx.is_empty() else _audit_trade_ctx
+	for ev_v in events:
+		if not (ev_v is Dictionary):
+			continue
+		var src: Dictionary = ev_v as Dictionary
+		var kind_s: String = String(src.get("kind", ""))
+		if kind_s.is_empty():
+			continue
+		var actor_id: String = ""
+		for ak in ["account_id", "buyer_account", "seller_account", "owner_account", "payer_account"]:
+			if not src.has(ak):
+				continue
+			var av: Variant = src[ak]
+			if av is Array and (av as Array).size() >= 2 and String(av[0]) == trader_type:
+				actor_id = String(av[1])
+				break
+			if ak == "account_id" and av is String and not String(av).is_empty():
+				actor_id = String(av)
+				break
+		if actor_id.is_empty():
+			continue
+		var out: Dictionary = src.duplicate(true)
+		out["account_id"] = actor_id
+		if not use_ctx.is_empty() and kind_s in [
+			Market.EVENT_MARKET_BUY,
+			Market.EVENT_MARKET_SELL,
+			BuyOrders.EVENT_BUY_ORDER_DELIVERY,
+		]:
+			for ck in use_ctx:
+				if not out.has(ck) or String(ck) in ["fleet_id", "is_liner", "intel_source", "intel_age_days"]:
+					out[ck] = use_ctx[ck]
+		if not out.has("day"):
+			out["day"] = active_round_index()
+		if not out.has("tick"):
+			out["tick"] = _current_tick
+		_audit_events.append(out)
+
+
+func drain_audit_events() -> Array:
+	if _audit_events.is_empty():
+		return []
+	var out: Array = _audit_events.duplicate(false)
+	_audit_events.clear()
+	return out
+
+
 func official_staple_trader_ids_map() -> Dictionary:
 	return _official_staple_trader_ids_map
 
@@ -1056,6 +1187,13 @@ func establish_trader_warehouse(trader_id: String, city_id: String, fee_raw: int
 		g_post.place_building(
 			"twh_%s_%s" % [city_id, trader_id], "warehouse", "trader_warehouse", trader_id, "", 1, 1, -1, -1, 2, 2
 		)
+	if _audit_capture_enabled:
+		record_audit_event("open_warehouse", {
+			"account_id": trader_id,
+			"port_id": city_id,
+			"cost_raw": fee_raw,
+			"good_id": "",
+		})
 	return {"ok": true, "warehouse": wh}
 
 
@@ -1103,10 +1241,24 @@ func snapshot_all_goods() -> Dictionary:
 
 # ---------------------------------------------------------------- 內部記帳與 Callback 橋接
 
-func _consume_accounting_events(events: Array) -> Dictionary:
+func _consume_accounting_events(events: Array, skip_trade_audit: bool = false) -> Dictionary:
 	if _accounting_engine == null or events.is_empty():
 		return {"ok": true}
-	return _accounting_engine.consume_events(events)
+	var res: Dictionary = _accounting_engine.consume_events(events)
+	if _audit_capture_enabled and bool(res.get("ok", false)):
+		if skip_trade_audit:
+			var non_trade: Array = []
+			for ev_v in events:
+				if not (ev_v is Dictionary):
+					continue
+				var ks: String = String((ev_v as Dictionary).get("kind", ""))
+				if ks != Market.EVENT_MARKET_BUY and ks != Market.EVENT_MARKET_SELL and ks != BuyOrders.EVENT_BUY_ORDER_DELIVERY:
+					non_trade.append(ev_v)
+			if not non_trade.is_empty():
+				record_audit_accounting_events(non_trade)
+		else:
+			record_audit_accounting_events(events)
+	return res
 
 
 func _record_shipbuilding_consumed_by_port(by_port: Dictionary) -> void:
@@ -1247,11 +1399,12 @@ func _collect_city_grid_entities(city_id: String) -> Dictionary:
 		var wid_v: Variant = ws.get("workshop_id")
 		var rec_v: Variant = ws.get("recipe_id")
 		var og_v: Variant = ws.get("output_good_id")
+		var tr_v: Variant = ws.get("tier")
 		w_list.append({
 			"workshop_id": str(wid_v) if wid_v != null else "",
 			"recipe_id": str(rec_v) if rec_v != null else "",
 			"good_id": str(og_v) if og_v != null else "",
-			"tier": 1,
+			"tier": maxi(1, int(tr_v)) if tr_v != null else 1,
 			"owner_id": owner_id,
 		})
 	var pwh_ids: Array = []
@@ -1299,6 +1452,9 @@ func _collect_city_grid_entities(city_id: String) -> Dictionary:
 					"tier": p_tier,
 					"w": 2,
 					"h": 2,
+					"fixed_gx": int(pd.get("fixed_gx", -1)),
+					"fixed_gy": int(pd.get("fixed_gy", -1)),
+					"fixed_facing": str(pd.get("fixed_facing", "")),
 				})
 			elif proj_v is Object:
 				var proj: Object = proj_v as Object
@@ -1310,6 +1466,9 @@ func _collect_city_grid_entities(city_id: String) -> Dictionary:
 				var pj_v: Variant = proj.get("project_id")
 				var tid_v: Variant = proj.get("target_id")
 				var tg_v: Variant = proj.get("target_good_id")
+				var fgx_v: Variant = proj.get("fixed_gx")
+				var fgy_v: Variant = proj.get("fixed_gy")
+				var ffc_v: Variant = proj.get("fixed_facing")
 				site_list.append({
 					"job_id": str(pj_v) if pj_v != null else "",
 					"target_kind": tkind,
@@ -1319,6 +1478,9 @@ func _collect_city_grid_entities(city_id: String) -> Dictionary:
 					"tier": 1,
 					"w": 2,
 					"h": 2,
+					"fixed_gx": int(fgx_v) if fgx_v != null else -1,
+					"fixed_gy": int(fgy_v) if fgy_v != null else -1,
+					"fixed_facing": str(ffc_v) if ffc_v != null else "",
 				})
 	return {
 		"housing": h_list,
@@ -1369,9 +1531,15 @@ func sync_city_grid_from_sim(city_id: String) -> void:
 		live_site_ids[jid] = true
 		var site_bid: String = "site_%s" % jid
 		if not g.buildings.has(site_bid):
+			var fx: int = int(s.get("fixed_gx", -1))
+			var fy: int = int(s.get("fixed_gy", -1))
+			var ff: String = String(s.get("fixed_facing", ""))
 			g.place_construction_site(
 				jid, String(s["target_kind"]), String(s["target_sub_id"]),
-				String(s["owner_id"]), String(s["good_id"]), int(s["tier"]), 1, -1, -1, 2, 2
+				String(s["owner_id"]), String(s["good_id"]), int(s["tier"]), 1,
+				fx if (fx >= 0 and fy >= 0) else -1,
+				fy if (fx >= 0 and fy >= 0) else -1,
+				2, 2, ff
 			)
 	# Complete finished scaffolding sites in-place
 	var old_keys: Array = g.buildings.keys()
@@ -3909,6 +4077,9 @@ func _run_world_daily_settlement(day_index: int) -> Dictionary:
 		if track_time:
 			_add_phase_usec("day_municipal_governance", Time.get_ticks_usec() - t_mg)
 
+	if _market_share_engine != null and (_market_share_engine is Object) and (_market_share_engine as Object).has_method("on_day_end"):
+		(_market_share_engine as Object).call("on_day_end", self, day_index)
+
 	if _accounting_engine != null and _accounting_engine.has_method("record_player_daily_snapshot"):
 		_accounting_engine.record_player_daily_snapshot(self, day_index)
 
@@ -4147,7 +4318,7 @@ func advance_tick() -> Dictionary:
 					if not auto_res.get("ok", false):
 						var err_events: Array = auto_res.get("accounting_events", [])
 						if not err_events.is_empty():
-							var acc_err_r: Dictionary = _consume_accounting_events(err_events)
+							var acc_err_r: Dictionary = _consume_accounting_events(err_events, true)
 							if not acc_err_r.get("ok", false):
 								_rollback_tick_clock(prev_tick)
 								return acc_err_r
@@ -4159,7 +4330,7 @@ func advance_tick() -> Dictionary:
 						continue
 					var route_ctrl: AutoRoute.RouteController = route_v as AutoRoute.RouteController
 					var auto_events: Array = auto_res.get("accounting_events", [])
-					var acc_auto: Dictionary = _consume_accounting_events(auto_events)
+					var acc_auto: Dictionary = _consume_accounting_events(auto_events, true)
 					if not acc_auto.get("ok", false):
 						_rollback_tick_clock(prev_tick)
 						return acc_auto
@@ -4221,7 +4392,7 @@ func advance_tick() -> Dictionary:
 					if not bool(os_d.get("ok", true)):
 						_halt_fleet_to_standby(fl, "official_staple error: %s" % String(os_d.get("error", "")), port_id, tick_idx, day_index)
 						continue
-					var acc_os: Dictionary = _consume_accounting_events(os_d.get("accounting_events", []))
+					var acc_os: Dictionary = _consume_accounting_events(os_d.get("accounting_events", []), true)
 					if not bool(acc_os.get("ok", true)):
 						_rollback_tick_clock(prev_tick)
 						return acc_os
@@ -4244,7 +4415,7 @@ func advance_tick() -> Dictionary:
 					if not bool(trd.get("ok", true)):
 						_halt_fleet_to_standby(fl, "trader_ai error: %s" % String(trd.get("error", "")), port_id, tick_idx, day_index)
 						continue
-					var acc_tr: Dictionary = _consume_accounting_events(trd.get("accounting_events", []))
+					var acc_tr: Dictionary = _consume_accounting_events(trd.get("accounting_events", []), true)
 					if not acc_tr.get("ok", false):
 						_rollback_tick_clock(prev_tick)
 						return acc_tr
@@ -4354,6 +4525,7 @@ func export_save_state() -> Dictionary:
 		"rival_fleet_evolver": (_rival_fleet_evolver as Object).call("to_save_dict") if _rival_fleet_evolver != null else null,
 		"rival_tycoon_director": (_rival_tycoon_director as Object).call("to_save_dict") if _rival_tycoon_director != null else null,
 		"warehouse_keeper": (_warehouse_keeper as Object).call("to_save_dict") if _warehouse_keeper != null else null,
+		"market_share": (_market_share_engine as Object).call("export_save_state") if _market_share_engine != null else null,
 		"trader_display_names": _trader_display_names.duplicate(),
 		"trader_actor_tiers": _trader_actor_tiers.duplicate(),
 		"world_seed": _world_seed,
@@ -4466,6 +4638,9 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 		(_rival_tycoon_director as Object).call("restore_save_dict", st["rival_tycoon_director"] as Dictionary)
 	if _warehouse_keeper != null and st.get("warehouse_keeper", null) is Dictionary:
 		(_warehouse_keeper as Object).call("restore_save_dict", st["warehouse_keeper"] as Dictionary)
+	if _market_share_engine != null and (_market_share_engine is Object) and (_market_share_engine as Object).has_method("restore_save_state"):
+		var ms_in: Variant = st.get("market_share", null)
+		(_market_share_engine as Object).call("restore_save_state", ms_in if (ms_in is Dictionary) else {})
 	_sync_warehouses_cache()
 	if st.get("trader_display_names", null) is Dictionary:
 		_trader_display_names = (st["trader_display_names"] as Dictionary).duplicate()
@@ -4733,6 +4908,8 @@ func execute_workshop_acquisition(buyer_account: Variant, city_id: String, works
 	if bool(res.get("ok", false)):
 		if g != null:
 			g.set_building_owner(workshop_id, String(buyer_ref[1]))
+		if _audit_capture_enabled and res.has("accounting_events"):
+			record_audit_accounting_events(res["accounting_events"] as Array)
 		var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
 		if prev_owner_type == trader_type and not prev_owner_id.is_empty():
 			_cleanup_orphaned_trader_routes_after_workshop_loss(prev_owner_id, city_id, lost_inputs, lost_output)
@@ -4841,6 +5018,219 @@ func execute_housing_acquisition(buyer_account: Variant, city_id: String, buildi
 		var g: Variant = city_grid_of(city_id)
 		if g != null:
 			g.set_building_owner(building_id, String(buyer_ref[1]))
+		if _audit_capture_enabled and res.has("accounting_events"):
+			record_audit_accounting_events(res["accounting_events"] as Array)
 	return res
+
+
+func _workshop_rebuild_rules() -> Dictionary:
+	var enabled: bool = true
+	var mult_bf: Array = BigFrac.from_int(1)
+	if _city_expansion_handler != null and (_city_expansion_handler is Object):
+		var ce_obj: Object = _city_expansion_handler as Object
+		var cfg_v: Variant = ce_obj.get("_config")
+		if cfg_v is Dictionary:
+			var cfg: Dictionary = cfg_v as Dictionary
+			if cfg.has("workshop_rebuild_enabled"):
+				enabled = bool(cfg["workshop_rebuild_enabled"])
+			if cfg.has("workshop_rebuild_cash_cost_multiplier"):
+				var mb: Array = _to_big_frac(cfg["workshop_rebuild_cash_cost_multiplier"])
+				if not mb.is_empty():
+					mult_bf = mb
+	return {"enabled": enabled, "cash_cost_multiplier": mult_bf}
+
+
+func quote_workshop_rebuild(
+		owner_account: Variant,
+		city_id: String,
+		old_workshop_id: String,
+		target_good_id: String) -> Dictionary:
+	var rules: Dictionary = _workshop_rebuild_rules()
+	if not bool(rules["enabled"]):
+		return {"ok": false, "can_rebuild": false, "error": "rebuild_disabled"}
+	if not _cities.has(city_id):
+		return {"ok": false, "can_rebuild": false, "error": "unknown_city"}
+	var owner_ref: Array = _normalize_acct_ref(owner_account)
+	if owner_ref.size() < 2:
+		return {"ok": false, "can_rebuild": false, "error": "invalid_owner_type"}
+	var owner_type_s: String = String(owner_ref[0])
+	var owner_id_s: String = String(owner_ref[1])
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	if owner_type_s != player_type and owner_type_s != trader_type:
+		return {"ok": false, "can_rebuild": false, "error": "invalid_owner_type"}
+	var sim: SingleCitySimulation = _cities[city_id]
+	var old_ws: Variant = null
+	for ws_v in sim.workshops():
+		if String(ws_v.workshop_id) == old_workshop_id:
+			old_ws = ws_v
+			break
+	if old_ws == null:
+		return {"ok": false, "can_rebuild": false, "error": "workshop_not_found"}
+	var ws_owner: Array = old_ws.owner_account
+	if ws_owner.size() < 2 or String(ws_owner[0]) != owner_type_s or String(ws_owner[1]) != owner_id_s:
+		return {"ok": false, "can_rebuild": false, "error": "not_owner"}
+	var wh_owner_type: int = Warehouse.OwnerType.PLAYER if owner_type_s == player_type else Warehouse.OwnerType.TRADER
+	var wh: Warehouse = get_merchant_warehouse(wh_owner_type, city_id, owner_id_s)
+	if wh == null:
+		return {"ok": false, "can_rebuild": false, "error": "no_warehouse"}
+	if _polity_governance != null and _polity_governance.enabled():
+		var pg_cfg: Dictionary = _polity_governance.config()
+		var req_tier: int = int(pg_cfg.get("min_tier_for_property", 2))
+		if int(_polity_governance.standing_tier_for_city(owner_ref, city_id)) < req_tier:
+			return {"ok": false, "can_rebuild": false, "error": "standing_tier_too_low"}
+	if target_good_id == String(old_ws.output_good_id):
+		return {"ok": false, "can_rebuild": false, "error": "same_output_good"}
+	if not sim.specialty_goods().has(target_good_id):
+		return {"ok": false, "can_rebuild": false, "error": "not_specialty_good"}
+	var recipes: Dictionary = _player_build_catalog.get("recipes_by_output", {}) as Dictionary
+	if not recipes.has(target_good_id):
+		return {"ok": false, "can_rebuild": false, "error": "recipe_not_found"}
+	var bp: Dictionary = recipes[target_good_id] as Dictionary
+	var tier_i: int = int(bp["tier"])
+	var g: CityGrid.PortCityGridState = city_grid_of(city_id)
+	var old_gx: int = -1
+	var old_gy: int = -1
+	var old_facing: String = ""
+	if g != null:
+		var gb: Dictionary = g.get_building_by_id(old_workshop_id)
+		if not gb.is_empty():
+			old_gx = int(gb.get("gx", -1))
+			old_gy = int(gb.get("gy", -1))
+			old_facing = String(gb.get("facing", ""))
+			if old_gx >= 0 and old_gy >= 0:
+				var z: String = CityGrid.zone_of_cell(g.template, old_gx, old_gy)
+				var policy_s: String = String(g.rules.get("workshop_zone_policy", "outer_only"))
+				if not CityGrid.is_workshop_allowed_in_zone("workshop", target_good_id, z, g.wall_stage, policy_s, g.template.light_industry_goods):
+					return {"ok": false, "can_rebuild": false, "error": "zone_disallowed"}
+	var cash_by_tier: Dictionary = _player_build_catalog.get("workshop_cash_cost_by_tier_raw", {}) as Dictionary
+	var base_cash_raw: int = int(cash_by_tier.get(tier_i, cash_by_tier.get(1, 0)))
+	var mult_bf: Array = rules["cash_cost_multiplier"] as Array
+	var scaled_bf: Array = BigFrac.mul(BigFrac.from_int(base_cash_raw), mult_bf)
+	var cash_cost_raw: int = BigFrac.ceil_int(scaled_bf)
+	var acct_type_i: int = Ledger.AccountType.PLAYER if owner_type_s == player_type else Ledger.AccountType.TRADER
+	var acct_idx: int = _ledger.find_account(acct_type_i, owner_id_s)
+	var bal_raw: int = _ledger.balance_of(acct_idx) if acct_idx >= 0 else 0
+	var can_rebuild: bool = (acct_idx >= 0) and (bal_raw >= cash_cost_raw)
+	var req_by_tier: Dictionary = _player_build_catalog.get("workshop_required_materials_by_tier_raw", {}) as Dictionary
+	var req_mats: Dictionary = (req_by_tier.get(tier_i, req_by_tier.get(1, {})) as Dictionary).duplicate(true)
+	return {
+		"ok": true,
+		"can_rebuild": can_rebuild,
+		"error": "" if can_rebuild else "insufficient_funds",
+		"city_id": city_id,
+		"old_workshop_id": old_workshop_id,
+		"old_output_good_id": String(old_ws.output_good_id),
+		"target_good_id": target_good_id,
+		"recipe_id": String(bp["recipe_id"]),
+		"tier": tier_i,
+		"worker_class": int(bp["worker_class"]),
+		"max_workers": int(bp["max_workers"]),
+		"full_output_qty_raw": int(bp["full_output_qty_raw"]),
+		"full_input_demands": (bp["full_input_demands"] as Array).duplicate(true),
+		"required_materials": req_mats,
+		"build_days": int(_player_build_catalog.get("workshop_build_days", 1)),
+		"cash_cost_raw": cash_cost_raw,
+		"balance_raw": bal_raw,
+		"fixed_gx": old_gx,
+		"fixed_gy": old_gy,
+		"fixed_facing": old_facing,
+	}
+
+
+func rebuild_workshop(
+		owner_account: Variant,
+		city_id: String,
+		old_workshop_id: String,
+		target_good_id: String) -> Dictionary:
+	var q: Dictionary = quote_workshop_rebuild(owner_account, city_id, old_workshop_id, target_good_id)
+	if not bool(q.get("ok", false)) or not bool(q.get("can_rebuild", false)):
+		return {"ok": false, "error": String(q.get("error", "rebuild_rejected")), "quote": q}
+	var owner_ref: Array = _normalize_acct_ref(owner_account)
+	var owner_type_s: String = String(owner_ref[0])
+	var owner_id_s: String = String(owner_ref[1])
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var wh_owner_type: int = Warehouse.OwnerType.PLAYER if owner_type_s == player_type else Warehouse.OwnerType.TRADER
+	var wh: Warehouse = get_merchant_warehouse(wh_owner_type, city_id, owner_id_s)
+	if wh == null:
+		return {"ok": false, "error": "no_warehouse"}
+	var sim: SingleCitySimulation = _cities[city_id]
+	var old_gx: int = int(q["fixed_gx"])
+	var old_gy: int = int(q["fixed_gy"])
+	var old_facing: String = String(q["fixed_facing"])
+	var rem_r: Dictionary = sim.remove_workshop(old_workshop_id)
+	if not bool(rem_r.get("ok", false)):
+		return {"ok": false, "error": "workshop_not_found"}
+	var rem_ws: Variant = rem_r.get("workshop", null)
+	var lost_inputs: Dictionary = {}
+	var lost_output: String = ""
+	var released_workers: int = 0
+	if rem_ws != null:
+		lost_output = String(rem_ws.output_good_id)
+		released_workers = int(rem_ws.active_workers)
+		for id_v in rem_ws.full_input_demands:
+			var ip: Array = id_v
+			lost_inputs[String(ip[0])] = true
+	var g: CityGrid.PortCityGridState = city_grid_of(city_id)
+	if g != null:
+		g.remove_building(old_workshop_id)
+	var start_res: Dictionary = sim.start_workshop_construction({
+		"owner_account": owner_ref,
+		"owner_warehouse": wh,
+		"worker_class": int(q["worker_class"]),
+		"max_workers": int(q["max_workers"]),
+		"output_good_id": target_good_id,
+		"full_output_qty_raw": int(q["full_output_qty_raw"]),
+		"full_input_demands": q["full_input_demands"],
+		"required_materials": q["required_materials"],
+		"base_prices": _player_build_catalog["base_prices"],
+		"total_build_days": int(q["build_days"]),
+		"cash_cost_raw": int(q["cash_cost_raw"]),
+		"round_index": active_round_index(),
+		"recipe_id": String(q["recipe_id"]),
+		"tier": int(q["tier"]),
+		"fixed_gx": old_gx,
+		"fixed_gy": old_gy,
+		"fixed_facing": old_facing,
+	})
+	if not bool(start_res.get("ok", false)):
+		return start_res
+	_sync_city_summary(city_id)
+	var proj: Dictionary = start_res.get("project", {}) as Dictionary
+	var pid: String = String(proj.get("project_id", ""))
+	var w_spec: Dictionary = proj.get("workshop_spec", {}) as Dictionary if proj.get("workshop_spec", null) is Dictionary else {}
+	var new_wid: String = String(w_spec.get("workshop_id", ""))
+	if g != null:
+		g.place_construction_site(
+			pid, "workshop", new_wid, owner_id_s, target_good_id, int(q["tier"]), 1,
+			old_gx if (old_gx >= 0 and old_gy >= 0) else -1,
+			old_gy if (old_gx >= 0 and old_gy >= 0) else -1,
+			2, 2, old_facing
+		)
+	if owner_type_s == trader_type:
+		_cleanup_orphaned_trader_routes_after_workshop_loss(owner_id_s, city_id, lost_inputs, lost_output)
+		if _audit_capture_enabled:
+			record_audit_event("rebuild_workshop", {
+				"account_id": owner_id_s,
+				"port_id": city_id,
+				"project_id": pid,
+				"good_id": target_good_id,
+				"cost_raw": int(q["cash_cost_raw"]),
+			})
+	return {
+		"ok": true,
+		"project": proj,
+		"project_id": pid,
+		"old_workshop_id": old_workshop_id,
+		"new_workshop_id": new_wid,
+		"released_workers": released_workers,
+		"fixed_gx": old_gx,
+		"fixed_gy": old_gy,
+		"fixed_facing": old_facing,
+		"cash_cost_raw": int(q["cash_cost_raw"]),
+		"quote": q,
+	}
+
 
 

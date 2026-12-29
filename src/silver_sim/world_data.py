@@ -47,6 +47,11 @@ from silver_sim.harbor_lighterage import (
 )
 from silver_sim.hull_repair import HullRepairConfig, HullRepairManager, PortShipyard
 from silver_sim.ledger import MARS_POOL_ACCOUNT, AccountId, AccountType, Ledger
+from silver_sim.market_share import (
+    MarketShareEngine,
+    MarketShareTitlesConfig,
+    parse_market_share_titles_config,
+)
 from silver_sim.pricing import FiveBandPriceModel, GoodPriceProfile
 from silver_sim.population import PopulationFlowConfig, SatisfactionConfig
 from silver_sim.sea_chart import SeaChart, SeaLane, SeaNode, SeaNodeType
@@ -303,6 +308,11 @@ class CityExpansionRulesData:
     band4_glut_throttle_zero_consume_daily_output_mult: int = 60
     band4_glut_throttle_output_rate_bps: int = 5000
     band4_glut_exempt_goods: tuple[str, ...] = ()
+    workshop_rebuild_enabled: bool = True
+    workshop_rebuild_cash_cost_multiplier: Fraction = Fraction(1, 1)
+    workshop_rebuild_cooldown_days: int = 90
+    workshop_rebuild_loss_window_days: int = 30
+    workshop_rebuild_ai_material_buffer_multiplier: Fraction = Fraction(2, 1)
 
     def to_city_expansion_config(
         self,
@@ -346,6 +356,20 @@ class CityExpansionRulesData:
                 self.band4_glut_throttle_output_rate_bps,
             ),
             ("band4_glut_exempt_goods", self.band4_glut_exempt_goods),
+            ("workshop_rebuild_enabled", self.workshop_rebuild_enabled),
+            (
+                "workshop_rebuild_cash_cost_multiplier",
+                self.workshop_rebuild_cash_cost_multiplier,
+            ),
+            ("workshop_rebuild_cooldown_days", self.workshop_rebuild_cooldown_days),
+            (
+                "workshop_rebuild_loss_window_days",
+                self.workshop_rebuild_loss_window_days,
+            ),
+            (
+                "workshop_rebuild_ai_material_buffer_multiplier",
+                self.workshop_rebuild_ai_material_buffer_multiplier,
+            ),
         ):
             if k in ce_fields:
                 opt_kwargs[k] = v
@@ -893,6 +917,7 @@ class EconomyRulesData:
     property_acquisition_raw: Mapping[str, Any] | None = None
     warehouse_keeper_raw: Mapping[str, Any] | None = None
     steward_comms_raw: Mapping[str, Any] | None = None
+    market_share_titles: MarketShareTitlesConfig | None = None
     auto_route: AutoRouteRulesData | None = None
     trader_ai_perf: TraderAIPerfRulesData | None = None
     save_retention: SaveRetentionRulesData | None = None
@@ -1307,6 +1332,7 @@ class BuiltWorld:
     pirate_director: Any = None
     rival_tycoon_director: Any = None
     warehouse_keeper: Any = None
+    market_share: Any = None
     mirror_player_start: bool = False
     rival_difficulty_preset: str = ""
     rival_trade_fleet_profile: str = ""
@@ -1743,6 +1769,26 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             if raw_ce.get("band4_glut_exempt_goods") is not None
             else ()
         ),
+        workshop_rebuild_enabled=parse_strict_bool(
+            raw_ce.get("workshop_rebuild_enabled", True),
+            field_name="city_expansion.workshop_rebuild_enabled",
+        ),
+        workshop_rebuild_cash_cost_multiplier=parse_exact_fraction(
+            raw_ce.get("workshop_rebuild_cash_cost_multiplier", "1.00"),
+            field_name="city_expansion.workshop_rebuild_cash_cost_multiplier",
+        ),
+        workshop_rebuild_cooldown_days=parse_strict_int(
+            raw_ce.get("workshop_rebuild_cooldown_days", 90),
+            field_name="city_expansion.workshop_rebuild_cooldown_days",
+        ),
+        workshop_rebuild_loss_window_days=parse_strict_int(
+            raw_ce.get("workshop_rebuild_loss_window_days", 30),
+            field_name="city_expansion.workshop_rebuild_loss_window_days",
+        ),
+        workshop_rebuild_ai_material_buffer_multiplier=parse_exact_fraction(
+            raw_ce.get("workshop_rebuild_ai_material_buffer_multiplier", "2.00"),
+            field_name="city_expansion.workshop_rebuild_ai_material_buffer_multiplier",
+        ),
     )
 
     return EconomyRulesData(
@@ -2075,15 +2121,42 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         tavern_raw=raw.get("tavern"),
         naval_combat_raw=raw.get("naval_combat"),
         pirate_director_raw=raw.get("pirate_director"),
-        official_staple_service_raw=raw.get("official_staple_service"),
+        official_staple_service_raw=_parse_check_official_staple_commercial(
+            raw.get("official_staple_service")
+        ),
         rival_tycoon_raw=raw.get("rival_tycoon"),
         property_acquisition_raw=raw.get("property_acquisition"),
         warehouse_keeper_raw=raw.get("warehouse_keeper"),
         steward_comms_raw=raw.get("steward_comms"),
+        market_share_titles=(
+            parse_market_share_titles_config(raw.get("market_share_titles"))
+            if raw.get("market_share_titles") is not None
+            else None
+        ),
         auto_route=_parse_auto_route_rules(raw.get("auto_route")),
         trader_ai_perf=_parse_trader_ai_perf_rules(raw.get("trader_ai_perf")),
         save_retention=_parse_save_retention_rules(raw.get("save_retention")),
     )
+
+
+def _parse_check_official_staple_commercial(raw_os: Any) -> Mapping[str, Any] | None:
+    if raw_os is None:
+        return None
+    if not isinstance(raw_os, Mapping):
+        raise ValueError("rules.official_staple_service 須為 JSON 物件")
+    for fk in (
+        "commercial_emergency_stock_days",
+        "commercial_emergency_target_stock_days",
+        "commercial_origin_min_reserve_days",
+    ):
+        if fk in raw_os:
+            parse_exact_fraction(raw_os[fk], field_name=f"rules.official_staple_service.{fk}")
+    if "commercial_route_cooldown_ticks" in raw_os:
+        parse_strict_int(
+            raw_os["commercial_route_cooldown_ticks"],
+            field_name="rules.official_staple_service.commercial_route_cooldown_ticks",
+        )
+    return raw_os
 
 
 def _parse_trader_ai_perf_rules(raw_tp: Any) -> TraderAIPerfRulesData | None:
@@ -4150,6 +4223,45 @@ def _validate_rules(
     for eg in ce.band4_glut_exempt_goods:
         if not isinstance(eg, str) or not eg:
             add_issue("rules.city_expansion.band4_glut_exempt_goods 項目須為非空字串")
+    wr_en_v: Any = ce.workshop_rebuild_enabled
+    if not isinstance(wr_en_v, bool):
+        add_issue("rules.city_expansion.workshop_rebuild_enabled 須為布林值")
+    if ce.workshop_rebuild_cash_cost_multiplier <= 0:
+        add_issue("rules.city_expansion.workshop_rebuild_cash_cost_multiplier 須 > 0")
+    if isinstance(ce.workshop_rebuild_cooldown_days, bool) or ce.workshop_rebuild_cooldown_days < 0:
+        add_issue("rules.city_expansion.workshop_rebuild_cooldown_days 須 >= 0")
+    if isinstance(ce.workshop_rebuild_loss_window_days, bool) or ce.workshop_rebuild_loss_window_days < 1:
+        add_issue("rules.city_expansion.workshop_rebuild_loss_window_days 須 >= 1")
+    if ce.workshop_rebuild_ai_material_buffer_multiplier < 0:
+        add_issue("rules.city_expansion.workshop_rebuild_ai_material_buffer_multiplier 須 >= 0")
+    if rules.official_staple_service_raw is not None:
+        os_raw_v: Any = rules.official_staple_service_raw
+        if not isinstance(os_raw_v, Mapping):
+            add_issue("rules.official_staple_service 須為 JSON 物件")
+        else:
+            _validate_official_staple_commercial_rules(os_raw_v, add_issue)
+    if rules.market_share_titles is not None:
+        ms = rules.market_share_titles
+        for bps_k, bps_v in (
+            ("city_min_share_bps", ms.city_min_share_bps),
+            ("circle_min_share_bps", ms.circle_min_share_bps),
+            ("world_min_share_bps", ms.world_min_share_bps),
+        ):
+            if isinstance(bps_v, bool) or not isinstance(bps_v, int) or not (0 <= bps_v <= 10000):
+                add_issue(f"rules.market_share_titles.{bps_k} 須介於 [0, 10000]")
+        for cnt_k, cnt_v in (
+            ("city_min_workshops", ms.city_min_workshops),
+            ("circle_min_workshops", ms.circle_min_workshops),
+            ("circle_reveal_min_explored_ports", ms.circle_reveal_min_explored_ports),
+            ("world_min_workshops", ms.world_min_workshops),
+            ("world_reveal_min_explored_ports", ms.world_reveal_min_explored_ports),
+        ):
+            if isinstance(cnt_v, bool) or not isinstance(cnt_v, int) or cnt_v < 1:
+                add_issue(f"rules.market_share_titles.{cnt_k} 須 >= 1")
+        if not isinstance(ms.default_merchant_title, str) or not ms.default_merchant_title.strip():
+            add_issue("rules.market_share_titles.default_merchant_title 須為非空字串")
+        if not isinstance(ms.world_good_titles, Mapping) or not ms.world_good_titles:
+            add_issue("rules.market_share_titles.world_good_titles 須為非空 JSON 物件")
     if rules.trader_shipbuilding_ordnance_urgent_priority_mult < 1:
         add_issue("rules.trader_ai.shipbuilding_ordnance_urgent_priority_mult 須 >= 1")
     if rules.trader_band4_glut_export_priority_mult < 1:
@@ -4310,6 +4422,14 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
     for eg in rules.city_expansion.band4_glut_exempt_goods:
         if isinstance(eg, str) and eg and eg not in goods_map:
             add(f"rules.city_expansion.band4_glut_exempt_goods 含未知貨物：{eg!r}")
+    if rules.market_share_titles is not None:
+        wgt = rules.market_share_titles.world_good_titles
+        for ag_id in sorted(active_goods.keys()):
+            title_val = wgt.get(ag_id)
+            if not isinstance(title_val, str) or not title_val.strip():
+                add(
+                    f"rules.market_share_titles.world_good_titles 缺少啟用貨物封號：{ag_id!r}"
+                )
 
     for mat_gid, mat_amt in rules.city_expansion.housing_build_materials.items():
         if mat_gid not in goods_map:
@@ -5063,6 +5183,92 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
     return tuple(issues)
 
 
+def _validate_official_staple_commercial_rules(
+    os_raw: Mapping[str, Any], add_issue: Callable[[str], None]
+) -> None:
+    stock_days: Fraction | None = None
+    target_days: Fraction | None = None
+    if "commercial_emergency_stock_days" in os_raw:
+        try:
+            stock_days = parse_exact_fraction(
+                os_raw["commercial_emergency_stock_days"],
+                field_name="official_staple_service.commercial_emergency_stock_days",
+            )
+            if stock_days < 0:
+                add_issue(
+                    "rules.official_staple_service.commercial_emergency_stock_days 須 >= 0"
+                )
+        except ValueError as exc:
+            add_issue(f"rules.{exc}")
+    if "commercial_emergency_target_stock_days" in os_raw:
+        try:
+            target_days = parse_exact_fraction(
+                os_raw["commercial_emergency_target_stock_days"],
+                field_name="official_staple_service.commercial_emergency_target_stock_days",
+            )
+            if target_days < 0:
+                add_issue(
+                    "rules.official_staple_service.commercial_emergency_target_stock_days 須 >= 0"
+                )
+        except ValueError as exc:
+            add_issue(f"rules.{exc}")
+    if stock_days is not None and target_days is not None and target_days < stock_days:
+        add_issue(
+            "rules.official_staple_service.commercial_emergency_target_stock_days 須 >= commercial_emergency_stock_days"
+        )
+    if "commercial_origin_min_reserve_days" in os_raw:
+        try:
+            origin_min = parse_exact_fraction(
+                os_raw["commercial_origin_min_reserve_days"],
+                field_name="official_staple_service.commercial_origin_min_reserve_days",
+            )
+            if origin_min < 0:
+                add_issue(
+                    "rules.official_staple_service.commercial_origin_min_reserve_days 須 >= 0"
+                )
+        except ValueError as exc:
+            add_issue(f"rules.{exc}")
+    if "commercial_route_cooldown_ticks" in os_raw:
+        cd_v = os_raw["commercial_route_cooldown_ticks"]
+        if isinstance(cd_v, bool) or not isinstance(cd_v, int) or cd_v < 0:
+            add_issue(
+                "rules.official_staple_service.commercial_route_cooldown_ticks 須為 >= 0 整數"
+            )
+
+
+def _validate_rival_tycoon_w1a_int_bounds(
+    d: Mapping[str, Any], prefix: str, add_issue: Callable[[str], None]
+) -> None:
+    if "max_tramp_fleets" in d:
+        v = d["max_tramp_fleets"]
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+            add_issue(f"{prefix}.max_tramp_fleets 須為 >= 0 整數")
+    for pos_k in (
+        "liner_review_interval_days",
+        "liner_empty_loop_replan_threshold",
+        "max_concurrent_shipbuilding_orders_per_rival",
+    ):
+        if pos_k in d:
+            pv = d[pos_k]
+            if isinstance(pv, bool) or not isinstance(pv, int) or pv < 1:
+                add_issue(f"{prefix}.{pos_k} 須為 >= 1 整數")
+    for nn_k in ("shipyard_queue_penalty_per_order", "shipyard_material_full_bonus"):
+        if nn_k in d:
+            nv = d[nn_k]
+            if isinstance(nv, bool) or not isinstance(nv, int) or nv < 0:
+                add_issue(f"{prefix}.{nn_k} 須為 >= 0 整數")
+    if "shipyard_light_fallback_material_threshold_pct" in d:
+        pct_v = d["shipyard_light_fallback_material_threshold_pct"]
+        if (
+            isinstance(pct_v, bool)
+            or not isinstance(pct_v, int)
+            or not (0 <= pct_v <= 100)
+        ):
+            add_issue(
+                f"{prefix}.shipyard_light_fallback_material_threshold_pct 須為介於 [0, 100] 之整數"
+            )
+
+
 def _validate_rival_tycoon_profiles(
     rt_raw: Mapping[str, Any], add_issue: Callable[[str], None]
 ) -> None:
@@ -5074,6 +5280,7 @@ def _validate_rival_tycoon_profiles(
         rt_raw["forbid_acquiring_player_properties"], bool
     ):
         add_issue("rules.rival_tycoon.forbid_acquiring_player_properties 須為布林值")
+    _validate_rival_tycoon_w1a_int_bounds(rt_raw, "rules.rival_tycoon", add_issue)
 
     diff_presets = rt_raw.get("difficulty_presets")
     tf_profiles = rt_raw.get("trade_fleet_profiles")
@@ -5122,6 +5329,9 @@ def _validate_rival_tycoon_profiles(
                     add_issue(
                         f"rules.rival_tycoon.trade_fleet_profiles.{pid} max_fleets_wealthy 須 >= max_fleets_general"
                     )
+                _validate_rival_tycoon_w1a_int_bounds(
+                    pval, f"rules.rival_tycoon.trade_fleet_profiles.{pid}", add_issue
+                )
 
     if ind_profiles is not None:
         if not isinstance(ind_profiles, Mapping):
@@ -5151,6 +5361,9 @@ def _validate_rival_tycoon_profiles(
                             add_issue(
                                 f"rules.rival_tycoon.industry_profiles.{pid}.{req_nn} 須為 >= 0 整數"
                             )
+                _validate_rival_tycoon_w1a_int_bounds(
+                    pval, f"rules.rival_tycoon.industry_profiles.{pid}", add_issue
+                )
 
     if pol_profiles is not None:
         if not isinstance(pol_profiles, Mapping):
@@ -5309,6 +5522,13 @@ def resolve_rival_3d_profile(
                 "max_fleets_general",
                 "max_fleets_wealthy",
                 "max_ships_per_fleet",
+                "max_tramp_fleets",
+                "liner_review_interval_days",
+                "liner_empty_loop_replan_threshold",
+                "max_concurrent_shipbuilding_orders_per_rival",
+                "shipyard_queue_penalty_per_order",
+                "shipyard_material_full_bonus",
+                "shipyard_light_fallback_material_threshold_pct",
             ):
                 if k in tf_d:
                     merged[k] = tf_d[k]
@@ -5322,6 +5542,7 @@ def resolve_rival_3d_profile(
                 "greenfield_max_workshops_per_city",
                 "max_industrial_liner_fleets_general",
                 "max_industrial_liner_fleets_wealthy",
+                "liner_review_interval_days",
             ):
                 if k in ind_d:
                     merged[k] = ind_d[k]
@@ -7291,6 +7512,24 @@ def build_world_from_data(
         warehouse_keeper_cfg, money_scale=rules.money_scale
     )
 
+    market_share_engine: MarketShareEngine | None = None
+    if rules.market_share_titles is not None:
+        ms_circle_ports: dict[str, list[str]] = {}
+        for cid_k, cir_k in city_to_circle_map.items():
+            ms_circle_ports.setdefault(cir_k, []).append(cid_k)
+        market_share_engine = MarketShareEngine(
+            rules.market_share_titles,
+            good_tiers={g.good_id: g.tier for g in active_goods},
+            good_names_zh={g.good_id: g.name_zh_tw for g in active_goods},
+            city_to_circle=city_to_circle_map,
+            circle_ports=ms_circle_ports,
+            circle_names_zh={
+                gov.gov_id: gov.name_zh_tw for gov in bundle.world_map.governments
+            },
+            city_names_zh={c.city_id: c.name_zh_tw for c in bundle.world_map.cities},
+            official_staple_trader_ids=official_routes.keys(),
+        )
+
     world = MultiCityWorld(
         config=world_cfg,
         sea_chart=sea_chart,
@@ -7331,6 +7570,8 @@ def build_world_from_data(
         ),
         world_seed=effective_seed,
     )
+    if market_share_engine is not None and hasattr(world, "set_market_share_engine"):
+        world.set_market_share_engine(market_share_engine)
     if broker_intel_net is not None:
         broker_intel_net.initialize_world(world, current_tick=0)
     if trader_advisor_cfg is not None and trader_advisor_cfg.enabled:
@@ -7374,6 +7615,7 @@ def build_world_from_data(
         pirate_director=pirate_director,
         rival_tycoon_director=rival_tycoon_director,
         warehouse_keeper=warehouse_keeper,
+        market_share=market_share_engine,
         mirror_player_start=bool(mirror_player_start),
         rival_difficulty_preset=eff_diff_id,
         rival_trade_fleet_profile=eff_tf_profile,

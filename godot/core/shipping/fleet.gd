@@ -1057,9 +1057,10 @@ static func fleet_sell_to_market(
 		return {}
 	if eff_qty_raw > 0:
 		fleet.mark_cargo_activity_at_port()
+	var seller_total_cogs_raw: int = wd[0]
 	var seller_ex_tax_cogs_raw: int = wd[1]
 	var acct_res: Dictionary = market.record_fleet_sell_accounting(
-		receipt, fleet.fleet_id, seller_ex_tax_cogs_raw)
+		receipt, fleet.fleet_id, seller_ex_tax_cogs_raw, seller_total_cogs_raw)
 	return {
 		"round": receipt["round"],
 		"counterparty": receipt["counterparty"],

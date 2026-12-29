@@ -14,7 +14,7 @@ import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
-from typing import Protocol
+from typing import Any, Protocol
 
 from silver_sim.auto_route import (
     AutoRouteActionRecord,
@@ -260,6 +260,7 @@ class MultiCityWorld:
         rival_tycoon_director=None,
         rival_build_catalog=None,
         warehouse_keeper=None,
+        market_share_engine=None,
         trader_display_names: Mapping[str, str] | None = None,
         property_acquisition_config=None,
         housing_cash_cost_ratio: Fraction | None = None,
@@ -326,6 +327,7 @@ class MultiCityWorld:
         self._rival_tycoon_director = rival_tycoon_director
         self._rival_build_catalog = rival_build_catalog
         self._warehouse_keeper = warehouse_keeper
+        self._market_share_engine = market_share_engine
         self._property_acquisition_config = (
             property_acquisition_config
             if property_acquisition_config is not None
@@ -779,13 +781,34 @@ class MultiCityWorld:
             and hasattr(self._warehouse_keeper, "snapshot_state")
             else None
         )
+        official_state = (
+            self._official_staple_service.snapshot_state()
+            if self._official_staple_service is not None
+            and hasattr(self._official_staple_service, "snapshot_state")
+            else None
+        )
+        evolver_state = (
+            self._rival_fleet_evolver.snapshot_state()
+            if self._rival_fleet_evolver is not None
+            and hasattr(self._rival_fleet_evolver, "snapshot_state")
+            else None
+        )
+        market_share_state = (
+            self._market_share_engine.export_save_state()
+            if self._market_share_engine is not None
+            and hasattr(self._market_share_engine, "export_save_state")
+            else None
+        )
         return {
             "current_tick": self._current_tick,
             "current_day": self._current_day,
             "world_seed": self._world_seed,
             "fleet_dwell_until_tick": dwell_clean,
+            "official_staple_service": official_state,
+            "rival_fleet_evolver": evolver_state,
             "rival_tycoon_director": director_state,
             "warehouse_keeper": keeper_state,
+            "market_share": market_share_state,
         }
 
     def restore_save_state(self, state: Mapping[str, Any] | None) -> None:
@@ -802,6 +825,18 @@ class MultiCityWorld:
                 if until_int > 0:
                     self._fleet_dwell_until_tick[str(fid)] = until_int
         if (
+            self._official_staple_service is not None
+            and isinstance(state.get("official_staple_service"), Mapping)
+            and hasattr(self._official_staple_service, "restore_state")
+        ):
+            self._official_staple_service.restore_state(state["official_staple_service"])
+        if (
+            self._rival_fleet_evolver is not None
+            and isinstance(state.get("rival_fleet_evolver"), Mapping)
+            and hasattr(self._rival_fleet_evolver, "restore_state")
+        ):
+            self._rival_fleet_evolver.restore_state(state["rival_fleet_evolver"])
+        if (
             self._rival_tycoon_director is not None
             and isinstance(state.get("rival_tycoon_director"), Mapping)
             and hasattr(self._rival_tycoon_director, "restore_state")
@@ -813,6 +848,17 @@ class MultiCityWorld:
             and hasattr(self._warehouse_keeper, "restore_state")
         ):
             self._warehouse_keeper.restore_state(state["warehouse_keeper"])
+        if (
+            self._market_share_engine is not None
+            and isinstance(state.get("market_share"), Mapping)
+            and hasattr(self._market_share_engine, "restore_save_state")
+        ):
+            self._market_share_engine.restore_save_state(state["market_share"])
+        elif (
+            self._market_share_engine is not None
+            and hasattr(self._market_share_engine, "restore_save_state")
+        ):
+            self._market_share_engine.restore_save_state({})
         if "current_tick" in state:
             self._current_tick = int(state["current_tick"])
         if "current_day" in state:
@@ -910,6 +956,22 @@ class MultiCityWorld:
             setter = getattr(handler, "set_phase_timings", None)
             if callable(setter):
                 setter(self._phase_timings)
+
+    def market_share_engine(self) -> Any:
+        return self._market_share_engine
+
+    def set_market_share_engine(self, engine: Any) -> None:
+        self._market_share_engine = engine
+
+    def get_market_share_snapshot(self) -> dict[str, Any]:
+        if self._market_share_engine is None:
+            return {}
+        return dict(self._market_share_engine.snapshot())
+
+    def get_merchant_title_summary(self, owner_key: str) -> dict[str, Any]:
+        if self._market_share_engine is None:
+            return {}
+        return dict(self._market_share_engine.get_merchant_title_summary(owner_key))
 
     def set_city_expansion_handler(
         self, handler: CityExpansionStepHandler | None
@@ -1897,6 +1959,8 @@ class MultiCityWorld:
             city = self._cities[cid]
             rep = city.finalize_day_step_10(pre_by_city[cid])
             city_reports.append((cid, rep))
+            if hasattr(self, "_city_grids") and self._city_grids and cid in self._city_grids:
+                self.sync_city_grid_from_sim(cid)
             if self._accounting_engine is not None:
                 self._accounting_engine.record_city_daily_settlement(
                     city_id=cid,
@@ -2068,6 +2132,11 @@ class MultiCityWorld:
                     timings["day_trader_advisor_plan"] = timings.get(
                         "day_trader_advisor_plan", 0.0
                     ) + (time.perf_counter() - t_adv)
+
+        if self._market_share_engine is not None and hasattr(
+            self._market_share_engine, "on_day_end"
+        ):
+            self._market_share_engine.on_day_end(self, day_index)
 
         if self._accounting_engine is not None and hasattr(
             self._accounting_engine, "record_player_daily_snapshot"
@@ -2604,7 +2673,7 @@ class MultiCityWorld:
                     "workshop_id": w.workshop_id,
                     "recipe_id": w.recipe_id,
                     "good_id": w.output_good_id,
-                    "tier": 1,
+                    "tier": int(w.tier),
                     "owner_id": (
                         w.owner_account[1]
                         if isinstance(w.owner_account, tuple)
@@ -2621,6 +2690,68 @@ class MultiCityWorld:
             self._city_grids[cid] = PortCityGridState.rebuild_from_city_entities(
                 cid, catalog, h_specs, w_specs, pwh_ids, (), rules=rules
             )
+
+    def sync_city_grid_from_sim(self, city_id: str) -> None:
+        if city_id not in self._cities:
+            return
+        if not hasattr(self, "_city_grids") or city_id not in self._city_grids:
+            return
+        g = self._city_grids[city_id]
+        sim = self._cities[city_id]
+        live_site_ids: set[str] = set()
+        cm = sim.construction_manager
+        if cm is not None:
+            for proj in cm.active_projects():
+                jid = proj.project_id
+                live_site_ids.add(jid)
+                site_bid = f"site_{jid}"
+                if site_bid not in g.buildings:
+                    is_ws = proj.workshop_spec is not None
+                    tkind = "workshop" if is_ws else "housing"
+                    t_sub_id = (
+                        proj.workshop_spec.workshop_id
+                        if proj.workshop_spec is not None
+                        else (proj.housing_spec.building_id if proj.housing_spec is not None else "")
+                    )
+                    g_id = proj.workshop_spec.output_good_id if proj.workshop_spec is not None else ""
+                    p_tier = int(proj.workshop_spec.tier) if proj.workshop_spec is not None else 1
+                    owner_id = proj.owner_account.entity_id
+                    fx = proj.fixed_gx
+                    fy = proj.fixed_gy
+                    ff = proj.fixed_facing
+                    g.place_construction_site(
+                        jid,
+                        tkind,
+                        t_sub_id,
+                        owner_id,
+                        g_id,
+                        p_tier,
+                        1,
+                        gx=fx if (fx is not None and fx >= 0 and fy is not None and fy >= 0) else None,
+                        gy=fy if (fx is not None and fx >= 0 and fy is not None and fy >= 0) else None,
+                        w=2,
+                        h=2,
+                        facing=ff,
+                    )
+        for bk in list(g.buildings.keys()):
+            b = g.buildings.get(bk)
+            if b is None or b.kind != "construction":
+                continue
+            if b.job_id and b.job_id not in live_site_ids:
+                g.complete_construction_site(b.job_id, b.target_sub_id)
+        for i, ws in enumerate(sim.workshops):
+            if ws.workshop_id not in g.buildings:
+                g.place_building(
+                    building_id=ws.workshop_id,
+                    kind="workshop",
+                    sub_id=ws.recipe_id or "",
+                    owner_id=ws.owner_account.entity_id,
+                    good_id=ws.output_good_id,
+                    tier=int(ws.tier),
+                    variant=(i % 2) + 1,
+                    w=2,
+                    h=2,
+                )
 
     def city_grid_of(self, city_id: str):
         self._ensure_city_grids()
@@ -2953,6 +3084,209 @@ class MultiCityWorld:
             if grid is not None:
                 grid.set_building_owner(building_id, buyer_account.entity_id)
         return res
+
+    def _workshop_rebuild_rules(self) -> tuple[bool, Fraction]:
+        ce = getattr(self._city_expansion_handler, "config", None)
+        if ce is not None and hasattr(ce, "workshop_rebuild_enabled"):
+            return (
+                bool(ce.workshop_rebuild_enabled),
+                ce.workshop_rebuild_cash_cost_multiplier,
+            )
+        return True, Fraction(1, 1)
+
+    def quote_workshop_rebuild(
+        self,
+        owner_account: AccountId,
+        city_id: str,
+        old_workshop_id: str,
+        target_good_id: str,
+    ) -> dict[str, Any]:
+        from silver_sim.city_grid import is_workshop_allowed_in_zone, zone_of_cell
+
+        enabled, mult = self._workshop_rebuild_rules()
+        if not enabled:
+            return {"ok": False, "can_rebuild": False, "error": "rebuild_disabled"}
+        if city_id not in self._cities:
+            return {"ok": False, "can_rebuild": False, "error": "unknown_city"}
+        sim = self._cities[city_id]
+        old_ws = None
+        for ws in sim.workshops:
+            if ws.workshop_id == old_workshop_id:
+                old_ws = ws
+                break
+        if old_ws is None:
+            return {"ok": False, "can_rebuild": False, "error": "workshop_not_found"}
+        if old_ws.owner_account != owner_account:
+            return {"ok": False, "can_rebuild": False, "error": "not_owner"}
+        if owner_account.account_type not in (AccountType.PLAYER, AccountType.TRADER):
+            return {"ok": False, "can_rebuild": False, "error": "invalid_owner_type"}
+        wh_type = (
+            WarehouseOwnerType.PLAYER
+            if owner_account.account_type is AccountType.PLAYER
+            else WarehouseOwnerType.TRADER
+        )
+        wh = self.get_merchant_warehouse(wh_type, city_id, owner_account.entity_id)
+        if wh is None:
+            return {"ok": False, "can_rebuild": False, "error": "no_warehouse"}
+        if (
+            self._polity_governance is not None
+            and self._polity_governance.enabled
+            and int(self._polity_governance.standing_tier_for_city(owner_account, city_id))
+            < int(self._polity_governance.config.min_tier_for_property)
+        ):
+            return {"ok": False, "can_rebuild": False, "error": "standing_tier_too_low"}
+        if target_good_id == old_ws.output_good_id:
+            return {"ok": False, "can_rebuild": False, "error": "same_output_good"}
+        if target_good_id not in sim.market.specialty_goods:
+            return {"ok": False, "can_rebuild": False, "error": "not_specialty_good"}
+        cat = self._rival_build_catalog
+        if cat is None or target_good_id not in cat.recipes_by_output:
+            return {"ok": False, "can_rebuild": False, "error": "recipe_not_found"}
+        bp = cat.recipes_by_output[target_good_id]
+        tier_i = int(bp.tier)
+        grid = self.city_grid_of(city_id)
+        old_gx: int | None = None
+        old_gy: int | None = None
+        old_facing = ""
+        if grid is not None:
+            gb = grid.get_building_by_id(old_workshop_id)
+            if gb is not None:
+                old_gx = int(gb.gx)
+                old_gy = int(gb.gy)
+                old_facing = str(gb.facing)
+                z = zone_of_cell(grid.template, old_gx, old_gy)
+                if not is_workshop_allowed_in_zone(
+                    "workshop",
+                    target_good_id,
+                    z,
+                    grid.wall_stage,
+                    grid.rules.workshop_zone_policy,
+                    grid.template.light_industry_goods,
+                ):
+                    return {"ok": False, "can_rebuild": False, "error": "zone_disallowed"}
+        base_cash = cat.workshop_cash_cost_by_tier.get(
+            tier_i, cat.workshop_cash_cost_by_tier.get(1)
+        )
+        base_cash_raw = base_cash.raw if base_cash is not None else 0
+        cash_cost_raw = (base_cash_raw * mult.numerator) // mult.denominator
+        if mult.numerator > 0 and (base_cash_raw * mult.numerator) % mult.denominator != 0:
+            cash_cost_raw += 1
+        bal_raw = self._ledger.balance_of(owner_account).raw
+        can_rebuild = bal_raw >= cash_cost_raw
+        req_mats = dict(
+            cat.workshop_required_materials_by_tier.get(
+                tier_i, cat.workshop_required_materials_by_tier.get(1, {})
+            )
+        )
+        return {
+            "ok": True,
+            "can_rebuild": can_rebuild,
+            "error": "" if can_rebuild else "insufficient_funds",
+            "city_id": city_id,
+            "old_workshop_id": old_workshop_id,
+            "old_output_good_id": old_ws.output_good_id,
+            "target_good_id": target_good_id,
+            "recipe_id": bp.recipe_id,
+            "tier": tier_i,
+            "worker_class": bp.worker_class,
+            "max_workers": int(bp.max_workers),
+            "full_output_qty": bp.full_output_qty,
+            "full_input_demands": bp.full_input_demands,
+            "required_materials": req_mats,
+            "build_days": int(cat.workshop_build_days),
+            "cash_cost_raw": cash_cost_raw,
+            "balance_raw": bal_raw,
+            "fixed_gx": old_gx,
+            "fixed_gy": old_gy,
+            "fixed_facing": old_facing,
+        }
+
+    def rebuild_workshop(
+        self,
+        owner_account: AccountId,
+        city_id: str,
+        old_workshop_id: str,
+        target_good_id: str,
+    ) -> dict[str, Any]:
+        q = self.quote_workshop_rebuild(
+            owner_account, city_id, old_workshop_id, target_good_id
+        )
+        if not q.get("ok", False) or not q.get("can_rebuild", False):
+            return {"ok": False, "error": q.get("error", "rebuild_rejected"), "quote": q}
+        sim = self._cities[city_id]
+        wh_type = (
+            WarehouseOwnerType.PLAYER
+            if owner_account.account_type is AccountType.PLAYER
+            else WarehouseOwnerType.TRADER
+        )
+        wh = self.get_merchant_warehouse(wh_type, city_id, owner_account.entity_id)
+        if wh is None:
+            return {"ok": False, "error": "no_warehouse"}
+        old_gx: int | None = q["fixed_gx"]
+        old_gy: int | None = q["fixed_gy"]
+        old_facing = str(q["fixed_facing"])
+        removed = sim.remove_workshop(old_workshop_id)
+        if removed is None:
+            return {"ok": False, "error": "workshop_not_found"}
+        lost_inputs = frozenset(ig for ig, _iq in removed.full_input_demands)
+        lost_output = removed.output_good_id
+        grid = self.city_grid_of(city_id)
+        if grid is not None:
+            grid.remove_building(old_workshop_id)
+        cat = self._rival_build_catalog
+        assert cat is not None
+        proj = sim.start_workshop_construction(
+            owner_account=owner_account,
+            owner_warehouse=wh,
+            worker_class=q["worker_class"],
+            max_workers=int(q["max_workers"]),
+            output_good_id=target_good_id,
+            full_output_qty=q["full_output_qty"],
+            full_input_demands=q["full_input_demands"],
+            required_materials=q["required_materials"],
+            base_prices=cat.base_prices,
+            total_build_days=int(q["build_days"]),
+            cash_cost=Money(raw=int(q["cash_cost_raw"]), scale=self._config.money_scale),
+            round_index=self._current_day + 1,
+            recipe_id=str(q["recipe_id"]),
+            tier=int(q["tier"]),
+            fixed_gx=old_gx,
+            fixed_gy=old_gy,
+            fixed_facing=old_facing,
+        )
+        new_wid = proj.workshop_spec.workshop_id if proj.workshop_spec is not None else ""
+        if grid is not None:
+            grid.place_construction_site(
+                proj.project_id,
+                "workshop",
+                new_wid,
+                owner_account.entity_id,
+                target_good_id,
+                int(q["tier"]),
+                1,
+                gx=old_gx,
+                gy=old_gy,
+                w=2,
+                h=2,
+                facing=old_facing,
+            )
+        if owner_account.account_type is AccountType.TRADER:
+            self._cleanup_orphaned_trader_routes_after_workshop_loss(
+                owner_account.entity_id, city_id, lost_inputs, lost_output
+            )
+        return {
+            "ok": True,
+            "project": proj,
+            "project_id": proj.project_id,
+            "old_workshop_id": old_workshop_id,
+            "new_workshop_id": new_wid,
+            "released_workers": int(removed.active_workers),
+            "fixed_gx": old_gx,
+            "fixed_gy": old_gy,
+            "fixed_facing": old_facing,
+            "cash_cost_raw": int(q["cash_cost_raw"]),
+            "quote": q,
+        }
 
     def advance_day(self) -> WorldDayReport:
         """推進一整日（連續推進 ticks_per_day 個 tick 至完成當日同步日結算）。"""

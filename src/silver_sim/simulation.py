@@ -1114,6 +1114,9 @@ class SingleCitySimulation:
         workshop_id: str | None = None,
         recipe_id: str | None = None,
         tier: int = 1,
+        fixed_gx: int | None = None,
+        fixed_gy: int | None = None,
+        fixed_facing: str = "",
     ) -> ConstructionProject:
         """立項城市或玩家郊區工坊工程（不佔住宅圈層；嚴禁更動 daily_consumption）。"""
         if self._construction_manager is None:
@@ -1149,6 +1152,9 @@ class SingleCitySimulation:
             recipe_id=recipe_id,
             tier=tier,
             city_market=self._market,
+            fixed_gx=fixed_gx,
+            fixed_gy=fixed_gy,
+            fixed_facing=fixed_facing,
         )
         for gid, qty in pulled.items():
             if qty.raw > 0:
@@ -1310,6 +1316,22 @@ class SingleCitySimulation:
         self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
         self._invalidate_workshop_caches()
         return target_ws
+
+    def remove_workshop(self, workshop_id: str) -> WorkshopState | None:
+        """拆除指定工坊並清理快取與滾動損益歷史；不改動 populations，使在職人力自然回歸失業池。"""
+        remaining: list[WorkshopState] = []
+        removed: WorkshopState | None = None
+        for ws in self._workshops:
+            if ws.workshop_id == workshop_id and removed is None:
+                removed = ws
+            else:
+                remaining.append(ws)
+        if removed is None:
+            return None
+        self._workshops = tuple(sorted(remaining, key=lambda w: w.workshop_id))
+        self._invalidate_workshop_caches()
+        self._workshop_daily_ebitda_history.pop(workshop_id, None)
+        return removed
 
     def owner_good_capacity_ratio(
         self, owner_account: AccountId, good_id: str

@@ -87,6 +87,8 @@ var _next_seq: int = FIRST_SEQ
 var _version: int = INITIAL_VERSION
 var _active_good_ids_sorted_cache: Variant = null
 var _active_good_ids_set_cache: Variant = null
+## 開發者審計開關（預設關閉；開啟時於買單交貨會計事件附上唯讀補充欄位，零影響黃金檔）。
+static var audit_fields_enabled: bool = false
 
 
 ## 建立指定港口之急單簿；驗證失敗回傳 null 並透過 Int128Math 設定錯誤。
@@ -860,6 +862,7 @@ func execute_fleet_delivery_to_order(
 	var wd: Array = fleet.cargo_hold.withdraw_with_ex_tax(gid, qty_raw)
 	if wd.is_empty():
 		return {}
+	var seller_total_cogs_raw: int = wd[0]
 	var seller_ex_tax_cogs_raw: int = wd[1]
 
 	var all_events: Array = []
@@ -942,6 +945,13 @@ func execute_fleet_delivery_to_order(
 	}
 	if purpose == PURPOSE_OFFICIAL_PROCUREMENT:
 		ev_dict["order_purpose_is_official_procurement"] = true
+	if audit_fields_enabled:
+		ev_dict["city_id"] = _city_id
+		ev_dict["order_id"] = String(order["order_id"])
+		ev_dict["good_id"] = gid
+		ev_dict["qty_raw"] = qty_raw
+		ev_dict["seller_ex_tax_cogs_raw"] = seller_ex_tax_cogs_raw
+		ev_dict["seller_total_cogs_raw"] = seller_total_cogs_raw
 	all_events.append(ev_dict)
 
 	return {

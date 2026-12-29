@@ -395,6 +395,27 @@ def _min_manhattan(gx: int, gy: int, targets: frozenset[tuple[int, int]]) -> int
     return best
 
 
+def _min_manhattan_half(cx2: int, cy2: int, targets: frozenset[tuple[int, int]]) -> int:
+    if not targets:
+        return 9999
+    best = 9999
+    for tx, ty in targets:
+        d2 = abs(cx2 - 2 * tx) + abs(cy2 - 2 * ty)
+        if d2 < best:
+            best = d2
+    return best
+
+
+def ward_origin_for_tpl(tpl: CityGridTemplate, gx: int, gy: int) -> tuple[int, int]:
+    px = tpl.ward_period_x
+    py = tpl.ward_period_y
+    ox = tpl.ward_phase_x % px
+    oy = tpl.ward_phase_y % py
+    wx = ((gx - ox) // px) * px + ox
+    wy = ((gy - oy) // py) * py + oy
+    return (wx, wy)
+
+
 def location_score_for_cell(
     tpl: CityGridTemplate,
     wall_stage: int,
@@ -413,8 +434,12 @@ def location_score_for_cell(
     if wall_stage == WALL_STAGE_INNER:
         if z == ZONE_A:
             return r.zone_score_inner
-        if z == ZONE_B and _min_manhattan(gx, gy, tpl.gate_pass_inner) <= r.gate_outer_ring_distance:
-            return r.zone_score_outer
+        if z == ZONE_B:
+            wx, wy = ward_origin_for_tpl(tpl, gx, gy)
+            cx2 = 2 * wx + tpl.ward_net_w - 1
+            cy2 = 2 * wy + tpl.ward_net_h - 1
+            if _min_manhattan_half(cx2, cy2, tpl.gate_pass_inner) <= 2 * r.gate_outer_ring_distance:
+                return r.zone_score_outer
         return r.zone_score_suburb
     # WALL_STAGE_OUTER (wall_stage >= 2): inner wall preserved!
     if z == ZONE_A:
@@ -490,6 +515,9 @@ class PortCityGridState:
         self.buildings: dict[str, GridBuilding] = {}
         self.roads: dict[tuple[int, int], str] = {}
         self._occupied: dict[tuple[int, int], str] = {}
+        self._initial_road_cells: frozenset[tuple[int, int]] = frozenset(
+            (int(r["gx"]), int(r["gy"])) for r in template.initial_roads
+        )
         self._prop_seq = 1
         self._seed_template_base()
 
@@ -548,6 +576,37 @@ class PortCityGridState:
                 if self._occupied.get(c) == bid:
                     del self._occupied[c]
         return b
+
+    def get_building_by_id(self, building_id: str) -> GridBuilding | None:
+        return self.buildings.get(building_id)
+
+    def find_building_by_sub_id(self, sub_id: str) -> GridBuilding | None:
+        target = str(sub_id)
+        for bid in sorted(self.buildings.keys()):
+            b = self.buildings[bid]
+            if b.sub_id == target:
+                return b
+        return None
+
+    def remove_building(self, building_id: str) -> dict[str, Any] | None:
+        b = self._unregister_building(building_id)
+        if b is None:
+            return None
+        self._prune_dead_end_road_stubs()
+        return {
+            "building_id": b.building_id,
+            "kind": b.kind,
+            "sub_id": b.sub_id,
+            "gx": int(b.gx),
+            "gy": int(b.gy),
+            "w": int(b.w),
+            "h": int(b.h),
+            "facing": normalize_facing(b.facing),
+            "good_id": b.good_id,
+            "tier": int(b.tier),
+            "variant": int(b.variant),
+            "owner_id": b.owner_id,
+        }
 
     def set_building_owner(self, building_id: str, new_owner_id: str) -> bool:
         b = self.buildings.get(building_id)
@@ -705,6 +764,91 @@ class PortCityGridState:
         # Deterministic fallback when tied
         return FACING_SW if ((gx + gy) % 2 == 0) else FACING_SE
 
+    def _is_road_or_plaza(
+        self, gx: int, gy: int, extra_roads: set[tuple[int, int]] | None = None
+    ) -> bool:
+        c = (gx, gy)
+        if c in self.roads or c in self.template.plaza_reserved:
+            return True
+        if extra_roads is not None and c in extra_roads:
+            return True
+        return False
+
+    def _would_create_parallel_road(
+        self,
+        gx: int,
+        gy: int,
+        axis: str = "",
+        extra_roads: set[tuple[int, int]] | None = None,
+    ) -> bool:
+        # 1. Prevent completing any 2x2 block of (roads | plaza_reserved)
+        for ox in (-1, 0):
+            for oy in (-1, 0):
+                bx, by = gx + ox, gy + oy
+                filled = True
+                for dy in (0, 1):
+                    for dx in (0, 1):
+                        cx, cy = bx + dx, by + dy
+                        if (cx, cy) == (gx, gy):
+                            continue
+                        if not self._is_road_or_plaza(cx, cy, extra_roads):
+                            filled = False
+                            break
+                    if not filled:
+                        break
+                if filled:
+                    return True
+        # 2. Prevent laying a parallel adjacent road cell next to an existing same-axis road/plaza edge
+        if axis == "h":
+            for ny in (gy - 1, gy + 1):
+                if self._is_road_or_plaza(gx, ny, extra_roads) and (
+                    self._is_road_or_plaza(gx - 1, ny, extra_roads)
+                    or self._is_road_or_plaza(gx + 1, ny, extra_roads)
+                ):
+                    return True
+        elif axis == "v":
+            for nx in (gx - 1, gx + 1):
+                if self._is_road_or_plaza(nx, gy, extra_roads) and (
+                    self._is_road_or_plaza(nx, gy - 1, extra_roads)
+                    or self._is_road_or_plaza(nx, gy + 1, extra_roads)
+                ):
+                    return True
+        return False
+
+    def _prune_dead_end_road_stubs(self) -> int:
+        tpl = self.template
+        gate_pass = tpl.gate_pass_cells()
+        gate_cells: set[tuple[int, int]] = set(gate_pass)
+        for gs in tpl.gate_slots_inner + tpl.gate_slots_outer:
+            gx0, gy0, gw, gh = int(gs["gx"]), int(gs["gy"]), int(gs["w"]), int(gs["h"])
+            for dy in range(gh):
+                for dx in range(gw):
+                    gate_cells.add((gx0 + dx, gy0 + dy))
+        removed = 0
+        changed = True
+        while changed:
+            changed = False
+            to_remove: list[tuple[int, int]] = []
+            for rx, ry in sorted(self.roads.keys()):
+                rc = (rx, ry)
+                if rc in self._initial_road_cells or rc in gate_pass:
+                    continue
+                road_deg = 0
+                touches_bldg_or_gate = False
+                for nx, ny in ((rx - 1, ry), (rx + 1, ry), (rx, ry - 1), (rx, ry + 1)):
+                    nc = (nx, ny)
+                    if nc in self.roads or nc in tpl.plaza_reserved:
+                        road_deg += 1
+                    if nc in self._occupied or nc in gate_cells:
+                        touches_bldg_or_gate = True
+                if road_deg <= 1 and not touches_bldg_or_gate:
+                    to_remove.append(rc)
+            for rc in to_remove:
+                del self.roads[rc]
+                removed += 1
+                changed = True
+        return removed
+
     def _run_astar_from_starts(
         self,
         starts: list[tuple[int, int]],
@@ -712,6 +856,7 @@ class PortCityGridState:
         targets: set[tuple[int, int]],
         target_list: list[tuple[int, int]],
         protected_cells: set[tuple[int, int]] | None = None,
+        avoid_parallel: bool = True,
     ) -> list[dict[str, Any]]:
         if not starts:
             return []
@@ -731,6 +876,8 @@ class PortCityGridState:
         g_score: dict[tuple[int, int], int] = {}
         parent: dict[tuple[int, int], tuple[int, int] | None] = {}
         for sx, sy in sorted(starts):
+            if avoid_parallel and self._would_create_parallel_road(sx, sy):
+                continue
             step_cost = ROAD_STEP_BASE_COST + (
                 PROTECTED_LOT_ROAD_STEP_PENALTY if (sx, sy) in prot else 0
             )
@@ -752,6 +899,10 @@ class PortCityGridState:
             for nx, ny in ((cx, cy - 1), (cx - 1, cy), (cx + 1, cy), (cx, cy + 1)):
                 if (nx, ny) in footprint or not self.is_cell_walkable_for_road(nx, ny):
                     continue
+                if avoid_parallel:
+                    step_axis = "h" if nx != cx else "v"
+                    if self._would_create_parallel_road(nx, ny, axis=step_axis):
+                        continue
                 step_cost = ROAD_STEP_BASE_COST + (
                     PROTECTED_LOT_ROAD_STEP_PENALTY if (nx, ny) in prot else 0
                 )
@@ -822,36 +973,41 @@ class PortCityGridState:
                     flank_starts.append((nx, ny))
 
         target_list = sorted(targets)
-        # When facing is auto-selected, avoid punching the road into an intact vacant 2×2 lot
-        # if an unprotected corridor front or flank start is reachable.
-        if prefer_unprotected_front:
-            front_open = [c for c in front_starts if c not in protected_cells]
-            if front_open:
-                open_door_path = self._run_astar_from_starts(
-                    front_open, footprint, targets, target_list, protected_cells
-                )
-                if open_door_path:
-                    return open_door_path
-            flank_open = [c for c in flank_starts if c not in protected_cells]
-            if flank_open:
-                open_flank_path = self._run_astar_from_starts(
-                    flank_open, footprint, targets, target_list, protected_cells
-                )
-                if open_flank_path:
-                    return open_flank_path
+        for avoid_parallel in (True, False):
+            # When facing is auto-selected, avoid punching the road into an intact vacant 2×2 lot
+            # if an unprotected corridor front or flank start is reachable.
+            if prefer_unprotected_front:
+                front_open = [c for c in front_starts if c not in protected_cells]
+                if front_open:
+                    open_door_path = self._run_astar_from_starts(
+                        front_open, footprint, targets, target_list, protected_cells, avoid_parallel=avoid_parallel
+                    )
+                    if open_door_path:
+                        return open_door_path
+                flank_open = [c for c in flank_starts if c not in protected_cells]
+                if flank_open:
+                    open_flank_path = self._run_astar_from_starts(
+                        flank_open, footprint, targets, target_list, protected_cells, avoid_parallel=avoid_parallel
+                    )
+                    if open_flank_path:
+                        return open_flank_path
 
-        # Phase A: prefer connecting road to the building's front door edge
-        if front_starts:
-            door_path = self._run_astar_from_starts(
-                front_starts, footprint, targets, target_list, protected_cells
-            )
-            if door_path:
-                return door_path
+            # Phase A: prefer connecting road to the building's front door edge
+            if front_starts:
+                door_path = self._run_astar_from_starts(
+                    front_starts, footprint, targets, target_list, protected_cells, avoid_parallel=avoid_parallel
+                )
+                if door_path:
+                    return door_path
 
-        # Phase B: fallback to any open flank edge (guarantees reachability under 田-shaped occlusion)
-        return self._run_astar_from_starts(
-            flank_starts, footprint, targets, target_list, protected_cells
-        )
+            # Phase B: fallback to any open flank edge (guarantees reachability under 田-shaped occlusion)
+            if flank_starts:
+                flank_path = self._run_astar_from_starts(
+                    flank_starts, footprint, targets, target_list, protected_cells, avoid_parallel=avoid_parallel
+                )
+                if flank_path:
+                    return flank_path
+        return []
 
     def plan_building_placement(
         self,
@@ -940,13 +1096,7 @@ class PortCityGridState:
         return False
 
     def _ward_origin_of(self, gx: int, gy: int) -> tuple[int, int]:
-        px = self.template.ward_period_x
-        py = self.template.ward_period_y
-        ox = self.template.ward_phase_x % px
-        oy = self.template.ward_phase_y % py
-        wx = ((gx - ox) // px) * px + ox
-        wy = ((gy - oy) // py) * py + oy
-        return (wx, wy)
+        return ward_origin_for_tpl(self.template, gx, gy)
 
     def _ward_building_count(self, wx: int, wy: int) -> int:
         nw, nh = self.template.ward_net_w, self.template.ward_net_h
@@ -963,20 +1113,31 @@ class PortCityGridState:
     def _ensure_ward_perimeter_roads(self, wx: int, wy: int) -> list[dict[str, Any]]:
         nw, nh = self.template.ward_net_w, self.template.ward_net_h
         added: list[dict[str, Any]] = []
-        border_cells: list[tuple[int, int]] = []
-        for dx in range(-1, nw + 1):
-            border_cells.append((wx + dx, wy - 1))
-            border_cells.append((wx + dx, wy + nh))
+        border_cells: list[tuple[int, int, str]] = []
+        for dx in range(0, nw):
+            border_cells.append((wx + dx, wy - 1, "h"))
+            border_cells.append((wx + dx, wy + nh, "h"))
         for dy in range(0, nh):
-            border_cells.append((wx - 1, wy + dy))
-            border_cells.append((wx + nw, wy + dy))
-        for cx, cy in border_cells:
+            border_cells.append((wx - 1, wy + dy, "v"))
+            border_cells.append((wx + nw, wy + dy, "v"))
+        border_cells.extend(
+            [
+                (wx - 1, wy - 1, ""),
+                (wx + nw, wy - 1, ""),
+                (wx - 1, wy + nh, ""),
+                (wx + nw, wy + nh, ""),
+            ]
+        )
+        for cx, cy, axis in border_cells:
             if (cx, cy) in self.roads:
                 continue
-            if self.is_cell_walkable_for_road(cx, cy):
-                st = road_style_for_cell(self.template, self.wall_stage, cx, cy)
-                self.roads[(cx, cy)] = st
-                added.append({"gx": cx, "gy": cy, "style": st})
+            if not self.is_cell_walkable_for_road(cx, cy):
+                continue
+            if self._would_create_parallel_road(cx, cy, axis=axis):
+                continue
+            st = road_style_for_cell(self.template, self.wall_stage, cx, cy)
+            self.roads[(cx, cy)] = st
+            added.append({"gx": cx, "gy": cy, "style": st})
         return added
 
     def _maybe_seed_ward_prop(self, wx: int, wy: int) -> None:
@@ -1227,6 +1388,7 @@ class PortCityGridState:
             self._ensure_ward_perimeter_roads(wx, wy)
         if self._ward_building_count(wx, wy) >= 5:
             self._maybe_seed_ward_prop(wx, wy)
+        self._prune_dead_end_road_stubs()
         return b
 
     def place_construction_site(
@@ -1387,6 +1549,7 @@ class PortCityGridState:
         for bid, b in sorted(self.buildings.items()):
             if b.kind in ("prop", "foliage") and (b.gx, b.gy) in tpl.plaza_reserved:
                 continue
+            is_maritime_facility = b.kind in ("dock", "shipyard")
             for dy in range(b.h):
                 for dx in range(b.w):
                     cx, cy = b.gx + dx, b.gy + dy
@@ -1394,8 +1557,14 @@ class PortCityGridState:
                     if not self.is_in_bounds(cx, cy):
                         errors.append(f"{bid}: out_of_bounds {c}")
                     if c in tpl.water_cells:
-                        errors.append(f"{bid}: in_water {c}")
-                    if b.kind not in ("dock", "shipyard") and c in tpl.quay_cells:
+                        axis_idx = cy if tpl.water_axis == "gy" else cx
+                        is_near_sea = (
+                            is_maritime_facility
+                            and tpl.water_min_index <= axis_idx <= tpl.water_min_index + 1
+                        )
+                        if not is_near_sea:
+                            errors.append(f"{bid}: in_water {c}")
+                    if not is_maritime_facility and c in tpl.quay_cells:
                         errors.append(f"{bid}: in_quay {c}")
                     if c in tpl.plaza_reserved:
                         errors.append(f"{bid}: in_plaza {c}")

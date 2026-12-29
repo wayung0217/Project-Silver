@@ -170,6 +170,296 @@
       "name": "趙記同順號",
       "origin": "寧波",
       "is_patron": false
+    },
+    {
+      "slot_id": 29,
+      "name": "孫氏永盛號",
+      "origin": "杭州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 30,
+      "name": "朱記安濟行",
+      "origin": "松江",
+      "is_patron": false
+    },
+    {
+      "slot_id": 31,
+      "name": "馬氏廣聚號",
+      "origin": "青州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 32,
+      "name": "胡氏源興行",
+      "origin": "蘇州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 33,
+      "name": "高記通泰號",
+      "origin": "溫州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 34,
+      "name": "鄧氏利川行",
+      "origin": "南海",
+      "is_patron": false
+    },
+    {
+      "slot_id": 35,
+      "name": "唐記錦源號",
+      "origin": "福州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 36,
+      "name": "彭氏遠航行",
+      "origin": "大泥",
+      "is_patron": false
+    },
+    {
+      "slot_id": 37,
+      "name": "蕭記聚昌號",
+      "origin": "馬六甲",
+      "is_patron": false
+    },
+    {
+      "slot_id": 38,
+      "name": "呂氏信達行",
+      "origin": "長崎",
+      "is_patron": false
+    },
+    {
+      "slot_id": 39,
+      "name": "盧記惠海號",
+      "origin": "澳門",
+      "is_patron": false
+    },
+    {
+      "slot_id": 40,
+      "name": "蔣氏萬豐行",
+      "origin": "寧波",
+      "is_patron": false
+    },
+    {
+      "slot_id": 41,
+      "name": "魏記協成號",
+      "origin": "萊州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 42,
+      "name": "薛氏慶餘行",
+      "origin": "會安",
+      "is_patron": false
+    },
+    {
+      "slot_id": 43,
+      "name": "丁記鼎和號",
+      "origin": "漳州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 44,
+      "name": "姜氏宏遠行",
+      "origin": "釜山",
+      "is_patron": false
+    },
+    {
+      "slot_id": 45,
+      "name": "崔記合順號",
+      "origin": "那霸",
+      "is_patron": false
+    },
+    {
+      "slot_id": 46,
+      "name": "譚氏振海行",
+      "origin": "新會",
+      "is_patron": false
+    },
+    {
+      "slot_id": 47,
+      "name": "鍾記恆通號",
+      "origin": "巴達維亞",
+      "is_patron": false
+    },
+    {
+      "slot_id": 48,
+      "name": "傅氏嘉裕行",
+      "origin": "呂宋",
+      "is_patron": false
+    }
+  ],
+  "official_staple_entries": [
+    {
+      "slot_id": 1,
+      "name": "通州漕運號",
+      "origin": "通州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 2,
+      "name": "淮安常平局",
+      "origin": "淮安",
+      "is_patron": false
+    },
+    {
+      "slot_id": 3,
+      "name": "臨清轉運倉",
+      "origin": "臨清",
+      "is_patron": false
+    },
+    {
+      "slot_id": 4,
+      "name": "德州廣積倉",
+      "origin": "德州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 5,
+      "name": "濟寧平準號",
+      "origin": "濟寧",
+      "is_patron": false
+    },
+    {
+      "slot_id": 6,
+      "name": "徐州永固倉",
+      "origin": "徐州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 7,
+      "name": "揚州鹽漕局",
+      "origin": "揚州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 8,
+      "name": "鎮江京口倉",
+      "origin": "鎮江",
+      "is_patron": false
+    },
+    {
+      "slot_id": 9,
+      "name": "蘇州楓橋局",
+      "origin": "蘇州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 10,
+      "name": "杭州德勝倉",
+      "origin": "杭州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 11,
+      "name": "寧波濟倉局",
+      "origin": "寧波",
+      "is_patron": false
+    },
+    {
+      "slot_id": 12,
+      "name": "福州常稔倉",
+      "origin": "福州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 13,
+      "name": "泉州海倉號",
+      "origin": "泉州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 14,
+      "name": "漳州官糧局",
+      "origin": "漳州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 15,
+      "name": "廣州廣儲倉",
+      "origin": "廣州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 16,
+      "name": "潮州惠民倉",
+      "origin": "潮州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 17,
+      "name": "登州萊糧局",
+      "origin": "登州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 18,
+      "name": "天津北倉號",
+      "origin": "天津",
+      "is_patron": false
+    },
+    {
+      "slot_id": 19,
+      "name": "南京龍江倉",
+      "origin": "南京",
+      "is_patron": false
+    },
+    {
+      "slot_id": 20,
+      "name": "蕪湖米關局",
+      "origin": "蕪湖",
+      "is_patron": false
+    },
+    {
+      "slot_id": 21,
+      "name": "九江官倉號",
+      "origin": "九江",
+      "is_patron": false
+    },
+    {
+      "slot_id": 22,
+      "name": "淮北儲運局",
+      "origin": "宿州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 23,
+      "name": "台州靖倉號",
+      "origin": "台州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 24,
+      "name": "溫州永寧倉",
+      "origin": "溫州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 25,
+      "name": "惠州海平局",
+      "origin": "惠州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 26,
+      "name": "雷州官運倉",
+      "origin": "雷州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 27,
+      "name": "瓊州濟海倉",
+      "origin": "瓊州",
+      "is_patron": false
+    },
+    {
+      "slot_id": 28,
+      "name": "安平官糧號",
+      "origin": "安平",
+      "is_patron": false
     }
   ]
 }

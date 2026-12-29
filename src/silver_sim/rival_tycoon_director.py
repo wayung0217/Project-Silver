@@ -14,10 +14,13 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Mapping
 
 from silver_sim.auto_route import (
+    ACTION_MODE_AUTO,
+    CREW_REFILL_MIN,
     AutoRouteAction,
     AutoRouteActionType,
     AutoRouteStop,
     PlayerAutoRoute,
+    clear_fleet_hold_safely,
 )
 from silver_sim.construction import ConstructionStatus
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
@@ -33,6 +36,7 @@ from silver_sim.rival_fleet_evolver import (
     ResolvedRivalProfile,
     RivalTycoonConfig,
     TradeFleetProfile,
+    _deterministic_str_hash,
     compute_rival_capital_guard,
     resolve_rival_profile,
 )
@@ -46,6 +50,34 @@ FNV_OFFSET_64: int = 0xCBF29CE484222325  # FNV-1a 64-bit offset basis（規格�
 FNV_PRIME_64: int = 0x100000001B3  # FNV-1a 64-bit prime（規格已定，跨語言 1:1）
 MASK_64: int = 0xFFFFFFFFFFFFFFFF  # 64-bit unsigned wrap mask
 MASK_63: int = 0x7FFFFFFFFFFFFFFF  # 63-bit positive modulo mask
+
+# G38 W1A 宿敵專線模板、防扎堆評分與克制改建常數（集中管理，零硬編碼）
+LINER_PREFIX_IND: str = "rival_ind_"
+LINER_PREFIX_COM: str = "rival_com_"
+MAX_TEMPLATE_A_INPUTS: int = 3
+MAX_TEMPLATE_A_SUPPLIER_STOPS: int = 3
+SUSTAINED_LOSS_MIN_LOOPS: int = 2
+DEFAULT_REBUILD_COOLDOWN_DAYS: int = 90
+DEFAULT_REBUILD_LOSS_WINDOW_DAYS: int = 30
+DEFAULT_REBUILD_CASH_COST_MULT: Fraction = Fraction(1, 1)
+DEFAULT_REBUILD_MAT_BUF_MULT: Fraction = Fraction(2, 1)
+SAME_ROUTE_CROWDING_PENALTY: int = 150
+OWN_WAREHOUSE_PAIR_BONUS: int = 200
+ONE_WAREHOUSE_PAIR_BONUS: int = 80
+CROSS_CIRCLE_BONUS: int = 100
+DOCTRINE_GOOD_MATCH_BONUS: int = 60
+SPECIALTY_SUPPLIER_BONUS: int = 1000
+IN_STOCK_SUPPLIER_BONUS: int = 500
+AVOID_PAIR_PENALTY: int = 10000
+PERCENT_SCALE: int = 100
+HASH_TIE_MOD: int = 100
+DEFAULT_MAX_TRAMP_FLEETS: int = 2
+DEFAULT_EMPTY_LOOP_REPLAN: int = 2
+DEFAULT_LINER_REVIEW_INTERVAL_DAYS: int = 15
+ZOMBIE_RELOC_POOL_SPAN: int = 4
+HOUSING_MAT_BUF_NUM: int = 3
+HOUSING_MAT_BUF_DEN: int = 2
+REBUILD_SCORE_FLOOR: int = -(10**9)
 
 
 def compute_deterministic_dwell_ticks(
@@ -174,9 +206,11 @@ class RivalTycoonDirector:
         self._liner_assigned_day: dict[str, int] = {}
         self._last_workshop_count: dict[str, int] = {}
         self._last_consolidate_day: dict[str, int] = {}
+        self._pending_clear_fleets: dict[str, bool] = {}
 
         self._warehouses_established: int = 0
         self._workshops_started: int = 0
+        self._workshops_rebuilt: int = 0
         self._workshops_t2_t3_started: int = 0
         self._workshops_t2_started: int = 0
         self._workshops_t3_started: int = 0
@@ -266,6 +300,7 @@ class RivalTycoonDirector:
             "politics_profile": self._politics_profile_id,
             "warehouses_established": self._warehouses_established,
             "workshops_started": self._workshops_started,
+            "workshops_rebuilt": self._workshops_rebuilt,
             "workshops_t2_t3_started": self._workshops_t2_t3_started,
             "workshops_t2_started": self._workshops_t2_started,
             "workshops_t3_started": self._workshops_t3_started,
@@ -310,8 +345,10 @@ class RivalTycoonDirector:
             "liner_assigned_day": dict(self._liner_assigned_day),
             "last_workshop_count": dict(self._last_workshop_count),
             "last_consolidate_day": dict(self._last_consolidate_day),
+            "pending_clear_fleets": dict(self._pending_clear_fleets),
             "warehouses_established": self._warehouses_established,
             "workshops_started": self._workshops_started,
+            "workshops_rebuilt": self._workshops_rebuilt,
             "workshops_t2_t3_started": self._workshops_t2_t3_started,
             "workshops_t2_started": self._workshops_t2_started,
             "workshops_t3_started": self._workshops_t3_started,
@@ -367,8 +404,15 @@ class RivalTycoonDirector:
             self._last_workshop_count = {str(k): int(v) for k, v in state["last_workshop_count"].items()}
         if isinstance(state.get("last_consolidate_day"), Mapping):
             self._last_consolidate_day = {str(k): int(v) for k, v in state["last_consolidate_day"].items()}
+        raw_pending = state.get("pending_clear_fleets")
+        self._pending_clear_fleets = (
+            {str(k): bool(v) for k, v in raw_pending.items() if bool(v)}
+            if isinstance(raw_pending, Mapping)
+            else {}
+        )
         self._warehouses_established = int(state.get("warehouses_established", 0))
         self._workshops_started = int(state.get("workshops_started", 0))
+        self._workshops_rebuilt = int(state.get("workshops_rebuilt", 0))
         self._workshops_t2_t3_started = int(state.get("workshops_t2_t3_started", 0))
         self._workshops_t2_started = int(state.get("workshops_t2_started", 0))
         self._workshops_t3_started = int(state.get("workshops_t3_started", 0))
@@ -416,31 +460,160 @@ class RivalTycoonDirector:
             else ind.max_industrial_liner_fleets_general
         )
 
-    def _known_ports_for(self, world: MultiCityWorld, trader_id: str) -> set[str]:
-        """嚴守非全知：僅含母港、自家已設商棧港、當前有駐船港、以及 BrokerIntel 已探明港。"""
-        known: set[str] = set()
+    def _effective_liner_review_interval(self) -> int:
+        tf = self._resolved_profile.trade_fleet
+        return max(1, int(getattr(tf, "liner_review_interval_days", self._config.liner_review_interval_days)))
+
+    def _effective_max_tramp_fleets(self) -> int:
+        tf = self._resolved_profile.trade_fleet
+        return max(0, int(getattr(tf, "max_tramp_fleets", self._config.max_tramp_fleets)))
+
+    def _effective_empty_loop_replan_threshold(self) -> int:
+        tf = self._resolved_profile.trade_fleet
+        return max(
+            1,
+            int(
+                getattr(
+                    tf,
+                    "liner_empty_loop_replan_threshold",
+                    self._config.liner_empty_loop_replan_threshold,
+                )
+            ),
+        )
+
+    @staticmethod
+    def _pair_key(port_a: str, port_b: str) -> str:
+        return f"{port_a}|{port_b}" if port_a <= port_b else f"{port_b}|{port_a}"
+
+    @classmethod
+    def _route_primary_pair_key(cls, route: Any) -> str:
+        ports: list[str] = []
+        for stop in route.stops:
+            pid = str(stop.port_id)
+            if pid not in ports:
+                ports.append(pid)
+        if len(ports) >= 2:
+            return cls._pair_key(ports[0], ports[1])
+        return ""
+
+    @staticmethod
+    def _route_primary_good_id(route: Any) -> str:
+        for stop in route.stops:
+            for act in stop.actions:
+                if act.good_id:
+                    return str(act.good_id)
+        return ""
+
+    def _known_port_context(
+        self, world: MultiCityWorld, trader_id: str
+    ) -> tuple[set[str], set[str], dict[str, Any]]:
+        """嚴守非全知：回傳 (known_ports, live_ports, snap_by_port)。"""
+        valid_ids = set(world.list_city_ids())
+        live_ports: set[str] = set()
         hp = self._rival_home_ports.get(trader_id, "")
-        if hp and hp in world.list_city_ids():
-            known.add(hp)
+        if hp and hp in valid_ids:
+            live_ports.add(hp)
         acct = AccountId(AccountType.TRADER, trader_id)
-        for cid in world.list_city_ids():
+        for cid in valid_ids:
             if world.get_trader_warehouse(cid, trader_id) is not None:
-                known.add(cid)
+                live_ports.add(cid)
         for fl in world.fleet_registry.list_fleets():
             if fl.owner_account == acct and fl.status is FleetStatus.DOCKED and fl.current_port_id:
-                known.add(fl.current_port_id)
-        intel_hook = world._intel_sync_hook  # noqa: SLF001
+                if fl.current_port_id in valid_ids:
+                    live_ports.add(fl.current_port_id)
+        known: set[str] = set(live_ports)
+        snap_by_port: dict[str, Any] = {}
+        intel_hook = getattr(world, "_intel_sync_hook", None)  # noqa: SLF001
         snap_fn = getattr(intel_hook, "owner_ledger_snapshot", None) if intel_hook is not None else None
         if callable(snap_fn):
             ledger_map = snap_fn(acct)
             for cid, snap in ledger_map.items():
                 if (
-                    cid in world.list_city_ids()
+                    cid in valid_ids
                     and getattr(snap, "observed_tick", 0) > 0
                     and not getattr(snap, "is_unknown_fallback", False)
                 ):
                     known.add(cid)
+                    snap_by_port[cid] = snap
+        return known, live_ports, snap_by_port
+
+    def _known_ports_for(self, world: MultiCityWorld, trader_id: str) -> set[str]:
+        """嚴守非全知：僅含母港、自家已設商棧港、當前有駐船港、以及 BrokerIntel 已探明港。"""
+        known, _live, _snaps = self._known_port_context(world, trader_id)
         return known
+
+    def _known_port_price(
+        self,
+        world: MultiCityWorld,
+        live_ports: set[str],
+        snap_by_port: Mapping[str, Any],
+        pid: str,
+        gid: str,
+    ) -> Fraction | None:
+        if pid in live_ports:
+            sim = world.get_city(pid)
+            if sim is None or gid not in sim.tracked_goods:
+                return None
+            px = sim.market.current_price(gid)
+            return px if px > 0 else None
+        snap = snap_by_port.get(pid)
+        if snap is None:
+            return None
+        try:
+            px_s = snap.current_price(gid)
+            return px_s if px_s > 0 else None
+        except Exception:
+            return None
+
+    def _known_port_is_specialty(
+        self,
+        world: MultiCityWorld,
+        live_ports: set[str],
+        snap_by_port: Mapping[str, Any],
+        pid: str,
+        gid: str,
+    ) -> bool:
+        if pid in live_ports:
+            sim = world.get_city(pid)
+            return bool(sim is not None and gid in sim.market.specialty_goods)
+        snap = snap_by_port.get(pid)
+        if snap is None:
+            return False
+        return bool(snap.is_specialty(gid))
+
+    def _known_port_stock_raw(
+        self,
+        world: MultiCityWorld,
+        live_ports: set[str],
+        snap_by_port: Mapping[str, Any],
+        pid: str,
+        gid: str,
+    ) -> int:
+        if pid in live_ports:
+            sim = world.get_city(pid)
+            if sim is None:
+                return 0
+            return int(sim.market.max_buyable_quantity(gid).raw)
+        snap = snap_by_port.get(pid)
+        if snap is None:
+            return 0
+        q = snap.stock_of(gid)
+        return int(q.raw if hasattr(q, "raw") else q)
+
+    def _known_port_tradable_goods(
+        self,
+        world: MultiCityWorld,
+        live_ports: set[str],
+        snap_by_port: Mapping[str, Any],
+        pid: str,
+    ) -> list[str]:
+        if pid in live_ports:
+            sim = world.get_city(pid)
+            return sorted(sim.tracked_goods) if sim is not None else []
+        snap = snap_by_port.get(pid)
+        if snap is None:
+            return []
+        return sorted(snap.list_tradable_goods())
 
     def _trader_warehouse_ports(self, world: MultiCityWorld, trader_id: str) -> list[str]:
         return [
@@ -467,7 +640,7 @@ class RivalTycoonDirector:
         return bool(callable(fn) and fn(trader_id))
 
     def _heal_stuck_fleet_route_and_cargo(
-        self, world: MultiCityWorld, fl: Any, trader_id: str, day_index: int
+        self, world: MultiCityWorld, fl: Any, trader_id: str, day_index: int, tick_idx: int = 0
     ) -> None:
         cur_port = fl.current_port_id or ""
         if world.get_player_auto_route(fl.fleet_id) is not None:
@@ -475,43 +648,9 @@ class RivalTycoonDirector:
             self._liner_assigned_day.pop(fl.fleet_id, None)
             self._liners_detached += 1
         world.set_fleet_dwell_until_tick(fl.fleet_id, 0)
-        active_goods = sorted(fl.cargo_hold.list_active_goods())
-        if not active_goods or not cur_port:
-            return
-        wh = world.get_trader_warehouse(cur_port, trader_id)
-        if wh is not None:
-            for gid in active_goods:
-                avail_q = fl.cargo_hold.quantity_of(gid)
-                if avail_q.raw > 0:
-                    try:
-                        transfer_fleet_to_warehouse(
-                            fleet=fl,
-                            warehouse=wh,
-                            good_id=gid,
-                            quantity=avail_q,
-                        )
-                    except Exception:
-                        continue
-            return
-        sim = world.get_city(cur_port)
-        acct = AccountId(AccountType.TRADER, trader_id)
-        for gid in active_goods:
-            avail_q = fl.cargo_hold.quantity_of(gid)
-            if avail_q.raw <= 0:
-                continue
-            try:
-                q = sim.market.quote_sell(gid, avail_q, counterparty=acct)
-                if q.trade_amount.raw < q.city_tax_amount.raw + q.gov_tax_amount.raw:
-                    continue
-                fleet_sell_to_market(
-                    fleet=fl,
-                    market=sim.market,
-                    round_index=day_index,
-                    good_id=gid,
-                    quantity=avail_q,
-                )
-            except Exception:
-                continue
+        if cur_port:
+            clear_fleet_hold_safely(world, fl, cur_port, tick_idx=tick_idx, is_liner=False)
+            self._pending_clear_fleets.pop(fl.fleet_id, None)
 
     def _choose_zombie_relocation_port(
         self,
@@ -522,9 +661,11 @@ class RivalTycoonDirector:
         day_index: int,
         threshold: int,
     ) -> str:
+        # 嚴守非全知：僅限合法已知港口（母港 ∪ 自家商棧 ∪ 駐船港 ∪ BrokerIntel 已探明港）
+        known_ports = self._known_ports_for(world, trader_id)
         cands_all: list[tuple[Fraction, str]] = []
         cands_wh: list[tuple[Fraction, str]] = []
-        for cid in world.list_city_ids():
+        for cid in sorted(known_ports):
             if cid == cur_port:
                 continue
             try:
@@ -537,9 +678,16 @@ class RivalTycoonDirector:
                 cands_wh.append(entry)
         pool = cands_wh if cands_wh else cands_all
         if not pool:
+            hp = self._rival_home_ports.get(trader_id, "")
+            if hp and hp != cur_port and hp in world.list_city_ids():
+                try:
+                    world.sea_chart.shortest_route(cur_port, hp)
+                    return hp
+                except Exception:
+                    return ""
             return ""
         pool.sort(key=lambda item: (item[0], item[1]))
-        span = min(4, len(pool))
+        span = min(ZOMBIE_RELOC_POOL_SPAN, len(pool))
         idx = (day_index // max(1, threshold)) % span
         return pool[idx][1]
 
@@ -579,6 +727,10 @@ class RivalTycoonDirector:
                 self._fleet_idle_days.pop(fid, None)
                 self._fleet_last_state.pop(fid, None)
                 self._liner_assigned_day.pop(fid, None)
+                self._pending_clear_fleets.pop(fid, None)
+        for fid in list(self._pending_clear_fleets.keys()):
+            if fid not in live_fids:
+                self._pending_clear_fleets.pop(fid, None)
 
         min_stay_ticks = int(world.config.port_min_stay_ticks)
         tavern_mgr = getattr(world, "tavern_manager", None)
@@ -591,6 +743,19 @@ class RivalTycoonDirector:
             has_long_idle = any(self._fleet_idle_days.get(fl.fleet_id, 0) >= threshold for fl in fls)
             self._investment_paused[tid] = (avail <= 0) or has_long_idle
 
+            # 階段 0：若先前在海拆線之船隊已靠港，安全卸貨／變現並解除待清旗標
+            for fl in fls:
+                if (
+                    fl.fleet_id in self._pending_clear_fleets
+                    and fl.status is FleetStatus.DOCKED
+                    and fl.current_port_id
+                    and not fl.in_combat
+                ):
+                    clear_fleet_hold_safely(
+                        world, fl, fl.current_port_id, tick_idx=tick_idx, is_liner=False
+                    )
+                    self._pending_clear_fleets.pop(fl.fleet_id, None)
+
             # 階段 1：解除僵死船隊之卡住專線（含 pause_with_alert 停用殘留）、清除停泊鎖、安全卸載或變現滯留餘貨
             for fl in fls:
                 if (
@@ -601,7 +766,7 @@ class RivalTycoonDirector:
                     and fl.voyage is None
                     and self._fleet_idle_days.get(fl.fleet_id, 0) >= threshold
                 ):
-                    self._heal_stuck_fleet_route_and_cargo(world, fl, tid, day_index)
+                    self._heal_stuck_fleet_route_and_cargo(world, fl, tid, day_index, tick_idx)
 
             # 階段 2：防僵屍自癒：同港有 >= 2 支閒置空艙自由船隊，安全併入較大船隊並移除冗餘空殼
             idle_by_port: dict[str, list[Any]] = {}
@@ -1351,6 +1516,496 @@ class RivalTycoonDirector:
         except Exception:
             return False
 
+    def _read_ce_rebuild_cfg(self, world: MultiCityWorld) -> dict[str, Any]:
+        ce = getattr(world, "_city_expansion_handler", None)
+        ce_cfg = getattr(ce, "config", None) if ce is not None else None
+        if ce_cfg is None:
+            return {
+                "enabled": True,
+                "cash_cost_mult": DEFAULT_REBUILD_CASH_COST_MULT,
+                "cooldown_days": DEFAULT_REBUILD_COOLDOWN_DAYS,
+                "loss_window_days": DEFAULT_REBUILD_LOSS_WINDOW_DAYS,
+                "ai_mat_buf_mult": DEFAULT_REBUILD_MAT_BUF_MULT,
+            }
+        return {
+            "enabled": bool(getattr(ce_cfg, "workshop_rebuild_enabled", True)),
+            "cash_cost_mult": getattr(
+                ce_cfg, "workshop_rebuild_cash_cost_multiplier", DEFAULT_REBUILD_CASH_COST_MULT
+            ),
+            "cooldown_days": max(
+                0, int(getattr(ce_cfg, "workshop_rebuild_cooldown_days", DEFAULT_REBUILD_COOLDOWN_DAYS))
+            ),
+            "loss_window_days": max(
+                1,
+                int(
+                    getattr(
+                        ce_cfg, "workshop_rebuild_loss_window_days", DEFAULT_REBUILD_LOSS_WINDOW_DAYS
+                    )
+                ),
+            ),
+            "ai_mat_buf_mult": getattr(
+                ce_cfg, "workshop_rebuild_ai_material_buffer_multiplier", DEFAULT_REBUILD_MAT_BUF_MULT
+            ),
+        }
+
+    def _try_rebuild_workshop(
+        self,
+        world: MultiCityWorld,
+        trader_id: str,
+        cat: RivalBuildCatalog,
+        wh_ports: list[str],
+        cash: Fraction,
+        avail: Fraction,
+        day_index: int,
+    ) -> bool:
+        ind = self._resolved_profile.industry
+        if not ind.industrial_expansion_enabled:
+            return False
+        rb_cfg = self._read_ce_rebuild_cfg(world)
+        if not rb_cfg["enabled"]:
+            return False
+        rebuild_fn = getattr(world, "rebuild_workshop", None)
+        if not callable(rebuild_fn):
+            return False
+        acct = AccountId(AccountType.TRADER, trader_id)
+        doc = self._rival_doctrines.get(trader_id, "bulk_lifeline")
+        aff_goods = DOCTRINE_GOOD_AFFINITY.get(doc, frozenset())
+        qty_scale = world.config.qty_scale
+        max_gf_ws = max(1, int(ind.greenfield_max_workshops_per_city))
+        cooldown_days = int(rb_cfg["cooldown_days"])
+        loss_window_days = int(rb_cfg["loss_window_days"])
+        cash_mult: Fraction = rb_cfg["cash_cost_mult"]
+        mat_buf_mult: Fraction = rb_cfg["ai_mat_buf_mult"]
+
+        best_key: tuple[Fraction, str, str, str] | None = None
+        best_pick: tuple[str, str, str] | None = None
+
+        for cid in sorted(wh_ports):
+            sim = world.get_city(cid)
+            if sim is None:
+                continue
+            owned_ws_list = [ws for ws in sim.workshops if ws.owner_account == acct]
+            if not owned_ws_list:
+                continue
+            has_ws_plot = self._city_grid_has_buildable_plot(world, cid, "workshop")
+            if len(owned_ws_list) < max_gf_ws and has_ws_plot:
+                continue
+            mkt = sim.market
+            for ws in owned_ws_list:
+                last_acq = ws.last_acquired_day if ws.last_acquired_day is not None else 0
+                base_day = max(int(getattr(ws, "completed_day", 0)), int(last_acq))
+                if day_index - base_day < cooldown_days:
+                    continue
+                is_idle = bool(ws.is_mothballed) or int(ws.active_workers) == 0
+                is_losing = False
+                ebitda_fn = getattr(sim, "get_workshop_rolling_ebitda", None)
+                if not is_idle and callable(ebitda_fn):
+                    rec_days, sum_profit_raw = ebitda_fn(ws.workshop_id)
+                    if int(rec_days) >= loss_window_days and int(sum_profit_raw) <= 0:
+                        is_losing = True
+                if not (is_idle or is_losing):
+                    continue
+                for gid in sorted(cat.recipes_by_output.keys()):
+                    if gid == ws.output_good_id:
+                        continue
+                    rec = cat.recipes_by_output[gid]
+                    if gid not in sim.tracked_goods and gid not in mkt.specialty_goods:
+                        continue
+                    is_t2_t3 = rec.tier >= 2 or gid in PRIORITY_T2_T3_GOODS
+                    if not is_t2_t3 and gid not in mkt.specialty_goods:
+                        continue
+                    if not self._can_build_greenfield_for_class(
+                        world, sim, rec.worker_class, rec.max_workers
+                    ):
+                        continue
+                    req_mats = cat.workshop_required_materials_by_tier.get(rec.tier)
+                    cash_cost = cat.workshop_cash_cost_by_tier.get(rec.tier)
+                    if req_mats is None or cash_cost is None:
+                        continue
+                    est_mat = _estimate_materials_cost(req_mats, cat.base_prices, qty_scale)
+                    need_cash = (cash_cost.to_fraction() * cash_mult) + (est_mat * mat_buf_mult)
+                    if avail < need_cash:
+                        continue
+                    net_margin = self._estimate_workshop_daily_net_margin(
+                        sim=sim,
+                        acct=acct,
+                        output_good_id=gid,
+                        full_output_qty_raw=rec.full_output_qty.raw,
+                        full_input_demands=rec.full_input_demands,
+                        worker_class=rec.worker_class,
+                        max_workers=rec.max_workers,
+                        tier=rec.tier,
+                        qty_scale=qty_scale,
+                    )
+                    if net_margin <= 0:
+                        continue
+                    if rec.full_input_demands and not self._has_viable_input_supply(
+                        world=world,
+                        trader_id=trader_id,
+                        city_id=cid,
+                        output_good_id=gid,
+                        full_output_qty_raw=rec.full_output_qty.raw,
+                        full_input_demands=rec.full_input_demands,
+                        worker_class=rec.worker_class,
+                        max_workers=rec.max_workers,
+                        tier=rec.tier,
+                        cash=cash,
+                    ):
+                        continue
+                    score = net_margin
+                    if is_t2_t3:
+                        score += self._config.greenfield_t2_t3_score_bonus
+                    if gid in aff_goods:
+                        score += self._config.greenfield_doctrine_affinity_bonus
+                    if int(mkt.current_band(gid)) <= self._config.greenfield_shortage_band_threshold:
+                        score += self._config.greenfield_shortage_score_bonus
+                    cand_key = (-score, cid, ws.workshop_id, gid)
+                    if best_key is None or cand_key < best_key:
+                        best_key = cand_key
+                        best_pick = (cid, ws.workshop_id, gid)
+
+        if best_pick is None:
+            return False
+        cid_p, ws_id_p, target_gid = best_pick
+        try:
+            res = rebuild_fn(acct, cid_p, ws_id_p, target_gid)
+            ok = False
+            if isinstance(res, dict):
+                ok = bool(res.get("ok", False))
+            elif hasattr(res, "ok"):
+                ok = bool(res.ok)
+            else:
+                ok = bool(res)
+            if ok:
+                self._workshops_rebuilt += 1
+                return True
+        except Exception:
+            return False
+        return False
+
+    def _start_stop_index_for_fleet(self, fl: Any, stops: tuple[AutoRouteStop, ...]) -> int:
+        cur_p = fl.current_port_id or ""
+        for idx, st in enumerate(stops):
+            if st.port_id == cur_p:
+                return idx
+        return 0
+
+    def _build_template_a_route(
+        self,
+        world: MultiCityWorld,
+        trader_id: str,
+        ws_port: str,
+        ws: Any,
+        other_ports: list[str],
+        live_ports: set[str],
+        snap_by_port: Mapping[str, Any],
+        avoid_pairs: set[str],
+        empty_thresh: int,
+        fl: Any,
+    ) -> PlayerAutoRoute | None:
+        out_gid = str(ws.output_good_id)
+        if not other_ports or world.get_trader_warehouse(ws_port, trader_id) is None:
+            return None
+
+        distinct_inputs: list[str] = []
+        for ig, _iq in ws.full_input_demands:
+            ig_s = str(ig)
+            if ig_s not in distinct_inputs:
+                distinct_inputs.append(ig_s)
+            if len(distinct_inputs) >= MAX_TEMPLATE_A_INPUTS:
+                break
+
+        stops_list: list[AutoRouteStop] = []
+        if distinct_inputs:
+            by_supplier: dict[str, list[str]] = {}
+            for in_gid in distinct_inputs:
+                best_sup_key: tuple[int, Fraction, str] | None = None
+                best_sup = ""
+                for cp in other_ports:
+                    if cp not in by_supplier and len(by_supplier) >= MAX_TEMPLATE_A_SUPPLIER_STOPS:
+                        continue
+                    is_spec = self._known_port_is_specialty(world, live_ports, snap_by_port, cp, in_gid)
+                    stk_raw = self._known_port_stock_raw(world, live_ports, snap_by_port, cp, in_gid)
+                    px = self._known_port_price(world, live_ports, snap_by_port, cp, in_gid)
+                    score = 0
+                    if is_spec:
+                        score += SPECIALTY_SUPPLIER_BONUS
+                    if stk_raw > 0:
+                        score += IN_STOCK_SUPPLIER_BONUS
+                    if self._pair_key(ws_port, cp) in avoid_pairs:
+                        score -= AVOID_PAIR_PENALTY
+                    eff_px = px if px is not None else Fraction(10**9, 1)
+                    ck = (-score, eff_px, cp)
+                    if best_sup_key is None or ck < best_sup_key:
+                        best_sup_key = ck
+                        best_sup = cp
+                if not best_sup:
+                    continue
+                by_supplier.setdefault(best_sup, []).append(in_gid)
+
+            if not by_supplier:
+                return None
+            sup_ports = sorted(by_supplier.keys())
+            all_chosen_inputs: list[str] = []
+            for sp in sup_ports:
+                acts: list[AutoRouteAction] = []
+                out_is_spec_sp = self._known_port_is_specialty(
+                    world, live_ports, snap_by_port, sp, out_gid
+                )
+                if len(sup_ports) == 1 or not out_is_spec_sp:
+                    acts.append(
+                        AutoRouteAction(
+                            action_type=AutoRouteActionType.SELL_TO_MARKET,
+                            good_id=out_gid,
+                            mode=ACTION_MODE_AUTO,
+                            protect_cost_basis=True,
+                        )
+                    )
+                for in_gid in by_supplier[sp]:
+                    acts.append(
+                        AutoRouteAction(
+                            action_type=AutoRouteActionType.BUY_FROM_MARKET,
+                            good_id=in_gid,
+                            mode=ACTION_MODE_AUTO,
+                        )
+                    )
+                    if in_gid not in all_chosen_inputs:
+                        all_chosen_inputs.append(in_gid)
+                stops_list.append(AutoRouteStop(port_id=sp, actions=tuple(acts)))
+
+            ws_acts: list[AutoRouteAction] = [
+                AutoRouteAction(
+                    action_type=AutoRouteActionType.UNLOAD_TO_WAREHOUSE,
+                    good_id=in_gid,
+                    mode=ACTION_MODE_AUTO,
+                )
+                for in_gid in all_chosen_inputs
+            ]
+            ws_acts.append(
+                AutoRouteAction(
+                    action_type=AutoRouteActionType.LOAD_FROM_WAREHOUSE,
+                    good_id=out_gid,
+                    mode=ACTION_MODE_AUTO,
+                )
+            )
+            stops_list.append(AutoRouteStop(port_id=ws_port, actions=tuple(ws_acts)))
+        else:
+            best_dest_key: tuple[int, Fraction, str] | None = None
+            dest_port = ""
+            for cp in other_ports:
+                is_spec_out = self._known_port_is_specialty(
+                    world, live_ports, snap_by_port, cp, out_gid
+                )
+                px_out = self._known_port_price(world, live_ports, snap_by_port, cp, out_gid)
+                score_d = 0 if is_spec_out else SPECIALTY_SUPPLIER_BONUS
+                if self._pair_key(ws_port, cp) in avoid_pairs:
+                    score_d -= AVOID_PAIR_PENALTY
+                eff_out = px_out if px_out is not None else Fraction(0, 1)
+                ck_d = (-score_d, -eff_out, cp)
+                if best_dest_key is None or ck_d < best_dest_key:
+                    best_dest_key = ck_d
+                    dest_port = cp
+            if not dest_port:
+                return None
+            stops_list = [
+                AutoRouteStop(
+                    port_id=ws_port,
+                    actions=(
+                        AutoRouteAction(
+                            action_type=AutoRouteActionType.LOAD_FROM_WAREHOUSE,
+                            good_id=out_gid,
+                            mode=ACTION_MODE_AUTO,
+                        ),
+                    ),
+                ),
+                AutoRouteStop(
+                    port_id=dest_port,
+                    actions=(
+                        AutoRouteAction(
+                            action_type=AutoRouteActionType.SELL_TO_MARKET,
+                            good_id=out_gid,
+                            mode=ACTION_MODE_AUTO,
+                            protect_cost_basis=True,
+                        ),
+                    ),
+                ),
+            ]
+
+        stops = tuple(stops_list)
+        if len(stops) < 2:
+            return None
+        rname = f"{LINER_PREFIX_IND}{ws_port}_{out_gid}"
+        return PlayerAutoRoute(
+            stops=stops,
+            sea_chart=world.sea_chart,
+            start_stop_index=self._start_stop_index_for_fleet(fl, stops),
+            enabled=True,
+            crew_refill_mode=CREW_REFILL_MIN,
+            auto_pause_on_empty_loops=True,
+            empty_loop_pause_threshold=empty_thresh,
+            route_name=rname,
+        )
+
+    def _build_template_b_route(
+        self,
+        world: MultiCityWorld,
+        trader_id: str,
+        cat: RivalBuildCatalog | None,
+        known_ports: set[str],
+        live_ports: set[str],
+        snap_by_port: Mapping[str, Any],
+        pair_counts: Mapping[str, int],
+        avoid_pairs: set[str],
+        empty_thresh: int,
+        fl: Any,
+    ) -> PlayerAutoRoute | None:
+        sorted_known = sorted(p for p in known_ports if p in world.list_city_ids())
+        if len(sorted_known) < 2:
+            return None
+        owned_wh = set(self._trader_warehouse_ports(world, trader_id))
+        doc = self._rival_doctrines.get(trader_id, "bulk_lifeline")
+        aff_goods = DOCTRINE_GOOD_AFFINITY.get(doc, frozenset())
+        circles: Mapping[str, str] = (
+            cat.city_circles
+            if cat is not None and cat.city_circles
+            else getattr(world, "city_circles", {})
+        )
+
+        goods_by_port: dict[str, list[str]] = {
+            pid: self._known_port_tradable_goods(world, live_ports, snap_by_port, pid)
+            for pid in sorted_known
+        }
+
+        best_key: tuple[int, int, str, str] | None = None
+        best_pick: tuple[str, str, str, str] | None = None
+
+        for i in range(len(sorted_known)):
+            pa = sorted_known[i]
+            goods_a = set(goods_by_port.get(pa, ()))
+            for j in range(i + 1, len(sorted_known)):
+                pb = sorted_known[j]
+                pk = self._pair_key(pa, pb)
+                if pk in avoid_pairs and len(sorted_known) > 2:
+                    continue
+                common_goods = sorted(goods_a & set(goods_by_port.get(pb, ())))
+                if not common_goods:
+                    continue
+                try:
+                    world.sea_chart.shortest_route(pa, pb)
+                except Exception:
+                    continue
+
+                best_ab_gid = ""
+                best_ab_spread = 0
+                best_ba_gid = ""
+                best_ba_spread = 0
+                for gid in common_goods:
+                    px_a = self._known_port_price(world, live_ports, snap_by_port, pa, gid)
+                    px_b = self._known_port_price(world, live_ports, snap_by_port, pb, gid)
+                    if px_a is None or px_b is None or px_a <= 0 or px_b <= 0:
+                        continue
+                    if px_b > px_a:
+                        num = (px_b - px_a) * PERCENT_SCALE
+                        sp_ab = int((num.numerator * px_a.denominator) // (num.denominator * px_a.numerator))
+                        bonus_ab = DOCTRINE_GOOD_MATCH_BONUS if gid in aff_goods else 0
+                        if (sp_ab + bonus_ab > best_ab_spread) or (
+                            sp_ab + bonus_ab == best_ab_spread
+                            and best_ab_gid
+                            and gid < best_ab_gid
+                        ):
+                            best_ab_spread = sp_ab + bonus_ab
+                            best_ab_gid = gid
+                    elif px_a > px_b:
+                        num_ba = (px_a - px_b) * PERCENT_SCALE
+                        sp_ba = int((num_ba.numerator * px_b.denominator) // (num_ba.denominator * px_b.numerator))
+                        bonus_ba = DOCTRINE_GOOD_MATCH_BONUS if gid in aff_goods else 0
+                        if (sp_ba + bonus_ba > best_ba_spread) or (
+                            sp_ba + bonus_ba == best_ba_spread
+                            and best_ba_gid
+                            and gid < best_ba_gid
+                        ):
+                            best_ba_spread = sp_ba + bonus_ba
+                            best_ba_gid = gid
+
+                if not best_ab_gid and not best_ba_gid:
+                    continue
+
+                score = best_ab_spread + best_ba_spread
+                wh_cnt = (1 if pa in owned_wh else 0) + (1 if pb in owned_wh else 0)
+                if wh_cnt == 2:
+                    score += OWN_WAREHOUSE_PAIR_BONUS
+                elif wh_cnt == 1:
+                    score += ONE_WAREHOUSE_PAIR_BONUS
+                ca = str(circles.get(pa, ""))
+                cb = str(circles.get(pb, ""))
+                if ca and cb and ca != cb:
+                    score += CROSS_CIRCLE_BONUS
+                score -= SAME_ROUTE_CROWDING_PENALTY * int(pair_counts.get(pk, 0))
+                if pk in avoid_pairs:
+                    score -= AVOID_PAIR_PENALTY
+
+                tie_h = _deterministic_str_hash(f"{trader_id}|{doc}|{pa}|{pb}") % HASH_TIE_MOD
+                ck = (-score, tie_h, pa, pb)
+                if best_key is None or ck < best_key:
+                    best_key = ck
+                    best_pick = (pa, pb, best_ab_gid, best_ba_gid)
+
+        if best_pick is None:
+            return None
+        pa, pb, gid_ab, gid_ba = best_pick
+        acts_a: list[AutoRouteAction] = []
+        acts_b: list[AutoRouteAction] = []
+        if gid_ba:
+            acts_a.append(
+                AutoRouteAction(
+                    action_type=AutoRouteActionType.SELL_TO_MARKET,
+                    good_id=gid_ba,
+                    mode=ACTION_MODE_AUTO,
+                    protect_cost_basis=True,
+                )
+            )
+        if gid_ab:
+            acts_a.append(
+                AutoRouteAction(
+                    action_type=AutoRouteActionType.BUY_FROM_MARKET,
+                    good_id=gid_ab,
+                    mode=ACTION_MODE_AUTO,
+                )
+            )
+            acts_b.append(
+                AutoRouteAction(
+                    action_type=AutoRouteActionType.SELL_TO_MARKET,
+                    good_id=gid_ab,
+                    mode=ACTION_MODE_AUTO,
+                    protect_cost_basis=True,
+                )
+            )
+        if gid_ba:
+            acts_b.append(
+                AutoRouteAction(
+                    action_type=AutoRouteActionType.BUY_FROM_MARKET,
+                    good_id=gid_ba,
+                    mode=ACTION_MODE_AUTO,
+                )
+            )
+        if not acts_a and not acts_b:
+            return None
+        stops = (
+            AutoRouteStop(port_id=pa, actions=tuple(acts_a)),
+            AutoRouteStop(port_id=pb, actions=tuple(acts_b)),
+        )
+        rname = f"{LINER_PREFIX_COM}{pa}_{pb}"
+        return PlayerAutoRoute(
+            stops=stops,
+            sea_chart=world.sea_chart,
+            start_stop_index=self._start_stop_index_for_fleet(fl, stops),
+            enabled=True,
+            crew_refill_mode=CREW_REFILL_MIN,
+            auto_pause_on_empty_loops=True,
+            empty_loop_pause_threshold=empty_thresh,
+            route_name=rname,
+        )
+
     def _review_liners(
         self,
         world: MultiCityWorld,
@@ -1360,130 +2015,216 @@ class RivalTycoonDirector:
         day_index: int,
         tick_idx: int,
         force_assign: bool = False,
+        live_ports: set[str] | None = None,
+        snap_by_port: Mapping[str, Any] | None = None,
+        cat: RivalBuildCatalog | None = None,
     ) -> None:
+        if live_ports is None or snap_by_port is None:
+            kp, lp, sp = self._known_port_context(world, trader_id)
+            if not known_ports:
+                known_ports = kp
+            live_ports = lp if live_ports is None else live_ports
+            snap_by_port = sp if snap_by_port is None else snap_by_port
+
         acct = AccountId(AccountType.TRADER, trader_id)
-        workshops = self._trader_workshops(world, trader_id)
+        ind = self._resolved_profile.industry
+        ind_on = bool(ind.industrial_expansion_enabled)
+        workshops = self._trader_workshops(world, trader_id) if ind_on else []
+        empty_thresh = self._effective_empty_loop_replan_threshold()
+        max_tramp = self._effective_max_tramp_fleets()
+        max_ind_liners = self._max_liners(cash) if ind_on else 0
+
         trader_fleets = sorted(
             (f for f in world.fleet_registry.list_fleets() if f.owner_account == acct),
             key=lambda f: f.fleet_id,
         )
         active_liners = [f for f in trader_fleets if world._has_active_auto_route(f)]  # noqa: SLF001
 
-        # 1) 卸載虧損超過 45 日或已無工坊之專線
-        detached_now: set[str] = set()
-        if not force_assign:
-            for fl in list(active_liners):
-                assigned_d = self._liner_assigned_day.get(fl.fleet_id, day_index)
-                if not workshops:
-                    world.clear_merchant_auto_route(fl.fleet_id)
-                    self._liner_assigned_day.pop(fl.fleet_id, None)
-                    self._liners_detached += 1
-                    active_liners.remove(fl)
-                    detached_now.add(fl.fleet_id)
-                    continue
-                if day_index - assigned_d >= self._config.liner_review_interval_days:
-                    route = world.get_player_auto_route(fl.fleet_id)
-                    if route is not None:
-                        b = route.route_pnl_bucket
-                        net = (
-                            int(b.get("sales_revenue_raw", 0))
-                            - int(b.get("cogs_raw", 0))
-                            - int(b.get("trade_tax_raw", 0))
-                            - int(b.get("crew_wages_raw", 0))
-                            - int(b.get("ship_repair_raw", 0))
-                            - int(b.get("lighterage_fee_raw", 0))
-                        )
-                        if net < 0 or self._fleet_idle_days.get(fl.fleet_id, 0) >= self._config.zombie_idle_days_threshold:
-                            world.clear_merchant_auto_route(fl.fleet_id)
-                            self._liner_assigned_day.pop(fl.fleet_id, None)
-                            self._liners_detached += 1
-                            active_liners.remove(fl)
-                            detached_now.add(fl.fleet_id)
+        # 1) 斷路器：連空、已暫停、持續虧損（completed_loops >= 2 且 operating_net_profit_raw < 0）或僵死
+        skip_replan_fids: set[str] = set()
+        avoid_pairs_by_fleet: dict[str, set[str]] = {}
+        for fl in list(active_liners):
+            route = world.get_player_auto_route(fl.fleet_id)
+            should_detach = False
+            reason = ""
+            if route is None:
+                should_detach = True
+                reason = "missing_route"
+            else:
+                b = route.route_pnl_bucket
+                net_raw = int(b.get("operating_net_profit_raw", 0))
+                loops = int(b.get("completed_loops", 0))
+                empty_loops = int(getattr(route, "consecutive_empty_loops", 0))
+                paused = bool(getattr(route, "is_paused", False))
+                idle_d = int(self._fleet_idle_days.get(fl.fleet_id, 0))
+                if paused:
+                    should_detach = True
+                    reason = "paused"
+                elif empty_loops >= empty_thresh:
+                    should_detach = True
+                    reason = "empty_loops"
+                elif idle_d >= self._config.zombie_idle_days_threshold:
+                    should_detach = True
+                    reason = "zombie_idle"
+                elif loops >= SUSTAINED_LOSS_MIN_LOOPS and net_raw < 0:
+                    should_detach = True
+                    reason = "sustained_loss"
+            if should_detach:
+                if route is not None:
+                    pk = self._route_primary_pair_key(route)
+                    if pk:
+                        avoid_pairs_by_fleet.setdefault(fl.fleet_id, set()).add(pk)
+                world.clear_merchant_auto_route(fl.fleet_id)
+                self._liner_assigned_day.pop(fl.fleet_id, None)
+                self._liners_detached += 1
+                active_liners.remove(fl)
+                if (
+                    fl.status is FleetStatus.DOCKED
+                    and fl.current_port_id
+                    and not fl.in_combat
+                ):
+                    clear_fleet_hold_safely(
+                        world, fl, fl.current_port_id, tick_idx=tick_idx, is_liner=False
+                    )
+                    self._pending_clear_fleets.pop(fl.fleet_id, None)
+                else:
+                    self._pending_clear_fleets[fl.fleet_id] = True
+                if reason == "zombie_idle":
+                    skip_replan_fids.add(fl.fleet_id)
 
-        # 2) 指派空閒船隊掛載 MerchantAutoRoute 服務自家工坊鏈（排除當輪剛卸載或已停滯超門檻之船隊，交回 TraderAI 脫困）
-        if not self._resolved_profile.industry.industrial_expansion_enabled:
+        # 2) 硬性 2 支自由散商底線：第 3 支起自由船隊一律優先指派 Template A（工坊鏈）或 Template B（商業對流）
+        non_liner_count = len(trader_fleets) - len(active_liners)
+        can_convert = non_liner_count - max_tramp
+        if can_convert <= 0:
             return
-        cap = self._max_liners(cash)
-        if not workshops or len(active_liners) >= cap:
-            return
-        free_fleets = [
-            f
-            for f in trader_fleets
-            if f.status is FleetStatus.DOCKED
-            and not f.is_repairing(tick_idx)
-            and not f.in_combat
-            and f.ships
-            and f.fleet_id not in detached_now
-            and self._fleet_idle_days.get(f.fleet_id, 0) < self._config.zombie_idle_days_threshold
-            and not world._has_active_auto_route(f)  # noqa: SLF001
-            and sum(f.cargo_hold.quantity_of(g).raw for g in f.cargo_hold.list_goods()) == 0
-        ]
+
+        free_fleets_empty: list[Any] = []
+        free_fleets_loaded: list[Any] = []
+        for f in trader_fleets:
+            if (
+                f.status is FleetStatus.DOCKED
+                and not f.is_repairing(tick_idx)
+                and not f.in_combat
+                and f.ships
+                and f.fleet_id not in skip_replan_fids
+                and f.fleet_id not in self._pending_clear_fleets
+                and self._fleet_idle_days.get(f.fleet_id, 0) < self._config.zombie_idle_days_threshold
+                and not world._has_active_auto_route(f)  # noqa: SLF001
+            ):
+                if sum(f.cargo_hold.quantity_of(g).raw for g in f.cargo_hold.list_goods()) == 0:
+                    free_fleets_empty.append(f)
+                else:
+                    free_fleets_loaded.append(f)
+        free_fleets = free_fleets_empty + free_fleets_loaded
         if not free_fleets:
             return
-        ws_port, ws = sorted(
-            workshops, key=lambda pair: (-pair[1].tier, pair[0], pair[1].output_good_id)
-        )[0]
-        if world.get_trader_warehouse(ws_port, trader_id) is None:
-            return
-        out_gid = ws.output_good_id
-        other_ports = sorted(p for p in known_ports if p != ws_port and p in world.list_city_ids())
-        if not other_ports:
-            return
 
-        if ws.full_input_demands:
-            in_gid = ws.full_input_demands[0][0]
-            raw_port = other_ports[0]
-            for cp in other_ports:
-                if in_gid in world.get_city(cp).market.specialty_goods:
-                    raw_port = cp
-                    break
-            stops = (
-                AutoRouteStop(
-                    port_id=raw_port,
-                    actions=(
-                        AutoRouteAction(action_type=AutoRouteActionType.SELL_TO_MARKET, good_id=out_gid),
-                        AutoRouteAction(action_type=AutoRouteActionType.BUY_FROM_MARKET, good_id=in_gid),
-                    ),
-                ),
-                AutoRouteStop(
-                    port_id=ws_port,
-                    actions=(
-                        AutoRouteAction(action_type=AutoRouteActionType.UNLOAD_TO_WAREHOUSE, good_id=in_gid),
-                        AutoRouteAction(action_type=AutoRouteActionType.LOAD_FROM_WAREHOUSE, good_id=out_gid),
-                    ),
-                ),
-            )
-        else:
-            dest_port = other_ports[0]
-            for cp in other_ports:
-                if out_gid not in world.get_city(cp).market.specialty_goods:
-                    dest_port = cp
-                    break
-            stops = (
-                AutoRouteStop(
-                    port_id=ws_port,
-                    actions=(
-                        AutoRouteAction(action_type=AutoRouteActionType.LOAD_FROM_WAREHOUSE, good_id=out_gid),
-                    ),
-                ),
-                AutoRouteStop(
-                    port_id=dest_port,
-                    actions=(
-                        AutoRouteAction(action_type=AutoRouteActionType.SELL_TO_MARKET, good_id=out_gid),
-                    ),
-                ),
-            )
+        pair_counts: dict[str, int] = {}
+        ind_liner_count = 0
+        served_ws_keys: set[tuple[str, str]] = set()
+        for afl in active_liners:
+            ar = world.get_player_auto_route(afl.fleet_id)
+            if ar is None:
+                continue
+            pk_a = self._route_primary_pair_key(ar)
+            if pk_a:
+                pair_counts[pk_a] = pair_counts.get(pk_a, 0) + 1
+            rn_a = str(getattr(ar, "route_name", ""))
+            if rn_a.startswith(LINER_PREFIX_IND):
+                ind_liner_count += 1
+                served_ws_keys.add((rn_a, ""))
+            elif rn_a == "":
+                ind_liner_count += 1
 
-        chosen_fl = free_fleets[0]
-        route = PlayerAutoRoute(
-            stops=stops,
-            sea_chart=world.sea_chart,
-            start_stop_index=0,
-            enabled=True,
+        eligible_ws = [
+            (wp, ws)
+            for wp, ws in workshops
+            if not ws.is_mothballed and world.get_trader_warehouse(wp, trader_id) is not None
+        ]
+        eligible_ws.sort(
+            key=lambda pair: (
+                0 if (pair[1].tier >= 2 or pair[1].output_good_id in PRIORITY_T2_T3_GOODS) else 1,
+                -pair[1].tier,
+                pair[0],
+                pair[1].output_good_id,
+            )
         )
-        world.set_merchant_auto_route(chosen_fl.fleet_id, route)
-        self._liner_assigned_day[chosen_fl.fleet_id] = day_index
-        self._liners_assigned += 1
+
+        valid_city_ids = set(world.list_city_ids())
+        assigned_so_far = 0
+        for chosen_fl in free_fleets:
+            if assigned_so_far >= can_convert:
+                break
+            avoid_p = avoid_pairs_by_fleet.get(chosen_fl.fleet_id, set())
+            new_route: PlayerAutoRoute | None = None
+            is_ind_route = False
+
+            # Template A：尚未配置專線之自家工坊（優先 T2/T3，1~3 種原料多站循環）
+            if ind_on and eligible_ws and ind_liner_count < max_ind_liners:
+                for ws_port, ws in eligible_ws:
+                    r_key = f"{LINER_PREFIX_IND}{ws_port}_{ws.output_good_id}"
+                    if (r_key, "") in served_ws_keys:
+                        continue
+                    other_ports = sorted(
+                        p for p in known_ports if p != ws_port and p in valid_city_ids
+                    )
+                    if not other_ports:
+                        continue
+                    cand_a = self._build_template_a_route(
+                        world=world,
+                        trader_id=trader_id,
+                        ws_port=ws_port,
+                        ws=ws,
+                        other_ports=other_ports,
+                        live_ports=live_ports,
+                        snap_by_port=snap_by_port,
+                        avoid_pairs=avoid_p,
+                        empty_thresh=empty_thresh,
+                        fl=chosen_fl,
+                    )
+                    if cand_a is not None:
+                        new_route = cand_a
+                        is_ind_route = True
+                        served_ws_keys.add((r_key, ""))
+                        break
+
+            # Template B：雙倉／跨圈特產對流專線（永不因無工坊而停擺）
+            if new_route is None:
+                new_route = self._build_template_b_route(
+                    world=world,
+                    trader_id=trader_id,
+                    cat=cat,
+                    known_ports=known_ports,
+                    live_ports=live_ports,
+                    snap_by_port=snap_by_port,
+                    pair_counts=pair_counts,
+                    avoid_pairs=avoid_p,
+                    empty_thresh=empty_thresh,
+                    fl=chosen_fl,
+                )
+
+            if new_route is None:
+                continue
+            if (
+                sum(chosen_fl.cargo_hold.quantity_of(g).raw for g in chosen_fl.cargo_hold.list_goods()) > 0
+                and chosen_fl.current_port_id is not None
+            ):
+                clear_fleet_hold_safely(
+                    world,
+                    chosen_fl,
+                    chosen_fl.current_port_id,
+                    tick_idx=tick_idx,
+                    is_liner=False,
+                )
+            world.set_merchant_auto_route(chosen_fl.fleet_id, new_route)
+            self._liner_assigned_day[chosen_fl.fleet_id] = day_index
+            self._liners_assigned += 1
+            assigned_so_far += 1
+            if is_ind_route:
+                ind_liner_count += 1
+            pk_new = self._route_primary_pair_key(new_route)
+            if pk_new:
+                pair_counts[pk_new] = pair_counts.get(pk_new, 0) + 1
 
     def _city_grid_has_buildable_plot(
         self, world: MultiCityWorld, city_id: str, kind: str
@@ -1530,6 +2271,10 @@ class RivalTycoonDirector:
                 continue
             route = world.get_player_auto_route(fl.fleet_id)
             if route is None:
+                continue
+            rname = str(getattr(route, "route_name", ""))
+            # 僅檢查舊版未命名或 rival_ind_* 工坊專線，絕不誤拆 rival_com_* 商業對流專線
+            if rname and not rname.startswith(LINER_PREFIX_IND):
                 continue
             is_orphan = False
             for stop in route.stops:
@@ -1745,6 +2490,30 @@ class RivalTycoonDirector:
                 return True
         return False
 
+    def _has_excess_free_fleets(
+        self, world: MultiCityWorld, trader_id: str, tick_idx: int
+    ) -> bool:
+        acct = AccountId(AccountType.TRADER, trader_id)
+        max_tramp = self._effective_max_tramp_fleets()
+        non_liner = 0
+        free_docked = 0
+        for fl in world.fleet_registry.list_fleets():
+            if fl.owner_account != acct:
+                continue
+            if world._has_active_auto_route(fl):  # noqa: SLF001
+                continue
+            non_liner += 1
+            if (
+                fl.status is FleetStatus.DOCKED
+                and not fl.is_repairing(tick_idx)
+                and not fl.in_combat
+                and fl.ships
+                and fl.fleet_id not in self._pending_clear_fleets
+                and self._fleet_idle_days.get(fl.fleet_id, 0) < self._config.zombie_idle_days_threshold
+            ):
+                free_docked += 1
+        return non_liner > max_tramp and free_docked > 0
+
     def on_day_end(self, world: MultiCityWorld, day_index: int, tick_idx: int) -> None:
         if not self._config.enabled or not self._config.director_enabled:
             return
@@ -1752,30 +2521,37 @@ class RivalTycoonDirector:
         self._update_idle_and_heal_zombies(world, day_index, tick_idx)
 
         ind = self._resolved_profile.industry
-        if not ind.industrial_expansion_enabled:
-            for tid in self.active_rival_ids:
-                self.detach_orphaned_liners_for_trader(world, tid)
-            return
-
+        ind_on = bool(ind.industrial_expansion_enabled)
         cat = self._build_catalog or _default_build_catalog_from_world(world)
         ind_interval = ind.industrial_review_interval_days
-        ind_due = (ind_interval > 0 and day_index > 0 and day_index % ind_interval == 0)
-        liner_due = (day_index > 0 and day_index % self._config.liner_review_interval_days == 0)
+        ind_due = (ind_on and ind_interval > 0 and day_index > 0 and day_index % ind_interval == 0)
+        liner_interval = self._effective_liner_review_interval()
         prefer_gf = bool(self._config.prefer_greenfield_when_land_available)
 
-        for tid in self.active_rival_ids:
-            # 每日巡檢孤兒專線、從當地市集補齊在職加工工坊缺口原料，並將超額產出售回市集
+        sorted_rivals = self.active_rival_ids
+        for slot_idx, tid in enumerate(sorted_rivals):
+            slot = slot_idx % liner_interval
+            liner_due = (liner_interval > 0 and day_index > 0 and (day_index + slot) % liner_interval == 0)
+
+            # 每日巡檢孤兒工坊專線（絕不誤拆 rival_com_*）；實業開啟時同步執行私倉原料補貨與餘貨變現
             self.detach_orphaned_liners_for_trader(world, tid)
-            self._procure_private_warehouse_inputs(world, tid, day_index)
-            self._clear_private_warehouse_surplus(world, tid, day_index)
+            ws_completed = False
+            if ind_on:
+                self._procure_private_warehouse_inputs(world, tid, day_index)
+                self._clear_private_warehouse_surplus(world, tid, day_index)
+                workshops_now = len(self._trader_workshops(world, tid))
+                prev_ws = self._last_workshop_count.get(tid, workshops_now)
+                ws_completed = workshops_now > prev_ws
+                self._last_workshop_count[tid] = workshops_now
 
-            workshops_now = len(self._trader_workshops(world, tid))
-            prev_ws = self._last_workshop_count.get(tid, workshops_now)
-            ws_completed = workshops_now > prev_ws
-            self._last_workshop_count[tid] = workshops_now
-
+            excess_free = self._has_excess_free_fleets(world, tid, tick_idx)
+            need_liner_review = liner_due or ws_completed or excess_free
             cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
-            known_ports = self._known_ports_for(world, tid) if (ind_due or liner_due or ws_completed) else set()
+            known_ports: set[str] = set()
+            live_ports: set[str] | None = None
+            snap_by_port: dict[str, Any] | None = None
+            if ind_due or need_liner_review:
+                known_ports, live_ports, snap_by_port = self._known_port_context(world, tid)
 
             if ind_due and cat is not None and not self.is_investment_paused(tid) and avail > 0:
                 wh_ports = self._trader_warehouse_ports(world, tid)
@@ -1795,6 +2571,11 @@ class RivalTycoonDirector:
                             cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
                     if not did_act and wh_ports:
                         did_act = self._try_start_workshop(world, tid, cat, wh_ports, cash, avail, day_index)
+                        if did_act:
+                            cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
+                    # 2b) G38 W1A Module D：滿槽無法新建時克制改建長期閒置或虧損自有工坊（每次審查最多 1 座）
+                    if not did_act and wh_ports:
+                        did_act = self._try_rebuild_workshop(world, tid, cat, wh_ports, cash, avail, day_index)
                         if did_act:
                             cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
                     # 3) 場景 B：空地充裕時僅狙擊 tier >= opportunistic_mna_min_tier 之 nav_floor 不良資產
@@ -1820,6 +2601,10 @@ class RivalTycoonDirector:
                         did_act = self._try_start_workshop(world, tid, cat, wh_ports, cash, avail, day_index)
                         if did_act:
                             cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
+                    if not did_act and wh_ports:
+                        did_act = self._try_rebuild_workshop(world, tid, cat, wh_ports, cash, avail, day_index)
+                        if did_act:
+                            cash, _, avail = compute_rival_capital_guard(world, tid, self._config)
 
                 # 4) G27B 場景 A：滿地塊突圍，改為收購坊廂公產或非商首不良資產
                 if not did_act and wh_ports:
@@ -1827,7 +2612,16 @@ class RivalTycoonDirector:
                         world, tid, wh_ports, avail, distressed_only=False, cash=cash
                     )
 
-            if liner_due or ws_completed:
+            if need_liner_review:
                 self._review_liners(
-                    world, tid, known_ports, cash, day_index, tick_idx, force_assign=ws_completed
+                    world,
+                    tid,
+                    known_ports,
+                    cash,
+                    day_index,
+                    tick_idx,
+                    force_assign=(ws_completed or excess_free),
+                    live_ports=live_ports,
+                    snap_by_port=snap_by_port,
+                    cat=cat,
                 )

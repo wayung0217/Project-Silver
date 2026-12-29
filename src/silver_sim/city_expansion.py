@@ -136,6 +136,11 @@ class CityExpansionConfig:
     band4_glut_throttle_zero_consume_daily_output_mult: int = 60
     band4_glut_throttle_output_rate_bps: int = 5000
     band4_glut_exempt_goods: tuple[str, ...] = ()
+    workshop_rebuild_enabled: bool = True
+    workshop_rebuild_cash_cost_multiplier: Fraction = Fraction(1, 1)
+    workshop_rebuild_cooldown_days: int = 90
+    workshop_rebuild_loss_window_days: int = 30
+    workshop_rebuild_ai_material_buffer_multiplier: Fraction = Fraction(2, 1)
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -326,6 +331,24 @@ class CityExpansionConfig:
                 raise ValueError(
                     f"band4_glut_exempt_goods entries must be non-empty str, got {exempt_gid!r}"
                 )
+        if not isinstance(self.workshop_rebuild_enabled, bool):
+            raise TypeError("workshop_rebuild_enabled must be bool")
+        if self.workshop_rebuild_cash_cost_multiplier < 0:
+            raise ValueError("workshop_rebuild_cash_cost_multiplier must be >= 0")
+        if (
+            isinstance(self.workshop_rebuild_cooldown_days, bool)
+            or not isinstance(self.workshop_rebuild_cooldown_days, int)
+            or self.workshop_rebuild_cooldown_days < 0
+        ):
+            raise ValueError("workshop_rebuild_cooldown_days must be >= 0 int")
+        if (
+            isinstance(self.workshop_rebuild_loss_window_days, bool)
+            or not isinstance(self.workshop_rebuild_loss_window_days, int)
+            or self.workshop_rebuild_loss_window_days < 1
+        ):
+            raise ValueError("workshop_rebuild_loss_window_days must be >= 1 int")
+        if self.workshop_rebuild_ai_material_buffer_multiplier < 0:
+            raise ValueError("workshop_rebuild_ai_material_buffer_multiplier must be >= 0")
 
     def to_merchant_advisor_config(self) -> MerchantAdvisorConfig:
         return MerchantAdvisorConfig(

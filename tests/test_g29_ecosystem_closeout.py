@@ -537,8 +537,8 @@ def test_g29b_rich_quorum_and_no_direct_leave() -> None:
     # 驗證 8 項 greenfield 零魔術數字欄位已完整讀入
     built = build_world_from_data(bundle, seed_override=42)
     rtd_cfg = built.world.rival_tycoon_director._config  # noqa: SLF001
-    assert rtd_cfg.greenfield_max_workshops_per_city == 2
-    assert rtd_cfg.industry_profiles["tycoon"].greenfield_max_workshops_per_city == 3
+    assert rtd_cfg.greenfield_max_workshops_per_city == 4
+    assert rtd_cfg.industry_profiles["tycoon"].greenfield_max_workshops_per_city == 6
     assert rtd_cfg.greenfield_materials_buffer_multiplier == Fraction(3, 2)
     assert rtd_cfg.greenfield_max_price_band == 2
     assert rtd_cfg.greenfield_shortage_band_threshold == 1

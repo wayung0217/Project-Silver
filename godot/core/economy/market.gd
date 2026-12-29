@@ -90,6 +90,8 @@ var specialty_goods: Dictionary = {}
 var _min_buy_price_today: Dictionary = {}
 ## Stage 1 五大通商圈治理控制器（用於計算商引／商首實質商稅率）。
 var _polity_governance: Variant = null
+## 開發者審計開關（預設關閉；開啟時於會計事件附上唯讀補充欄位，零影響模擬與黃金檔）。
+static var audit_fields_enabled: bool = false
 
 
 func set_polity_governance(gov: Variant) -> void:
@@ -465,10 +467,12 @@ func sell_to_city(round_index: int, seller_idx: int, good_id: String, qty_raw: i
 	if Int128Math.last_error != "":
 		return {}
 	var seller_cogs: int = 0
+	var seller_total_cogs: int = 0
 	if seller_warehouse != null:
 		var sc: Array = seller_warehouse.withdraw_with_accounting(good_id, qty_raw)
 		if sc.is_empty():
 			return {}
+		seller_total_cogs = sc[0]
 		seller_cogs = sc[1]
 	# §4.4：城市本身不付稅，城市倉庫入庫成本僅計成交額（不含稅）。
 	city_warehouse.deposit_with_total_cost(good_id, qty_raw, quote["trade_amount_raw"], quote["trade_amount_raw"])
@@ -483,7 +487,7 @@ func sell_to_city(round_index: int, seller_idx: int, good_id: String, qty_raw: i
 	_record_market_tax_contribution(seller_idx, quote["trade_amount_raw"])
 	var events: Array = []
 	if not defer_accounting:
-		events.append(_sell_event(round_index, quote, seller_idx, null, seller_cogs))
+		events.append(_sell_event(round_index, quote, seller_idx, null, seller_cogs, seller_total_cogs))
 	return {
 		"round": round_index,
 		"counterparty": seller_idx,
@@ -494,7 +498,7 @@ func sell_to_city(round_index: int, seller_idx: int, good_id: String, qty_raw: i
 	}
 
 
-func _sell_event(round_index: int, quote: Dictionary, seller_idx: int, fleet_id: Variant, seller_cogs: int) -> Dictionary:
+func _sell_event(round_index: int, quote: Dictionary, seller_idx: int, fleet_id: Variant, seller_cogs: int, seller_total_cogs: int = -1) -> Dictionary:
 	var ev: Dictionary = _event_base(EVENT_MARKET_SELL, round_index, quote)
 	ev["city_account"] = _acct_ref(city_idx)
 	ev["gov_account"] = _acct_ref(gov_idx)
@@ -505,12 +509,14 @@ func _sell_event(round_index: int, quote: Dictionary, seller_idx: int, fleet_id:
 	ev["gov_tax_raw"] = quote["gov_tax_raw"]
 	ev["seller_cogs_raw"] = seller_cogs
 	ev["city_tax_account"] = _acct_ref(city_tax_idx)
+	if audit_fields_enabled:
+		ev["seller_total_cogs_raw"] = seller_total_cogs if seller_total_cogs >= 0 else seller_cogs
 	return ev
 
 
 ## 船隊賣貨並結清不含稅貨艙 COGS 後，將完整交易彙算為會計事件（回傳 {"accounting_events": [...]}）。
-func record_fleet_sell_accounting(receipt: Dictionary, fleet_id: String, seller_cogs_raw: int) -> Dictionary:
-	var ev: Dictionary = _sell_event(receipt["round"], receipt["quote"], receipt["counterparty"], fleet_id, seller_cogs_raw)
+func record_fleet_sell_accounting(receipt: Dictionary, fleet_id: String, seller_cogs_raw: int, seller_total_cogs_raw: int = -1) -> Dictionary:
+	var ev: Dictionary = _sell_event(receipt["round"], receipt["quote"], receipt["counterparty"], fleet_id, seller_cogs_raw, seller_total_cogs_raw)
 	return {"accounting_events": [ev]}
 
 

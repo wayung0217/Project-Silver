@@ -332,7 +332,12 @@
       "raw_silk",
       "hemp",
       "tung_oil"
-    ]
+    ],
+    "workshop_rebuild_enabled": true,
+    "workshop_rebuild_cash_cost_multiplier": "1.00",
+    "workshop_rebuild_cooldown_days": 90,
+    "workshop_rebuild_loss_window_days": 30,
+    "workshop_rebuild_ai_material_buffer_multiplier": "2.00"
   },
   "land_rent": {
     "enabled": true,
@@ -2869,6 +2874,156 @@
       "unit": "天（十進位字串）",
       "status": "規格已定",
       "source": "G36B REQ-B4"
+    },
+    "city_expansion.workshop_rebuild_enabled": {
+      "purpose": "是否允許自有已落成工坊於原座標 (2x2) 拆舊改建",
+      "unit": "布林值",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 D REQ-03"
+    },
+    "city_expansion.workshop_rebuild_cash_cost_multiplier": {
+      "purpose": "原座標工坊拆舊改建建工現銀倍率（依目標商品階級計算）",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 D REQ-03"
+    },
+    "city_expansion.workshop_rebuild_cooldown_days": {
+      "purpose": "宿敵 AI 觸發自有舊坊改建前須距上次落成／取得／改建之冷卻天數",
+      "unit": "天（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 D"
+    },
+    "city_expansion.workshop_rebuild_loss_window_days": {
+      "purpose": "宿敵 AI 判定舊坊持續虧損（淨利<=0）之滾動天數視窗",
+      "unit": "天（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 D"
+    },
+    "city_expansion.workshop_rebuild_ai_material_buffer_multiplier": {
+      "purpose": "宿敵 AI 評估原址改建時須預留之建材預估費安全倍數",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 D"
+    },
+    "official_staple_service.commercial_emergency_stock_days": {
+      "purpose": "非米鹽商業／工程品觸發官督漕船極限救急之目的港庫存天數門檻（< 2 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.2"
+    },
+    "official_staple_service.commercial_emergency_target_stock_days": {
+      "purpose": "非米鹽商業／工程品觸發官督救急時補至之目標庫存天數（4 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.2"
+    },
+    "official_staple_service.commercial_origin_min_reserve_days": {
+      "purpose": "非米鹽商業／工程品官督起運港最少保留庫存天數（12 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.2"
+    },
+    "official_staple_service.commercial_route_cooldown_ticks": {
+      "purpose": "官督漕船對同目的港運送非米鹽商業品後之冷卻時數（168 ticks = 7 天）",
+      "unit": "tick（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.2"
+    },
+    "rival_tycoon.max_concurrent_shipbuilding_orders_per_rival": {
+      "purpose": "單一宿敵商號同時進行中（未完工下水）造船訂單上限",
+      "unit": "艘（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.1"
+    },
+    "rival_tycoon.shipyard_queue_penalty_per_order": {
+      "purpose": "AI 選塢評分時目標船塢每筆既有活躍訂單之擁擠懲罰分",
+      "unit": "評分點數（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.1"
+    },
+    "rival_tycoon.shipyard_material_full_bonus": {
+      "purpose": "AI 選塢評分時四船材／必需建材滿料充裕度加分上限",
+      "unit": "評分點數（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.1"
+    },
+    "rival_tycoon.shipyard_light_fallback_material_threshold_pct": {
+      "purpose": "大型船於目標船塢之合法已知建材充裕度低於此百分比時改優先考量輕量船",
+      "unit": "百分比（整數 0..100）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.1"
+    },
+    "rival_tycoon.max_tramp_fleets": {
+      "purpose": "單一宿敵未掛載自動專線之機動散商隊（TraderAI）硬上限，第 3 隊起強制掛載 PlayerAutoRoute",
+      "unit": "隊（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.3"
+    },
+    "rival_tycoon.liner_empty_loop_replan_threshold": {
+      "purpose": "宿敵自動專線連續空跑達此趟數時觸發單線重規劃熔斷",
+      "unit": "趟（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.3"
+    },
+    "market_share_titles.city_min_share_bps": {
+      "purpose": "單城獨佔印信最低額定日產能市佔門檻（60%）",
+      "unit": "基點 bps（整數，10000=100%）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.city_min_workshops": {
+      "purpose": "單城獨佔印信最低在冊啟用總坊數",
+      "unit": "座（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.circle_min_share_bps": {
+      "purpose": "商圈霸主印信最低額定日產能市佔門檻（50%）",
+      "unit": "基點 bps（整數，10000=100%）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.circle_min_workshops": {
+      "purpose": "商圈霸主印信最低在冊啟用總坊數",
+      "unit": "座（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.circle_reveal_min_explored_ports": {
+      "purpose": "揭露通商圈市佔榜所需探索港數（若圈總港數少於 3 則夾限為圈總港數）",
+      "unit": "港（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.world_min_share_bps": {
+      "purpose": "天下大戶封號最低額定日產能市佔門檻（40%）",
+      "unit": "基點 bps（整數，10000=100%）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.world_min_workshops": {
+      "purpose": "天下大戶封號最低在冊啟用總坊數",
+      "unit": "座（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.world_reveal_min_explored_ports": {
+      "purpose": "揭露天下貨殖總榜所需探索港數",
+      "unit": "港（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.default_merchant_title": {
+      "purpose": "未獲任何市佔印信／大戶封號時之預設商號頭銜",
+      "unit": "繁體中文字串",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.world_good_titles": {
+      "purpose": "全 20 品天下大戶專屬封號對照表",
+      "unit": "good_id -> 繁體中文字串字典",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
     }
   },
   "maritime_network": {
@@ -3304,23 +3459,7 @@
     ],
     "emergency_goods": [
       "rice",
-      "salt",
-      "tea",
-      "sugar",
-      "meat",
-      "liquor",
-      "tools",
-      "cloth",
-      "porcelain",
-      "silk",
-      "lacquerware",
-      "spices",
-      "timber",
-      "bricks",
-      "ore",
-      "hemp",
-      "raw_silk",
-      "tung_oil"
+      "salt"
     ],
     "emergency_stock_days": "6",
     "emergency_target_stock_days": "9",
@@ -3401,24 +3540,28 @@
     "staple_relay_hub_release_floor_days": "5",
     "staple_relay_hub_origin_min_days": "11",
     "staple_relay_hub_origin_reserve_days": "9",
-    "staple_relay_hub_release_min_gap_days": "1"
+    "staple_relay_hub_release_min_gap_days": "1",
+    "commercial_emergency_stock_days": "2",
+    "commercial_emergency_target_stock_days": "4",
+    "commercial_origin_min_reserve_days": "12",
+    "commercial_route_cooldown_ticks": 168
   },
   "rival_tycoon": {
     "enabled": true,
     "director_enabled": true,
     "fleet_review_interval_days": 30,
     "industrial_review_interval_days": 15,
-    "liner_review_interval_days": 45,
+    "liner_review_interval_days": 15,
     "add_ship_min_load_ratio": "0.68",
     "priority_expand_fleet_max_ships": 4,
     "max_orders_per_review": 2,
-    "max_ships_per_fleet": 5,
-    "max_fleets_general": 5,
-    "max_fleets_wealthy": 8,
+    "max_ships_per_fleet": 4,
+    "max_fleets_general": 7,
+    "max_fleets_wealthy": 11,
     "max_warehouses_general": 4,
     "max_warehouses_wealthy": 7,
-    "max_industrial_liner_fleets_general": 1,
-    "max_industrial_liner_fleets_wealthy": 2,
+    "max_industrial_liner_fleets_general": 5,
+    "max_industrial_liner_fleets_wealthy": 9,
     "wealthy_cash_threshold": "120000",
     "new_fleet_min_retained_surplus": "18000",
     "working_capital_reserve": "15000",
@@ -3430,7 +3573,7 @@
     "opportunistic_mna_min_tier_when_land_available": 2,
     "use_active_workers_for_greenfield_check": true,
     "workshop_input_buffer_days": 2,
-    "greenfield_max_workshops_per_city": 3,
+    "greenfield_max_workshops_per_city": 4,
     "greenfield_materials_buffer_multiplier": "1.5",
     "greenfield_max_price_band": 2,
     "greenfield_shortage_band_threshold": 1,
@@ -3539,36 +3682,45 @@
         "port_dwell_max_ticks": 12,
         "fleet_review_interval_days": 60,
         "max_orders_per_review": 1,
-        "max_fleets_general": 2,
-        "max_fleets_wealthy": 3,
+        "max_fleets_general": 3,
+        "max_fleets_wealthy": 4,
         "max_ships_per_fleet": 3,
         "surplus_req_bps": 12500,
         "load_ratio_delta_bps": 500,
-        "new_fleet_cooldown_days": 60
+        "new_fleet_cooldown_days": 60,
+        "max_tramp_fleets": 2,
+        "liner_review_interval_days": 30,
+        "liner_empty_loop_replan_threshold": 2
       },
       "standard": {
         "port_dwell_min_ticks": 4,
         "port_dwell_max_ticks": 8,
         "fleet_review_interval_days": 45,
         "max_orders_per_review": 1,
-        "max_fleets_general": 3,
-        "max_fleets_wealthy": 5,
+        "max_fleets_general": 7,
+        "max_fleets_wealthy": 11,
         "max_ships_per_fleet": 4,
         "surplus_req_bps": 10000,
         "load_ratio_delta_bps": 0,
-        "new_fleet_cooldown_days": 45
+        "new_fleet_cooldown_days": 45,
+        "max_tramp_fleets": 2,
+        "liner_review_interval_days": 15,
+        "liner_empty_loop_replan_threshold": 2
       },
       "cutthroat": {
         "port_dwell_min_ticks": 0,
         "port_dwell_max_ticks": 0,
         "fleet_review_interval_days": 30,
         "max_orders_per_review": 2,
-        "max_fleets_general": 5,
-        "max_fleets_wealthy": 8,
+        "max_fleets_general": 9,
+        "max_fleets_wealthy": 14,
         "max_ships_per_fleet": 5,
         "surplus_req_bps": 8000,
         "load_ratio_delta_bps": -500,
-        "new_fleet_cooldown_days": 20
+        "new_fleet_cooldown_days": 20,
+        "max_tramp_fleets": 2,
+        "liner_review_interval_days": 15,
+        "liner_empty_loop_replan_threshold": 2
       }
     },
     "industry_profiles": {
@@ -3579,25 +3731,28 @@
         "max_warehouses_wealthy": 0,
         "greenfield_max_workshops_per_city": 0,
         "max_industrial_liner_fleets_general": 0,
-        "max_industrial_liner_fleets_wealthy": 0
+        "max_industrial_liner_fleets_wealthy": 0,
+        "liner_review_interval_days": 30
       },
       "steady": {
         "industrial_expansion_enabled": true,
         "industrial_review_interval_days": 30,
-        "max_warehouses_general": 2,
-        "max_warehouses_wealthy": 4,
-        "greenfield_max_workshops_per_city": 2,
-        "max_industrial_liner_fleets_general": 1,
-        "max_industrial_liner_fleets_wealthy": 1
+        "max_warehouses_general": 4,
+        "max_warehouses_wealthy": 7,
+        "greenfield_max_workshops_per_city": 4,
+        "max_industrial_liner_fleets_general": 5,
+        "max_industrial_liner_fleets_wealthy": 9,
+        "liner_review_interval_days": 15
       },
       "tycoon": {
         "industrial_expansion_enabled": true,
         "industrial_review_interval_days": 15,
-        "max_warehouses_general": 4,
-        "max_warehouses_wealthy": 7,
-        "greenfield_max_workshops_per_city": 3,
-        "max_industrial_liner_fleets_general": 1,
-        "max_industrial_liner_fleets_wealthy": 2
+        "max_warehouses_general": 6,
+        "max_warehouses_wealthy": 10,
+        "greenfield_max_workshops_per_city": 6,
+        "max_industrial_liner_fleets_general": 7,
+        "max_industrial_liner_fleets_wealthy": 12,
+        "liner_review_interval_days": 15
       }
     },
     "politics_profiles": {
@@ -3616,7 +3771,13 @@
         "ai_governor_max_workshop_land_rent_mult": "",
         "ai_governor_anti_rival_defense_enabled": true
       }
-    }
+    },
+    "max_concurrent_shipbuilding_orders_per_rival": 1,
+    "shipyard_queue_penalty_per_order": 40,
+    "shipyard_material_full_bonus": 60,
+    "shipyard_light_fallback_material_threshold_pct": 50,
+    "max_tramp_fleets": 2,
+    "liner_empty_loop_replan_threshold": 2
   },
   "property_acquisition": {
     "days_per_year": 360,
@@ -3657,5 +3818,38 @@
     "industry_alert_cooldown_days": 15,
     "empty_loop_warn_threshold": 2,
     "normal_message_auto_archive_days": 15
+  },
+  "market_share_titles": {
+    "city_min_share_bps": 6000,
+    "city_min_workshops": 2,
+    "circle_min_share_bps": 5000,
+    "circle_min_workshops": 3,
+    "circle_reveal_min_explored_ports": 3,
+    "world_min_share_bps": 4000,
+    "world_min_workshops": 4,
+    "world_reveal_min_explored_ports": 12,
+    "default_merchant_title": "行商字號",
+    "world_good_titles": {
+      "rice": "天下米王",
+      "meat": "庖廚脯王",
+      "salt": "四海鹽魁",
+      "liquor": "瓊漿酒魁",
+      "tea": "茗山茶宗",
+      "tools": "百工鐵主",
+      "sugar": "南溟糖主",
+      "cloth": "機杼布王",
+      "timber": "巨木山主",
+      "tung_oil": "丹漆油宗",
+      "bricks": "督窯總造",
+      "weapons": "神機兵主",
+      "ore": "百鍊礦主",
+      "porcelain": "景德瓷魁",
+      "hemp": "績麻大戶",
+      "silk": "江南絲霸",
+      "raw_silk": "湖絲總號",
+      "lacquerware": "描金漆宗",
+      "spices": "南洋椒主",
+      "cannons": "震海炮王"
+    }
   }
 }

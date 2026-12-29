@@ -492,6 +492,7 @@ class PlayerAutoRoute:
         empty_loop_pause_threshold: int = DEFAULT_EMPTY_LOOP_PAUSE_THRESHOLD,
         combat_doctrine: str = DEFAULT_COMBAT_DOCTRINE,
         smart_hold_reserve: bool = True,
+        route_name: str = "",
     ) -> None:
         if len(stops) < 2:
             raise ValueError("PlayerAutoRoute requires at least 2 stops")
@@ -555,6 +556,7 @@ class PlayerAutoRoute:
         self._empty_loop_pause_threshold = empty_loop_pause_threshold
         self._combat_doctrine = combat_doctrine
         self._smart_hold_reserve = bool(smart_hold_reserve)
+        self._route_name: str = str(route_name).strip()
         self._last_executed_arrived_tick: int | None = None
         self._last_sell_executed_arrived_tick: int | None = None
         self._last_buy_executed_arrived_tick: int | None = None
@@ -583,6 +585,17 @@ class PlayerAutoRoute:
     @property
     def enabled(self) -> bool:
         return self._enabled
+
+    @property
+    def is_paused(self) -> bool:
+        return (not self._enabled) and bool(self._last_pause_reason)
+
+    @property
+    def route_name(self) -> str:
+        return self._route_name
+
+    def set_route_name(self, name: str) -> None:
+        self._route_name = str(name).strip()
 
     @property
     def auto_repair_enabled(self) -> bool:
@@ -3056,3 +3069,77 @@ def execute_player_auto_route_at_port(
 # 商號通用自動循環航線別名（向後相容既有 PlayerAutoRoute 與 execute_player_auto_route_at_port）
 MerchantAutoRoute = PlayerAutoRoute
 execute_merchant_auto_route_at_port = execute_player_auto_route_at_port
+
+
+def clear_fleet_hold_safely(
+    world: Any,
+    fleet: Fleet,
+    port_id: str,
+    tick_idx: int = 0,
+    *,
+    is_liner: bool = False,
+) -> int:
+    """安全清空船艙：優先卸入業主於本港之商棧，否則在貨值 >= 港稅時售入市場（100% 守恆）。"""
+    _ = is_liner
+    if fleet is None or not port_id:
+        return 0
+    if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id != port_id:
+        return 0
+    active_goods = sorted(fleet.cargo_hold.list_active_goods())
+    if not active_goods:
+        return 0
+
+    owner_acct = fleet.owner_account
+    owner_type = owner_acct.account_type
+    owner_id = owner_acct.entity_id
+    wh = None
+    if owner_type is AccountType.PLAYER:
+        fn_p = getattr(world, "get_player_warehouse", None)
+        if callable(fn_p):
+            wh = fn_p(port_id, owner_id)
+    elif owner_type is AccountType.TRADER:
+        fn_t = getattr(world, "get_trader_warehouse", None)
+        if callable(fn_t):
+            wh = fn_t(port_id, owner_id)
+
+    moved_raw = 0
+    if wh is not None:
+        for gid in active_goods:
+            avail_q = fleet.cargo_hold.quantity_of(gid)
+            if avail_q.raw > 0:
+                try:
+                    transfer_fleet_to_warehouse(
+                        fleet=fleet,
+                        warehouse=wh,
+                        good_id=gid,
+                        quantity=avail_q,
+                    )
+                    moved_raw += avail_q.raw
+                except Exception:
+                    continue
+        return moved_raw
+
+    sim = world.get_city(port_id)
+    if sim is None:
+        return 0
+    ticks_per_day = max(1, int(world.config.ticks_per_day))
+    day_index = tick_idx // ticks_per_day if tick_idx > 0 else int(world.active_round_index)
+    for gid in active_goods:
+        avail_q = fleet.cargo_hold.quantity_of(gid)
+        if avail_q.raw <= 0:
+            continue
+        try:
+            q = sim.market.quote_sell(gid, avail_q, counterparty=owner_acct)
+            if q.trade_amount.raw < q.city_tax_amount.raw + q.gov_tax_amount.raw:
+                continue
+            fleet_sell_to_market(
+                fleet=fleet,
+                market=sim.market,
+                round_index=day_index,
+                good_id=gid,
+                quantity=avail_q,
+            )
+            moved_raw += avail_q.raw
+        except Exception:
+            continue
+    return moved_raw

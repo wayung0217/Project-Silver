@@ -34,6 +34,8 @@ const ACCT_CITY_LORD: String = "city_lord"
 const ACCT_CITY_TREASURY: String = "city_treasury"
 const ACCT_PLAYER: String = "player"
 const ACCT_TRADER: String = "trader"
+## 開發者審計開關（預設關閉；開啟時回傳 dict 附上含 port_id/property_kind/property_id/good_id/price_raw 之唯讀 accounting_events）。
+static var audit_fields_enabled: bool = false
 
 
 static func make_default_config() -> Dictionary:
@@ -558,11 +560,13 @@ static func execute_workshop_acquisition(params: Dictionary) -> Dictionary:
 	if acct_eng != null:
 		(acct_eng as Accounting).record_property_acquisition(buyer_ref, payee_ref, final_raw)
 
+	var ws_obj: Simulation.WorkshopState = _find_workshop(city, ws_id)
+	var ws_good_id: String = String(ws_obj.output_good_id) if ws_obj != null else ""
 	var tr_res: Dictionary = city.transfer_workshop_ownership(ws_id, buyer_ref, buyer_wh_ref, eff_day)
 	if not bool(tr_res.get("ok", false)):
 		return {"ok": false, "error": String(tr_res.get("error", "")), "quote": quote}
 
-	return {
+	var out_ws: Dictionary = {
 		"ok": true,
 		"error": "",
 		"quote": quote,
@@ -570,6 +574,20 @@ static func execute_workshop_acquisition(params: Dictionary) -> Dictionary:
 		"final_price_raw": final_raw,
 		"memo": memo,
 	}
+	if audit_fields_enabled:
+		out_ws["accounting_events"] = [{
+			"kind": Accounting.EVENT_PROPERTY_ACQUISITION,
+			"city_id": city.city_id(),
+			"port_id": city.city_id(),
+			"property_kind": "workshop",
+			"property_id": ws_id,
+			"good_id": ws_good_id,
+			"buyer_account": [String(buyer_ref[0]), String(buyer_ref[1])],
+			"seller_account": [String(payee_ref[0]), String(payee_ref[1])],
+			"amount_raw": final_raw,
+			"price_raw": final_raw,
+		}]
+	return out_ws
 
 
 static func execute_housing_acquisition(params: Dictionary) -> Dictionary:
@@ -602,7 +620,7 @@ static func execute_housing_acquisition(params: Dictionary) -> Dictionary:
 	if not bool(tr_res.get("ok", false)):
 		return {"ok": false, "error": String(tr_res.get("error", "")), "quote": quote}
 
-	return {
+	var out_hs: Dictionary = {
 		"ok": true,
 		"error": "",
 		"quote": quote,
@@ -610,3 +628,17 @@ static func execute_housing_acquisition(params: Dictionary) -> Dictionary:
 		"final_price_raw": final_raw,
 		"memo": memo,
 	}
+	if audit_fields_enabled:
+		out_hs["accounting_events"] = [{
+			"kind": Accounting.EVENT_PROPERTY_ACQUISITION,
+			"city_id": city.city_id(),
+			"port_id": city.city_id(),
+			"property_kind": "housing",
+			"property_id": b_id,
+			"good_id": "",
+			"buyer_account": [String(buyer_ref[0]), String(buyer_ref[1])],
+			"seller_account": [String(payee_ref[0]), String(payee_ref[1])],
+			"amount_raw": final_raw,
+			"price_raw": final_raw,
+		}]
+	return out_hs

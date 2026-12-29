@@ -711,6 +711,9 @@ class RouteController extends RefCounted:
 	func enabled() -> bool:
 		return _enabled
 
+	func is_paused() -> bool:
+		return (not _enabled) and (not _last_pause_reason.is_empty())
+
 	func auto_repair_enabled() -> bool:
 		return _auto_repair_enabled
 
@@ -2659,6 +2662,13 @@ static func execute_player_auto_route_at_port(
 	var sold_goods_this_call: Dictionary = {}
 	var err_box := PackedStringArray([""])
 	var qty_scale: int = fleet.cargo_hold.qty_scale
+	var audit_on: bool = (
+		world_ref != null
+		and world_ref.has_method("is_audit_capture_enabled")
+		and bool(world_ref.call("is_audit_capture_enabled"))
+		and world_ref.has_method("set_audit_trade_context")
+		and world_ref.has_method("clear_audit_trade_context")
+	)
 	var run_action: Callable = func(
 			action: Dictionary,
 			plan_v: Variant = null,
@@ -2711,9 +2721,26 @@ static func execute_player_auto_route_at_port(
 			# 零頭不足 1 整件時略過採買，避免觸發 Fleet.fleet_buy_from_market 整件檢核之 ValueError
 			cap_raw = Fleet.floor_to_whole_units_raw(cap_raw, qty_scale)
 			if cap_raw > 0:
+				if audit_on:
+					var ar_b_ctx: Dictionary = {
+						"fleet_id": fleet.fleet_id,
+						"is_liner": true,
+						"intel_source": "live",
+						"intel_age_days": 0,
+					}
+					world_ref.call("set_audit_trade_context", ar_b_ctx)
 				var rcpt: Dictionary = Fleet.fleet_buy_from_market(
 					fleet, market, round_index, current_tick, gid, cap_raw,
 					per_good_spaces, default_good_cargo_space)
+				if audit_on:
+					if not rcpt.is_empty() and rcpt.has("accounting_events") and world_ref.has_method("record_audit_accounting_events"):
+						world_ref.call("record_audit_accounting_events", rcpt["accounting_events"], {
+							"fleet_id": fleet.fleet_id,
+							"is_liner": true,
+							"intel_source": "live",
+							"intel_age_days": 0,
+						})
+					world_ref.call("clear_audit_trade_context")
 				if rcpt.is_empty():
 					var buy_err: String = Int128Math.take_error()
 					if buy_err == Ledger.ERR_INSUFFICIENT or buy_err == Fleet.ERR_INSUFFICIENT_STOCK or buy_err == Fleet.ERR_CARGO_CAPACITY:
@@ -2752,7 +2779,23 @@ static func execute_player_auto_route_at_port(
 				var margin_bps: int = int(action.get("min_margin_bps", DEFAULT_MIN_MARGIN_BPS))
 				eff_px = _compute_cost_basis_sell_floor(fleet, market, gid, margin_bps, eff_px)
 			if sell_unified.is_valid() and cap_s > 0:
+				if audit_on:
+					world_ref.call("set_audit_trade_context", {
+						"fleet_id": fleet.fleet_id,
+						"is_liner": true,
+						"intel_source": "live",
+						"intel_age_days": 0,
+					})
 				var su_res: Variant = sell_unified.call(fleet, gid, cap_s, eff_px)
+				if audit_on:
+					if su_res is Dictionary and not (su_res as Dictionary).is_empty() and (su_res as Dictionary).has("accounting_events") and world_ref.has_method("record_audit_accounting_events"):
+						world_ref.call("record_audit_accounting_events", (su_res as Dictionary)["accounting_events"], {
+							"fleet_id": fleet.fleet_id,
+							"is_liner": true,
+							"intel_source": "live",
+							"intel_age_days": 0,
+						})
+					world_ref.call("clear_audit_trade_context")
 				if Int128Math.last_error != "" or not (su_res is Dictionary):
 					err_box[0] = "市場售出失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
 					return false
@@ -2775,7 +2818,23 @@ static func execute_player_auto_route_at_port(
 				if cap_s > 0 and cap_s < in_hold_raw:
 					cap_s = Fleet.floor_to_whole_units_raw(cap_s, qty_scale)
 				if cap_s > 0:
+					if audit_on:
+						world_ref.call("set_audit_trade_context", {
+							"fleet_id": fleet.fleet_id,
+							"is_liner": true,
+							"intel_source": "live",
+							"intel_age_days": 0,
+						})
 					var rcpt_s: Dictionary = Fleet.fleet_sell_to_market(fleet, market, round_index, gid, cap_s)
+					if audit_on:
+						if not rcpt_s.is_empty() and rcpt_s.has("accounting_events") and world_ref.has_method("record_audit_accounting_events"):
+							world_ref.call("record_audit_accounting_events", rcpt_s["accounting_events"], {
+								"fleet_id": fleet.fleet_id,
+								"is_liner": true,
+								"intel_source": "live",
+								"intel_age_days": 0,
+							})
+						world_ref.call("clear_audit_trade_context")
 					if rcpt_s.is_empty():
 						err_box[0] = "市場直售失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
 						return false
@@ -3002,3 +3061,88 @@ static func execute_merchant_auto_route_at_port(
 		port_min_stay_ticks, per_good_spaces, default_good_cargo_space, sell_unified,
 		hull_repair_manager, world_ref, tavern_manager, zero_stay_if_no_cargo
 	)
+
+
+## 安全清空船艙：優先卸入業主於本港之商棧，否則在貨值 >= 港稅時售入市場（100% 守恆）。
+static func clear_fleet_hold_safely(
+		world: Variant,
+		fleet: Variant,
+		port_id: String,
+		tick_idx: int = 0,
+		is_liner: bool = false) -> int:
+	if fleet == null or port_id.is_empty():
+		return 0
+	var fl: Fleet.FleetInstance = fleet
+	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null or String(fl.current_port_id) != port_id:
+		return 0
+	var active_goods: Array = fl.cargo_hold.list_active_goods()
+	if active_goods.is_empty():
+		return 0
+	active_goods.sort()
+
+	var owner_type: String = String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS])
+	var owner_id: String = String(fl.owner_account_ref[Fleet.ACCT_ENTITY_POS])
+	var player_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var wh: Variant = null
+	if owner_type == player_type and world.has_method("get_player_warehouse"):
+		wh = world.get_player_warehouse(port_id, owner_id)
+	elif owner_type == trader_type and world.has_method("get_trader_warehouse"):
+		wh = world.get_trader_warehouse(port_id, owner_id)
+
+	var moved_raw: int = 0
+	if wh != null:
+		for g_v in active_goods:
+			var gid: String = String(g_v)
+			var avail_raw: int = fl.cargo_hold.quantity_of(gid)
+			if avail_raw > 0:
+				var tr_r: int = Fleet.transfer_fleet_to_warehouse(fl, wh as Warehouse, gid, avail_raw)
+				if tr_r >= 0:
+					moved_raw += avail_raw
+		return moved_raw
+
+	var sim: Variant = world.get_city(port_id)
+	if sim == null:
+		return 0
+	var mkt: Market = sim.market()
+	var led: Ledger = world.ledger()
+	var seller_idx: int = led.find_account(
+		Ledger.AccountType.PLAYER if owner_type == player_type else Ledger.AccountType.TRADER,
+		owner_id
+	)
+	if seller_idx < 0:
+		return 0
+	var tpd: int = maxi(1, int((world.config() as Dictionary).get("ticks_per_day", DEFAULT_TICKS_PER_DAY)))
+	var day_index: int = int(tick_idx / tpd) if tick_idx > 0 else int(world.active_round_index())
+	var audit_on: bool = (
+		world != null
+		and world.has_method("is_audit_capture_enabled")
+		and bool(world.is_audit_capture_enabled())
+		and world.has_method("set_audit_trade_context")
+		and world.has_method("clear_audit_trade_context")
+	)
+	for g_v2 in active_goods:
+		var gid2: String = String(g_v2)
+		var avail_raw2: int = fl.cargo_hold.quantity_of(gid2)
+		if avail_raw2 <= 0:
+			continue
+		var q: Dictionary = mkt.quote_sell(gid2, avail_raw2, seller_idx)
+		if q.is_empty():
+			continue
+		if int(q.get("trade_amount_raw", 0)) < int(q.get("city_tax_raw", 0)) + int(q.get("gov_tax_raw", 0)):
+			continue
+		if audit_on:
+			world.set_audit_trade_context({
+				"fleet_id": fl.fleet_id,
+				"is_liner": is_liner,
+				"intel_source": "live",
+				"intel_age_days": 0,
+			})
+		var res: Dictionary = Fleet.fleet_sell_to_market(fl, mkt, day_index, gid2, avail_raw2)
+		if not res.is_empty():
+			if world.has_method("_consume_accounting_events"):
+				world._consume_accounting_events(res.get("accounting_events", []))
+			moved_raw += avail_raw2
+		if audit_on:
+			world.clear_audit_trade_context()
+	return moved_raw

@@ -1809,7 +1809,10 @@ func start_workshop_construction(p: Dictionary) -> Dictionary:
 		wid_v,
 		p.get("recipe_id", null),
 		p.get("tier", DEFAULT_TIER),
-		_market
+		_market,
+		p.get("fixed_gx", -1),
+		p.get("fixed_gy", -1),
+		String(p.get("fixed_facing", ""))
 	)
 	if not res.get("ok", false):
 		return res
@@ -2161,6 +2164,24 @@ func reopen_workshop(workshop_id: String, day: int = UNSET_ROUND_SENTINEL) -> Di
 	_workshops = _sort_workshops(updated_list)
 	_invalidate_workshop_caches()
 	return {"ok": true, "workshop": target_ws}
+
+
+func remove_workshop(workshop_id: String) -> Dictionary:
+	Int128Math.clear_error()
+	var remaining: Array = []
+	var removed: WorkshopState = null
+	for ws_v in _workshops:
+		var ws: WorkshopState = ws_v
+		if ws.workshop_id == workshop_id and removed == null:
+			removed = ws
+		else:
+			remaining.append(ws)
+	if removed == null:
+		return {}
+	_workshops = _sort_workshops(remaining)
+	_invalidate_workshop_caches()
+	_workshop_daily_ebitda_history.erase(workshop_id)
+	return {"ok": true, "workshop": removed}
 
 
 func owner_good_capacity_ratio(owner_account: Variant, good_id: String) -> Array:

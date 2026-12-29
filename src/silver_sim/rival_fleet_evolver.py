@@ -25,6 +25,12 @@ if TYPE_CHECKING:
     from silver_sim.world import MultiCityWorld
 
 BPS_DENOM = 10000
+PERCENT_SCALE = 100
+HEAVY_SHIP_SCARCE_MATERIAL_PENALTY = 80
+TRACK_A_DRAFT_MISMATCH_PENALTY = 120
+CANNONS_GOOD_ID = "cannons"
+DRAFT_SHALLOW = "shallow"
+DRAFT_DEEP = "deep"
 DOCTRINE_ORDER: tuple[str, ...] = (
     "industrial_monopolist",
     "ocean_galleon",
@@ -56,25 +62,29 @@ class DifficultyPreset:
 class TradeFleetProfile:
     port_dwell_min_ticks: int = 0
     port_dwell_max_ticks: int = 0
-    fleet_review_interval_days: int = 30
-    max_orders_per_review: int = 2
-    max_fleets_general: int = 5
-    max_fleets_wealthy: int = 8
-    max_ships_per_fleet: int = 5
+    fleet_review_interval_days: int = 45
+    max_orders_per_review: int = 1
+    max_fleets_general: int = 7
+    max_fleets_wealthy: int = 11
+    max_ships_per_fleet: int = 4
     surplus_req_bps: int = 10000
     load_ratio_delta_bps: int = 0
-    new_fleet_cooldown_days: int = 30
+    new_fleet_cooldown_days: int = 45
+    max_tramp_fleets: int = 2
+    liner_review_interval_days: int = 15
+    liner_empty_loop_replan_threshold: int = 2
 
 
 @dataclass(frozen=True)
 class IndustryProfile:
     industrial_expansion_enabled: bool = True
-    industrial_review_interval_days: int = 15
+    industrial_review_interval_days: int = 30
     max_warehouses_general: int = 4
     max_warehouses_wealthy: int = 7
-    greenfield_max_workshops_per_city: int = 3
-    max_industrial_liner_fleets_general: int = 1
-    max_industrial_liner_fleets_wealthy: int = 2
+    greenfield_max_workshops_per_city: int = 4
+    max_industrial_liner_fleets_general: int = 5
+    max_industrial_liner_fleets_wealthy: int = 9
+    liner_review_interval_days: int = 15
 
 
 @dataclass(frozen=True)
@@ -107,17 +117,23 @@ class RivalTycoonConfig:
     director_enabled: bool = True
     fleet_review_interval_days: int = 30
     industrial_review_interval_days: int = 15
-    liner_review_interval_days: int = 45
+    liner_review_interval_days: int = 15
     add_ship_min_load_ratio: Fraction = Fraction(68, 100)
-    priority_expand_fleet_max_ships: int = 3
+    priority_expand_fleet_max_ships: int = 4
     max_orders_per_review: int = 2
-    max_ships_per_fleet: int = 5
-    max_fleets_general: int = 5
-    max_fleets_wealthy: int = 8
+    max_ships_per_fleet: int = 4
+    max_fleets_general: int = 7
+    max_fleets_wealthy: int = 11
     max_warehouses_general: int = 4
     max_warehouses_wealthy: int = 7
-    max_industrial_liner_fleets_general: int = 1
-    max_industrial_liner_fleets_wealthy: int = 2
+    max_industrial_liner_fleets_general: int = 5
+    max_industrial_liner_fleets_wealthy: int = 9
+    max_concurrent_shipbuilding_orders_per_rival: int = 1
+    shipyard_queue_penalty_per_order: int = 40
+    shipyard_material_full_bonus: int = 60
+    shipyard_light_fallback_material_threshold_pct: int = 50
+    max_tramp_fleets: int = 2
+    liner_empty_loop_replan_threshold: int = 2
     wealthy_cash_threshold: Fraction = Fraction(120000, 1)
     new_fleet_min_retained_surplus: Fraction = Fraction(18000, 1)
     working_capital_reserve: Fraction = Fraction(15000, 1)
@@ -129,7 +145,7 @@ class RivalTycoonConfig:
     opportunistic_mna_min_tier_when_land_available: int = 2
     use_active_workers_for_greenfield_check: bool = True
     workshop_input_buffer_days: int = 2
-    greenfield_max_workshops_per_city: int = 3
+    greenfield_max_workshops_per_city: int = 4
     greenfield_materials_buffer_multiplier: Fraction = Fraction(3, 2)
     greenfield_max_price_band: int = 2
     greenfield_shortage_band_threshold: int = 1
@@ -181,6 +197,9 @@ def _fallback_trade_fleet_profile(config: RivalTycoonConfig) -> TradeFleetProfil
         surplus_req_bps=agg.surplus_req_bps,
         load_ratio_delta_bps=agg.load_ratio_delta_bps,
         new_fleet_cooldown_days=agg.new_fleet_cooldown_days,
+        max_tramp_fleets=max(0, config.max_tramp_fleets),
+        liner_review_interval_days=max(1, config.liner_review_interval_days),
+        liner_empty_loop_replan_threshold=max(1, config.liner_empty_loop_replan_threshold),
     )
 
 
@@ -193,6 +212,7 @@ def _fallback_industry_profile(config: RivalTycoonConfig) -> IndustryProfile:
         greenfield_max_workshops_per_city=max(0, config.greenfield_max_workshops_per_city),
         max_industrial_liner_fleets_general=max(0, config.max_industrial_liner_fleets_general),
         max_industrial_liner_fleets_wealthy=max(0, config.max_industrial_liner_fleets_wealthy),
+        liner_review_interval_days=max(1, config.liner_review_interval_days),
     )
 
 
@@ -326,6 +346,17 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
 
     tf_profiles: dict[str, TradeFleetProfile] = {}
     raw_tf = raw.get("trade_fleet_profiles", {})
+    default_liner_interval = max(1, int(raw.get("liner_review_interval_days", 15)))
+    default_max_tramp = max(0, int(raw.get("max_tramp_fleets", 2)))
+    default_empty_replan = max(1, int(raw.get("liner_empty_loop_replan_threshold", 2)))
+    default_max_fleets_gen = max(1, int(raw.get("max_fleets_general", 7)))
+    default_max_fleets_w = max(1, int(raw.get("max_fleets_wealthy", 11)))
+    default_max_ships = max(1, int(raw.get("max_ships_per_fleet", 4)))
+    default_max_wh_gen = max(0, int(raw.get("max_warehouses_general", 4)))
+    default_max_wh_w = max(0, int(raw.get("max_warehouses_wealthy", 7)))
+    default_max_gf_ws = max(0, int(raw.get("greenfield_max_workshops_per_city", 4)))
+    default_max_liner_gen = max(0, int(raw.get("max_industrial_liner_fleets_general", 5)))
+    default_max_liner_w = max(0, int(raw.get("max_industrial_liner_fleets_wealthy", 9)))
     if isinstance(raw_tf, Mapping):
         for tk, tv in raw_tf.items():
             if isinstance(tv, Mapping):
@@ -336,20 +367,27 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
                         1, int(tv.get("fleet_review_interval_days", raw.get("fleet_review_interval_days", 30)))
                     ),
                     max_orders_per_review=max(
-                        1, int(tv.get("max_orders_per_review", raw.get("max_orders_per_review", 2)))
+                        1, int(tv.get("max_orders_per_review", raw.get("max_orders_per_review", 1)))
                     ),
                     max_fleets_general=max(
-                        1, int(tv.get("max_fleets_general", raw.get("max_fleets_general", 5)))
+                        1, int(tv.get("max_fleets_general", default_max_fleets_gen))
                     ),
                     max_fleets_wealthy=max(
-                        1, int(tv.get("max_fleets_wealthy", raw.get("max_fleets_wealthy", 8)))
+                        1, int(tv.get("max_fleets_wealthy", default_max_fleets_w))
                     ),
                     max_ships_per_fleet=max(
-                        1, int(tv.get("max_ships_per_fleet", raw.get("max_ships_per_fleet", 5)))
+                        1, int(tv.get("max_ships_per_fleet", default_max_ships))
                     ),
                     surplus_req_bps=int(tv.get("surplus_req_bps", 10000)),
                     load_ratio_delta_bps=int(tv.get("load_ratio_delta_bps", 0)),
-                    new_fleet_cooldown_days=max(0, int(tv.get("new_fleet_cooldown_days", 30))),
+                    new_fleet_cooldown_days=max(0, int(tv.get("new_fleet_cooldown_days", 45))),
+                    max_tramp_fleets=max(0, int(tv.get("max_tramp_fleets", default_max_tramp))),
+                    liner_review_interval_days=max(
+                        1, int(tv.get("liner_review_interval_days", default_liner_interval))
+                    ),
+                    liner_empty_loop_replan_threshold=max(
+                        1, int(tv.get("liner_empty_loop_replan_threshold", default_empty_replan))
+                    ),
                 )
 
     ind_profiles: dict[str, IndustryProfile] = {}
@@ -363,19 +401,22 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
                         0, int(iv.get("industrial_review_interval_days", raw.get("industrial_review_interval_days", 15)))
                     ),
                     max_warehouses_general=max(
-                        0, int(iv.get("max_warehouses_general", raw.get("max_warehouses_general", 4)))
+                        0, int(iv.get("max_warehouses_general", default_max_wh_gen))
                     ),
                     max_warehouses_wealthy=max(
-                        0, int(iv.get("max_warehouses_wealthy", raw.get("max_warehouses_wealthy", 7)))
+                        0, int(iv.get("max_warehouses_wealthy", default_max_wh_w))
                     ),
                     greenfield_max_workshops_per_city=max(
-                        0, int(iv.get("greenfield_max_workshops_per_city", raw.get("greenfield_max_workshops_per_city", 3)))
+                        0, int(iv.get("greenfield_max_workshops_per_city", default_max_gf_ws))
                     ),
                     max_industrial_liner_fleets_general=max(
-                        0, int(iv.get("max_industrial_liner_fleets_general", raw.get("max_industrial_liner_fleets_general", 1)))
+                        0, int(iv.get("max_industrial_liner_fleets_general", default_max_liner_gen))
                     ),
                     max_industrial_liner_fleets_wealthy=max(
-                        0, int(iv.get("max_industrial_liner_fleets_wealthy", raw.get("max_industrial_liner_fleets_wealthy", 2)))
+                        0, int(iv.get("max_industrial_liner_fleets_wealthy", default_max_liner_w))
+                    ),
+                    liner_review_interval_days=max(
+                        1, int(iv.get("liner_review_interval_days", default_liner_interval))
                     ),
                 )
 
@@ -401,23 +442,33 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
         industrial_review_interval_days=max(
             1, int(raw.get("industrial_review_interval_days", 15))
         ),
-        liner_review_interval_days=max(1, int(raw.get("liner_review_interval_days", 45))),
+        liner_review_interval_days=default_liner_interval,
         add_ship_min_load_ratio=Fraction(str(raw.get("add_ship_min_load_ratio", "0.68"))),
         priority_expand_fleet_max_ships=max(
-            1, int(raw.get("priority_expand_fleet_max_ships", 3))
+            1, int(raw.get("priority_expand_fleet_max_ships", 4))
         ),
         max_orders_per_review=max(1, int(raw.get("max_orders_per_review", 2))),
-        max_ships_per_fleet=max(1, int(raw.get("max_ships_per_fleet", 5))),
-        max_fleets_general=max(1, int(raw.get("max_fleets_general", 5))),
-        max_fleets_wealthy=max(1, int(raw.get("max_fleets_wealthy", 8))),
-        max_warehouses_general=max(1, int(raw.get("max_warehouses_general", 4))),
-        max_warehouses_wealthy=max(1, int(raw.get("max_warehouses_wealthy", 7))),
-        max_industrial_liner_fleets_general=max(
-            0, int(raw.get("max_industrial_liner_fleets_general", 1))
+        max_ships_per_fleet=default_max_ships,
+        max_fleets_general=default_max_fleets_gen,
+        max_fleets_wealthy=default_max_fleets_w,
+        max_warehouses_general=max(1, default_max_wh_gen),
+        max_warehouses_wealthy=max(1, default_max_wh_w),
+        max_industrial_liner_fleets_general=default_max_liner_gen,
+        max_industrial_liner_fleets_wealthy=default_max_liner_w,
+        max_concurrent_shipbuilding_orders_per_rival=max(
+            1, int(raw.get("max_concurrent_shipbuilding_orders_per_rival", 1))
         ),
-        max_industrial_liner_fleets_wealthy=max(
-            0, int(raw.get("max_industrial_liner_fleets_wealthy", 2))
+        shipyard_queue_penalty_per_order=max(
+            0, int(raw.get("shipyard_queue_penalty_per_order", 40))
         ),
+        shipyard_material_full_bonus=max(
+            0, int(raw.get("shipyard_material_full_bonus", 60))
+        ),
+        shipyard_light_fallback_material_threshold_pct=max(
+            0, min(PERCENT_SCALE, int(raw.get("shipyard_light_fallback_material_threshold_pct", 50)))
+        ),
+        max_tramp_fleets=default_max_tramp,
+        liner_empty_loop_replan_threshold=default_empty_replan,
         wealthy_cash_threshold=Fraction(str(raw.get("wealthy_cash_threshold", "120000"))),
         new_fleet_min_retained_surplus=Fraction(
             str(raw.get("new_fleet_min_retained_surplus", "18000"))
@@ -445,9 +496,7 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
         workshop_input_buffer_days=max(
             1, int(raw.get("workshop_input_buffer_days", 2))
         ),
-        greenfield_max_workshops_per_city=max(
-            1, int(raw.get("greenfield_max_workshops_per_city", 3))
-        ),
+        greenfield_max_workshops_per_city=max(1, default_max_gf_ws),
         greenfield_materials_buffer_multiplier=Fraction(
             str(raw.get("greenfield_materials_buffer_multiplier", "1.5"))
         ),
@@ -796,6 +845,9 @@ class RivalFleetEvolver:
     def doctrine_of(self, trader_id: str) -> str:
         return self._rival_doctrines.get(trader_id, "")
 
+    def home_port_of(self, trader_id: str) -> str:
+        return self._rival_home_ports.get(trader_id, "")
+
     def created_tick_of_fleet(self, fleet_id: str) -> int:
         return self._fleet_created_ticks.get(fleet_id, 0)
 
@@ -973,6 +1025,80 @@ class RivalFleetEvolver:
             except Exception:
                 continue
 
+    def _known_shipyard_context(
+        self, world: MultiCityWorld, trader_id: str
+    ) -> tuple[set[str], set[str], dict[str, Any]]:
+        """嚴守非全知：僅含母港、自家商棧港、停靠船隊港與 BrokerIntel owner_ledger 已探明港。"""
+        valid_ports = set(world.sea_chart.list_port_ids())
+        live_ports: set[str] = set()
+        known_ports: set[str] = set()
+        legal_snaps: dict[str, Any] = {}
+        hp = self._rival_home_ports.get(trader_id, "")
+        if hp and hp in valid_ports:
+            live_ports.add(hp)
+            known_ports.add(hp)
+        acct = AccountId(AccountType.TRADER, trader_id)
+        for cid in world.list_city_ids():
+            if cid in valid_ports and world.get_trader_warehouse(cid, trader_id) is not None:
+                live_ports.add(cid)
+                known_ports.add(cid)
+        for fl in world.fleet_registry.list_fleets():
+            if fl.owner_account == acct and fl.status is FleetStatus.DOCKED and fl.current_port_id:
+                if fl.current_port_id in valid_ports:
+                    live_ports.add(fl.current_port_id)
+                    known_ports.add(fl.current_port_id)
+        intel_hook = getattr(world, "_intel_sync_hook", None) or getattr(world, "intel_sync_hook", None)
+        snap_fn = getattr(intel_hook, "owner_ledger_snapshot", None) if intel_hook is not None else None
+        if callable(snap_fn):
+            ledger_map = snap_fn(acct)
+            for cid, snap in ledger_map.items():
+                if (
+                    cid in valid_ports
+                    and getattr(snap, "observed_tick", 0) > 0
+                    and not getattr(snap, "is_unknown_fallback", False)
+                ):
+                    known_ports.add(cid)
+                    legal_snaps[cid] = snap
+        return known_ports, live_ports, legal_snaps
+
+    def _material_fulfillment_info(
+        self,
+        world: MultiCityWorld,
+        port_id: str,
+        physical_materials: Sequence[tuple[str, Any]],
+        live_ports: set[str],
+        legal_snaps: Mapping[str, Any],
+    ) -> tuple[int, bool, int]:
+        if not physical_materials:
+            return PERCENT_SCALE, False, PERCENT_SCALE
+        city_wh = None
+        if port_id in live_ports:
+            city_wh = world.get_city(port_id).city_warehouse
+        snap = legal_snaps.get(port_id)
+        pct_sum = 0
+        count = 0
+        has_active_cannons = False
+        cannons_pct = PERCENT_SCALE
+        for gid, req_qty in physical_materials:
+            req_raw = int(req_qty.raw)
+            if req_raw <= 0:
+                continue
+            have_raw = 0
+            if city_wh is not None:
+                have_raw = int(city_wh.quantity_of(gid).raw)
+            elif snap is not None and callable(getattr(snap, "stock_of", None)):
+                q_snap = snap.stock_of(gid)
+                have_raw = int(q_snap.raw if hasattr(q_snap, "raw") else q_snap)
+            mat_pct = min(PERCENT_SCALE, (max(0, have_raw) * PERCENT_SCALE) // req_raw)
+            pct_sum += mat_pct
+            count += 1
+            if gid == CANNONS_GOOD_ID:
+                has_active_cannons = True
+                cannons_pct = mat_pct
+        if count <= 0:
+            return PERCENT_SCALE, False, PERCENT_SCALE
+        return pct_sum // count, has_active_cannons, cannons_pct
+
     def _choose_best_ship_and_port(
         self,
         world: MultiCityWorld,
@@ -985,6 +1111,7 @@ class RivalFleetEvolver:
         budget_frac: Fraction,
         day_index: int,
     ) -> tuple[str, str] | None:
+        _ = day_index
         sb = world.shipbuilding_manager
         if sb is None or not sb.enabled:
             return None
@@ -1015,21 +1142,33 @@ class RivalFleetEvolver:
                 ):
                     candidates_types.append(sid)
 
-        best_score = -1
+        known_ports, live_ports, legal_snaps = self._known_shipyard_context(world, trader_id)
+        port_ids = sorted(known_ports)
+        if not port_ids:
+            return None
+
+        has_best = False
+        best_score = 0
+        best_tie_hash = 0
         best_pick: tuple[str, str] | None = None
-        port_ids = sorted(world.sea_chart.list_port_ids())
+        is_track_a = allow_escort_for_fleet_speed is not None
+        target_draft = DRAFT_SHALLOW if prefer_shallow else DRAFT_DEEP
+        pg = getattr(world, "polity_governance", None)
+
         for st_id in candidates_types:
             st_spec = sb.ship_types.get(st_id)
             if st_spec is None or not st_spec.buildable:
                 continue
             if st_spec.reference_price > budget_frac:
                 continue
+            st_draft = st_spec.draft_class.value
             for pid in port_ids:
                 try:
                     fac = sb.facility_of(pid)
                 except Exception:
                     continue
-                if sb.active_slot_count(pid) >= fac.max_active_orders(sb.config):
+                active_orders = sb.active_order_count_for_port(pid)
+                if active_orders >= fac.max_active_orders(sb.config):
                     continue
                 hl = world.harbor_lighterage_manager
                 if hl is not None:
@@ -1037,10 +1176,9 @@ class RivalFleetEvolver:
                 else:
                     from silver_sim.harbor_lighterage import HarborDepth
                     h_depth = HarborDepth.DEEP
-                pg_q = getattr(world, "polity_governance", None)
                 gov_prio, fee_mult = (
-                    pg_q.governor_shipyard_terms(pid, acct)
-                    if pg_q is not None and pg_q.enabled
+                    pg.governor_shipyard_terms(pid, acct)
+                    if pg is not None and pg.enabled
                     else (False, Fraction(1, 1))
                 )
                 try:
@@ -1058,7 +1196,6 @@ class RivalFleetEvolver:
                 if st_spec.ship_role is ShipRole.WARSHIP:
                     if allow_escort_for_fleet_speed is None:
                         continue
-                    pg = getattr(world, "polity_governance", None)
                     tier = pg.standing_tier_for_city(acct, pid) if (pg is not None and pg.enabled) else 0
                     if not score_escort_candidate(
                         main_cargo_speed=allow_escort_for_fleet_speed,
@@ -1073,11 +1210,13 @@ class RivalFleetEvolver:
                     score = 165
                 else:
                     score = affinities.get(st_id, 100)
-                    # 水深適配加成
-                    if prefer_shallow and st_spec.draft_class.value == "shallow":
+                    # 水深適配加成（Track A 額外懲罰混編不同吃水等級）
+                    if prefer_shallow and st_draft == DRAFT_SHALLOW:
                         score += 35
-                    elif not prefer_shallow and st_spec.draft_class.value == "deep":
+                    elif not prefer_shallow and st_draft == DRAFT_DEEP:
                         score += 35
+                    if is_track_a and st_draft != target_draft:
+                        score -= TRACK_A_DRAFT_MISMATCH_PENALTY
                     # 尚未持有之船型多樣性大幅加分（驅動五種商船自然百花齊放）
                     if st_id not in owned_types:
                         score += int((score * self._config.diversity_unowned_bonus_bps) // BPS_DENOM)
@@ -1086,18 +1225,40 @@ class RivalFleetEvolver:
                         score += max(0, 90 - already_ordered * 20)
                     if (
                         cash_frac >= self._config.wealthy_cash_threshold
-                        and st_spec.draft_class.value == "deep"
+                        and st_draft == DRAFT_DEEP
                         and st_spec.cargo_capacity >= self._config.wealthy_preferred_min_cargo_capacity
                     ):
                         score += 30
                 if pid == home_port:
                     score += 12
-                # 微幅輪替避免永遠同序號卡死在同一個港口
-                if (score > best_score) or (
-                    score == best_score
-                    and ((day_index + _deterministic_str_hash(pid)) % 3 == 0)
+                score -= self._config.shipyard_queue_penalty_per_order * active_orders
+                fulfillment_pct, has_active_cannons, cannons_pct = self._material_fulfillment_info(
+                    world, pid, q.physical_materials, live_ports, legal_snaps
+                )
+                score += (self._config.shipyard_material_full_bonus * fulfillment_pct) // PERCENT_SCALE
+                if (
+                    (st_draft == DRAFT_DEEP or has_active_cannons)
+                    and fulfillment_pct < self._config.shipyard_light_fallback_material_threshold_pct
+                ) or (
+                    has_active_cannons
+                    and cannons_pct < self._config.shipyard_light_fallback_material_threshold_pct
                 ):
+                    score -= HEAVY_SHIP_SCARCE_MATERIAL_PENALTY
+                tie_hash = _deterministic_str_hash(f"{trader_id}|{pid}")
+                is_better = False
+                if not has_best:
+                    is_better = True
+                elif score > best_score:
+                    is_better = True
+                elif score == best_score and best_pick is not None:
+                    if tie_hash < best_tie_hash:
+                        is_better = True
+                    elif tie_hash == best_tie_hash and (pid, st_id) < best_pick:
+                        is_better = True
+                if is_better:
+                    has_best = True
                     best_score = score
+                    best_tie_hash = tie_hash
                     best_pick = (pid, st_id)
         return best_pick
 
@@ -1109,7 +1270,7 @@ class RivalFleetEvolver:
 
         tf = self._resolved_profile.trade_fleet
         review_interval = tf.fleet_review_interval_days
-        if review_interval <= 0 or day_index % review_interval != 0:
+        if review_interval <= 0:
             return
         sb = world.shipbuilding_manager
         if sb is None or not sb.enabled:
@@ -1133,7 +1294,6 @@ class RivalFleetEvolver:
         all_fleets = list(world.fleet_registry.list_fleets())
         max_orders_review = max(1, tf.max_orders_per_review)
         max_ships_per_fleet = max(1, tf.max_ships_per_fleet)
-        prio_max_ships = max(1, self._config.priority_expand_fleet_max_ships)
 
         def _try_place_track_a(
             tid: str,
@@ -1154,7 +1314,7 @@ class RivalFleetEvolver:
             if avg_bps < min_load_bps:
                 return False, cash_frac, budget_frac
             min_spd = min(s.ship_type.speed_cells_per_tick for s in fl.ships)
-            has_shallow = any(s.ship_type.draft_class.value == "shallow" for s in fl.ships)
+            has_shallow = any(s.ship_type.draft_class.value == DRAFT_SHALLOW for s in fl.ships)
             pick_a = self._choose_best_ship_and_port(
                 world,
                 trader_id=tid,
@@ -1200,11 +1360,17 @@ class RivalFleetEvolver:
                 return False, cash_frac, budget_frac
 
         director = getattr(world, "rival_tycoon_director", None)
+        max_per_trader = min(
+            sb.config.max_concurrent_orders_per_trader,
+            self._config.max_concurrent_shipbuilding_orders_per_rival,
+        )
         for tid in self.active_rival_ids:
+            # 錯開檢視避免第 45/46 日全體宿敵同時擠爆造船廠
+            if (day_index + (_deterministic_str_hash(tid) % review_interval)) % review_interval != 0:
+                continue
             if director is not None and director.is_investment_paused(tid):
                 continue
             acct = AccountId(AccountType.TRADER, tid)
-            max_per_trader = sb.config.max_concurrent_orders_per_trader
             if sb.open_orders_for_owner_count(acct) >= max_per_trader:
                 continue
             cash, reserve, budget = compute_rival_capital_guard(world, tid, self._config)
@@ -1224,21 +1390,7 @@ class RivalFleetEvolver:
 
             orders_this_review = 0
 
-            # 1) 優先執行軌道 A：先把船數 < priority_expand_fleet_max_ships (3) 之活躍獲利商隊擴編至 2~3 艘
-            for fl in trader_fleets:
-                if orders_this_review >= max_orders_review:
-                    break
-                if sb.open_orders_for_owner_count(acct) >= max_per_trader:
-                    break
-                if budget <= 0 or len(fl.ships) >= prio_max_ships:
-                    continue
-                ok_a, cash, budget = _try_place_track_a(
-                    tid, acct, fl, owned_types, cash, budget
-                )
-                if ok_a:
-                    orders_this_review += 1
-
-            # 2) 軌道 B（保留盈餘另開新隊）：將剩餘超額保留盈餘投入開新隊
+            # 1) 優先執行軌道 B（保留盈餘另開新隊）：讓宿敵迅速擴展至多隊以開闢專線
             max_fleets = (
                 tf.max_fleets_wealthy
                 if cash >= self._config.wealthy_cash_threshold
@@ -1257,14 +1409,14 @@ class RivalFleetEvolver:
                 hp_depth = (
                     hl.harbor_depth_of(home_p).value
                     if (hl is not None and home_p in world.list_city_ids())
-                    else "deep"
+                    else DRAFT_DEEP
                 )
                 pick_b = self._choose_best_ship_and_port(
                     world,
                     trader_id=tid,
                     cash_frac=cash,
                     owned_types=owned_types,
-                    prefer_shallow=(hp_depth == "shallow"),
+                    prefer_shallow=(hp_depth == DRAFT_SHALLOW),
                     allow_escort_for_fleet_speed=None,
                     budget_frac=budget,
                     day_index=day_index,
@@ -1303,16 +1455,16 @@ class RivalFleetEvolver:
                     except Exception:
                         pass
 
-            # 3) 若仍有額度與資金，繼續對船數 >= 3 且 < max_ships_per_fleet 之滿載船隊執行軌道 A 擴容
+            # 2) 軌道 A：未開新隊或仍有額度時，優先對船數較少且同吃水適配之滿載船隊加船擴容
             for fl in trader_fleets:
                 if orders_this_review >= max_orders_review:
                     break
                 if sb.open_orders_for_owner_count(acct) >= max_per_trader:
                     break
-                if budget <= 0 or len(fl.ships) < prio_max_ships:
-                    continue
-                ok_a2, cash, budget = _try_place_track_a(
+                if budget <= 0:
+                    break
+                ok_a, cash, budget = _try_place_track_a(
                     tid, acct, fl, owned_types, cash, budget
                 )
-                if ok_a2:
+                if ok_a:
                     orders_this_review += 1

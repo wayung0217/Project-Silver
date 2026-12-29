@@ -382,6 +382,26 @@ static func make_config(raw: Dictionary) -> Dictionary:
 				return _fail_dict(ERR_VALUE)
 			exempt_goods_out.append(String(eg_v))
 
+	var wr_en_v: Variant = raw.get("workshop_rebuild_enabled", true)
+	if typeof(wr_en_v) != TYPE_BOOL:
+		return _fail_dict(ERR_TYPE)
+	var wr_cash_mult: Array = _to_bf(raw["workshop_rebuild_cash_cost_multiplier"]) if raw.has("workshop_rebuild_cash_cost_multiplier") else BigFrac.one()
+	if wr_cash_mult.is_empty():
+		return _fail_from_state()
+	if BigFrac.sign_of(wr_cash_mult) < 0:
+		return _fail_dict(ERR_VALUE)
+	var wr_cd_v: Variant = raw.get("workshop_rebuild_cooldown_days", 90)
+	if typeof(wr_cd_v) != TYPE_INT or int(wr_cd_v) < MIN_COUNT_OR_DAYS:
+		return _fail_dict(ERR_VALUE)
+	var wr_lw_v: Variant = raw.get("workshop_rebuild_loss_window_days", 30)
+	if typeof(wr_lw_v) != TYPE_INT or int(wr_lw_v) < MIN_INTERVAL_OR_DAYS:
+		return _fail_dict(ERR_VALUE)
+	var wr_buf_mult: Array = _to_bf(raw["workshop_rebuild_ai_material_buffer_multiplier"]) if raw.has("workshop_rebuild_ai_material_buffer_multiplier") else BigFrac.from_int(2)
+	if wr_buf_mult.is_empty():
+		return _fail_from_state()
+	if BigFrac.sign_of(wr_buf_mult) < 0:
+		return _fail_dict(ERR_VALUE)
+
 	return {
 		"ok": true,
 		"config": {
@@ -465,6 +485,11 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			"band4_glut_throttle_zero_consume_daily_output_mult": int(raw.get("band4_glut_throttle_zero_consume_daily_output_mult", 60)),
 			"band4_glut_throttle_output_rate_bps": int(raw.get("band4_glut_throttle_output_rate_bps", 5000)),
 			"band4_glut_exempt_goods": exempt_goods_out,
+			"workshop_rebuild_enabled": bool(wr_en_v),
+			"workshop_rebuild_cash_cost_multiplier": wr_cash_mult,
+			"workshop_rebuild_cooldown_days": int(wr_cd_v),
+			"workshop_rebuild_loss_window_days": int(wr_lw_v),
+			"workshop_rebuild_ai_material_buffer_multiplier": wr_buf_mult,
 		},
 	}
 

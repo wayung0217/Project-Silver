@@ -107,7 +107,7 @@ def test_g32a_difficulty_presets_and_custom_3d_combinations() -> None:
     assert standard.trade_fleet.port_dwell_min_ticks == 4
     assert standard.trade_fleet.port_dwell_max_ticks == 8
     assert standard.industry.industrial_expansion_enabled is True
-    assert standard.industry.max_warehouses_general == 2
+    assert standard.industry.max_warehouses_general == 4
     assert standard.politics.ai_governor_max_workshop_land_rent_mult == Fraction(5, 4)
 
     cutthroat = resolve_rival_profile(cfg, difficulty_preset="cutthroat")
@@ -135,7 +135,7 @@ def test_g32a_difficulty_presets_and_custom_3d_combinations() -> None:
         "benevolent",
     )
     assert custom.trade_fleet.max_ships_per_fleet == 3
-    assert custom.industry.max_warehouses_wealthy == 7
+    assert custom.industry.max_warehouses_wealthy == 10
     assert custom.politics.ai_governor_allow_tariff_hike is False
 
     # Save/load 往返 + 舊存檔缺欄位向後相容

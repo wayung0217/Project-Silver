@@ -20,6 +20,7 @@ const HarborLighterage = preload("res://core/shipping/harbor_lighterage.gd")
 const Shipbuilding = preload("res://core/shipping/shipbuilding.gd")
 const TraderAdvisor = preload("res://core/shipping/trader_advisor.gd")
 const SeaChart = preload("res://core/world/sea_chart.gd")
+const MarketShareEngine = preload("res://core/economy/market_share.gd")
 
 const ERR_VALIDATION: String = "WorldDataValidationError"
 
@@ -809,6 +810,31 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 			exempt_goods.append(String(eg_v))
 	ce_out["band4_glut_exempt_goods"] = exempt_goods
 
+	var wr_en_r: Dictionary = parse_strict_bool(raw_ce.get("workshop_rebuild_enabled", true), "city_expansion.workshop_rebuild_enabled")
+	if not wr_en_r["ok"]:
+		return wr_en_r
+	ce_out["workshop_rebuild_enabled"] = bool(wr_en_r["value"])
+
+	var wr_cash_r: Dictionary = parse_exact_fraction(raw_ce.get("workshop_rebuild_cash_cost_multiplier", "1.00"), "city_expansion.workshop_rebuild_cash_cost_multiplier")
+	if not wr_cash_r["ok"]:
+		return wr_cash_r
+	ce_out["workshop_rebuild_cash_cost_multiplier"] = wr_cash_r["value"]
+
+	var wr_cd_r: Dictionary = parse_strict_int(raw_ce.get("workshop_rebuild_cooldown_days", 90), "city_expansion.workshop_rebuild_cooldown_days")
+	if not wr_cd_r["ok"]:
+		return wr_cd_r
+	ce_out["workshop_rebuild_cooldown_days"] = int(wr_cd_r["value"])
+
+	var wr_lw_r: Dictionary = parse_strict_int(raw_ce.get("workshop_rebuild_loss_window_days", 30), "city_expansion.workshop_rebuild_loss_window_days")
+	if not wr_lw_r["ok"]:
+		return wr_lw_r
+	ce_out["workshop_rebuild_loss_window_days"] = int(wr_lw_r["value"])
+
+	var wr_buf_r: Dictionary = parse_exact_fraction(raw_ce.get("workshop_rebuild_ai_material_buffer_multiplier", "2.00"), "city_expansion.workshop_rebuild_ai_material_buffer_multiplier")
+	if not wr_buf_r["ok"]:
+		return wr_buf_r
+	ce_out["workshop_rebuild_ai_material_buffer_multiplier"] = wr_buf_r["value"]
+
 	return _ok(ce_out)
 
 
@@ -909,6 +935,32 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 	if not sr_r["ok"]:
 		return sr_r
 
+	var mst_parsed: Variant = null
+	if raw.get("market_share_titles", null) != null:
+		var mst_r: Dictionary = MarketShareEngine.parse_config(raw.get("market_share_titles", null))
+		if not mst_r["ok"]:
+			return mst_r
+		mst_parsed = mst_r["config"]
+
+	var os_raw_v: Variant = raw.get("official_staple_service", null)
+	if os_raw_v != null:
+		if not (os_raw_v is Dictionary):
+			return _err("rules.official_staple_service 須為 JSON 物件")
+		var os_d: Dictionary = os_raw_v as Dictionary
+		for os_fk in [
+			"commercial_emergency_stock_days",
+			"commercial_emergency_target_stock_days",
+			"commercial_origin_min_reserve_days",
+		]:
+			if os_d.has(os_fk):
+				var os_fr: Dictionary = parse_exact_fraction(os_d[os_fk], "rules.official_staple_service.%s" % os_fk)
+				if not os_fr["ok"]:
+					return os_fr
+		if os_d.has("commercial_route_cooldown_ticks"):
+			var os_ir: Dictionary = parse_strict_int(os_d["commercial_route_cooldown_ticks"], "rules.official_staple_service.commercial_route_cooldown_ticks")
+			if not os_ir["ok"]:
+				return os_ir
+
 	var out: Dictionary = {
 		"schema_version": sv_r["value"],
 		"wages_by_class": wages,
@@ -925,6 +977,7 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		"auto_route": ar_r["value"],
 		"trader_ai_perf": tp_r["value"],
 		"save_retention": sr_r["value"],
+		"market_share_titles": mst_parsed,
 		"maritime_network_raw": raw.get("maritime_network", null),
 		"polity_governance_raw": raw.get("polity_governance", null),
 		"official_procurement_raw": raw.get("official_procurement", null),

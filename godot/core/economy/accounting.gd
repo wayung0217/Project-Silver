@@ -2697,6 +2697,15 @@ func _ensure_fleet_bucket(owner_p: Dictionary, fleet_id: String) -> PnLBucket:
 	return fb as PnLBucket
 
 
+func register_fleet_owner(fleet_id: String, owner_account: Variant) -> void:
+	if fleet_id.is_empty():
+		return
+	var owner_p: Dictionary = _parse_acct_ref(owner_account)
+	if owner_p.is_empty() or String(owner_p["type"]) == ACCT_MARS_POOL:
+		return
+	_ensure_fleet_bucket(owner_p, fleet_id)
+
+
 func record_sailor_recruitment(owner_account: Variant, fleet_id: String, amount_raw: int, city_id: String = "") -> void:
 	if amount_raw <= 0:
 		return
@@ -4290,26 +4299,43 @@ func _calc_materials_base_value_raw(materials: Variant, base_prices: Dictionary)
 	return total
 
 
-func _compute_player_snapshot_from_world(world_obj: Variant, day_index: int, player_key: String) -> Dictionary:
-	var snap: Dictionary = _empty_history_snapshot(day_index)
-	if world_obj == null or not (world_obj is Object) or player_key.is_empty():
-		return snap
+func compute_account_net_worth_snapshot(world_obj: Variant, acct_ref: Variant) -> Dictionary:
+	var empty: Dictionary = {
+		"total_net_worth_raw": 0,
+		"cash_raw": 0,
+		"cargo_inv_raw": 0,
+		"wh_inv_raw": 0,
+		"sb_prepaid_raw": 0,
+		"constr_cip_raw": 0,
+		"ship_val_raw": 0,
+		"outport_wh_cap_raw": 0,
+		"prop_fixed_raw": 0,
+		"fleet_count": 0,
+		"ship_count": 0,
+		"warehouse_count": 0,
+		"workshop_count": 0,
+		"housing_count": 0,
+	}
+	if world_obj == null or not (world_obj is Object):
+		return empty
+	var a_parsed: Dictionary = _parse_acct_ref(acct_ref)
+	if a_parsed.is_empty():
+		return empty
 	var wo: Object = world_obj as Object
-	var p_parsed: Dictionary = _parse_acct_ref(player_key)
-	if p_parsed.is_empty():
-		return snap
-	var p_entity_id: String = String(p_parsed["entity_id"])
-	var p_type_str: String = String(p_parsed["type"])
+	var acct_key: String = String(a_parsed["key"])
+	var acct_entity_id: String = String(a_parsed["entity_id"])
+	var acct_type_str: String = String(a_parsed["type"])
+	var acct_type_int: int = Ledger.ACCOUNT_TYPE_VALUES.find(acct_type_str)
 
 	# 1. 現金
 	var cash_raw: int = 0
-	if wo.has_method("ledger"):
+	if acct_type_int >= 0 and wo.has_method("ledger"):
 		var led_v: Variant = wo.call("ledger")
 		if led_v is Ledger:
 			var led: Ledger = led_v as Ledger
-			var p_idx: int = led.find_account(Ledger.AccountType.PLAYER, p_entity_id)
-			if p_idx >= 0:
-				cash_raw = led.balance_of(p_idx)
+			var a_idx: int = led.find_account(acct_type_int, acct_entity_id)
+			if a_idx >= 0:
+				cash_raw = led.balance_of(a_idx)
 
 	# 2. 艦隊、船數、船貨存貨、船艦基準造價
 	var fleet_count: int = 0
@@ -4335,7 +4361,7 @@ func _compute_player_snapshot_from_world(world_obj: Variant, day_index: int, pla
 			for fl_v in (freg as Object).call("list_fleets"):
 				var fl: Object = fl_v as Object
 				var op: Dictionary = _parse_acct_ref(fl.get("owner_account_ref"))
-				if String(op.get("key", "")) != player_key:
+				if String(op.get("key", "")) != acct_key:
 					continue
 				fleet_count += 1
 				var ships_arr: Array = fl.get("ships") as Array
@@ -4358,12 +4384,17 @@ func _compute_player_snapshot_from_world(world_obj: Variant, day_index: int, pla
 										BigFrac.mul(eff2, BigFrac.from_int(_money_scale)))
 
 	# 3. 商棧與商棧不含稅存貨
+	var want_wh_owner_type: int = -1
+	if acct_type_str == ACCT_PLAYER:
+		want_wh_owner_type = Warehouse.OwnerType.PLAYER
+	elif acct_type_str == ACCT_TRADER:
+		want_wh_owner_type = Warehouse.OwnerType.TRADER
 	var warehouse_count: int = 0
 	var wh_inv_raw: int = 0
-	if wo.has_method("all_warehouses"):
+	if want_wh_owner_type >= 0 and wo.has_method("all_warehouses"):
 		for wh_v in wo.call("all_warehouses"):
 			var wh: Warehouse = wh_v as Warehouse
-			if wh != null and wh.owner_type == Warehouse.OwnerType.PLAYER and wh.owner_id == p_entity_id:
+			if wh != null and wh.owner_type == want_wh_owner_type and wh.owner_id == acct_entity_id:
 				warehouse_count += 1
 				wh_inv_raw += wh.total_accounting_inventory_value_raw()
 
@@ -4379,7 +4410,7 @@ func _compute_player_snapshot_from_world(world_obj: Variant, day_index: int, pla
 			if not (ost in active_sb):
 				continue
 			var bp: Dictionary = _parse_acct_ref(od.get("buyer_account", null))
-			if String(bp.get("key", "")) == player_key:
+			if String(bp.get("key", "")) == acct_key:
 				sb_prepaid_raw += int(od.get("prepaid_price_raw", 0))
 
 	# 5. 住宅／工坊標準造價與外港開棧費
@@ -4405,7 +4436,7 @@ func _compute_player_snapshot_from_world(world_obj: Variant, day_index: int, pla
 		var ir: Dictionary = wo.call("player_industry_rules") as Dictionary
 		wh_est_fee_raw = int(ir.get("outport_warehouse_establish_fee_taels", 0)) * _money_scale
 
-	# 6. 玩家擁有之住宅、工坊與在建工程（CIP）
+	# 6. 擁有之住宅、工坊與在建工程（CIP）
 	var housing_count: int = 0
 	var workshop_count: int = 0
 	var prop_fixed_raw: int = 0
@@ -4420,14 +4451,14 @@ func _compute_player_snapshot_from_world(world_obj: Variant, day_index: int, pla
 				for hb_v in city.call("housing_buildings"):
 					var hb_owner: Variant = hb_v.get("owner_account") if hb_v is Object else (hb_v as Dictionary).get("owner_account", null)
 					var hbp: Dictionary = _parse_acct_ref(hb_owner)
-					if String(hbp.get("key", "")) == player_key:
+					if String(hbp.get("key", "")) == acct_key:
 						housing_count += 1
 						prop_fixed_raw += h_std_cost_raw
 			if city.has_method("workshops"):
 				for ws_v in city.call("workshops"):
 					var ws_owner: Variant = ws_v.get("owner_account") if ws_v is Object else (ws_v as Dictionary).get("owner_account", null)
 					var wsp: Dictionary = _parse_acct_ref(ws_owner)
-					if String(wsp.get("key", "")) == player_key:
+					if String(wsp.get("key", "")) == acct_key:
 						workshop_count += 1
 						var t_lvl: int = int(ws_v.get("tier") if ws_v is Object else (ws_v as Dictionary).get("tier", 1))
 						prop_fixed_raw += int(ws_std_cost_by_tier.get(t_lvl, ws_std_cost_by_tier.get(1, 0)))
@@ -4454,7 +4485,7 @@ func _compute_player_snapshot_from_world(world_obj: Variant, day_index: int, pla
 						if p_st == "completed":
 							continue
 						var pp: Dictionary = _parse_acct_ref(p_owner)
-						if String(pp.get("key", "")) == player_key:
+						if String(pp.get("key", "")) == acct_key:
 							constr_cip_raw += p_cash + _calc_materials_base_value_raw(p_deliv, base_prices)
 
 	var outport_wh_cap_raw: int = maxi(0, warehouse_count - 1) * wh_est_fee_raw
@@ -4468,13 +4499,36 @@ func _compute_player_snapshot_from_world(world_obj: Variant, day_index: int, pla
 		+ outport_wh_cap_raw
 		+ prop_fixed_raw
 	)
-	snap["total_net_worth_raw"] = total_nw
-	snap["cash_raw"] = cash_raw
-	snap["ship_count"] = ship_count
-	snap["fleet_count"] = fleet_count
-	snap["warehouse_count"] = warehouse_count
-	snap["workshop_count"] = workshop_count
-	snap["housing_count"] = housing_count
+	return {
+		"total_net_worth_raw": total_nw,
+		"cash_raw": cash_raw,
+		"cargo_inv_raw": cargo_inv_raw,
+		"wh_inv_raw": wh_inv_raw,
+		"sb_prepaid_raw": sb_prepaid_raw,
+		"constr_cip_raw": constr_cip_raw,
+		"ship_val_raw": ship_val_raw,
+		"outport_wh_cap_raw": outport_wh_cap_raw,
+		"prop_fixed_raw": prop_fixed_raw,
+		"fleet_count": fleet_count,
+		"ship_count": ship_count,
+		"warehouse_count": warehouse_count,
+		"workshop_count": workshop_count,
+		"housing_count": housing_count,
+	}
+
+
+func _compute_player_snapshot_from_world(world_obj: Variant, day_index: int, player_key: String) -> Dictionary:
+	var snap: Dictionary = _empty_history_snapshot(day_index)
+	if world_obj == null or not (world_obj is Object) or player_key.is_empty():
+		return snap
+	var nw: Dictionary = compute_account_net_worth_snapshot(world_obj, player_key)
+	snap["total_net_worth_raw"] = int(nw["total_net_worth_raw"])
+	snap["cash_raw"] = int(nw["cash_raw"])
+	snap["ship_count"] = int(nw["ship_count"])
+	snap["fleet_count"] = int(nw["fleet_count"])
+	snap["warehouse_count"] = int(nw["warehouse_count"])
+	snap["workshop_count"] = int(nw["workshop_count"])
+	snap["housing_count"] = int(nw["housing_count"])
 	return snap
 
 

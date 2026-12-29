@@ -117,16 +117,16 @@ def _build_sw_template(
     zone_a_rect = {"gx_min": 31, "gx_max": 54, "gy_min": 33, "gy_max": 60}
     zone_b_rect = {"gx_min": 23, "gx_max": 59, "gy_min": 23, "gy_max": 60}
 
-    # 內外城門各 3 座（北、西、東）
+    # 內外城門各 3 座（北、西、東），通道對齊 4×6 坊格主幹 gx=40 與 gy=50
     gate_slots_inner = [
-        {"gx": 42, "gy": 31, "w": 2, "h": 2, "axis": "NW_SE", "pass_cells": [[42, 32], [43, 32]]},
-        {"gx": 29, "gy": 46, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[30, 46], [30, 47]]},
-        {"gx": 55, "gy": 46, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[55, 46], [55, 47]]},
+        {"gx": 40, "gy": 31, "w": 2, "h": 2, "axis": "NW_SE", "pass_cells": [[40, 32], [41, 32]]},
+        {"gx": 29, "gy": 49, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[30, 49], [30, 50]]},
+        {"gx": 55, "gy": 49, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[55, 49], [55, 50]]},
     ]
     gate_slots_outer = [
-        {"gx": 42, "gy": 21, "w": 2, "h": 2, "axis": "NW_SE", "pass_cells": [[42, 22], [43, 22]]},
-        {"gx": 21, "gy": 46, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[22, 46], [22, 47]]},
-        {"gx": 60, "gy": 46, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[60, 46], [60, 47]]},
+        {"gx": 40, "gy": 21, "w": 2, "h": 2, "axis": "NW_SE", "pass_cells": [[40, 22], [41, 22]]},
+        {"gx": 21, "gy": 49, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[22, 49], [22, 50]]},
+        {"gx": 60, "gy": 49, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[60, 49], [60, 50]]},
     ]
 
     # 6×8 中央石板大廣場（G25 延伸至衙門前庭 gx=40..45, gy=42..49，消滅門前沙地破洞）
@@ -135,10 +135,10 @@ def _build_sw_template(
     ]
     plaza_set = {(c[0], c[1]) for c in plaza_reserved}
 
-    # 6 座核心市政設施（全數嚴格落於陸地，碼頭與造船塢依慣例壓住駁岸列 gy=61）
+    # 6 座核心市政設施（G38 模組 A.1：碼頭與造船塢跨駁岸配置，1 格駁岸 gy=61 + 2 格近海 gy=62..63）
     civic_buildings: list[dict[str, Any]] = [
-        {"id": "bldg_dock", "kind": "dock", "sub_id": "dock", "gx": 41, "gy": 59, "w": 3, "h": 3, "asset_key": default_dock_asset_key},
-        {"id": "bldg_shipyard", "kind": "shipyard", "sub_id": "shipyard", "gx": 32, "gy": 59, "w": 3, "h": 3, "asset_key": shipyard_asset_key},
+        {"id": "bldg_dock", "kind": "dock", "sub_id": "dock", "gx": 41, "gy": 61, "w": 3, "h": 3, "asset_key": default_dock_asset_key},
+        {"id": "bldg_shipyard", "kind": "shipyard", "sub_id": "shipyard", "gx": 32, "gy": 61, "w": 3, "h": 3, "asset_key": shipyard_asset_key},
         {"id": "bldg_yamen", "kind": "yamen", "sub_id": "yamen", "gx": 41, "gy": 39, "w": 3, "h": 3, "asset_key": "City_Ming_Core_Yamen_3x3"},
         {"id": "bldg_market", "kind": "market", "sub_id": "market", "gx": 47, "gy": 45, "w": 3, "h": 3, "asset_key": "City_Ming_Core_Market_3x3"},
         {"id": "bldg_broker", "kind": "broker", "sub_id": "broker", "gx": 37, "gy": 45, "w": 2, "h": 2, "asset_key": "City_Ming_Core_Broker_2x2"},
@@ -156,7 +156,7 @@ def _build_sw_template(
         {"id": "plaza_pine_2", "kind": "foliage", "sub_id": "pine", "gx": 45, "gy": 49, "w": 1, "h": 1, "asset_key": "City_Ming_Infra_Foliage_WillowBamboo_1x1"},
     ]
 
-    # 官街主幹道（G25 統一單格寬標準官道＋衙門北側雙翼繞道＋濱海路＋內城巷道）
+    # 官街主幹道（G38 模組 A.2：嚴格對齊 4×6 坊格軸線 period_x=5, period_y=7，零並排雙軌路、零單格廢條）
     wall_set = {(c[0], c[1]) for c in wall_inner} | {(c[0], c[1]) for c in wall_outer}
     gate_pass = set()
     for gs in gate_slots_inner + gate_slots_outer:
@@ -164,29 +164,28 @@ def _build_sw_template(
             gate_pass.add((pc[0], pc[1]))
 
     road_coords: set[tuple[int, int]] = set()
-    # 東西向單格主大街（貫通西外門→西內門→廣場→東內門→東外門→郊外）
+    # 東西向單格主大街（gy=50，貫通西外門→西內門→廣場南緣→東內門→東外門→郊外）
     for gx in range(15, 67):
-        road_coords.add((gx, 46))
-    # 南北向單格主大道（北段直達衙門北緣；南段自廣場直通碼頭正門）
-    for gy in range(14, 39):
-        road_coords.add((42, gy))
-    for gy in range(50, 59):
-        road_coords.add((42, gy))
-    # 衙門北緣橫街與東西兩側單格夾道，垂直匯入 6×8 中央石板廣場
-    for gx in range(40, 45):
-        road_coords.add((gx, 38))
-    for gy in range(39, 42):
+        road_coords.add((gx, 50))
+    # 南北向單格主大道（gx=40，北段直達廣場西北角；南段自廣場南緣直通濱海大道與碼頭）
+    for gy in range(14, 42):
         road_coords.add((40, gy))
-        road_coords.add((44, gy))
-    # 濱海駁岸大道（連接造船塢、碼頭與東西城牆內側）
+    for gy in range(50, 61):
+        road_coords.add((40, gy))
+    # 衙門北緣橫街與東側單格直道（對齊 gy=36 與 gx=45，消除雙軌並排路）
+    for gx in range(35, 51):
+        road_coords.add((gx, 36))
+    for gy in range(36, 42):
+        road_coords.add((45, gy))
+    # 內城主要十字分區橫縱巷（對齊 ward_phase_x=31 -> 巷在 35, 50；ward_phase_y=30 -> 巷在 57）
     for gx in range(31, 55):
-        road_coords.add((gx, 58))
-    # 內城主要十字分區橫縱巷（對齊 ward_phase_x=31 -> 巷在 35, 50 與 53）
-    for gx in range(31, 55):
-        road_coords.add((gx, 53))
-    for gy in range(33, 59):
+        road_coords.add((gx, 57))
+    for gy in range(33, 61):
         road_coords.add((35, gy))
         road_coords.add((50, gy))
+    # 濱海駁岸大道（gy=60，與 gy=57 間隔完整 2 列 gy=58..59，並直鄰碼頭與造船塢 gy=61）
+    for gx in range(31, 55):
+        road_coords.add((gx, 60))
 
     # 過濾掉水域、駁岸、廣場、建築與非城門牆格
     initial_roads: list[dict[str, Any]] = []
