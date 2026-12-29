@@ -20,9 +20,14 @@ const GameSession = preload("res://ui/services/game_session.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 
 const POPUP_PAD_PX: int = 18
+const POPUP_PAD_COMPACT_PX: int = 12
+const VIEWPORT_MARGIN_PX: float = 12.0
+const COMPACT_VP_H_THRESHOLD: float = 760.0
+const SCROLL_GUTTER_PX: int = 14
 const ENTER_BTN_HEIGHT: float = 36.0
 const PLAYER_BADGE_H: float = 34.0
 const MERCHANT_BADGE_H: float = 28.0
+const STANDING_SHORT_NAMES: Array[String] = ["無階", "一階", "二階", "三階"]
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -30,6 +35,14 @@ var _tb: ThemeBuilder = null
 var _port_id: String = ""
 var _selected_fleet_id: String = ""
 
+var _popup_sb: StyleBoxTexture = null
+var _root_vb: VBoxContainer = null
+var _body_scroll: ScrollContainer = null
+var _body_gutter: MarginContainer = null
+var _body_vb: VBoxContainer = null
+var _bot_div: UIInkDivider = null
+var _act_row: HBoxContainer = null
+var _last_vp_size: Vector2 = Vector2.ZERO
 var _plaque: UIPlaqueHeader = null
 var _title_lbl: Label = null
 var _btn_depart: Button = null
@@ -70,6 +83,9 @@ func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) 
 	_assets = p_assets
 	_tb = p_tb
 	_build_ui()
+	var vp: Viewport = get_viewport()
+	if vp != null and not vp.size_changed.is_connected(_on_viewport_size_changed):
+		vp.size_changed.connect(_on_viewport_size_changed)
 
 
 func _make_popup_frame_style() -> StyleBoxTexture:
@@ -117,22 +133,23 @@ func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	add_theme_stylebox_override("panel", _make_popup_frame_style())
+	_popup_sb = _make_popup_frame_style()
+	add_theme_stylebox_override("panel", _popup_sb)
 	_card_sb = _make_stat_card_style()
 	_player_badge_sb = _assets.build_configured_stylebox("UI_Badge_Fleet_Player", [26, 26, 6, 6])
 	_player_badge_hov_sb = _assets.build_configured_stylebox("UI_Badge_Fleet_Player", [26, 26, 6, 6], Color(1.12, 1.10, 1.04, 1.0))
 	_merchant_badge_sb = _assets.build_configured_stylebox("UI_Badge_Fleet_Merchant", [16, 16, 4, 4])
 
-	var root_vb := VBoxContainer.new()
-	root_vb.name = "PortPopupRootVBox"
-	root_vb.add_theme_constant_override("separation", 8)
-	add_child(root_vb)
+	_root_vb = VBoxContainer.new()
+	_root_vb.name = "PortPopupRootVBox"
+	_root_vb.add_theme_constant_override("separation", 8)
+	add_child(_root_vb)
 
 	# 1. 烏木嵌銅緊湊標題木匾（內含城市狀態圖示列與關閉方扣）
 	_plaque = UIPlaqueHeader.new()
 	_plaque.setup(_assets, _tb, "港口", "", true, true)
 	_plaque.close_requested.connect(close_popup)
-	root_vb.add_child(_plaque)
+	_root_vb.add_child(_plaque)
 	_title_lbl = _plaque.get_title_label()
 	if _title_lbl != null:
 		_title_lbl.name = "TitleLabel"
@@ -140,13 +157,35 @@ func _build_ui() -> void:
 	if _btn_close != null:
 		_btn_close.name = "BtnClosePopup"
 
+	# 中段捲動區（高解析度下貼合內容無捲軸；1280×720 等矮視口下自動限制高度並啟動捲動，確保底部按鈕永不裁切）
+	_body_scroll = ScrollContainer.new()
+	_body_scroll.name = "PortPopupBodyScroll"
+	_body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_body_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root_vb.add_child(_body_scroll)
+
+	_body_gutter = MarginContainer.new()
+	_body_gutter.name = "PortPopupScrollGutter"
+	_body_gutter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body_gutter.add_theme_constant_override("margin_right", 0)
+	_body_scroll.add_child(_body_gutter)
+
+	_body_vb = VBoxContainer.new()
+	_body_vb.name = "PortPopupBodyVBox"
+	_body_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body_vb.add_theme_constant_override("separation", 8)
+	_body_gutter.add_child(_body_vb)
+
 	# 2. 2×3 對稱結構化規格微卡（政權與商圈合併一格，共六格）
 	var grid := GridContainer.new()
 	grid.name = "SummaryGrid"
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 6)
-	root_vb.add_child(grid)
+	_body_vb.add_child(grid)
 
 	_gov_lbl = _make_stat_cell(grid, "政權與商圈", "GovLabel")
 	_circle_lbl = null
@@ -155,20 +194,25 @@ func _build_ui() -> void:
 	_pop_lbl = _make_stat_cell(grid, "城市人口", "PopLabel")
 	_shipyard_lbl = _make_stat_cell(grid, "官辦船塢", "ShipyardTierLabel")
 	_standing_lbl = _make_stat_cell(grid, "商引階級", "StandingLabel")
+	if _standing_lbl != null:
+		_standing_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_standing_lbl.clip_text = false
+		_standing_lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		_standing_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	# 2b. 公開特產圖示列（非機密靜態資訊，全 18 港皆顯）
 	_spec_row = HFlowContainer.new()
 	_spec_row.name = "SpecialtyIconsRow"
 	_spec_row.add_theme_constant_override("h_separation", 6)
 	_spec_row.add_theme_constant_override("v_separation", 4)
-	root_vb.add_child(_spec_row)
+	_body_vb.add_child(_spec_row)
 
 	# 3. 公開急單摘要卡（嚴守戰爭迷霧：僅在允許查閱急單之港口顯示；港市捷徑鈕僅對可即時進港港口顯示）
 	_urgent_box = PanelContainer.new()
 	_urgent_box.name = "UrgentOrderSection"
 	_urgent_box.visible = false
 	_urgent_box.add_theme_stylebox_override("panel", _card_sb)
-	root_vb.add_child(_urgent_box)
+	_body_vb.add_child(_urgent_box)
 
 	var urg_vb := VBoxContainer.new()
 	urg_vb.add_theme_constant_override("separation", 4)
@@ -226,22 +270,22 @@ func _build_ui() -> void:
 	urg_vb.add_child(_urgent_note_lbl)
 
 	# 4. 駐港船隊標籤區（升級版主副牌）
-	_add_clean_section_header(root_vb, "駐港船隊", _assets.color_of("bronze_dark"))
+	_add_clean_section_header(_body_vb, "駐港船隊", _assets.color_of("bronze_dark"))
 
 	_fleets_box = VBoxContainer.new()
 	_fleets_box.name = "DockedFleetsBox"
 	_fleets_box.add_theme_constant_override("separation", 6)
-	root_vb.add_child(_fleets_box)
+	_body_vb.add_child(_fleets_box)
 
-	# 5. 底部行動列（依選中船隊是否泊靠本港顯示「派船前往」或「港市交易」，並排「進入城內」）
-	var bot_div := UIInkDivider.new()
-	bot_div.setup(_assets, 8, 2)
-	root_vb.add_child(bot_div)
+	# 5. 底部行動列（常駐底部不隨中段捲動；支援「派船前往」「港市交易」「進入城內」）
+	_bot_div = UIInkDivider.new()
+	_bot_div.setup(_assets, 8, 2)
+	_root_vb.add_child(_bot_div)
 
-	var act_row := HBoxContainer.new()
-	act_row.name = "PortActionRow"
-	act_row.add_theme_constant_override("separation", 6)
-	root_vb.add_child(act_row)
+	_act_row = HBoxContainer.new()
+	_act_row.name = "PortActionRow"
+	_act_row.add_theme_constant_override("separation", 6)
+	_root_vb.add_child(_act_row)
 
 	_btn_depart = Button.new()
 	_btn_depart.name = "BtnDepartToPort"
@@ -257,7 +301,7 @@ func _build_ui() -> void:
 	_tb.style_primary_button(_btn_depart, [6, 4], "compact")
 	UIMotion.attach_button_feedback(_btn_depart)
 	_btn_depart.pressed.connect(_on_depart_pressed)
-	act_row.add_child(_btn_depart)
+	_act_row.add_child(_btn_depart)
 
 	_btn_market = Button.new()
 	_btn_market.name = "BtnOpenPortMarket"
@@ -271,7 +315,7 @@ func _build_ui() -> void:
 	_tb.style_secondary_button(_btn_market, [6, 4], "compact")
 	UIMotion.attach_button_feedback(_btn_market)
 	_btn_market.pressed.connect(_on_market_pressed)
-	act_row.add_child(_btn_market)
+	_act_row.add_child(_btn_market)
 
 	_btn_enter_city = Button.new()
 	_btn_enter_city.name = "BtnEnterCity"
@@ -284,7 +328,7 @@ func _build_ui() -> void:
 	_tb.style_primary_button(_btn_enter_city, [6, 4], "compact")
 	UIMotion.attach_button_feedback(_btn_enter_city)
 	_btn_enter_city.pressed.connect(_on_enter_city_pressed)
-	act_row.add_child(_btn_enter_city)
+	_act_row.add_child(_btn_enter_city)
 
 
 func _add_clean_section_header(parent: Control, title_txt: String, ink_col: Color) -> void:
@@ -393,8 +437,9 @@ func _ensure_fleet_static_nodes() -> void:
 	if _fleet_fog_lbl == null:
 		_fleet_fog_lbl = Label.new()
 		_fleet_fog_lbl.name = "FogOfWarHintLabel"
-		_fleet_fog_lbl.text = "須派船停泊或設棧方可探明港情"
+		_fleet_fog_lbl.text = "請先派本號船隊停泊此港，即可進城並於商棧開立分棧"
 		_fleet_fog_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_fleet_fog_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_fleet_fog_lbl.custom_minimum_size.x = maxf(160.0, float(_assets.port_popup_width()) - float(POPUP_PAD_PX) * 2.0)
 		_fleet_fog_lbl.add_theme_font_size_override("font_size", 13)
 		_fleet_fog_lbl.add_theme_color_override("font_color", _assets.color_of("secondary_ink"))
@@ -543,8 +588,9 @@ func refresh() -> void:
 	var st_tip: String = ""
 	if _standing_lbl != null:
 		var st_info: Dictionary = _session.player_circle_standing_info(_port_id)
-		st_txt = String(st_info.get("progress_text", "%s（%s）" % [String(st_info.get("tier_name_zh", "無階")), String(st_info.get("effective_tax_pct_text", tax_eff))]))
-		st_tip = String(st_info.get("standing_formula_tooltip", ""))
+		var st_disp: Dictionary = _format_standing_display(st_info, tax_eff)
+		st_txt = String(st_disp.get("text", ""))
+		st_tip = String(st_disp.get("tooltip", ""))
 	var specs: Array = data.get("specialty_goods", []) as Array
 	var p_fleets: Array = data.get("docked_player_fleets", [])
 	var m_cnt: int = int(data.get("docked_merchant_count", -1))
@@ -569,6 +615,9 @@ func refresh() -> void:
 		sig_parts.append("f:%s=%s" % [String(pf_d.get("fleet_id", "")), String(pf_d.get("display_name", ""))])
 	var new_sig: String = "|".join(sig_parts)
 	if new_sig == _last_render_sig:
+		var cur_vp: Vector2 = get_viewport_rect().size
+		if cur_vp != _last_vp_size:
+			_clamp_to_viewport()
 		return
 	_last_render_sig = new_sig
 
@@ -611,21 +660,28 @@ func refresh() -> void:
 
 	var fleet_at_this_port: bool = (not sel_docked_port.is_empty() and sel_docked_port == _port_id)
 	var fleet_at_other_port: bool = (not sel_docked_port.is_empty() and sel_docked_port != _port_id)
+	var has_any_docked: bool = not p_fleets.is_empty()
+	var can_open_market: bool = fleet_at_this_port or has_any_docked or has_wh
 	if _btn_depart != null:
 		_btn_depart.visible = fleet_at_other_port
 		_btn_depart.disabled = false
 		_btn_depart.tooltip_text = "派當前選中船隊自%s啟航前往%s" % [_session.node_name_zh(sel_docked_port), city_zh] if fleet_at_other_port else ""
 	if _btn_market != null:
-		_btn_market.visible = fleet_at_this_port or (not fleet_at_other_port and has_wh)
+		_btn_market.visible = can_open_market
 		_btn_market.disabled = false
 		_btn_market.tooltip_text = "開啟%s港市雙價交易" % city_zh
+	var btn_pad_h: int = 4 if (fleet_at_other_port and can_open_market) else 6
+	if _btn_depart != null:
+		_tb.style_primary_button(_btn_depart, [btn_pad_h, 4], "compact")
+	if _btn_market != null:
+		_tb.style_secondary_button(_btn_market, [btn_pad_h, 4], "compact")
 	_btn_enter_city.text = "進入城內"
 	_btn_enter_city.disabled = not can_enter
-	_btn_enter_city.tooltip_text = "" if can_enter else "須有本號船隊停泊或已設商棧方可進入城內"
+	_btn_enter_city.tooltip_text = "" if can_enter else "請先派本號船隊停泊此港，即可進城並於商棧開立分棧"
 	if fleet_at_other_port:
-		_tb.style_secondary_button(_btn_enter_city, [6, 4], "compact")
+		_tb.style_secondary_button(_btn_enter_city, [btn_pad_h, 4], "compact")
 	else:
-		_tb.style_primary_button(_btn_enter_city, [6, 4], "compact")
+		_tb.style_primary_button(_btn_enter_city, [btn_pad_h, 4], "compact")
 	UIMotion.sync_button_state(_btn_enter_city)
 	var gov_merged: String = gov_txt if (circle_txt.is_empty() or circle_txt == "—") else ("%s\n%s" % [gov_txt, circle_txt])
 	_gov_lbl.text = gov_merged
@@ -644,6 +700,7 @@ func refresh() -> void:
 	_shipyard_lbl.text = sy_txt
 	if _standing_lbl != null:
 		_standing_lbl.text = st_txt
+		_standing_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 		_standing_lbl.tooltip_text = st_tip
 		if _standing_lbl.get_parent() != null and _standing_lbl.get_parent().get_parent() is Control:
 			(_standing_lbl.get_parent().get_parent() as Control).tooltip_text = st_tip
@@ -668,7 +725,7 @@ func refresh() -> void:
 			_urgent_items_lbl.text = "\n".join(u_lines)
 			_urgent_note_lbl.text = "運抵該港市集賣出即自動優先交單"
 			if _btn_urgent_market != null:
-				_btn_urgent_market.visible = (fleet_at_this_port or has_wh)
+				_btn_urgent_market.visible = can_open_market
 				_btn_urgent_market.tooltip_text = "開啟%s港市雙價交易以優先交單" % city_zh
 	if _spec_row != null:
 		for si in range(specs.size()):
@@ -688,11 +745,14 @@ func refresh() -> void:
 
 	_ensure_fleet_static_nodes()
 	if not can_enter:
+		_fleet_fog_lbl.text = "請先派本號船隊停泊此港，即可進城並於商棧開立分棧"
 		_fleet_fog_lbl.visible = true
 		_fleet_none_lbl.visible = false
 		_merchant_badge.visible = false
 		for slot_v in _fleet_btn_pool:
 			((slot_v as Dictionary)["btn"] as Button).visible = false
+		_clamp_to_viewport()
+		call_deferred("_clamp_to_viewport")
 		return
 
 	_fleet_fog_lbl.visible = false
@@ -714,6 +774,99 @@ func refresh() -> void:
 		_merchant_lbl.text = "往來商船隊（%d）" % m_cnt
 	else:
 		_merchant_badge.visible = false
+
+	_clamp_to_viewport()
+	call_deferred("_clamp_to_viewport")
+
+
+func _format_standing_display(st_info: Dictionary, fallback_tax_eff: String) -> Dictionary:
+	if st_info.is_empty():
+		return {"text": "商引無階（%s）" % fallback_tax_eff, "tooltip": ""}
+	var tier: int = clampi(int(st_info.get("tier", 0)), 0, STANDING_SHORT_NAMES.size() - 1)
+	var short_tier_zh: String = String(st_info.get("short_tier_name_zh", STANDING_SHORT_NAMES[tier]))
+	var pts: int = int(st_info.get("reputation_points", 0))
+	var next_pts: int = int(st_info.get("next_tier_points", -1))
+	var pts_to_next: int = int(st_info.get("points_to_next", maxi(0, next_pts - pts) if next_pts >= 0 else 0))
+	var txt: String = ""
+	if next_pts >= 0 and tier < STANDING_SHORT_NAMES.size() - 1:
+		var next_tier_zh: String = STANDING_SHORT_NAMES[tier + 1]
+		txt = "商引%s（%s，距%s尚差 %s）" % [
+			short_tier_zh,
+			_session.format_int_comma(pts),
+			next_tier_zh,
+			_session.format_int_comma(pts_to_next),
+		]
+	else:
+		txt = "商引%s（%s，已臻頂階）" % [short_tier_zh, _session.format_int_comma(pts)]
+	var th_d: Dictionary = st_info.get("tier_thresholds_points", {}) as Dictionary
+	var t2_pts: int = int(th_d.get("2", th_d.get(2, 350)))
+	var earn_guide: String = "跨港成交納稅、交付港口急單、自動航線結算皆可累積商引，達二階（%s 點）即可於所屬商圈興建工坊與民居" % _session.format_int_comma(t2_pts)
+	var base_tip: String = String(st_info.get("standing_formula_tooltip", ""))
+	var full_tip: String = earn_guide if base_tip.is_empty() else (base_tip + "\n" + earn_guide)
+	return {"text": txt, "tooltip": full_tip}
+
+
+func _on_viewport_size_changed() -> void:
+	if visible:
+		_clamp_to_viewport()
+
+
+func _clamp_to_viewport() -> void:
+	if _assets == null or _root_vb == null or _body_scroll == null or _body_gutter == null or _body_vb == null:
+		return
+	var vp: Vector2 = get_viewport_rect().size
+	if vp.x <= 1.0 or vp.y <= 1.0:
+		vp = Vector2(1920.0, 1080.0)
+	_last_vp_size = vp
+	var compact: bool = vp.y <= COMPACT_VP_H_THRESHOLD
+	var pad_px: int = POPUP_PAD_COMPACT_PX if compact else POPUP_PAD_PX
+	var sep_px: int = 5 if compact else 8
+	if _popup_sb != null:
+		_popup_sb.content_margin_left = float(pad_px)
+		_popup_sb.content_margin_top = float(pad_px)
+		_popup_sb.content_margin_right = float(pad_px)
+		_popup_sb.content_margin_bottom = float(pad_px)
+	_root_vb.add_theme_constant_override("separation", sep_px)
+	_body_vb.add_theme_constant_override("separation", sep_px)
+	if _fleet_fog_lbl != null:
+		_fleet_fog_lbl.custom_minimum_size.x = 0.0
+
+	var px: float = float(_assets.port_popup_x())
+	var py: float = float(_assets.port_popup_y())
+	var pw: float = float(_assets.port_popup_width())
+	var top_h: float = float(_assets.hud_topbar_height())
+	var sb_w: float = float(_assets.fleet_sidebar_width())
+	var max_left: float = maxf(VIEWPORT_MARGIN_PX, vp.x - sb_w - VIEWPORT_MARGIN_PX - pw)
+	var left: float = clampf(px, VIEWPORT_MARGIN_PX, max_left)
+	var safe_top: float = maxf(top_h + 6.0, (py - 6.0) if compact else py)
+	safe_top = minf(safe_top, maxf(VIEWPORT_MARGIN_PX, vp.y - VIEWPORT_MARGIN_PX - 200.0))
+	var max_popup_h: float = maxf(200.0, vp.y - VIEWPORT_MARGIN_PX - safe_top)
+
+	var plaque_h: float = _plaque.get_combined_minimum_size().y if _plaque != null else 44.0
+	var bot_div_h: float = _bot_div.get_combined_minimum_size().y if _bot_div != null else 10.0
+	var act_row_h: float = _act_row.get_combined_minimum_size().y if _act_row != null else ENTER_BTN_HEIGHT
+	var fixed_h: float = float(pad_px) * 2.0 + plaque_h + bot_div_h + act_row_h + float(sep_px) * 3.0
+	var max_scroll_h: float = maxf(60.0, max_popup_h - fixed_h)
+
+	_body_gutter.add_theme_constant_override("margin_right", 0)
+	var content_h: float = _body_vb.get_combined_minimum_size().y
+	var needs_scroll: bool = content_h > max_scroll_h + 1.0
+	if needs_scroll:
+		_body_gutter.add_theme_constant_override("margin_right", SCROLL_GUTTER_PX)
+		_body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+		content_h = _body_vb.get_combined_minimum_size().y
+	else:
+		_body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var scroll_h: float = minf(content_h, max_scroll_h)
+	_body_scroll.custom_minimum_size = Vector2(0.0, scroll_h)
+	var popup_h: float = minf(max_popup_h, fixed_h + scroll_h)
+
+	offset_left = left
+	offset_top = safe_top
+	offset_right = left + pw
+	offset_bottom = safe_top + popup_h
+	custom_minimum_size = Vector2(pw, 0.0)
+	size = Vector2(pw, popup_h)
 
 
 func _on_enter_city_pressed() -> void:
@@ -740,7 +893,9 @@ func get_controls() -> Dictionary:
 		"tax_label": _tax_lbl,
 		"pop_label": _pop_lbl,
 		"shipyard_label": _shipyard_lbl,
+		"standing_label": _standing_lbl,
 		"fleets_box": _fleets_box,
+		"body_scroll": _body_scroll,
 		"btn_depart": _btn_depart,
 		"btn_market": _btn_market,
 		"btn_urgent_market": _btn_urgent_market,

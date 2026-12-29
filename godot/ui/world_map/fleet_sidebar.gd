@@ -8,6 +8,7 @@ extends PanelContainer
 signal selected_fleet_changed(fleet_id: String)
 signal open_modal_requested(modal_id: String)
 signal open_shipyard_requested(port_id: String, fleet_id: String)
+signal open_auto_route_requested(fleet_id: String)
 signal good_focused(good_id: String)
 signal open_naval_combat_requested(battle_id: String)
 signal world_state_mutated(status_msg: String)
@@ -60,7 +61,7 @@ const DEFAULT_EMPTY_LOOP_WARN_THRESHOLD: int = 2
 const PAUSED_BANNER_TINT := Color(0.92, 0.36, 0.30, 1.0)
 const AMBER_WARN_BG_TINT := Color(1.03, 0.92, 0.72, 1.0)
 const PAUSED_BANNER_INK := Color("#FFF6E8")
-const AMBER_WARN_INK := Color("#5E3406")
+const AMBER_WARN_INK := Color("#4A2B09")
 const CARGO_WARN_INK := Color("#6E3E07")
 
 var _session: GameSession = null
@@ -551,13 +552,21 @@ func _build_session_2_auto(parent: Node) -> void:
 	_auto_empty_warn_bar.name = "StatusAutoEmptyWarnBar"
 	_auto_empty_warn_bar.visible = false
 	_auto_empty_warn_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_auto_empty_warn_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_auto_empty_warn_bar.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_auto_empty_warn_bar.add_theme_stylebox_override("panel", _card_sb_amber_warn)
+	_auto_empty_warn_bar.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (ev as InputEventMouseButton).pressed:
+			if not _selected_fleet_id.is_empty():
+				_auto_empty_warn_bar.accept_event()
+				call_deferred("_on_empty_warn_clicked", _selected_fleet_id))
 	cvb.add_child(_auto_empty_warn_bar)
 	_auto_empty_warn_lbl = Label.new()
 	_auto_empty_warn_lbl.name = "StatusAutoEmptyWarnLabel"
 	_auto_empty_warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_auto_empty_warn_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_auto_empty_warn_lbl.add_theme_font_override("font", _tb.bold_font())
-	_auto_empty_warn_lbl.add_theme_font_size_override("font_size", 12)
+	_auto_empty_warn_lbl.add_theme_font_size_override("font_size", 14)
 	_auto_empty_warn_lbl.add_theme_color_override("font_color", AMBER_WARN_INK)
 	_auto_empty_warn_bar.add_child(_auto_empty_warn_lbl)
 
@@ -780,6 +789,10 @@ func _update_adaptive_height() -> void:
 			var fit_cards: int = maxi(1, int(floor((max_body_h + LIST_CARD_SEP_PX) / (LIST_CARD_EST_HEIGHT_PX + LIST_CARD_SEP_PX))))
 			var show_cards: int = mini(_last_card_count, fit_cards)
 			body_h = float(show_cards) * LIST_CARD_EST_HEIGHT_PX + float(maxi(0, show_cards - 1)) * LIST_CARD_SEP_PX
+			if _list_cards_box != null and is_instance_valid(_list_cards_box):
+				var measured_h: float = _list_cards_box.get_combined_minimum_size().y
+				if measured_h > body_h:
+					body_h = minf(measured_h + 4.0, max_body_h)
 		target_h = clampf(LIST_CHROME_HEIGHT_PX + body_h, MIN_SIDEBAR_HEIGHT_PX, max_h)
 	else:
 		target_h = clampf(maxf(STATUS_EST_HEIGHT_PX, max_h), MIN_SIDEBAR_HEIGHT_PX, max_h)
@@ -1153,12 +1166,21 @@ func _create_fleet_card_slot() -> Dictionary:
 	var empty_warn_bar := PanelContainer.new()
 	empty_warn_bar.visible = false
 	empty_warn_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	empty_warn_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	empty_warn_bar.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	empty_warn_bar.add_theme_stylebox_override("panel", _card_sb_amber_warn)
+	empty_warn_bar.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (ev as InputEventMouseButton).pressed:
+			var tfid: String = String(slot.get("fid", ""))
+			if not tfid.is_empty():
+				empty_warn_bar.accept_event()
+				call_deferred("_on_empty_warn_clicked", tfid))
 	vb.add_child(empty_warn_bar)
 	var empty_warn_lbl := Label.new()
 	empty_warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	empty_warn_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	empty_warn_lbl.add_theme_font_override("font", _tb.bold_font())
-	empty_warn_lbl.add_theme_font_size_override("font_size", 12)
+	empty_warn_lbl.add_theme_font_size_override("font_size", 13)
 	empty_warn_lbl.add_theme_color_override("font_color", AMBER_WARN_INK)
 	empty_warn_bar.add_child(empty_warn_lbl)
 
@@ -1282,7 +1304,9 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 	e_bar.name = "AutoEmptyWarnBar_" + fid
 	e_bar.visible = empty_warn
 	if empty_warn:
-		e_lbl.text = "連空 %d 圈未成交" % int(ar_h.get("empty_loops", 0))
+		var el_cnt_r: int = int(ar_h.get("empty_loops", 0))
+		e_lbl.text = "連空 %d 圈（點此調航線）" % el_cnt_r
+		e_bar.tooltip_text = "已連續 %d 圈未成交，可能因限價過嚴或壓艙佔滿，建議點擊開啟自動航線調整排程" % el_cnt_r
 
 	var cw_lbl: Label = cc["cargo_warn_lbl"] as Label
 	var unsched_u: int = int(ar_h.get("unscheduled_cargo_units", 0))
@@ -1609,7 +1633,9 @@ func _render_session_2_auto(detail: Dictionary) -> void:
 			var empty_warn: bool = bool(ar_h.get("empty_warn", false))
 			_auto_empty_warn_bar.visible = empty_warn
 			if empty_warn and _auto_empty_warn_lbl != null:
-				_auto_empty_warn_lbl.text = "連空 %d 圈未成交" % int(ar_h.get("empty_loops", 0))
+				var el_cnt_d: int = int(ar_h.get("empty_loops", 0))
+				_auto_empty_warn_lbl.text = "已連續 %d 圈未成交，可能因限價過嚴或壓艙佔滿，建議調整排程" % el_cnt_d
+				_auto_empty_warn_bar.tooltip_text = "點擊開啟自動航線調整排程"
 		if _auto_cargo_warn_lbl != null:
 			var unsched_u: int = int(ar_h.get("unscheduled_cargo_units", 0))
 			_auto_cargo_warn_lbl.visible = (unsched_u > 0)
@@ -1969,6 +1995,13 @@ func _on_diagnose_autoroute_pressed(fid: String) -> void:
 	open_modal_requested.emit("dispatch_autoroute_diagnose")
 
 
+func _on_empty_warn_clicked(fid: String) -> void:
+	if fid.is_empty():
+		return
+	select_fleet(fid, false)
+	open_auto_route_requested.emit(fid)
+
+
 func _on_cancel_queue_pressed(fid: String) -> void:
 	if _session == null or fid.is_empty():
 		return
@@ -2002,6 +2035,7 @@ func get_controls() -> Dictionary:
 		"btn_diagnose_autoroute": _auto_diagnose_btn,
 		"auto_paused_bar": _auto_paused_bar,
 		"auto_empty_warn_bar": _auto_empty_warn_bar,
+		"auto_empty_warn_lbl": _auto_empty_warn_lbl,
 		"auto_cargo_warn_lbl": _auto_cargo_warn_lbl,
 		"btn_toggle_fin_details": _btn_toggle_fin_details,
 		"btn_fin_total": _btn_fin_total,

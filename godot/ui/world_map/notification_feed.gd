@@ -588,10 +588,10 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 	btn_mute.name = "BtnMuteCat_%d" % nid
 	btn_mute.text = "同類消音"
 	btn_mute.tooltip_text = "不再彈出「%s」類氣泡，紀錄仍保留於總匣" % String(CATEGORY_LABELS.get(cat, "此"))
-	btn_mute.custom_minimum_size = Vector2(72.0, 24.0)
+	btn_mute.custom_minimum_size = Vector2(82.0, 28.0)
 	btn_mute.focus_mode = Control.FOCUS_NONE
-	btn_mute.add_theme_font_size_override("font_size", 12)
-	_tb.style_compact_secondary_button(btn_mute, [6, 1])
+	btn_mute.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(btn_mute, [6, 2])
 	Kit.attach_feedback(btn_mute)
 	btn_mute.pressed.connect(func() -> void: _mute_category_from_toast(cat))
 	top_hb.add_child(btn_mute)
@@ -599,15 +599,15 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 	var btn_x := Button.new()
 	btn_x.name = "BtnCloseNotice_%d" % nid
 	btn_x.text = "關閉"
-	btn_x.custom_minimum_size = Vector2(46.0, 24.0)
+	btn_x.custom_minimum_size = Vector2(54.0, 28.0)
 	btn_x.focus_mode = Control.FOCUS_NONE
-	btn_x.add_theme_font_size_override("font_size", 12)
-	_tb.style_compact_secondary_button(btn_x, [6, 1])
+	btn_x.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_secondary_button(btn_x, [6, 2])
 	Kit.attach_feedback(btn_x)
 	btn_x.pressed.connect(func() -> void: dismiss(nid))
 	top_hb.add_child(btn_x)
 
-	var b := Kit.make_label(String(n.get("body", "")), 12, _assets.color_of(BODY_INK_KEY, Color("#EAD09E")), _tb)
+	var b := Kit.make_label(_format_notice_body(n), 12, _assets.color_of(BODY_INK_KEY, Color("#EAD09E")), _tb)
 	b.name = "NoticeBody"
 	b.clip_text = true
 	b.max_lines_visible = 2
@@ -776,9 +776,12 @@ func refresh(force: bool = false) -> void:
 			_urgent_pulse_phase = 0.0
 			_urgent_ring.modulate.a = URGENT_INSTANT_ALPHA
 
-	# 選擇最新 1 則未讀、未消音（urgent_red_ring 豁免消音）、且未自動收斂之通報作為氣泡
+	# 選擇最新 1 則未讀通報作為氣泡：急報（urgent_red_ring，豁免消音）優先，其次要報（pinned），最後一般未讀非消音且未自動收斂者
 	var chosen: Dictionary = {}
 	if not _drawer_open:
+		var chosen_urgent: Dictionary = {}
+		var chosen_pinned: Dictionary = {}
+		var chosen_normal: Dictionary = {}
 		for i in range(all_notices.size() - 1, -1, -1):
 			var n: Dictionary = all_notices[i] as Dictionary
 			if bool(n.get("read", false)):
@@ -786,13 +789,26 @@ func refresh(force: bool = false) -> void:
 			var nid_c: int = int(n.get("nid", -1))
 			if nid_c < 0:
 				continue
-			var bypass_mute: bool = bool(n.get("urgent_red_ring", false))
-			if not bypass_mute and is_category_muted(_notice_category(n)):
-				continue
-			if not bypass_mute and not UIMotion.is_instant() and _auto_hidden_nids.has(nid_c):
-				continue
-			chosen = n
-			break
+			var is_red: bool = bool(n.get("urgent_red_ring", false))
+			var is_pin: bool = bool(n.get("pinned", false))
+			var is_muted: bool = is_category_muted(_notice_category(n))
+			var is_auto_hidden: bool = (not UIMotion.is_instant() and _auto_hidden_nids.has(nid_c))
+			if is_red:
+				if chosen_urgent.is_empty():
+					chosen_urgent = n
+					break
+			elif is_pin:
+				if not is_muted and not is_auto_hidden and chosen_pinned.is_empty():
+					chosen_pinned = n
+			else:
+				if not is_muted and not is_auto_hidden and chosen_normal.is_empty():
+					chosen_normal = n
+		if not chosen_urgent.is_empty():
+			chosen = chosen_urgent
+		elif not chosen_pinned.is_empty():
+			chosen = chosen_pinned
+		else:
+			chosen = chosen_normal
 
 	if chosen.is_empty():
 		_close_active_toast()
@@ -819,7 +835,7 @@ func refresh(force: bool = false) -> void:
 				tl.text = String(chosen.get("title", ""))
 			var bl: Label = ex.find_child("NoticeBody", true, false) as Label
 			if bl != null:
-				bl.text = String(chosen.get("body", ""))
+				bl.text = _format_notice_body(chosen)
 			if ex.position != pos and not ex.has_meta(UIMotion.META_TWEEN):
 				ex.position = pos
 			ex.set_meta(UIMotion.META_BASE_POS, pos)
@@ -881,11 +897,23 @@ func _refresh_drawer_content(force: bool = false, preloaded: Variant = null) -> 
 				_btn_toggle_mute.text = "氣泡提醒：開啟"
 				_tb.style_compact_primary_button(_btn_toggle_mute, [10, 4])
 
-	var filtered: Array = []
+	var unread_priority: Array = []
+	var unread_normal: Array = []
+	var read_items: Array = []
 	for i in range(all_notices.size() - 1, -1, -1):
 		var n: Dictionary = all_notices[i] as Dictionary
-		if _filter_category == "all" or _notice_category(n) == _filter_category:
-			filtered.append(n)
+		if _filter_category != "all" and _notice_category(n) != _filter_category:
+			continue
+		if bool(n.get("read", false)):
+			read_items.append(n)
+		elif bool(n.get("urgent_red_ring", false)) or bool(n.get("pinned", false)):
+			unread_priority.append(n)
+		else:
+			unread_normal.append(n)
+	var filtered: Array = []
+	filtered.append_array(unread_priority)
+	filtered.append_array(unread_normal)
+	filtered.append_array(read_items)
 
 	if _btn_mark_all != null:
 		var any_unread: bool = _session_unread_count() > 0
@@ -895,9 +923,11 @@ func _refresh_drawer_content(force: bool = false, preloaded: Variant = null) -> 
 	sig_parts.append(_filter_category)
 	for n_v in filtered:
 		var nd: Dictionary = n_v as Dictionary
-		sig_parts.append("%d:%d:%d:%s:%s" % [
+		sig_parts.append("%d:%d:%d:%d:%d:%s:%s" % [
 			int(nd.get("nid", -1)),
 			1 if bool(nd.get("read", false)) else 0,
+			1 if bool(nd.get("pinned", false)) else 0,
+			1 if bool(nd.get("urgent_red_ring", false)) else 0,
 			int(nd.get("repeat_count", 1)),
 			String(nd.get("title", "")),
 			String(nd.get("body", "")),
@@ -926,9 +956,21 @@ func _refresh_drawer_content(force: bool = false, preloaded: Variant = null) -> 
 		_drawer_list.add_child(_make_drawer_row(n, tpd))
 
 
+func _format_notice_body(n: Dictionary) -> String:
+	var body: String = String(n.get("body", ""))
+	var rep: int = maxi(1, int(n.get("repeat_count", 1)))
+	if rep > 1 and not ("累計" in body and "次" in body):
+		if body.is_empty():
+			return "累計 %d 次" % rep
+		return "%s（累計 %d 次）" % [body, rep]
+	return body
+
+
 func _make_drawer_row(n: Dictionary, tpd: int) -> PanelContainer:
 	var nid: int = int(n.get("nid", -1))
 	var is_read: bool = bool(n.get("read", false))
+	var is_red_ring: bool = bool(n.get("urgent_red_ring", false))
+	var is_pinned: bool = bool(n.get("pinned", false))
 	var cat: String = _notice_category(n)
 	var cat_zh: String = String(CATEGORY_LABELS.get(cat, "通報"))
 	var day_num: int = int(n.get("day", -1))
@@ -954,8 +996,13 @@ func _make_drawer_row(n: Dictionary, tpd: int) -> PanelContainer:
 	top_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(top_hb)
 
+	var tag_txt: String = "第 %d 日　%s" % [day_num, cat_zh]
+	if not is_read and is_red_ring:
+		tag_txt = "急報　" + tag_txt
+	elif not is_read and is_pinned:
+		tag_txt = "要報　" + tag_txt
 	var tag_lbl := Kit.make_label(
-		"第 %d 日　%s" % [day_num, cat_zh],
+		tag_txt,
 		12,
 		READ_INK if is_read else UNREAD_TAG_INK,
 		_tb,
@@ -988,7 +1035,7 @@ func _make_drawer_row(n: Dictionary, tpd: int) -> PanelContainer:
 	top_hb.add_child(state_lbl)
 
 	var body_lbl := Kit.make_label(
-		String(n.get("body", "")),
+		_format_notice_body(n),
 		14,
 		READ_INK if is_read else Kit.INK_SUB,
 		_tb

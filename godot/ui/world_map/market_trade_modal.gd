@@ -48,6 +48,8 @@ const SUPPLY_BEAD_COUNT: int = 4
 const SUPPLY_BEAD_PX: int = 16
 ## 表頭右側補位寬度（對齊列區捲軸安全軌道）。單位：px。來源：AGENTS.md 第19條 14~16px
 const HEADER_GUTTER_PX: int = 14
+const BODY_SCROLL_GUTTER_PX: int = 14
+const NO_OUTER_SCROLL_MIN_VP_H: float = 1000.0
 const ROW_HEIGHT_PX: int = 54
 const ROW_SEP_PX: int = 4
 const ROW_PITCH_PX: int = ROW_HEIGHT_PX + ROW_SEP_PX
@@ -114,6 +116,9 @@ var _hdr_act_sell_lbl: Label = null
 var _hdr_right_col_lbl: Label = null
 var _left_cap_lbl: Label = null
 var _right_cap_lbl: Label = null
+var _body_scroll: ScrollContainer = null
+var _body_scroll_wrap: MarginContainer = null
+var _body_split: HBoxContainer = null
 var _rows_scroll: ScrollContainer = null
 var _rows_vbox: VBoxContainer = null
 var _counter_footer_lbl: Label = null
@@ -194,6 +199,10 @@ func _clamp_frame_to_stage() -> void:
 	_frame_panel.offset_top = ly
 	_frame_panel.offset_right = lx + lw
 	_frame_panel.offset_bottom = ly + lh
+	if _rows_scroll != null:
+		_snap_market_scroll_height()
+	if _body_scroll != null:
+		_update_body_scroll_mode()
 
 
 func _build_ui() -> void:
@@ -415,24 +424,26 @@ func _build_ui() -> void:
 	root_vb.add_child(top_div)
 
 	# 雙欄主體：左 1.48 素雅宣紙交易帳冊 ＋ 右 1.00 走勢圖與雙情報源
-	# 外包可滾動容器以確保 1280×720 小視口下外框嚴格夾緊不破底（1080p/1440p 無需捲動）
-	var body_scroll := ScrollContainer.new()
-	body_scroll.name = "MarketBodyScroll"
-	body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	root_vb.add_child(body_scroll)
+	# 外包可滾動容器以確保 1280×720 小視口下外框嚴格夾緊不破底（1080p/1440p 停用外捲軸且零預留軌道寬）
+	_body_scroll = ScrollContainer.new()
+	_body_scroll.name = "MarketBodyScroll"
+	_body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_body_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	root_vb.add_child(_body_scroll)
 
-	var body_split := HBoxContainer.new()
-	body_split.name = "MarketSplitContainer"
-	body_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_split.add_theme_constant_override("separation", 16)
-	_tb.wrap_scroll_content(body_scroll, body_split, 14)
+	_body_split = HBoxContainer.new()
+	_body_split.name = "MarketSplitContainer"
+	_body_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_body_split.add_theme_constant_override("separation", 16)
+	_body_scroll_wrap = _tb.wrap_scroll_content(_body_scroll, _body_split, BODY_SCROLL_GUTTER_PX)
 
-	_build_left_counter_pane(body_split)
-	_build_right_intel_pane(body_split)
+	_build_left_counter_pane(_body_split)
+	_build_right_intel_pane(_body_split)
+	_update_body_scroll_mode()
 
 
 func _build_left_counter_pane(parent: Control) -> void:
@@ -510,7 +521,9 @@ func _build_left_counter_pane(parent: Control) -> void:
 	_rows_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rows_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_rows_scroll.custom_minimum_size = Vector2(0.0, float(7 * ROW_PITCH_PX - ROW_SEP_PX))
+	_rows_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
 	_rows_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_rows_scroll.gui_input.connect(_on_rows_scroll_gui_input)
 	vb.add_child(_rows_scroll)
 
 	_rows_vbox = VBoxContainer.new()
@@ -1219,6 +1232,63 @@ func _clear_children(container: Node) -> void:
 		ch.queue_free()
 
 
+func _on_rows_scroll_gui_input(event: InputEvent) -> void:
+	if _rows_scroll == null or not (event is InputEventMouseButton):
+		return
+	var mb: InputEventMouseButton = event as InputEventMouseButton
+	if not mb.pressed:
+		return
+	if mb.button_index != MOUSE_BUTTON_WHEEL_UP and mb.button_index != MOUSE_BUTTON_WHEEL_DOWN:
+		return
+	var factor: float = mb.factor if mb.factor > 0.0 else 1.0
+	var step: int = maxi(1, int(round(float(ROW_PITCH_PX) * factor)))
+	var delta: int = -step if mb.button_index == MOUSE_BUTTON_WHEEL_UP else step
+	var vsb: VScrollBar = _rows_scroll.get_v_scroll_bar()
+	var max_scroll: int = maxi(0, int(round(vsb.max_value - vsb.page))) if vsb != null else 0
+	_rows_scroll.scroll_vertical = clampi(_rows_scroll.scroll_vertical + delta, 0, max_scroll)
+	_rows_scroll.accept_event()
+
+
+func _update_body_scroll_mode() -> void:
+	if _body_scroll == null or not is_instance_valid(_body_scroll):
+		return
+	var vp_sz: Vector2 = Vector2.ZERO
+	if is_inside_tree():
+		vp_sz = get_viewport_rect().size
+	if vp_sz.y <= 1.0 and _frame_panel != null:
+		vp_sz = Vector2(_frame_panel.offset_right - _frame_panel.offset_left, _frame_panel.offset_bottom - _frame_panel.offset_top)
+	var content_min: Vector2 = _body_split.get_combined_minimum_size() if _body_split != null else Vector2.ZERO
+	var avail_x: float = _body_scroll.size.x
+	var avail_y: float = _body_scroll.size.y
+	if _frame_panel != null:
+		var frame_w: float = _frame_panel.offset_right - _frame_panel.offset_left
+		var frame_h: float = _frame_panel.offset_bottom - _frame_panel.offset_top
+		if avail_x <= 1.0:
+			avail_x = maxf(0.0, frame_w - float(FRAME_MARGIN_PX * 2))
+		if avail_y <= 1.0:
+			avail_y = maxf(0.0, frame_h - 250.0)
+	var fits_height: bool = (avail_y > 1.0 and content_min.y <= avail_y + 1.0)
+	var disable_outer: bool = (vp_sz.y >= NO_OUTER_SCROLL_MIN_VP_H) or fits_height
+	if disable_outer:
+		_body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_body_scroll.scroll_vertical = 0
+		if _body_scroll_wrap != null:
+			_body_scroll_wrap.add_theme_constant_override("margin_right", 0)
+		var vsb_off: VScrollBar = _body_scroll.get_v_scroll_bar()
+		if vsb_off != null:
+			vsb_off.visible = false
+	else:
+		_body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+		if _body_scroll_wrap != null:
+			_body_scroll_wrap.add_theme_constant_override("margin_right", BODY_SCROLL_GUTTER_PX)
+	var need_horiz: bool = (vp_sz.y < NO_OUTER_SCROLL_MIN_VP_H) and (content_min.x > avail_x + 1.0)
+	if need_horiz:
+		_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	else:
+		_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_body_scroll.scroll_horizontal = 0
+
+
 func _on_row_gui_input(event: InputEvent, gid: String) -> void:
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
@@ -1235,6 +1305,7 @@ func open_modal(port_id: String, fleet_id: String = "", preferred_channel: Strin
 	_clamp_frame_to_stage()
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 	refresh()
+	call_deferred("_update_body_scroll_mode")
 
 
 func close_modal() -> void:
@@ -1563,6 +1634,7 @@ func refresh() -> void:
 	_refresh_row_highlights()
 	_refresh_intel_panel()
 	_snap_market_scroll_height()
+	_update_body_scroll_mode()
 
 
 func _snap_market_scroll_height() -> void:

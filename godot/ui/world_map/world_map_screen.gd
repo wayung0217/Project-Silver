@@ -392,6 +392,8 @@ func _build_scene_nodes() -> void:
 	_fleet_sidebar.open_modal_requested.connect(_on_sidebar_modal_requested)
 	_fleet_sidebar.open_shipyard_requested.connect(_on_sidebar_shipyard_requested)
 	_fleet_sidebar.open_naval_combat_requested.connect(_on_sidebar_naval_combat_requested)
+	if _fleet_sidebar.has_signal("open_auto_route_requested"):
+		_fleet_sidebar.connect("open_auto_route_requested", _on_fleet_sidebar_auto_route_requested)
 	_fleet_sidebar.good_focused.connect(_on_sidebar_good_focused)
 	_fleet_sidebar.world_state_mutated.connect(_on_drawer_world_mutated)
 	_tb.attach_drop_shadow(_fleet_sidebar, Vector2(-6.0, 0.0), 14, Color(0.071, 0.055, 0.043, 0.48), 2)
@@ -533,6 +535,10 @@ func _on_sidebar_naval_combat_requested(battle_id: String) -> void:
 	open_naval_combat_modal(battle_id)
 
 
+func _on_fleet_sidebar_auto_route_requested(fleet_id: String) -> void:
+	open_auto_route_modal(fleet_id)
+
+
 ## 訊息匣橫幅點擊：依目標類型開啟對應畫面（不強制彈窗，僅玩家點擊時）。
 func _on_notice_activated(nid: int) -> void:
 	var n: Dictionary = _session.notice_by_id(nid)
@@ -545,7 +551,7 @@ func _on_notice_activated(nid: int) -> void:
 	elif tk == "battle_live":
 		open_naval_combat_modal(tid)
 	elif tk == "shipyard":
-		open_exclusive_modal(MODAL_SHIPYARD, {"port_id": tid})
+		open_shipyard_modal(tid, _resolve_preferred_docked_fleet_id(tid), 0)
 	elif tk == "yamen":
 		open_exclusive_modal(MODAL_CITY_YAMEN, {"port_id": tid})
 	elif tk == "auto_route":
@@ -561,7 +567,7 @@ func _on_notice_activated(nid: int) -> void:
 	elif tk == "port" and not tid.is_empty():
 		_focus_camera_on_node(tid)
 		if _port_info_popup != null and _view_mode == VIEW_SEAMAP:
-			_port_info_popup.show_port(tid)
+			open_port_info_popup(tid)
 
 
 func _build_city_view_slot(hud_root: Control, top_h: float, sb_w: float) -> void:
@@ -1472,7 +1478,26 @@ func _on_auto_route_sell_non_route_cargo(fleet_id: String, port_id: String) -> v
 func _on_popup_market_requested(port_id: String) -> void:
 	if port_id.is_empty():
 		return
-	handle_map_right_click(port_id)
+	if _session == null or not _session.is_ready() or _session.world() == null:
+		return
+	var sel_fid: String = _fleet_sidebar.selected_fleet_id() if _fleet_sidebar != null else ""
+	if not sel_fid.is_empty():
+		var sel_fl: Fleet.FleetInstance = _session.world().fleet_registry().get_fleet(sel_fid)
+		if sel_fl != null and sel_fl.status == Fleet.STATUS_DOCKED and String(sel_fl.current_port_id) == port_id:
+			open_market_trade_modal(port_id, sel_fid, GameSession.CHANNEL_MARKET_SHIP)
+			return
+	var docked: Array = _session.docked_player_fleets_at(port_id)
+	if not docked.is_empty():
+		var fid: String = String((docked[0] as Fleet.FleetInstance).fleet_id)
+		if _fleet_sidebar != null:
+			_fleet_sidebar.select_fleet(fid, true)
+		open_market_trade_modal(port_id, fid, GameSession.CHANNEL_MARKET_SHIP)
+		return
+	if _session.world().get_player_warehouse(port_id, _session.player_id()) != null:
+		open_market_trade_modal(port_id, "", GameSession.CHANNEL_MARKET_WH)
+		return
+	AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+	show_toast("此港無我方駐船亦無商棧，請先派船停泊後再行交易")
 
 
 func _on_popup_fleet_selected(fleet_id: String) -> void:
@@ -2782,12 +2807,13 @@ func capture_ui_view_state() -> Dictionary:
 func _apply_loaded_view_state() -> void:
 	if _session == null or not _session.is_ready():
 		return
-	if _session.has_method("get_guide_dismissed"):
-		_guide_dismissed = bool(_session.call("get_guide_dismissed"))
-		if _guide_dismissed:
-			_guide_active = false
-			if _guide_bar != null:
-				_guide_bar.visible = false
+	_guide_dismissed = false
+	if _should_guide_auto_dismiss():
+		_guide_dismissed = true
+		_guide_active = false
+		_persist_guide_dismissed()
+		if _guide_bar != null:
+			_guide_bar.visible = false
 	var hints: Dictionary = _session.view_state_hints()
 	var cam_v: Variant = hints.get("camera", {})
 	var has_saved_cam: bool = cam_v is Dictionary and not (cam_v as Dictionary).is_empty()
@@ -3251,15 +3277,16 @@ func _build_first_voyage_guide(hud_root: Control, _top_h: float) -> void:
 
 	_guide_close_btn = Button.new()
 	_guide_close_btn.name = "BtnCloseFirstVoyageGuide"
-	_guide_close_btn.text = ""
-	_guide_close_btn.icon = _assets.get_texture("UI_Icon_Close_Bronze")
-	_guide_close_btn.expand_icon = true
-	_guide_close_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_guide_close_btn.tooltip_text = "關閉初航引導"
-	_guide_close_btn.custom_minimum_size = Vector2(28.0, 26.0)
+	_guide_close_btn.text = "關閉"
+	_guide_close_btn.icon = _assets.get_scaled_icon_texture("UI_Icon_Close_Bronze", 14)
+	_guide_close_btn.expand_icon = false
+	_guide_close_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_guide_close_btn.tooltip_text = "永久關閉初航引導"
+	_guide_close_btn.custom_minimum_size = Vector2(74.0, 30.0)
 	_guide_close_btn.focus_mode = Control.FOCUS_NONE
+	_guide_close_btn.add_theme_constant_override("h_separation", 4)
 	_guide_close_btn.add_theme_font_size_override("font_size", 14)
-	_tb.style_secondary_button(_guide_close_btn, [4, 2], "compact")
+	_tb.style_secondary_button(_guide_close_btn, [8, 2], "compact")
 	UIMotion.attach_button_feedback(_guide_close_btn)
 	_guide_close_btn.pressed.connect(dismiss_first_voyage_guide)
 	hb.add_child(_guide_close_btn)
@@ -3286,8 +3313,36 @@ func _extract_owner_account(item_v: Variant) -> Variant:
 	return []
 
 
+func _should_guide_auto_dismiss() -> bool:
+	if _guide_dismissed:
+		return true
+	if _session == null or not _session.is_ready():
+		return false
+	if _session.has_method("get_guide_dismissed") and bool(_session.call("get_guide_dismissed")):
+		return true
+	if _session.has_method("should_auto_dismiss_first_voyage_guide") and bool(_session.call("should_auto_dismiss_first_voyage_guide")):
+		return true
+	return false
+
+
+func _persist_guide_dismissed() -> void:
+	if _session == null:
+		return
+	if _session.has_method("dismiss_first_voyage_guide"):
+		_session.call("dismiss_first_voyage_guide")
+	elif _session.has_method("set_guide_dismissed"):
+		_session.call("set_guide_dismissed", true)
+
+
 func _activate_first_voyage_guide() -> void:
-	if _guide_dismissed or _guide_bar == null or _session == null or not _session.is_ready():
+	if _should_guide_auto_dismiss():
+		_guide_dismissed = true
+		_guide_active = false
+		_persist_guide_dismissed()
+		if _guide_bar != null:
+			_guide_bar.visible = false
+		return
+	if _guide_bar == null or _session == null or not _session.is_ready():
 		return
 	_guide_active = true
 	_guide_step_done = [false, false, false, false]
@@ -3302,7 +3357,10 @@ func _activate_first_voyage_guide() -> void:
 
 
 func _refresh_first_voyage_guide() -> void:
-	if not _guide_active or _guide_dismissed or _guide_bar == null or _session == null or not _session.is_ready():
+	if not _guide_active or _guide_bar == null or _session == null or not _session.is_ready():
+		return
+	if _should_guide_auto_dismiss():
+		dismiss_first_voyage_guide()
 		return
 	var w: World = _session.world()
 	if w == null:
@@ -3399,28 +3457,30 @@ func _refresh_first_voyage_guide() -> void:
 		lbl.tooltip_text = step_tips[i]
 		lbl.add_theme_color_override("font_color", GUIDE_DONE_COLOR if done else GUIDE_TODO_COLOR)
 
-	if all_done:
+	if all_done or cur_tier >= prop_tier or _guide_built_once:
+		_guide_dismissed = true
 		_guide_active = false
-		if _session != null and _session.has_method("set_guide_dismissed"):
-			_session.call("set_guide_dismissed", true)
+		_persist_guide_dismissed()
 		if UIMotion.is_instant():
 			_guide_bar.visible = false
+			_guide_bar.modulate.a = 1.0
 		else:
 			var tw: Tween = _guide_bar.create_tween()
 			tw.tween_property(_guide_bar, "modulate:a", 0.0, 0.35)
 			tw.tween_callback(func() -> void:
 				if _guide_bar != null:
 					_guide_bar.visible = false
+					_guide_bar.modulate.a = 1.0
 			)
 
 
 func dismiss_first_voyage_guide() -> void:
 	_guide_dismissed = true
 	_guide_active = false
-	if _session != null and _session.has_method("set_guide_dismissed"):
-		_session.call("set_guide_dismissed", true)
+	_persist_guide_dismissed()
 	if _guide_bar != null:
 		_guide_bar.visible = false
+		_guide_bar.modulate.a = 1.0
 
 
 func get_first_voyage_guide_bar() -> Control:

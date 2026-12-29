@@ -151,7 +151,7 @@ func _build_ui() -> void:
 		_rules_box,
 		"RuleColEarn",
 		"聲望累積",
-		"於各港市集交易納稅、交納急單、清剿海寇或興辦實業，皆可累積所屬通商圈聲望。"
+		"跨港成交納稅、交付港口急單、自動航線結算皆可累積商引，達二階（350 點）即可於所屬商圈興建工坊與民居。"
 	)
 	_rule_tier_body = _make_rule_column(
 		_rules_box,
@@ -490,8 +490,14 @@ func _refresh_rules_summary() -> void:
 	var w_oe_txt: String = String(rules.get("w_official_emergency_text", "4.0"))
 	var full_tip: String = String(rules.get("full_tooltip", ""))
 
+	var t_map: Dictionary = rules.get("tier_thresholds_points", {}) as Dictionary
+	var t1: int = int(t_map.get("1", t_map.get(1, 50)))
+	var t2: int = int(t_map.get("2", t_map.get(2, 350)))
+	var t3: int = int(t_map.get("3", t_map.get(3, 1200)))
+
 	if _rule_earn_body != null:
-		_rule_earn_body.text = "納稅滿 %s 兩積一點所屬商圈聲望；城建船塢急單 %s 倍、常規採辦 %s 倍、救荒急單 %s 倍。" % [
+		_rule_earn_body.text = "跨港成交納稅、交付港口急單、自動航線結算皆可累積商引，達二階（%s 點）即可於所屬商圈興建工坊與民居（納稅滿 %s 兩積一點；急單 %s 倍、常規 %s 倍、救荒 %s 倍）。" % [
+			_session.format_int_comma(t2),
 			div_txt,
 			w_cs_txt,
 			w_or_txt,
@@ -501,10 +507,6 @@ func _refresh_rules_summary() -> void:
 			_rule_earn_body.tooltip_text = full_tip
 
 	if _rule_tier_body != null:
-		var t_map: Dictionary = rules.get("tier_thresholds_points", {}) as Dictionary
-		var t1: int = int(t_map.get("1", t_map.get(1, 50)))
-		var t2: int = int(t_map.get("2", t_map.get(2, 350)))
-		var t3: int = int(t_map.get("3", t_map.get(3, 1200)))
 		_rule_tier_body.text = "達標自動晉階減稅：一階 %s 點可設商棧，二階 %s 點可置產與造艦，三階 %s 點可競特許商首。" % [
 			_session.format_int_comma(t1),
 			_session.format_int_comma(t2),

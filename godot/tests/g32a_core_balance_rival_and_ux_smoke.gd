@@ -25,7 +25,7 @@ const FRAME_SPECS_PATH: String = "res://ui/config/ui_frame_specs.json"
 const NEW_GAME_DEFAULTS_PATH: String = "res://ui/config/new_game_defaults.json"
 const ART_ROOT_PATH: String = "res://assets/art"
 
-const EXPECTED_ASSET_COUNT: int = 569
+const EXPECTED_ASSET_COUNT: int = 606
 const EXPECTED_PORT_MARKER_SIZE: int = 512
 const EXPECTED_OFFICIAL_STAPLE_FLEETS: int = 21
 
@@ -151,7 +151,7 @@ func _test_1_art_registry_and_frame_specs() -> void:
 	_assert_true(bool(pal_res.get("ok", false)), "ui_theme_palette.json 零浮點解析應成功")
 	var pal_d: Dictionary = pal_res.get("value", {}) as Dictionary if pal_res.get("value", null) is Dictionary else {}
 	var assets_arr: Array = pal_d.get("assets", []) as Array if pal_d.get("assets", null) is Array else []
-	_assert_eq_int(assets_arr.size(), EXPECTED_ASSET_COUNT, "ui_theme_palette.json 註冊貼圖總數應為 569")
+	_assert_eq_int(assets_arr.size(), EXPECTED_ASSET_COUNT, "ui_theme_palette.json 註冊貼圖總數應為 606")
 
 	var reg_paths: Dictionary = {}
 	var dup_count: int = 0
@@ -167,7 +167,7 @@ func _test_1_art_registry_and_frame_specs() -> void:
 
 	var disk_pngs: Dictionary = {}
 	_collect_pngs_recursive(ART_ROOT_PATH, disk_pngs)
-	_assert_eq_int(disk_pngs.size(), EXPECTED_ASSET_COUNT, "磁碟 res://assets/art PNG 總數應為 569")
+	_assert_eq_int(disk_pngs.size(), EXPECTED_ASSET_COUNT, "磁碟 res://assets/art PNG 總數應為 606")
 
 	var missing: Array[String] = []
 	for p_v in reg_paths:

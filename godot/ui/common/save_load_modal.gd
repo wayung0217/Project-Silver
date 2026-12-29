@@ -36,6 +36,18 @@ const SLOT_ROW_SEP: int = 6
 const VISIBLE_SLOTS_SAVE: int = 6
 const VISIBLE_SLOTS_LOAD: int = 7
 
+## 視口安全夾限與確認小卡寬度限制。單位：px。來源：1280×720/1920×1080/2560×1440 跨解析度不破框規則
+const MIN_FRAME_W: float = 640.0
+const MIN_FRAME_H: float = 480.0
+const VIEWPORT_CLAMP_MARGIN: float = 32.0
+const CONFIRM_CARD_MAX_W: float = 500.0
+const CONFIRM_CARD_MIN_W: float = 320.0
+const CONFIRM_BODY_PAD_X: float = 100.0
+const CONFIRM_VIEWPORT_MARGIN: float = 48.0
+const FRAME_CHROME_BASE_H: float = 250.0
+const FRAME_CHROME_LABEL_BAR_H: float = 44.0
+const FRAME_CHROME_ERROR_BAR_H: float = 48.0
+
 const INK_DARK: Color = Color("#1E1815")
 const INK_SUB: Color = Color("#5C4938")
 const INK_LOSS: Color = Color("#8E261E")
@@ -56,8 +68,10 @@ var _show_invalid_slots: bool = false
 var _pending_action: String = ACTION_NONE
 var _pending_slot_id: String = ""
 var _pending_label: String = ""
+var _shown_row_count: int = 0
 
 var _backdrop: ColorRect = null
+var _frame_center: CenterContainer = null
 var _frame_panel: PanelContainer = null
 var _root_vbox: VBoxContainer = null
 var _plaque: UIPlaqueHeader = null
@@ -74,10 +88,18 @@ var _row_widgets: Dictionary = {}
 
 var _confirm_overlay: Control = null
 var _confirm_dim: ColorRect = null
+var _confirm_center: CenterContainer = null
 var _confirm_card: PanelContainer = null
 var _confirm_plaque: UIPlaqueHeader = null
 var _confirm_body_lbl: Label = null
+var _confirm_cancel_btn: Button = null
 var _confirm_ok_btn: Button = null
+var _confirm_layout_gen: int = 0
+
+var _bg_focus_locked: bool = false
+var _saved_bg_focus_modes: Dictionary = {}
+var _saved_focus_owner: Control = null
+var _viewport_bound: Viewport = null
 
 
 func setup(p_assets: AssetProvider, p_tb: ThemeBuilder, p_save_mgr: SaveSlotManager) -> void:
@@ -107,9 +129,10 @@ func _build_ui() -> void:
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_backdrop)
 
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	_frame_center = CenterContainer.new()
+	_frame_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_frame_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_frame_center)
 
 	var sz: Vector2i = _assets.save_load_modal_size()
 	_frame_panel = PanelContainer.new()
@@ -118,7 +141,10 @@ func _build_ui() -> void:
 	_frame_panel.clip_contents = true
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tb.style_parchment_panel(_frame_panel)
-	center.add_child(_frame_panel)
+	_frame_center.add_child(_frame_panel)
+	if not resized.is_connected(_apply_viewport_clamp):
+		resized.connect(_apply_viewport_clamp)
+	_apply_viewport_clamp()
 
 	_root_vbox = VBoxContainer.new()
 	_root_vbox.name = "SaveLoadRootVBox"
@@ -227,6 +253,69 @@ func _build_ui() -> void:
 	_build_confirm_overlay()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ENTER_TREE:
+		var vp: Viewport = get_viewport()
+		if vp != null and vp != _viewport_bound:
+			if _viewport_bound != null and is_instance_valid(_viewport_bound) and _viewport_bound.size_changed.is_connected(_apply_viewport_clamp):
+				_viewport_bound.size_changed.disconnect(_apply_viewport_clamp)
+			_viewport_bound = vp
+			if not _viewport_bound.size_changed.is_connected(_apply_viewport_clamp):
+				_viewport_bound.size_changed.connect(_apply_viewport_clamp)
+		_link_confirm_focus_neighbors()
+		if _frame_panel != null:
+			_apply_viewport_clamp()
+	elif what == NOTIFICATION_EXIT_TREE:
+		if _viewport_bound != null and is_instance_valid(_viewport_bound) and _viewport_bound.size_changed.is_connected(_apply_viewport_clamp):
+			_viewport_bound.size_changed.disconnect(_apply_viewport_clamp)
+		_viewport_bound = null
+	elif what == NOTIFICATION_RESIZED and _frame_panel != null:
+		_apply_viewport_clamp()
+
+
+func _effective_viewport_size() -> Vector2:
+	var fallback := Vector2(1280.0, 720.0)
+	if _assets != null:
+		var bsz: Vector2i = _assets.save_load_modal_size()
+		fallback = Vector2(float(bsz.x), float(bsz.y))
+	if is_inside_tree():
+		var vp_sz: Vector2 = get_viewport_rect().size
+		if vp_sz.x > 1.0 and vp_sz.y > 1.0:
+			return vp_sz
+	if size.x > 1.0 and size.y > 1.0:
+		return size
+	return fallback
+
+
+func _apply_viewport_clamp() -> void:
+	if _assets == null:
+		return
+	var vp_sz: Vector2 = _effective_viewport_size()
+	var base_sz: Vector2i = _assets.save_load_modal_size()
+	if _frame_panel != null:
+		var target_w: float = minf(float(base_sz.x), maxf(MIN_FRAME_W, vp_sz.x - VIEWPORT_CLAMP_MARGIN))
+		var target_h: float = minf(float(base_sz.y), maxf(MIN_FRAME_H, vp_sz.y - VIEWPORT_CLAMP_MARGIN))
+		target_w = minf(target_w, maxf(320.0, vp_sz.x - 16.0))
+		target_h = minf(target_h, maxf(240.0, vp_sz.y - 16.0))
+		var target_min := Vector2(target_w, target_h)
+		var changed: bool = _frame_panel.custom_minimum_size != target_min
+		_frame_panel.custom_minimum_size = target_min
+		if _scroll != null and _rows_box != null:
+			_update_scroll_snap(_shown_row_count if _shown_row_count > 0 else _rows_box.get_child_count())
+		if changed or _frame_panel.size.x > target_w + 1.0 or _frame_panel.size.y > target_h + 1.0:
+			_frame_panel.reset_size()
+			if _frame_center != null:
+				_frame_center.queue_sort()
+	if _confirm_card != null:
+		var c_w: float = minf(CONFIRM_CARD_MAX_W, maxf(CONFIRM_CARD_MIN_W, vp_sz.x - CONFIRM_VIEWPORT_MARGIN))
+		c_w = minf(c_w, maxf(240.0, vp_sz.x - 16.0))
+		_confirm_card.custom_minimum_size = Vector2(c_w, 0.0)
+		if _confirm_body_lbl != null:
+			_confirm_body_lbl.custom_minimum_size = Vector2(maxf(180.0, c_w - CONFIRM_BODY_PAD_X), 0.0)
+		if _confirm_overlay != null and _confirm_overlay.visible:
+			_confirm_card.pivot_offset = _confirm_card.size * 0.5
+
+
 func _build_confirm_overlay() -> void:
 	_confirm_overlay = Control.new()
 	_confirm_overlay.name = "SaveLoadConfirmOverlay"
@@ -241,15 +330,17 @@ func _build_confirm_overlay() -> void:
 	_confirm_dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_confirm_overlay.add_child(_confirm_dim)
 
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_confirm_overlay.add_child(center)
+	_confirm_center = CenterContainer.new()
+	_confirm_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_confirm_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_confirm_overlay.add_child(_confirm_center)
 
 	_confirm_card = PanelContainer.new()
 	_confirm_card.name = "SaveLoadConfirmFrame"
-	_confirm_card.custom_minimum_size = Vector2(500.0, 0.0)
+	_confirm_card.custom_minimum_size = Vector2(CONFIRM_CARD_MAX_W, 0.0)
+	_confirm_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tb.style_parchment_panel(_confirm_card)
-	center.add_child(_confirm_card)
+	_confirm_center.add_child(_confirm_card)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 12)
@@ -277,25 +368,153 @@ func _build_confirm_overlay() -> void:
 	btn_hb.add_theme_constant_override("separation", 14)
 	vb.add_child(btn_hb)
 
-	var btn_cancel := Button.new()
-	btn_cancel.name = "BtnConfirmCancel"
-	btn_cancel.text = "取消"
-	btn_cancel.custom_minimum_size = Vector2(124.0, 36.0)
-	btn_cancel.add_theme_font_size_override("font_size", 14)
-	_tb.style_secondary_button(btn_cancel, [12, 4], "regular")
-	UIMotion.attach_button_feedback(btn_cancel)
-	btn_cancel.pressed.connect(cancel_pending_action)
-	btn_hb.add_child(btn_cancel)
+	_confirm_cancel_btn = Button.new()
+	_confirm_cancel_btn.name = "BtnConfirmCancel"
+	_confirm_cancel_btn.text = "取消"
+	_confirm_cancel_btn.custom_minimum_size = Vector2(124.0, 36.0)
+	_confirm_cancel_btn.focus_mode = Control.FOCUS_ALL
+	_confirm_cancel_btn.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_confirm_cancel_btn, [12, 4], "regular")
+	UIMotion.attach_button_feedback(_confirm_cancel_btn)
+	_confirm_cancel_btn.pressed.connect(cancel_pending_action)
+	btn_hb.add_child(_confirm_cancel_btn)
 
 	_confirm_ok_btn = Button.new()
 	_confirm_ok_btn.name = "BtnConfirmProceed"
 	_confirm_ok_btn.text = "確認"
 	_confirm_ok_btn.custom_minimum_size = Vector2(124.0, 36.0)
+	_confirm_ok_btn.focus_mode = Control.FOCUS_ALL
 	_confirm_ok_btn.add_theme_font_size_override("font_size", 14)
 	_tb.style_primary_button(_confirm_ok_btn, [12, 4], "regular")
 	UIMotion.attach_button_feedback(_confirm_ok_btn)
 	_confirm_ok_btn.pressed.connect(func() -> void: confirm_pending_action())
 	btn_hb.add_child(_confirm_ok_btn)
+
+	_link_confirm_focus_neighbors()
+
+
+func _link_confirm_focus_neighbors() -> void:
+	if _confirm_cancel_btn == null or _confirm_ok_btn == null:
+		return
+	if not _confirm_cancel_btn.is_inside_tree() or not _confirm_ok_btn.is_inside_tree():
+		return
+	var cancel_path: NodePath = _confirm_cancel_btn.get_path()
+	var ok_path: NodePath = _confirm_ok_btn.get_path()
+	for prop_name in [
+		"focus_neighbor_left",
+		"focus_neighbor_right",
+		"focus_neighbor_top",
+		"focus_neighbor_bottom",
+		"focus_next",
+		"focus_previous",
+	]:
+		_confirm_cancel_btn.set(prop_name, ok_path)
+		_confirm_ok_btn.set(prop_name, cancel_path)
+
+
+func _lock_background_focus_recursive(node: Node) -> void:
+	if node == null:
+		return
+	if node is Control:
+		var ctrl: Control = node as Control
+		var iid: int = ctrl.get_instance_id()
+		if not _saved_bg_focus_modes.has(iid) and ctrl.focus_mode != Control.FOCUS_NONE:
+			_saved_bg_focus_modes[iid] = {"node": ctrl, "mode": int(ctrl.focus_mode)}
+		if ctrl.focus_mode != Control.FOCUS_NONE:
+			ctrl.focus_mode = Control.FOCUS_NONE
+	for ch in node.get_children():
+		_lock_background_focus_recursive(ch)
+
+
+func _lock_background_focus() -> void:
+	if _bg_focus_locked:
+		return
+	var vp: Viewport = get_viewport() if is_inside_tree() else null
+	_saved_focus_owner = vp.gui_get_focus_owner() if vp != null else null
+	_saved_bg_focus_modes.clear()
+	if _frame_panel != null:
+		_lock_background_focus_recursive(_frame_panel)
+		if _saved_focus_owner != null and is_instance_valid(_saved_focus_owner) and _frame_panel.is_ancestor_of(_saved_focus_owner):
+			_saved_focus_owner.release_focus()
+	_bg_focus_locked = true
+
+
+func _restore_background_focus(restore_owner: bool) -> void:
+	for iid_v in _saved_bg_focus_modes:
+		var rec: Dictionary = _saved_bg_focus_modes[iid_v] as Dictionary
+		var ctrl_v: Variant = rec.get("node", null)
+		if ctrl_v is Control and is_instance_valid(ctrl_v as Control):
+			(ctrl_v as Control).focus_mode = int(rec.get("mode", Control.FOCUS_ALL)) as Control.FocusMode
+	_saved_bg_focus_modes.clear()
+	_bg_focus_locked = false
+	var prev_owner: Control = _saved_focus_owner
+	_saved_focus_owner = null
+	if restore_owner and visible and prev_owner != null and is_instance_valid(prev_owner):
+		if prev_owner.is_inside_tree() and prev_owner.is_visible_in_tree() and prev_owner.focus_mode != Control.FOCUS_NONE:
+			prev_owner.grab_focus()
+
+
+func _dismiss_confirm_overlay(restore_focus: bool) -> void:
+	_confirm_layout_gen += 1
+	if _confirm_overlay != null and _confirm_overlay.visible:
+		if _confirm_card != null and is_instance_valid(_confirm_card):
+			UIMotion.close_modal(_confirm_card, _confirm_dim, func() -> void:
+				if _confirm_overlay != null:
+					_confirm_overlay.visible = false
+			, true)
+		else:
+			_confirm_overlay.visible = false
+	elif _confirm_overlay != null:
+		_confirm_overlay.visible = false
+	if _bg_focus_locked or not _saved_bg_focus_modes.is_empty():
+		_restore_background_focus(restore_focus)
+
+
+func _input(event: InputEvent) -> void:
+	if not visible or _confirm_overlay == null or not _confirm_overlay.visible:
+		return
+	if not (event is InputEventKey):
+		return
+	var ke: InputEventKey = event as InputEventKey
+	if not ke.pressed or ke.echo:
+		return
+	var vp: Viewport = get_viewport() if is_inside_tree() else null
+	var cur: Control = vp.gui_get_focus_owner() if vp != null else null
+	if ke.keycode == KEY_TAB:
+		var target: Button = _confirm_cancel_btn
+		if cur == _confirm_cancel_btn:
+			target = _confirm_ok_btn
+		elif cur == _confirm_ok_btn:
+			target = _confirm_cancel_btn
+		else:
+			target = _confirm_ok_btn if ke.shift_pressed else _confirm_cancel_btn
+		if target != null and is_instance_valid(target):
+			target.grab_focus()
+		if vp != null:
+			vp.set_input_as_handled()
+		return
+	if ke.keycode == KEY_LEFT or ke.keycode == KEY_RIGHT:
+		var lr_target: Button = _confirm_ok_btn if cur == _confirm_cancel_btn else _confirm_cancel_btn
+		if lr_target != null and is_instance_valid(lr_target):
+			lr_target.grab_focus()
+		if vp != null:
+			vp.set_input_as_handled()
+		return
+	if ke.keycode == KEY_ESCAPE or event.is_action_pressed("ui_cancel"):
+		if vp != null:
+			vp.set_input_as_handled()
+		cancel_pending_action()
+		return
+	if ke.keycode == KEY_ENTER or ke.keycode == KEY_KP_ENTER or event.is_action_pressed("ui_accept"):
+		if vp != null:
+			vp.set_input_as_handled()
+		if cur == _confirm_ok_btn:
+			confirm_pending_action()
+		elif cur == _confirm_cancel_btn:
+			cancel_pending_action()
+		elif _confirm_cancel_btn != null and is_instance_valid(_confirm_cancel_btn):
+			_confirm_cancel_btn.grab_focus()
+		return
 
 
 func open_modal(
@@ -310,7 +529,8 @@ func open_modal(
 	_active_tab = TAB_MANUAL
 	_pending_action = ACTION_NONE
 	_pending_slot_id = ""
-	_confirm_overlay.visible = false
+	_pending_label = ""
+	_dismiss_confirm_overlay(false)
 	_clear_error()
 	if _label_edit != null:
 		if _session != null and _session.is_ready():
@@ -322,14 +542,16 @@ func open_modal(
 		else:
 			_label_edit.text = ""
 	visible = true
+	_apply_viewport_clamp()
 	refresh_slots()
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 
 
 func close_modal() -> void:
-	if _confirm_overlay != null:
-		_confirm_overlay.visible = false
+	_dismiss_confirm_overlay(false)
 	_pending_action = ACTION_NONE
+	_pending_slot_id = ""
+	_pending_label = ""
 	if not visible:
 		return
 	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
@@ -354,8 +576,19 @@ func refresh_slots() -> void:
 func _update_scroll_snap(row_count: int) -> void:
 	if _scroll == null:
 		return
+	_shown_row_count = row_count
 	var show_lbl: bool = (_mode == MODE_SAVE and _active_tab == TAB_MANUAL)
-	var max_vis: int = VISIBLE_SLOTS_SAVE if (show_lbl or (_error_panel != null and _error_panel.visible)) else VISIBLE_SLOTS_LOAD
+	var err_vis: bool = (_error_panel != null and _error_panel.visible)
+	var max_vis: int = VISIBLE_SLOTS_SAVE if (show_lbl or err_vis) else VISIBLE_SLOTS_LOAD
+	var frame_h: float = _frame_panel.custom_minimum_size.y if _frame_panel != null else float(_assets.save_load_modal_size().y)
+	var chrome_h: float = FRAME_CHROME_BASE_H
+	if show_lbl:
+		chrome_h += FRAME_CHROME_LABEL_BAR_H
+	if err_vis:
+		chrome_h += FRAME_CHROME_ERROR_BAR_H
+	var avail_h: float = maxf(float(SLOT_ROW_H), frame_h - chrome_h)
+	var fit_rows: int = maxi(1, int((avail_h + float(SLOT_ROW_SEP)) / float(SLOT_ROW_H + SLOT_ROW_SEP)))
+	max_vis = mini(max_vis, fit_rows)
 	var vis_rows: int = maxi(1, mini(row_count, max_vis))
 	var snap_h: float = float(vis_rows * SLOT_ROW_H + maxi(0, vis_rows - 1) * SLOT_ROW_SEP)
 	_scroll.custom_minimum_size = Vector2(0.0, snap_h)
@@ -437,6 +670,8 @@ func _render_tabs_and_rows() -> void:
 			var rec: Dictionary = list[i] as Dictionary
 			_build_slot_row(i, rec)
 		_update_scroll_snap(list.size())
+	if _bg_focus_locked:
+		_lock_background_focus_recursive(_rows_box)
 
 
 func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
@@ -609,37 +844,95 @@ func _set_error(msg: String) -> void:
 		_error_lbl.text = msg
 	if _error_panel != null:
 		_error_panel.visible = not msg.is_empty()
-	_update_scroll_snap((_manual_slots if _active_tab == TAB_MANUAL else _auto_slots).size())
+	var cnt: int = _shown_row_count if _shown_row_count > 0 else (_manual_slots if _active_tab == TAB_MANUAL else _auto_slots).size()
+	_update_scroll_snap(cnt)
 
 
 func _clear_error() -> void:
 	_set_error("")
 
 
+func _center_and_clamp_confirm_card(force_resize: bool = false) -> void:
+	if _confirm_overlay == null or _confirm_card == null:
+		return
+	var overlay_sz: Vector2 = _confirm_overlay.size
+	if overlay_sz.x <= 1.0 or overlay_sz.y <= 1.0:
+		overlay_sz = _effective_viewport_size()
+	if force_resize:
+		_confirm_card.reset_size()
+		_confirm_card.update_minimum_size()
+	var card_min: Vector2 = _confirm_card.get_combined_minimum_size()
+	var target_w: float = minf(maxf(_confirm_card.custom_minimum_size.x, card_min.x), maxf(240.0, overlay_sz.x - VIEWPORT_CLAMP_MARGIN))
+	var target_h: float = minf(maxf(_confirm_card.custom_minimum_size.y, card_min.y), maxf(140.0, overlay_sz.y - VIEWPORT_CLAMP_MARGIN))
+	var final_sz := Vector2(target_w, target_h)
+	if force_resize or _confirm_card.size.x < target_w - 1.0 or _confirm_card.size.y < target_h - 1.0 or _confirm_card.size.x > overlay_sz.x or _confirm_card.size.y > overlay_sz.y:
+		_confirm_card.size = final_sz
+	var target_pos: Vector2 = ((overlay_sz - _confirm_card.size) * 0.5).floor()
+	target_pos.x = clampf(target_pos.x, 0.0, maxf(0.0, overlay_sz.x - _confirm_card.size.x))
+	target_pos.y = clampf(target_pos.y, 0.0, maxf(0.0, overlay_sz.y - _confirm_card.size.y))
+	_confirm_card.position = target_pos
+	_confirm_card.pivot_offset = _confirm_card.size * 0.5
+	if _confirm_cancel_btn != null and is_instance_valid(_confirm_cancel_btn):
+		_confirm_cancel_btn.pivot_offset = _confirm_cancel_btn.size * 0.5
+	if _confirm_ok_btn != null and is_instance_valid(_confirm_ok_btn):
+		_confirm_ok_btn.pivot_offset = _confirm_ok_btn.size * 0.5
+
+
+func _sync_confirm_layout_after_frame(gen: int) -> void:
+	if gen != _confirm_layout_gen:
+		return
+	if _confirm_overlay == null or not _confirm_overlay.visible or _confirm_card == null:
+		return
+	_apply_viewport_clamp()
+	if _confirm_center != null:
+		_confirm_center.queue_sort()
+	_center_and_clamp_confirm_card(false)
+	_link_confirm_focus_neighbors()
+	var vp: Viewport = get_viewport() if is_inside_tree() else null
+	var cur: Control = vp.gui_get_focus_owner() if vp != null else null
+	if cur != _confirm_cancel_btn and cur != _confirm_ok_btn:
+		if _confirm_cancel_btn != null and is_instance_valid(_confirm_cancel_btn) and _confirm_cancel_btn.is_visible_in_tree():
+			_confirm_cancel_btn.grab_focus()
+
+
 func _show_confirm(action: String, slot_id: String, title_txt: String, body_txt: String, ok_text: String, extra_label: String = "") -> void:
+	_confirm_layout_gen += 1
+	var my_gen: int = _confirm_layout_gen
 	_pending_action = action
 	_pending_slot_id = slot_id
 	_pending_label = extra_label
 	_confirm_plaque.set_title(title_txt, "")
 	_confirm_body_lbl.text = body_txt
 	_confirm_ok_btn.text = ok_text
+	_apply_viewport_clamp()
+	_lock_background_focus()
 	_confirm_overlay.visible = true
+	if _confirm_center != null:
+		_confirm_center.queue_sort()
+	_center_and_clamp_confirm_card(true)
 	UIMotion.open_modal(_confirm_card, _confirm_dim, UIMotion.is_instant())
+	_center_and_clamp_confirm_card(false)
+	_link_confirm_focus_neighbors()
+	if is_inside_tree() and _confirm_cancel_btn != null and is_instance_valid(_confirm_cancel_btn):
+		_confirm_cancel_btn.grab_focus()
+	call_deferred("_sync_confirm_layout_after_frame", my_gen)
 
 
 func cancel_pending_action() -> void:
 	_pending_action = ACTION_NONE
 	_pending_slot_id = ""
 	_pending_label = ""
-	if _confirm_overlay != null:
-		_confirm_overlay.visible = false
+	_dismiss_confirm_overlay(true)
 
 
 func confirm_pending_action() -> Dictionary:
 	var act: String = _pending_action
 	var sid: String = _pending_slot_id
 	var lbl: String = _pending_label
-	cancel_pending_action()
+	_pending_action = ACTION_NONE
+	_pending_slot_id = ""
+	_pending_label = ""
+	_dismiss_confirm_overlay(false)
 	if act == ACTION_OVERWRITE:
 		return execute_save_to_slot(sid, lbl, true)
 	if act == ACTION_DELETE:
