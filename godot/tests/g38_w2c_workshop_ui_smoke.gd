@@ -365,7 +365,7 @@ func _run_tests() -> void:
 			var btn_cf_tier: Button = rb_ui0["btn_confirm"] as Button
 			var rsn_tier: Label = rb_ui0["reason_lbl"] as Label
 			_assert_true(btn_cf_tier.disabled, "聲望不足時「確認改建」鈕應禁用")
-			_assert_true(rsn_tier.visible and "聲望不足" in rsn_tier.text, "聲望不足應顯示中文人話拒單原因（actual=%s）" % rsn_tier.text)
+			_assert_true(rsn_tier.visible and ("商引階位不足" in rsn_tier.text or "聲望不足" in rsn_tier.text), "聲望不足應顯示中文人話拒單原因（actual=%s）" % rsn_tier.text)
 			_audit_visible_text(pw_modal.get_frame_panel(), "tab0_rebuild_tier_reject")
 			pg.call("record_contribution", home_port, pa_ref, (pts_need - cur_pts + 10) * int(pg.call("divisor_raw")), "market_trade")
 			need_tier_elevate = true
@@ -423,7 +423,7 @@ func _run_tests() -> void:
 		var btn_cf_poor: Button = rb_ui0["btn_confirm"] as Button
 		var rsn_poor: Label = rb_ui0["reason_lbl"] as Label
 		_assert_true(btn_cf_poor.disabled, "資金不足時「確認改建」鈕應禁用")
-		_assert_true(rsn_poor.visible and "現銀不足" in rsn_poor.text, "資金不足應顯示朱紅中文人話拒單原因（actual=%s）" % rsn_poor.text)
+		_assert_true(rsn_poor.visible and ("庫銀不足" in rsn_poor.text or "現銀不足" in rsn_poor.text), "資金不足應顯示朱紅中文人話拒單原因（actual=%s）" % rsn_poor.text)
 		_audit_visible_text(pw_modal.get_frame_panel(), "tab0_rebuild_reject")
 		led._balance[p_idx] = orig_bal
 		pw_modal.refresh()

@@ -68,3 +68,7 @@
 2. **執行環境路由（雲端 vs 本機 + Godot MCP）**：
    - **雲端 Agent（預設優先）**：核心雙邊邏輯與數值、多線平行 Swarm、重構與測試，以及**資產已預推、可由 `run_visual_gate.sh` 驗收的純程式 UI／2D 渲染**。
    - **本機 Agent + Godot MCP**：60fps 動畫節奏／Shader／粒子／音效實機觀感微調、未推送之本機新圖／Blender 資產即時驗證、`.tscn` 場景樹操作，或 Windows 本機輸入／焦點／視窗除錯。
+
+3. **本機審查與 Windows 腳本鐵律**：
+   - **遠端分支覆核**：一律直接於本機執行唯讀 `git fetch origin --prune` 進行 diff 與紅線審查，不要求製作人透過 GitHub Desktop 手動 pull，亦不更動本機工作目錄。
+   - **Windows PowerShell 5.1 腳本**：凡寫給本機執行之 `.ps1` 腳本，一律維持 **100% 純 ASCII**（文字比對與替換改用純 ASCII 正則，避免 PowerShell 5.1 預設 Big5 編碼造成中文亂碼）；合併與批次推播優先採隔離暫存 `git worktree`，嚴格保護本機 Godot/MCP 工作區。

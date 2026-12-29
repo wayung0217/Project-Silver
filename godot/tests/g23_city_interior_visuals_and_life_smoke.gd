@@ -82,7 +82,7 @@ func _test_road_bitmask_autotile_both_styles() -> void:
 		pal_f.close()
 		_assert_true(bool(pal_p.get("ok", false)), "ui_theme_palette.json 必過零浮點 StrictJson")
 		var assets_arr: Array = (pal_p.get("value", {}) as Dictionary).get("assets", []) as Array
-		_assert_eq_int(assets_arr.size(), 606, "貼圖總表必須精確註冊 606 張正式 PNG")
+		_assert_eq_int(assets_arr.size(), 507, "貼圖總表必須精確註冊 507 張正式 PNG")
 		var city_cnt: int = 0
 		var props_v3_cnt: int = 0
 		var workers_v3_cnt: int = 0
@@ -94,7 +94,7 @@ func _test_road_bitmask_autotile_both_styles() -> void:
 				props_v3_cnt += 1
 			elif sd == "City/workers_v3":
 				workers_v3_cnt += 1
-		_assert_eq_int(city_cnt, 252, "City 目錄貼圖必須為 252 張")
+		_assert_eq_int(city_cnt, 153, "City 目錄貼圖必須為 153 張")
 		_assert_eq_int(props_v3_cnt, 11, "City/props_v3 目錄貼圖必須為 11 張")
 		_assert_eq_int(workers_v3_cnt, 10, "City/workers_v3 目錄貼圖必須為 10 張")
 		_assert_eq_int(assets_arr.size() - city_cnt - props_v3_cnt - workers_v3_cnt, 333, "非 City 目錄貼圖必須維持 333 張")

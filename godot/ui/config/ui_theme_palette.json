@@ -3971,16 +3971,6 @@
       "label": "城景建築 City_Ming_Core_Broker_2x2_SE"
     },
     {
-      "key": "City_Ming_Core_Broker_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Broker_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Broker_2x2_SE"
-    },
-    {
       "key": "City_Ming_Core_Broker_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -3989,16 +3979,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Broker_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Core_Broker_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Broker_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Broker_2x2_SW"
     },
     {
       "key": "City_Ming_Core_Broker_T0_2x2_SE",
@@ -4011,16 +3991,6 @@
       "label": "城景建築 City_Ming_Core_Broker_T0_2x2_SE"
     },
     {
-      "key": "City_Ming_Core_Broker_T0_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Broker_T0_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Broker_T0_2x2_SE"
-    },
-    {
       "key": "City_Ming_Core_Broker_T0_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4029,16 +3999,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Broker_T0_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Core_Broker_T0_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Broker_T0_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Broker_T0_2x2_SW"
     },
     {
       "key": "City_Ming_Core_Construct_Large_3x3_SE",
@@ -4051,16 +4011,6 @@
       "label": "城景建築 City_Ming_Core_Construct_Large_3x3_SE"
     },
     {
-      "key": "City_Ming_Core_Construct_Large_3x3_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Construct_Large_3x3_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Construct_Large_3x3_SE"
-    },
-    {
       "key": "City_Ming_Core_Construct_Large_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4069,16 +4019,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Construct_Large_3x3_SW"
-    },
-    {
-      "key": "City_Ming_Core_Construct_Large_3x3_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Construct_Large_3x3_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Construct_Large_3x3_SW"
     },
     {
       "key": "City_Ming_Core_Construct_Med_2x2_SE",
@@ -4091,16 +4031,6 @@
       "label": "城景建築 City_Ming_Core_Construct_Med_2x2_SE"
     },
     {
-      "key": "City_Ming_Core_Construct_Med_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Construct_Med_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Construct_Med_2x2_SE"
-    },
-    {
       "key": "City_Ming_Core_Construct_Med_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4109,16 +4039,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Construct_Med_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Core_Construct_Med_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Construct_Med_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Construct_Med_2x2_SW"
     },
     {
       "key": "City_Ming_Core_Construct_Small_2x2_SE",
@@ -4151,16 +4071,6 @@
       "label": "城景建築 City_Ming_Core_Dock_Deep_3x3_SE"
     },
     {
-      "key": "City_Ming_Core_Dock_Deep_3x3_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Dock_Deep_3x3_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Dock_Deep_3x3_SE"
-    },
-    {
       "key": "City_Ming_Core_Dock_Deep_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4169,16 +4079,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Dock_Deep_3x3_SW"
-    },
-    {
-      "key": "City_Ming_Core_Dock_Deep_3x3_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Dock_Deep_3x3_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Dock_Deep_3x3_SW"
     },
     {
       "key": "City_Ming_Core_Dock_Deep_T0_3x3_SE",
@@ -4191,16 +4091,6 @@
       "label": "城景建築 City_Ming_Core_Dock_Deep_T0_3x3_SE"
     },
     {
-      "key": "City_Ming_Core_Dock_Deep_T0_3x3_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Dock_Deep_T0_3x3_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Dock_Deep_T0_3x3_SE"
-    },
-    {
       "key": "City_Ming_Core_Dock_Deep_T0_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4209,16 +4099,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Dock_Deep_T0_3x3_SW"
-    },
-    {
-      "key": "City_Ming_Core_Dock_Deep_T0_3x3_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Dock_Deep_T0_3x3_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Dock_Deep_T0_3x3_SW"
     },
     {
       "key": "City_Ming_Core_Lighterage_3x3_SE",
@@ -4231,16 +4111,6 @@
       "label": "城景建築 City_Ming_Core_Lighterage_3x3_SE"
     },
     {
-      "key": "City_Ming_Core_Lighterage_3x3_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Lighterage_3x3_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Lighterage_3x3_SE"
-    },
-    {
       "key": "City_Ming_Core_Lighterage_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4249,16 +4119,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Lighterage_3x3_SW"
-    },
-    {
-      "key": "City_Ming_Core_Lighterage_3x3_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Lighterage_3x3_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Lighterage_3x3_SW"
     },
     {
       "key": "City_Ming_Core_Lighterage_T0_3x3_SE",
@@ -4271,16 +4131,6 @@
       "label": "城景建築 City_Ming_Core_Lighterage_T0_3x3_SE"
     },
     {
-      "key": "City_Ming_Core_Lighterage_T0_3x3_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Lighterage_T0_3x3_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Lighterage_T0_3x3_SE"
-    },
-    {
       "key": "City_Ming_Core_Lighterage_T0_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4289,16 +4139,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Lighterage_T0_3x3_SW"
-    },
-    {
-      "key": "City_Ming_Core_Lighterage_T0_3x3_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Lighterage_T0_3x3_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Lighterage_T0_3x3_SW"
     },
     {
       "key": "City_Ming_Core_Market_3x3_SE",
@@ -4311,16 +4151,6 @@
       "label": "城景建築 City_Ming_Core_Market_3x3_SE"
     },
     {
-      "key": "City_Ming_Core_Market_3x3_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Market_3x3_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Market_3x3_SE"
-    },
-    {
       "key": "City_Ming_Core_Market_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4329,16 +4159,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Market_3x3_SW"
-    },
-    {
-      "key": "City_Ming_Core_Market_3x3_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Market_3x3_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Market_3x3_SW"
     },
     {
       "key": "City_Ming_Core_Market_T0_3x3_SE",
@@ -4351,16 +4171,6 @@
       "label": "城景建築 City_Ming_Core_Market_T0_3x3_SE"
     },
     {
-      "key": "City_Ming_Core_Market_T0_3x3_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Market_T0_3x3_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Market_T0_3x3_SE"
-    },
-    {
       "key": "City_Ming_Core_Market_T0_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4369,16 +4179,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Market_T0_3x3_SW"
-    },
-    {
-      "key": "City_Ming_Core_Market_T0_3x3_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Market_T0_3x3_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Market_T0_3x3_SW"
     },
     {
       "key": "City_Ming_Core_Shipyard_Large_3x3_SE",
@@ -4391,16 +4191,6 @@
       "label": "城景建築 City_Ming_Core_Shipyard_Large_3x3_SE"
     },
     {
-      "key": "City_Ming_Core_Shipyard_Large_3x3_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Shipyard_Large_3x3_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Shipyard_Large_3x3_SE"
-    },
-    {
       "key": "City_Ming_Core_Shipyard_Large_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4409,16 +4199,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Shipyard_Large_3x3_SW"
-    },
-    {
-      "key": "City_Ming_Core_Shipyard_Large_3x3_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Shipyard_Large_3x3_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Shipyard_Large_3x3_SW"
     },
     {
       "key": "City_Ming_Core_Shipyard_Medium_3x3_SE",
@@ -4431,16 +4211,6 @@
       "label": "城景建築 City_Ming_Core_Shipyard_Medium_3x3_SE"
     },
     {
-      "key": "City_Ming_Core_Shipyard_Medium_3x3_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Shipyard_Medium_3x3_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Shipyard_Medium_3x3_SE"
-    },
-    {
       "key": "City_Ming_Core_Shipyard_Medium_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4449,16 +4219,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Shipyard_Medium_3x3_SW"
-    },
-    {
-      "key": "City_Ming_Core_Shipyard_Medium_3x3_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Shipyard_Medium_3x3_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Shipyard_Medium_3x3_SW"
     },
     {
       "key": "City_Ming_Core_Shipyard_Small_3x3_SE",
@@ -4471,16 +4231,6 @@
       "label": "城景建築 City_Ming_Core_Shipyard_Small_3x3_SE"
     },
     {
-      "key": "City_Ming_Core_Shipyard_Small_3x3_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Shipyard_Small_3x3_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Shipyard_Small_3x3_SE"
-    },
-    {
       "key": "City_Ming_Core_Shipyard_Small_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4489,16 +4239,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Shipyard_Small_3x3_SW"
-    },
-    {
-      "key": "City_Ming_Core_Shipyard_Small_3x3_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Shipyard_Small_3x3_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Shipyard_Small_3x3_SW"
     },
     {
       "key": "City_Ming_Core_Tavern_2x2_SE",
@@ -4511,16 +4251,6 @@
       "label": "城景建築 City_Ming_Core_Tavern_2x2_SE"
     },
     {
-      "key": "City_Ming_Core_Tavern_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Tavern_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Tavern_2x2_SE"
-    },
-    {
       "key": "City_Ming_Core_Tavern_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4529,16 +4259,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Tavern_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Core_Tavern_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Tavern_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Tavern_2x2_SW"
     },
     {
       "key": "City_Ming_Core_Tavern_T0_2x2_SE",
@@ -4551,16 +4271,6 @@
       "label": "城景建築 City_Ming_Core_Tavern_T0_2x2_SE"
     },
     {
-      "key": "City_Ming_Core_Tavern_T0_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Tavern_T0_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Tavern_T0_2x2_SE"
-    },
-    {
       "key": "City_Ming_Core_Tavern_T0_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4569,16 +4279,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Tavern_T0_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Core_Tavern_T0_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Tavern_T0_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Tavern_T0_2x2_SW"
     },
     {
       "key": "City_Ming_Core_Warehouse_2x2_SE",
@@ -4591,16 +4291,6 @@
       "label": "城景建築 City_Ming_Core_Warehouse_2x2_SE"
     },
     {
-      "key": "City_Ming_Core_Warehouse_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Warehouse_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Warehouse_2x2_SE"
-    },
-    {
       "key": "City_Ming_Core_Warehouse_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4609,16 +4299,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Warehouse_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Core_Warehouse_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Warehouse_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Warehouse_2x2_SW"
     },
     {
       "key": "City_Ming_Core_Yamen_3x3_SE",
@@ -4631,16 +4311,6 @@
       "label": "城景建築 City_Ming_Core_Yamen_3x3_SE"
     },
     {
-      "key": "City_Ming_Core_Yamen_3x3_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Yamen_3x3_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Yamen_3x3_SE"
-    },
-    {
       "key": "City_Ming_Core_Yamen_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4649,16 +4319,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Yamen_3x3_SW"
-    },
-    {
-      "key": "City_Ming_Core_Yamen_3x3_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Yamen_3x3_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Yamen_3x3_SW"
     },
     {
       "key": "City_Ming_Core_Yamen_T0_3x3_SE",
@@ -4671,16 +4331,6 @@
       "label": "城景建築 City_Ming_Core_Yamen_T0_3x3_SE"
     },
     {
-      "key": "City_Ming_Core_Yamen_T0_3x3_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Yamen_T0_3x3_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Yamen_T0_3x3_SE"
-    },
-    {
       "key": "City_Ming_Core_Yamen_T0_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -4689,16 +4339,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Core_Yamen_T0_3x3_SW"
-    },
-    {
-      "key": "City_Ming_Core_Yamen_T0_3x3_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Core_Yamen_T0_3x3_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Core_Yamen_T0_3x3_SW"
     },
     {
       "key": "City_Ming_Plaza_Landmark_T0_1x1_SW",
@@ -4711,16 +4351,6 @@
       "label": "城景建築 City_Ming_Plaza_Landmark_T0_1x1_SW"
     },
     {
-      "key": "City_Ming_Plaza_Landmark_T0_1x1_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Plaza_Landmark_T0_1x1_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Plaza_Landmark_T0_1x1_SW"
-    },
-    {
       "key": "City_Ming_Plaza_Landmark_T1T2_1x1_SE",
       "category": "city_iso",
       "subdir": "City",
@@ -4729,16 +4359,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Plaza_Landmark_T1T2_1x1_SE"
-    },
-    {
-      "key": "City_Ming_Plaza_Landmark_T1T2_1x1_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Plaza_Landmark_T1T2_1x1_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Plaza_Landmark_T1T2_1x1_SE"
     },
     {
       "key": "City_Ming_Plaza_Landmark_T1T2_1x1_SW",
@@ -4751,16 +4371,6 @@
       "label": "城景建築 City_Ming_Plaza_Landmark_T1T2_1x1_SW"
     },
     {
-      "key": "City_Ming_Plaza_Landmark_T1T2_1x1_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Plaza_Landmark_T1T2_1x1_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Plaza_Landmark_T1T2_1x1_SW"
-    },
-    {
       "key": "City_Ming_Res_Inner_v1_2x2_SE",
       "category": "city_iso",
       "subdir": "City",
@@ -4769,16 +4379,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Res_Inner_v1_2x2_SE"
-    },
-    {
-      "key": "City_Ming_Res_Inner_v1_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Inner_v1_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Inner_v1_2x2_SE"
     },
     {
       "key": "City_Ming_Res_Inner_v1_2x2_SW",
@@ -4791,16 +4391,6 @@
       "label": "城景建築 City_Ming_Res_Inner_v1_2x2_SW"
     },
     {
-      "key": "City_Ming_Res_Inner_v1_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Inner_v1_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Inner_v1_2x2_SW"
-    },
-    {
       "key": "City_Ming_Res_Inner_v2_2x2_SE",
       "category": "city_iso",
       "subdir": "City",
@@ -4809,16 +4399,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Res_Inner_v2_2x2_SE"
-    },
-    {
-      "key": "City_Ming_Res_Inner_v2_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Inner_v2_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Inner_v2_2x2_SE"
     },
     {
       "key": "City_Ming_Res_Inner_v2_2x2_SW",
@@ -4831,16 +4411,6 @@
       "label": "城景建築 City_Ming_Res_Inner_v2_2x2_SW"
     },
     {
-      "key": "City_Ming_Res_Inner_v2_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Inner_v2_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Inner_v2_2x2_SW"
-    },
-    {
       "key": "City_Ming_Res_Outer_v1_2x2_SE",
       "category": "city_iso",
       "subdir": "City",
@@ -4849,16 +4419,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Res_Outer_v1_2x2_SE"
-    },
-    {
-      "key": "City_Ming_Res_Outer_v1_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Outer_v1_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Outer_v1_2x2_SE"
     },
     {
       "key": "City_Ming_Res_Outer_v1_2x2_SW",
@@ -4871,16 +4431,6 @@
       "label": "城景建築 City_Ming_Res_Outer_v1_2x2_SW"
     },
     {
-      "key": "City_Ming_Res_Outer_v1_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Outer_v1_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Outer_v1_2x2_SW"
-    },
-    {
       "key": "City_Ming_Res_Outer_v2_2x2_SE",
       "category": "city_iso",
       "subdir": "City",
@@ -4889,16 +4439,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Res_Outer_v2_2x2_SE"
-    },
-    {
-      "key": "City_Ming_Res_Outer_v2_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Outer_v2_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Outer_v2_2x2_SE"
     },
     {
       "key": "City_Ming_Res_Outer_v2_2x2_SW",
@@ -4911,16 +4451,6 @@
       "label": "城景建築 City_Ming_Res_Outer_v2_2x2_SW"
     },
     {
-      "key": "City_Ming_Res_Outer_v2_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Outer_v2_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Outer_v2_2x2_SW"
-    },
-    {
       "key": "City_Ming_Res_Suburb_Yard_v1_2x2_SE",
       "category": "city_iso",
       "subdir": "City",
@@ -4929,16 +4459,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Res_Suburb_Yard_v1_2x2_SE"
-    },
-    {
-      "key": "City_Ming_Res_Suburb_Yard_v1_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Suburb_Yard_v1_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Suburb_Yard_v1_2x2_SE"
     },
     {
       "key": "City_Ming_Res_Suburb_Yard_v1_2x2_SW",
@@ -4951,16 +4471,6 @@
       "label": "城景建築 City_Ming_Res_Suburb_Yard_v1_2x2_SW"
     },
     {
-      "key": "City_Ming_Res_Suburb_Yard_v1_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Suburb_Yard_v1_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Suburb_Yard_v1_2x2_SW"
-    },
-    {
       "key": "City_Ming_Res_Suburb_v1_2x2_SE",
       "category": "city_iso",
       "subdir": "City",
@@ -4969,16 +4479,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Res_Suburb_v1_2x2_SE"
-    },
-    {
-      "key": "City_Ming_Res_Suburb_v1_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Suburb_v1_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Suburb_v1_2x2_SE"
     },
     {
       "key": "City_Ming_Res_Suburb_v1_2x2_SW",
@@ -4991,16 +4491,6 @@
       "label": "城景建築 City_Ming_Res_Suburb_v1_2x2_SW"
     },
     {
-      "key": "City_Ming_Res_Suburb_v1_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Suburb_v1_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Suburb_v1_2x2_SW"
-    },
-    {
       "key": "City_Ming_Res_Suburb_v2_2x2_SE",
       "category": "city_iso",
       "subdir": "City",
@@ -5009,16 +4499,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Res_Suburb_v2_2x2_SE"
-    },
-    {
-      "key": "City_Ming_Res_Suburb_v2_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Suburb_v2_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Suburb_v2_2x2_SE"
     },
     {
       "key": "City_Ming_Res_Suburb_v2_2x2_SW",
@@ -5031,16 +4511,6 @@
       "label": "城景建築 City_Ming_Res_Suburb_v2_2x2_SW"
     },
     {
-      "key": "City_Ming_Res_Suburb_v2_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Res_Suburb_v2_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Res_Suburb_v2_2x2_SW"
-    },
-    {
       "key": "City_Ming_Wall_Construct_1x1_SE",
       "category": "city_iso",
       "subdir": "City",
@@ -5049,16 +4519,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wall_Construct_1x1_SE"
-    },
-    {
-      "key": "City_Ming_Wall_Construct_1x1_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wall_Construct_1x1_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wall_Construct_1x1_SE"
     },
     {
       "key": "City_Ming_Wall_Construct_1x1_SW",
@@ -5071,36 +4531,6 @@
       "label": "城景建築 City_Ming_Wall_Construct_1x1_SW"
     },
     {
-      "key": "City_Ming_Wall_Construct_1x1_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wall_Construct_1x1_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wall_Construct_1x1_SW"
-    },
-    {
-      "key": "City_Ming_Wall_Corner_1x1_SE",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wall_Corner_1x1_SE.png",
-      "aliases": [],
-      "width": 1024,
-      "height": 1024,
-      "label": "城景建築 City_Ming_Wall_Corner_1x1_SE"
-    },
-    {
-      "key": "City_Ming_Wall_Corner_1x1_SW",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wall_Corner_1x1_SW.png",
-      "aliases": [],
-      "width": 1024,
-      "height": 1024,
-      "label": "城景建築 City_Ming_Wall_Corner_1x1_SW"
-    },
-    {
       "key": "City_Ming_Wall_Gate_2x2_SE",
       "category": "city_iso",
       "subdir": "City",
@@ -5111,16 +4541,6 @@
       "label": "城景建築 City_Ming_Wall_Gate_2x2_SE"
     },
     {
-      "key": "City_Ming_Wall_Gate_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wall_Gate_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wall_Gate_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wall_Gate_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5129,16 +4549,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wall_Gate_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wall_Gate_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wall_Gate_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wall_Gate_2x2_SW"
     },
     {
       "key": "City_Ming_Wall_Straight_1x1_SE",
@@ -5171,16 +4581,6 @@
       "label": "城景建築 City_Ming_Wks_T1_Brick_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T1_Brick_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Brick_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Brick_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T1_Brick_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5189,16 +4589,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T1_Brick_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T1_Brick_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Brick_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Brick_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T1_Hemp_2x2_SE",
@@ -5211,16 +4601,6 @@
       "label": "城景建築 City_Ming_Wks_T1_Hemp_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T1_Hemp_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Hemp_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Hemp_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T1_Hemp_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5229,16 +4609,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T1_Hemp_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T1_Hemp_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Hemp_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Hemp_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T1_Lumber_2x2_SE",
@@ -5251,16 +4621,6 @@
       "label": "城景建築 City_Ming_Wks_T1_Lumber_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T1_Lumber_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Lumber_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Lumber_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T1_Lumber_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5269,16 +4629,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T1_Lumber_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T1_Lumber_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Lumber_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Lumber_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T1_Meat_2x2_SE",
@@ -5291,16 +4641,6 @@
       "label": "城景建築 City_Ming_Wks_T1_Meat_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T1_Meat_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Meat_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Meat_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T1_Meat_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5309,16 +4649,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T1_Meat_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T1_Meat_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Meat_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Meat_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T1_Ore_2x2_SE",
@@ -5331,16 +4661,6 @@
       "label": "城景建築 City_Ming_Wks_T1_Ore_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T1_Ore_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Ore_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Ore_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T1_Ore_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5349,16 +4669,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T1_Ore_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T1_Ore_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Ore_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Ore_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T1_RawSilk_2x2_SE",
@@ -5371,16 +4681,6 @@
       "label": "城景建築 City_Ming_Wks_T1_RawSilk_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T1_RawSilk_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_RawSilk_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_RawSilk_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T1_RawSilk_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5389,16 +4689,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T1_RawSilk_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T1_RawSilk_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_RawSilk_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_RawSilk_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T1_Rice_2x2_SE",
@@ -5411,16 +4701,6 @@
       "label": "城景建築 City_Ming_Wks_T1_Rice_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T1_Rice_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Rice_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Rice_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T1_Rice_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5429,16 +4709,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T1_Rice_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T1_Rice_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Rice_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Rice_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T1_Salt_2x2_SE",
@@ -5451,16 +4721,6 @@
       "label": "城景建築 City_Ming_Wks_T1_Salt_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T1_Salt_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Salt_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Salt_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T1_Salt_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5469,16 +4729,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T1_Salt_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T1_Salt_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Salt_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Salt_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T1_Spice_2x2_SE",
@@ -5491,16 +4741,6 @@
       "label": "城景建築 City_Ming_Wks_T1_Spice_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T1_Spice_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Spice_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Spice_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T1_Spice_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5509,16 +4749,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T1_Spice_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T1_Spice_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Spice_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Spice_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T1_Tea_2x2_SE",
@@ -5531,16 +4761,6 @@
       "label": "城景建築 City_Ming_Wks_T1_Tea_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T1_Tea_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Tea_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Tea_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T1_Tea_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5549,16 +4769,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T1_Tea_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T1_Tea_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_Tea_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_Tea_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T1_TungOil_2x2_SE",
@@ -5571,16 +4781,6 @@
       "label": "城景建築 City_Ming_Wks_T1_TungOil_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T1_TungOil_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_TungOil_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_TungOil_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T1_TungOil_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5589,16 +4789,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T1_TungOil_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T1_TungOil_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T1_TungOil_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T1_TungOil_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T2_Cloth_2x2_SE",
@@ -5611,16 +4801,6 @@
       "label": "城景建築 City_Ming_Wks_T2_Cloth_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T2_Cloth_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T2_Cloth_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T2_Cloth_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T2_Cloth_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5629,16 +4809,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T2_Cloth_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T2_Cloth_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T2_Cloth_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T2_Cloth_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T2_Sugar_2x2_SE",
@@ -5651,16 +4821,6 @@
       "label": "城景建築 City_Ming_Wks_T2_Sugar_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T2_Sugar_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T2_Sugar_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T2_Sugar_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T2_Sugar_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5669,16 +4829,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T2_Sugar_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T2_Sugar_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T2_Sugar_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T2_Sugar_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T2_Tool_2x2_SE",
@@ -5691,16 +4841,6 @@
       "label": "城景建築 City_Ming_Wks_T2_Tool_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T2_Tool_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T2_Tool_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T2_Tool_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T2_Tool_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5709,16 +4849,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T2_Tool_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T2_Tool_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T2_Tool_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T2_Tool_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T2_Weapons_2x2_SE",
@@ -5731,16 +4861,6 @@
       "label": "城景建築 City_Ming_Wks_T2_Weapons_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T2_Weapons_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T2_Weapons_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T2_Weapons_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T2_Weapons_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5749,16 +4869,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T2_Weapons_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T2_Weapons_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T2_Weapons_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T2_Weapons_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T2_Wine_2x2_SE",
@@ -5771,16 +4881,6 @@
       "label": "城景建築 City_Ming_Wks_T2_Wine_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T2_Wine_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T2_Wine_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T2_Wine_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T2_Wine_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5789,16 +4889,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T2_Wine_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T2_Wine_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T2_Wine_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T2_Wine_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T3_Cannons_2x2_SE",
@@ -5811,16 +4901,6 @@
       "label": "城景建築 City_Ming_Wks_T3_Cannons_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T3_Cannons_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T3_Cannons_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T3_Cannons_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T3_Cannons_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5829,16 +4909,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T3_Cannons_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T3_Cannons_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T3_Cannons_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T3_Cannons_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T3_Lacquer_2x2_SE",
@@ -5851,16 +4921,6 @@
       "label": "城景建築 City_Ming_Wks_T3_Lacquer_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T3_Lacquer_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T3_Lacquer_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T3_Lacquer_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T3_Lacquer_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5869,16 +4929,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T3_Lacquer_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T3_Lacquer_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T3_Lacquer_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T3_Lacquer_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T3_Porcelain_2x2_SE",
@@ -5891,16 +4941,6 @@
       "label": "城景建築 City_Ming_Wks_T3_Porcelain_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T3_Porcelain_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T3_Porcelain_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T3_Porcelain_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T3_Porcelain_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5909,16 +4949,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T3_Porcelain_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T3_Porcelain_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T3_Porcelain_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T3_Porcelain_2x2_SW"
     },
     {
       "key": "City_Ming_Wks_T3_Silk_2x2_SE",
@@ -5931,16 +4961,6 @@
       "label": "城景建築 City_Ming_Wks_T3_Silk_2x2_SE"
     },
     {
-      "key": "City_Ming_Wks_T3_Silk_2x2_SE_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T3_Silk_2x2_SE_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T3_Silk_2x2_SE"
-    },
-    {
       "key": "City_Ming_Wks_T3_Silk_2x2_SW",
       "category": "city_iso",
       "subdir": "City",
@@ -5949,16 +4969,6 @@
       "width": 1024,
       "height": 1024,
       "label": "城景建築 City_Ming_Wks_T3_Silk_2x2_SW"
-    },
-    {
-      "key": "City_Ming_Wks_T3_Silk_2x2_SW_anim_4x1",
-      "category": "city_iso",
-      "subdir": "City",
-      "filename": "City_Ming_Wks_T3_Silk_2x2_SW_anim_4x1.png",
-      "aliases": [],
-      "width": 4096,
-      "height": 1024,
-      "label": "城景微動態 City_Ming_Wks_T3_Silk_2x2_SW"
     },
     {
       "key": "City_Sea_Tile_Seamless",
