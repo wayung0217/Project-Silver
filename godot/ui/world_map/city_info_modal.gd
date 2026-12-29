@@ -26,6 +26,69 @@ const INK_BRONZE: Color = Color("#6E5229")
 const INK_GOOD: Color = Color("#26593C")
 const INK_DANGER: Color = Color("#9A2B22")
 const INK_AMBER: Color = Color("#8C5D18")
+const DEMO_COL_POOR: Color = Color("#806039")
+const DEMO_COL_MIDDLE: Color = Color("#688286")
+const DEMO_COL_RICH: Color = Color("#C7A366")
+const DEMO_COL_FRAME: Color = Color("#3A312B")
+const DEMO_COL_BG: Color = Color("#EAE2D3")
+const DEMO_COL_SEAM: Color = Color("#F7F2E7")
+
+
+class ThreeTierPopBar extends Control:
+	var _poor: int = 0
+	var _middle: int = 0
+	var _rich: int = 0
+	var _total: int = 0
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(0.0, 12.0)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mouse_filter = Control.MOUSE_FILTER_PASS
+
+	func set_counts(poor: int, middle: int, rich: int, total_override: int = -1) -> void:
+		_poor = maxi(0, poor)
+		_middle = maxi(0, middle)
+		_rich = maxi(0, rich)
+		_total = total_override if total_override >= 0 else (_poor + _middle + _rich)
+		queue_redraw()
+
+	func get_counts() -> Array[int]:
+		return [_poor, _middle, _rich]
+
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		if w <= 2.0 or h <= 2.0:
+			return
+		draw_rect(Rect2(Vector2.ZERO, Vector2(w, h)), DEMO_COL_FRAME, true)
+		var inner := Rect2(Vector2(1.0, 1.0), Vector2(maxf(0.0, w - 2.0), maxf(0.0, h - 2.0)))
+		draw_rect(inner, DEMO_COL_BG, true)
+		var denom: int = maxi(_total, _poor + _middle + _rich)
+		if denom <= 0 or inner.size.x <= 1.0:
+			return
+		var vals: Array[int] = [_poor, _middle, _rich]
+		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH]
+		var nz: int = 0
+		for v in vals:
+			if v > 0:
+				nz += 1
+		var usable: float = maxf(0.0, inner.size.x - float(maxi(0, nz - 1)))
+		var cur_x: float = inner.position.x
+		var drawn: int = 0
+		var rem: int = nz
+		for i in range(3):
+			if vals[i] <= 0:
+				continue
+			if drawn > 0:
+				draw_rect(Rect2(Vector2(cur_x, inner.position.y), Vector2(1.0, inner.size.y)), DEMO_COL_SEAM, true)
+				cur_x += 1.0
+			var seg_w: float = maxf(0.0, inner.end.x - cur_x) if rem == 1 else clampf(roundf(usable * float(vals[i]) / float(denom)), 2.0, usable)
+			draw_rect(Rect2(Vector2(cur_x, inner.position.y), Vector2(seg_w, inner.size.y)), cols[i], true)
+			cur_x += seg_w
+			drawn += 1
+			rem -= 1
+		draw_line(inner.position, Vector2(inner.end.x, inner.position.y), Color(1.0, 0.973, 0.922, 0.28), 1.0)
+		draw_line(Vector2(inner.position.x, inner.end.y - 0.5), Vector2(inner.end.x, inner.end.y - 0.5), Color(0.133, 0.106, 0.090, 0.22), 1.0)
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -51,6 +114,9 @@ var _tax_badge_lbl: Label = null
 # 中段：民生與商力（左：四階層人口結構與住宅承載；右：核心特產與供需熱度）
 var _pop_badge_lbl: Label = null
 var _beds_badge_lbl: Label = null
+var _demo_bar: ThreeTierPopBar = null
+var _demo_pct_lbl: Label = null
+var _demo_counts_lbl: Label = null
 var _pop_cards_grid: GridContainer = null
 var _specialty_box: VBoxContainer = null
 
@@ -253,6 +319,50 @@ func _build_ui() -> void:
 	l_div.setup(_assets, 8, 1)
 	left_col.add_child(l_div)
 
+	var demo_sum := VBoxContainer.new()
+	demo_sum.name = "CityInfoThreeTierSummary"
+	demo_sum.add_theme_constant_override("separation", 4)
+	left_col.add_child(demo_sum)
+
+	var demo_leg_row := HBoxContainer.new()
+	demo_leg_row.add_theme_constant_override("separation", 8)
+	demo_sum.add_child(demo_leg_row)
+
+	var sw_row := HBoxContainer.new()
+	sw_row.add_theme_constant_override("separation", 3)
+	sw_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	demo_leg_row.add_child(sw_row)
+	for sw_c in [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH]:
+		var sw := ColorRect.new()
+		sw.color = sw_c
+		sw.custom_minimum_size = Vector2(8.0, 8.0)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sw.add_to_group("ui_decorative")
+		sw_row.add_child(sw)
+
+	_demo_counts_lbl = Label.new()
+	_demo_counts_lbl.name = "CityInfoThreeTierCounts"
+	_demo_counts_lbl.text = "貧 0　中 0　富 0"
+	_demo_counts_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_demo_counts_lbl.add_theme_font_size_override("font_size", 12)
+	_demo_counts_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_numeric_font(_demo_counts_lbl)
+	demo_leg_row.add_child(_demo_counts_lbl)
+
+	_demo_pct_lbl = Label.new()
+	_demo_pct_lbl.name = "CityInfoThreeTierPct"
+	_demo_pct_lbl.text = "貧 0%　中 0%　富 0%"
+	_demo_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_demo_pct_lbl.add_theme_font_size_override("font_size", 12)
+	_demo_pct_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_demo_pct_lbl)
+	demo_leg_row.add_child(_demo_pct_lbl)
+
+	_demo_bar = ThreeTierPopBar.new()
+	_demo_bar.name = "CityInfoThreeTierBar"
+	demo_sum.add_child(_demo_bar)
+
 	_pop_cards_grid = GridContainer.new()
 	_pop_cards_grid.name = "PopulationClassCards"
 	_pop_cards_grid.columns = 1
@@ -351,6 +461,7 @@ func _clean_text(raw: String) -> String:
 	s = s.replace("／", "　")
 	s = s.replace("/", "　")
 	s = s.replace("•", "　")
+	s = s.replace("·", "　")
 	s = s.replace("・", "　")
 	s = s.replace(" → ", "至")
 	s = s.replace("→", "至")
@@ -525,10 +636,25 @@ func refresh() -> void:
 	var gg: Dictionary = d.get("growth_guide", {}) as Dictionary
 	var bc: Dictionary = d.get("building_counts", {}) as Dictionary
 
-	# 標題橫匾：僅城市名與「政權　商圈」
+	var is_live: bool = bool(d.get("is_live", fog_tier == 1))
+	var freshness_txt: String = _clean_text(String(d.get("freshness_text", "即時" if is_live else "開局快照")))
+	var pop_total_d: int = int(d.get("pop_total", t_pop))
+	var pop_poor_d: int = int(d.get("pop_poor", 0))
+	var pop_mid_d: int = int(d.get("pop_middle", 0))
+	var pop_rich_d: int = int(d.get("pop_rich", 0))
+	var pop_poor_pct_d: int = int(d.get("pop_poor_pct", 0))
+	var pop_mid_pct_d: int = int(d.get("pop_middle_pct", 0))
+	var pop_rich_pct_d: int = int(d.get("pop_rich_pct", 0))
+	var pop_short_d: String = _clean_text(String(d.get("pop_breakdown_short_zh", "貧 0　中 0　富 0")))
+
+	# 標題橫匾：城市名與「政權　商圈」（非即時加註快照時效）
 	_port_icon.texture = _assets.get_port_texture(tier)
-	var sub_txt: String = ("%s　%s" % [gov_zh, circle_zh]) if not circle_zh.is_empty() else gov_zh
-	_plaque.set_title(String(d.get("name_zh", _city_id)), sub_txt)
+	var sub_parts: PackedStringArray = PackedStringArray([gov_zh])
+	if not circle_zh.is_empty():
+		sub_parts.append(circle_zh)
+	if not is_live and not freshness_txt.is_empty():
+		sub_parts.append(freshness_txt)
+	_plaque.set_title(String(d.get("name_zh", _city_id)), "　".join(sub_parts))
 
 	# 上段 4 項定性摘要
 	var tier_tip: String = _build_tier_tooltip(d, gg)
@@ -555,18 +681,15 @@ func refresh() -> void:
 	if _tax_badge_lbl.get_parent() is Control:
 		(_tax_badge_lbl.get_parent() as Control).tooltip_text = tax_tip
 
-	# 中段左欄：住宅承載概況（單次呈現，零斜線）
-	if fog_tier == 3:
-		_pop_badge_lbl.text = "未探明"
-		_beds_badge_lbl.text = ""
-		_beds_badge_lbl.visible = false
-		_pop_badge_lbl.tooltip_text = "未探明外港，親訪停泊或設棧後解鎖人口與床位詳情"
-	elif fog_tier == 2:
-		_pop_badge_lbl.text = "常住 %s 人（%d日前）" % [_session.format_int_comma(t_pop), age_days]
+	# 中段左欄：住宅承載概況（單次呈現，零斜線、對齊開局基準快照）
+	if not is_live:
+		var lbl_fresh: String = freshness_txt if not freshness_txt.is_empty() else ("開局快照" if age_days <= 0 else "%d日前" % age_days)
+		_pop_badge_lbl.text = "常住 %s 人（%s）" % [_session.format_int_comma(pop_total_d), lbl_fresh]
 		_beds_badge_lbl.visible = (t_beds > 0)
 		_beds_badge_lbl.text = ("床位 %s" % _session.format_int_comma(t_beds)) if t_beds > 0 else ""
 		_beds_badge_lbl.add_theme_color_override("font_color", INK_DANGER if is_full else INK_DARK)
-		_beds_badge_lbl.tooltip_text = "歷史探明（%d 日前）：總床位 %s、空置 %s" % [age_days, _session.format_int_comma(t_beds), _session.format_int_comma(v_beds)]
+		_beds_badge_lbl.tooltip_text = "%s：總床位 %s、空置 %s" % [lbl_fresh, _session.format_int_comma(t_beds), _session.format_int_comma(v_beds)]
+		_pop_badge_lbl.tooltip_text = "人口基準來源：%s（親訪停泊或設棧後轉為即時資料）" % lbl_fresh
 	else:
 		_pop_badge_lbl.text = "常住 %s 人" % _session.format_int_comma(t_pop)
 		_beds_badge_lbl.visible = true
@@ -578,6 +701,13 @@ func refresh() -> void:
 			else "全城空置 %s 床，可供新移民入住" % _session.format_int_comma(v_beds)
 		)
 
+	if _demo_bar != null:
+		_demo_bar.set_counts(pop_poor_d, pop_mid_d, pop_rich_d, pop_total_d)
+	if _demo_counts_lbl != null:
+		_demo_counts_lbl.text = pop_short_d
+	if _demo_pct_lbl != null:
+		_demo_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%" % [pop_poor_pct_d, pop_mid_pct_d, pop_rich_pct_d]
+
 	# 中段左欄：四階層人口結構（直接落墨素宣紙，MODE_RATIO 比例尺，零灰底套框、零斜線）
 	_clear_children(_pop_cards_grid)
 	var liv_rows: Array = liv.get("class_rows", []) as Array
@@ -587,9 +717,9 @@ func refresh() -> void:
 		var cr: Dictionary = liv_rows[c_i]
 		var sat_max: int = maxi(1, int(cr.get("sat_max", 100)))
 		var sat_score: int = int(cr.get("sat_score", -1))
-		var status_tag: String = _clean_text(String(cr.get("status_tag", "未探明")))
+		var status_tag: String = _clean_text(String(cr.get("status_tag", "基準快照")))
 		var status_tone: String = String(cr.get("status_tone", "muted"))
-		var line3_txt: String = _clean_text(String(cr.get("line3_text", "未探明")))
+		var line3_txt: String = _clean_text(String(cr.get("line3_text", "開局基準快照")))
 		var line3_alert: bool = bool(cr.get("line3_alert", false))
 		var tip_txt: String = _clean_text(String(cr.get("tooltip_text", "")))
 		var proc_lines: PackedStringArray = cr.get("procurement_lines", PackedStringArray()) as PackedStringArray
@@ -612,7 +742,7 @@ func refresh() -> void:
 
 		var c_nm := Label.new()
 		var cnt_val: int = int(cr.get("count", -1))
-		if fog_tier == 1 and cnt_val >= 0:
+		if cnt_val >= 0:
 			c_nm.text = "%s %s 人（%d%%）" % [String(cr.get("name_zh", "居民")), _session.format_int_comma(cnt_val), int(cr.get("pct_int", 0))]
 		else:
 			c_nm.text = String(cr.get("name_zh", "居民"))
@@ -635,7 +765,7 @@ func refresh() -> void:
 		chb.add_child(c_tag)
 
 		var bar_pct: int = clampi((sat_score * 100) / sat_max, 0, 100) if sat_score >= 0 else 0
-		var bar_txt: String = ("民心 %d" % sat_score) if sat_score >= 0 else "未探明"
+		var bar_txt: String = ("民心 %d" % sat_score) if sat_score >= 0 else freshness_txt
 		var sat_bar := UIPhysicalBar.new()
 		sat_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, bar_pct, bar_txt, tip_txt, 16, false, 82)
 		row_vb.add_child(sat_bar)
@@ -736,7 +866,7 @@ func refresh() -> void:
 	var total_wh: int = int(bc.get("warehouse", 1))
 	var player_wh: int = int(bc.get("player_warehouse", 0))
 
-	var hs_line: String = "未探明" if fog_tier == 3 else ("全城（%d）　本號（%d）" % [total_hs, player_hs])
+	var hs_line: String = "全城（%d）　本號（%d）" % [total_hs, player_hs]
 	var ws_line: String = "全城（%d）　本號（%d）" % [total_ws, player_ws]
 	var wh_line: String = "全城（%d）　本號（%d）" % [total_wh, player_wh]
 
@@ -789,6 +919,9 @@ func get_controls() -> Dictionary:
 		"title_label": _title_lbl,
 		"pop_badge_label": _pop_badge_lbl,
 		"beds_badge_label": _beds_badge_lbl,
+		"demo_bar": _demo_bar,
+		"demo_counts_label": _demo_counts_lbl,
+		"demo_pct_label": _demo_pct_lbl,
 		"gov_badge_label": _gov_lbl,
 		"depth_badge_label": _depth_badge_lbl,
 		"shipyard_badge_label": _shipyard_badge_lbl,
