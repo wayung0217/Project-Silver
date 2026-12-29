@@ -250,6 +250,51 @@ func set_route_state(stop_port_ids: PackedStringArray, route_legs: Array, select
 	queue_redraw()
 
 
+func set_port_specialties(spec_by_port: Dictionary) -> void:
+	for p_v in _port_nodes:
+		var p: Dictionary = p_v as Dictionary
+		var pid: String = String(p.get("city_id", ""))
+		if spec_by_port.has(pid):
+			p["specialty_text_zh"] = String(spec_by_port[pid])
+	queue_redraw()
+
+
+func _specialty_text_for_port(pid: String, pd: Dictionary) -> String:
+	var direct: String = String(pd.get("specialty_text_zh", "")).strip_edges()
+	if not direct.is_empty():
+		return direct
+	var names_raw: Variant = pd.get("specialty_names_zh", null)
+	if names_raw is Array:
+		var psa := PackedStringArray()
+		for nv in (names_raw as Array):
+			var ns: String = String(nv).strip_edges()
+			if not ns.is_empty():
+				psa.append(ns)
+		if not psa.is_empty():
+			return "・".join(psa)
+	var goods_raw: Variant = pd.get("specialty_goods", null)
+	if goods_raw is Array:
+		var gpsa := PackedStringArray()
+		for gv in (goods_raw as Array):
+			if gv is Dictionary:
+				var gnm: String = String((gv as Dictionary).get("name_zh", "")).strip_edges()
+				if not gnm.is_empty():
+					gpsa.append(gnm)
+		if not gpsa.is_empty():
+			return "・".join(gpsa)
+	if _session != null and _session.is_ready() and not pid.is_empty():
+		var sum_arr: Array = _session.city_specialty_goods_summary(pid)
+		var spsa := PackedStringArray()
+		for sv in sum_arr:
+			if sv is Dictionary:
+				var snm: String = String((sv as Dictionary).get("name_zh", "")).strip_edges()
+				if not snm.is_empty():
+					spsa.append(snm)
+		if not spsa.is_empty():
+			return "・".join(spsa)
+	return "無"
+
+
 func _recompute_map_rect() -> void:
 	var sz: Vector2 = size
 	if sz.x <= 2.0 or sz.y <= 2.0:
@@ -333,16 +378,17 @@ func _gui_input(event: InputEvent) -> void:
 			if not hov.is_empty() and _port_by_id.has(hov):
 				var pd: Dictionary = _port_by_id[hov] as Dictionary
 				var depth_zh: String = "淺水港" if String(pd.get("harbor_depth", "shallow")) == "shallow" else "深水港"
+				var spec_zh: String = _specialty_text_for_port(hov, pd)
 				if _port_select_mode:
 					var circle_zh: String = String(pd.get("trade_circle_name_zh", ""))
 					var circle_part: String = ("・" + circle_zh) if not circle_zh.is_empty() else ""
 					var status_zh: String = "目前選定開局母港" if hov == _selected_home_port_id else "點擊選為開局母港"
-					tooltip_text = "%s（%s%s）　%s" % [String(pd.get("name_zh", hov)), depth_zh, circle_part, status_zh]
+					tooltip_text = "%s（%s%s）　%s\n特產：%s" % [String(pd.get("name_zh", hov)), depth_zh, circle_part, status_zh, spec_zh]
 				else:
 					var wh_zh: String = "・已設商棧" if bool(pd.get("has_warehouse", false)) else ""
 					var st_idx: int = _stop_port_ids.find(hov)
 					var act_zh: String = ("點擊選中第 %d 站" % (st_idx + 1)) if st_idx >= 0 else "點擊追加為下一站"
-					tooltip_text = "%s（%s%s）　%s" % [String(pd.get("name_zh", hov)), depth_zh, wh_zh, act_zh]
+					tooltip_text = "%s（%s%s）　%s\n特產：%s" % [String(pd.get("name_zh", hov)), depth_zh, wh_zh, act_zh, spec_zh]
 			else:
 				tooltip_text = "點擊海圖任一港口即可選定開局母港" if _port_select_mode else "點擊港口追加站點，點擊已在航線內之港口可切換編輯"
 			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not hov.is_empty() else Control.CURSOR_ARROW
@@ -552,4 +598,37 @@ func _draw() -> void:
 	# 6. 母港選擇模式：將青銅圖釘（UI_Icon_HomePort_Pin）針尖精準釘於選定母港上
 	if draw_selected_pin:
 		_draw_home_port_pin(selected_pin_pt)
+
+	# 7. 頂層繪製懸停港（優先）之特產副籤，確保一眼鎖定特產港且不遮擋其餘港名
+	var focus_pid: String = _hovered_port_id
+	if not focus_pid.is_empty() and _port_by_id.has(focus_pid):
+		var fpd: Dictionary = _port_by_id[focus_pid] as Dictionary
+		var f_spec: String = _specialty_text_for_port(focus_pid, fpd)
+		if not f_spec.is_empty() and f_spec != "無":
+			var f_pt: Vector2 = map_to_local(fpd.get("pixel_pos", Vector2.ZERO))
+			var f_nm: String = String(fpd.get("name_zh", focus_pid))
+			var f_nm_sz: Vector2 = font.get_string_size(f_nm, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_PX)
+			var f_nm_pill_h: float = f_nm_sz.y + LABEL_PAD_Y_PX * 2.0
+			var f_nm_pill_y: float = clampf(f_pt.y + LABEL_OFFSET_Y_PX, 2.0, maxf(2.0, size.y - f_nm_pill_h - 2.0))
+			var sp_lbl_txt: String = "特產：%s" % f_spec
+			var sp_font_px: int = maxi(11, LABEL_FONT_PX - 1)
+			var sp_sz: Vector2 = font.get_string_size(sp_lbl_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, sp_font_px)
+			var sp_w: float = sp_sz.x + LABEL_PAD_X_PX * 2.0
+			var sp_h: float = sp_sz.y + LABEL_PAD_Y_PX * 2.0
+			var sp_x: float = clampf(f_pt.x - sp_w * 0.5, 2.0, maxf(2.0, size.x - sp_w - 2.0))
+			var sp_y: float = f_nm_pill_y + f_nm_pill_h + 2.0
+			if sp_y + sp_h > size.y - 2.0:
+				sp_y = maxf(2.0, f_pt.y - PORT_DOT_SELECTED_PX - sp_h - 6.0)
+			var sp_rect := Rect2(Vector2(sp_x, sp_y), Vector2(sp_w, sp_h))
+			draw_rect(sp_rect, Color(0.95, 0.90, 0.78, 0.97), true)
+			draw_rect(sp_rect, active_gold, false, 1.3)
+			draw_string(
+				font,
+				Vector2(sp_x + LABEL_PAD_X_PX, sp_y + LABEL_PAD_Y_PX + sp_sz.y * 0.78),
+				sp_lbl_txt,
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				sp_font_px,
+				ink_dark
+			)
 

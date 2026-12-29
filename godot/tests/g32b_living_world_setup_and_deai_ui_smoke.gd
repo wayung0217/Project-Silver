@@ -110,29 +110,19 @@ func _run() -> void:
 		var unread_badge: Control = feed.find_child("StewardUnreadBadge", true, false) as Control
 		_assert(unread_badge != null and not (unread_badge is PanelContainer), "StewardUnreadBadge is circular Control (no square PanelContainer)")
 
-	# 2d. 帳房兩榜瘦身、圖示正名與迷霧防護
-	_assert(AccountingModal.GAZETTE_COLUMNS.size() == 11, "Gazette columns == 11 (got %d)" % AccountingModal.GAZETTE_COLUMNS.size())
+	# 2d. 帳房兩榜瘦身、圖示正名與開局基準快照（G39-W2B 14 欄）
+	_assert(AccountingModal.GAZETTE_COLUMNS.size() == 14, "Gazette columns == 14 (got %d)" % AccountingModal.GAZETTE_COLUMNS.size())
 	_assert(AccountingModal.MERCHANT_COLUMNS.size() == 9, "Merchant columns == 9 (got %d)" % AccountingModal.MERCHANT_COLUMNS.size())
 	ws.call("open_exclusive_modal", "accounting", {"tab_idx": 3})
 	await process_frame
 	var acct: Control = ws.call("get_accounting_modal") as Control
 	if acct != null:
-		var aceh_row: Node = acct.find_child("GazetteRow_aceh", true, false)
-		if aceh_row != null:
-			var row_txt: String = ""
-			for lbl in aceh_row.find_children("*", "Label", true, false):
-				var l: Label = lbl as Label
-				row_txt += l.text + " "
-				_assert("平民" not in l.tooltip_text and "富人" not in l.tooltip_text, "Unexplored fog port aceh tooltip must not leak tier pop")
-			_assert("未探明" in row_txt, "Unexplored fog port aceh shows 未探明")
-		var hk_row: Node = acct.find_child("GazetteRow_hongkong", true, false)
-		if hk_row != null:
-			var found_tier_tip: bool = false
-			for lbl in hk_row.find_children("*", "Label", true, false):
-				var l: Label = lbl as Label
-				if "平民" in l.tooltip_text and "富人" in l.tooltip_text:
-					found_tier_tip = true
-			_assert(found_tier_tip, "Known port hongkong 總人口 tooltip shows 4 pop tiers")
+		for r_i in range(AccountingModal.GAZETTE_ROW_COUNT_HINT):
+			var gz_row: Node = acct.find_child("GazetteRow_%d" % r_i, true, false)
+			if gz_row != null and (gz_row as Control).visible:
+				for lbl in gz_row.find_children("*", "Label", true, false):
+					var l: Label = lbl as Label
+					_assert("未探明" not in l.text and "已探明" not in l.text, "G39-W2B Gazette row must not contain 未探明/已探明: %s" % l.text)
 		_assert(acct.find_child("PlaqueLedgerIcon", true, false) != null, "Accounting modal header has PlaqueLedgerIcon")
 	ws.call("close_active_modal")
 	await process_frame

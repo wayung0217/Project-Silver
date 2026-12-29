@@ -4,7 +4,7 @@ extends Control
 ##    - 分頁 0【本號財務】：常駐子分頁（總覽與走勢／財務報表／業務細項／地區生意）＋期間切換（近 30 日／近 1 年／開局至今）；
 ##    - 分頁 1【商情私簿】：掛載共用 MacroStatsTableView（私簿 8 欄含港口勾選框與快捷篩選，串接 build_filtered_private_intel_view）；
 ##    - 分頁 2【天下商號榜】：玩家本號與 22 家同行商號對標排行；
-##    - 分頁 3【海疆港誌】：11 欄單一語意海疆港誌（嚴守三級非全知迷霧）。
+##    - 分頁 3【海疆港誌】：14 欄單一語意海疆港誌（含實質港稅與貧民／中產／富戶人口拆分）。
 ## 2. 全程零 UIBeadGauge、零盒中盒、零大型裸 StyleBoxFlat、素雅宣紙底框（僅歷史走勢圖使用紅格紙例外二）、16px 捲軸軌道、零黑名單符號。
 ## 3. 全動態列表採 M7-3 物件池原地更新，絕不跨 Tick _clear_children() / queue_free()。
 
@@ -145,9 +145,14 @@ const MERCHANT_SORT_IDS: Array = [
 ]
 const MERCHANT_SORT_LABELS: Array = ["總身家", "營業收入", "營業淨利", "船隊規模", "據點實業"]
 const GAZETTE_SORT_IDS: Array = [
-	GameSession.GAZETTE_SORT_POP, GameSession.GAZETTE_SORT_RICH, GameSession.GAZETTE_SORT_TAX, GameSession.GAZETTE_SORT_NAME,
+	GameSession.GAZETTE_SORT_POP_TOTAL,
+	GameSession.GAZETTE_SORT_POP_POOR,
+	GameSession.GAZETTE_SORT_POP_MIDDLE,
+	GameSession.GAZETTE_SORT_POP_RICH,
+	GameSession.GAZETTE_SORT_TAX_ASC,
+	GameSession.GAZETTE_SORT_NAME,
 ]
-const GAZETTE_SORT_LABELS: Array = ["總人口", "富人數", "實質港稅", "港名"]
+const GAZETTE_SORT_LABELS: Array = ["總人口", "貧民", "中產", "富戶", "實質港稅", "港名"]
 
 const MERCHANT_COLUMNS: Array = [
 	["名次", 52, true, ""],
@@ -167,32 +172,38 @@ const MERCHANT_NET_COL: int = 8
 const MERCHANT_ROW_H: float = 42.0
 const MERCHANT_WEALTH_BASIS_NOTE: String = "總資產口徑：流動資金（現銀加存貨）加在建預付，加船隊與實業固定資產"
 
-## 海疆港誌 11 欄（單一語意、零斜線、零中點；總比例 1076，於 1480px 視窗寬裕零截斷）
+## 海疆港誌 14 欄（單一語意、零斜線、移除急單、補回實質港稅與貧民／中產／富戶拆分；總比例 1090，於 1440px 與 1920px 皆寬裕零截斷）
 const GAZETTE_COLUMNS: Array = [
-	["港口", 92, false],
-	["政權", 96, false],
-	["商圈", 92, false],
-	["水深", 58, false],
-	["船塢", 66, false],
-	["人口", 88, true],
-	["規模", 76, false],
-	["急單", 86, false],
-	["本號據點", 126, false],
-	["情報時效", 82, false],
-	["距母港", 134, true],
+	["港口", 84, false],
+	["政權", 80, false],
+	["商圈", 72, false],
+	["水深", 48, false],
+	["船塢", 48, false],
+	["規模", 58, false],
+	["實質港稅", 68, true],
+	["總人口", 74, true],
+	["貧民", 68, true],
+	["中產", 68, true],
+	["富戶", 64, true],
+	["本號據點", 112, false],
+	["情報時效", 124, false],
+	["距母港", 122, true],
 ]
 const GAZETTE_NAME_COL: int = 0
 const GAZETTE_POLITY_COL: int = 1
 const GAZETTE_CIRCLE_COL: int = 2
 const GAZETTE_DEPTH_COL: int = 3
 const GAZETTE_SHIPYARD_COL: int = 4
-const GAZETTE_POP_COL: int = 5
-const GAZETTE_SCALE_COL: int = 6
-const GAZETTE_URGENT_COL: int = 7
-const GAZETTE_BRANCH_COL: int = 8
-const GAZETTE_AGE_COL: int = 9
-const GAZETTE_DIST_ACTION_COL: int = 10
-const GAZETTE_POP_CLASS_NAMES: PackedStringArray = ["平民", "中產", "精英", "富人"]
+const GAZETTE_SCALE_COL: int = 5
+const GAZETTE_TAX_COL: int = 6
+const GAZETTE_POP_TOTAL_COL: int = 7
+const GAZETTE_POP_POOR_COL: int = 8
+const GAZETTE_POP_MIDDLE_COL: int = 9
+const GAZETTE_POP_RICH_COL: int = 10
+const GAZETTE_BRANCH_COL: int = 11
+const GAZETTE_AGE_COL: int = 12
+const GAZETTE_DIST_ACTION_COL: int = 13
+const GAZETTE_POP_CLASS_NAMES: PackedStringArray = ["貧民", "中產", "精英", "富人"]
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -275,7 +286,6 @@ var _reg_total_row: Dictionary = {}
 var _stmt_ratio_cards: Array = []
 var _stmt_exp_bars: Array = []
 var _stmt_asset_bars: Array = []
-var _gazette_kpi_cards: Array = []
 
 # ── 分頁 1：商情私簿 ──
 var _page_private_intel: VBoxContainer = null
@@ -298,9 +308,8 @@ var _merchant_kpi_cards: Array = []
 var _page_gazette: VBoxContainer = null
 var _gazette_summary_lbl: Label = null
 var _gazette_sort_bar: UITabBar = null
-var _gazette_sort_key: String = GameSession.GAZETTE_SORT_POP
+var _gazette_sort_key: String = GameSession.GAZETTE_SORT_POP_TOTAL
 var _gazette_rows: Array = []
-var _gazette_note_lbl: Label = null
 
 # ── 分頁 4：貨殖市佔 ──
 var _page_market_share: VBoxContainer = null
@@ -2306,13 +2315,25 @@ func _header_cells(cols: Array, tips_map: Dictionary = {}) -> Array:
 		elif lbl_txt == "總資產":
 			cell.tooltip_text = MERCHANT_WEALTH_BASIS_NOTE
 			cell.mouse_filter = Control.MOUSE_FILTER_STOP
-		elif lbl_txt == "人口":
-			cell.tooltip_text = "懸停已探明港之人口數，可檢視平民、中產、精英、富人細目"
+		elif lbl_txt == "總人口":
+			cell.tooltip_text = "全港居民總數（懸停各列可檢視各階層人數佔比與時效）"
+			cell.mouse_filter = Control.MOUSE_FILTER_STOP
+		elif lbl_txt == "貧民":
+			cell.tooltip_text = "貧民階層人數（主食與日用消耗主力）"
+			cell.mouse_filter = Control.MOUSE_FILTER_STOP
+		elif lbl_txt == "中產":
+			cell.tooltip_text = "中產階層人數（日用品與民生商貨主力）"
+			cell.mouse_filter = Control.MOUSE_FILTER_STOP
+		elif lbl_txt == "富戶":
+			cell.tooltip_text = "精英與富人合計人數（奢侈品與高價商貨主力）"
+			cell.mouse_filter = Control.MOUSE_FILTER_STOP
+		elif lbl_txt == "實質港稅":
+			cell.tooltip_text = "本港貿易實質稅率（含政權與港區加減成）"
 			cell.mouse_filter = Control.MOUSE_FILTER_STOP
 		elif lbl_txt == "近月盈虧":
 			cell.tooltip_text = "依上方統計區間顯示營業淨利；懸停數值列可檢視營業收入"
 			cell.mouse_filter = Control.MOUSE_FILTER_STOP
-		elif lbl_txt in ["水深", "船塢", "規模", "急單", "本號據點", "情報時效"]:
+		if lbl_txt in ["水深", "船塢", "規模", "本號據點", "情報時效"]:
 			cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		out.append(cell)
 	return out
@@ -2720,14 +2741,7 @@ func _build_page_gazette(parent: Control) -> void:
 	_gazette_sort_bar = _make_sort_bar(tools_row, "GazetteSortBar", GAZETTE_SORT_LABELS, GAZETTE_SORT_IDS, func(i: int) -> void:
 		_gazette_sort_key = String(GAZETTE_SORT_IDS[i])
 		_render_gazette_page())
-	_refresh_sort_bar_arrows(_gazette_sort_bar, GAZETTE_SORT_LABELS, GAZETTE_SORT_IDS, _gazette_sort_key)
-
-	# 冗長迷霧說明隱藏，改置於表頭 Tooltip
-	_gazette_note_lbl = Label.new()
-	_gazette_note_lbl.name = "GazetteFogNote"
-	_gazette_note_lbl.visible = false
-	_gazette_note_lbl.text = "有駐船或設棧之港為即時情報；曾造訪或郵袋傳回者為舊情報；未探明港僅載地理水文"
-	_page_gazette.add_child(_gazette_note_lbl)
+	_refresh_sort_bar_arrows(_gazette_sort_bar, GAZETTE_SORT_LABELS, GAZETTE_SORT_IDS, _gazette_sort_key, _gazette_sort_key == GameSession.GAZETTE_SORT_TAX_ASC or _gazette_sort_key == GameSession.GAZETTE_SORT_NAME)
 
 	var card := UIPaperGridFrame.new()
 	card.setup(_assets, _themes)
@@ -2739,28 +2753,24 @@ func _build_page_gazette(parent: Control) -> void:
 	body.add_child(_make_pad(TABLE_CARD_PAD_TOP_PX))
 
 	var gz_tips: Dictionary = {
-		"情報時效": "有駐船或設棧之港為即時情報；曾造訪或郵袋傳回者顯示距今日數；未探明港僅載靜態水文",
+		"情報時效": "有駐船或設棧之港顯示即時；曾造訪或郵袋傳回者顯示距今日數；其餘港口顯示開局快照",
 		"距母港": "最短海路格數；點右側定位或港名可回大海圖居中查看",
 	}
-	var g_hdr_d: Dictionary = _make_flat_row_wrap(_header_cells(GAZETTE_COLUMNS, gz_tips), 30.0, 6, 2, 0.72)
+	var g_hdr_d: Dictionary = _make_flat_row_wrap(_header_cells(GAZETTE_COLUMNS, gz_tips), 30.0, 4, 2, 0.72)
 	(g_hdr_d["panel"] as PanelContainer).name = "GazetteHeaderRow"
-	_add_header_gutter(g_hdr_d["hbox"] as HBoxContainer)
-	body.add_child(g_hdr_d["wrap"] as Control)
+	var g_hdr_gutter := MarginContainer.new()
+	g_hdr_gutter.name = "GazetteHeaderGutterWrap"
+	g_hdr_gutter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	g_hdr_gutter.add_theme_constant_override("margin_left", 0)
+	g_hdr_gutter.add_theme_constant_override("margin_top", 0)
+	g_hdr_gutter.add_theme_constant_override("margin_right", RANK_SCROLL_GUTTER_PX)
+	g_hdr_gutter.add_theme_constant_override("margin_bottom", 0)
+	g_hdr_gutter.add_child(g_hdr_d["wrap"] as Control)
+	body.add_child(g_hdr_gutter)
 
 	var rows_box: VBoxContainer = _make_rank_scroll(body, "GazetteRowsScroll", PLAYER_ROW_H + RANK_ROW_DIV_H)
 	body.add_child(_make_pad(TABLE_CARD_PAD_BOTTOM_PX))
 
-	var gz_kpi_grid := GridContainer.new()
-	gz_kpi_grid.columns = 4
-	gz_kpi_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gz_kpi_grid.add_theme_constant_override("h_separation", 10)
-	gz_kpi_grid.add_theme_constant_override("v_separation", 8)
-	_page_gazette.add_child(gz_kpi_grid)
-	_gazette_kpi_cards.clear()
-	_gazette_kpi_cards.append(_make_kpi_card_slot(gz_kpi_grid, "已探明港口"))
-	_gazette_kpi_cards.append(_make_kpi_card_slot(gz_kpi_grid, "即時在場港"))
-	_gazette_kpi_cards.append(_make_kpi_card_slot(gz_kpi_grid, "公開急單數"))
-	_gazette_kpi_cards.append(_make_kpi_card_slot(gz_kpi_grid, "本號設點港"))
 	for r in range(GAZETTE_ROW_COUNT_HINT):
 		var cells: Array = []
 		var dist_lbl: Label = null
@@ -2815,11 +2825,11 @@ func _build_page_gazette(parent: Control) -> void:
 				cells.append(da_box)
 			else:
 				var cell: Label = _make_cell("", int(c[1]), bool(c[2]), null, false, false, 12)
-				if ci in [GAZETTE_DEPTH_COL, GAZETTE_SHIPYARD_COL, GAZETTE_SCALE_COL, GAZETTE_URGENT_COL, GAZETTE_BRANCH_COL, GAZETTE_AGE_COL]:
+				if ci in [GAZETTE_DEPTH_COL, GAZETTE_SHIPYARD_COL, GAZETTE_SCALE_COL, GAZETTE_BRANCH_COL, GAZETTE_AGE_COL]:
 					cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				cell.mouse_filter = Control.MOUSE_FILTER_STOP
 				cells.append(cell)
-		var rw: Dictionary = _make_flat_row_wrap(cells, PLAYER_ROW_H, 6, 1, 0.30)
+		var rw: Dictionary = _make_flat_row_wrap(cells, PLAYER_ROW_H, 4, 1, 0.30)
 		var panel: PanelContainer = rw["panel"] as PanelContainer
 		panel.name = "GazetteRow_%d" % r
 		panel.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -2860,10 +2870,19 @@ func _gazette_dist_text(home_pid: String, city_id: String) -> String:
 func _render_gazette_page() -> void:
 	if _session == null or _page_gazette == null:
 		return
-	_refresh_sort_bar_arrows(_gazette_sort_bar, GAZETTE_SORT_LABELS, GAZETTE_SORT_IDS, _gazette_sort_key)
+	var is_asc: bool = (_gazette_sort_key == GameSession.GAZETTE_SORT_TAX_ASC or _gazette_sort_key == GameSession.GAZETTE_SORT_NAME)
+	_refresh_sort_bar_arrows(_gazette_sort_bar, GAZETTE_SORT_LABELS, GAZETTE_SORT_IDS, _gazette_sort_key, is_asc)
 	var data: Dictionary = _session.build_port_gazetteer_data(_gazette_sort_key)
 	var rows: Array = data.get("rows", [])
 	var home_pid: String = _session.player_home_port_id()
+	var live_cnt: int = 0
+	var branch_cnt: int = 0
+	for rv in rows:
+		var r_d: Dictionary = rv as Dictionary
+		if bool(r_d.get("is_live", false)) or int(r_d.get("tier", 0)) == GameSession.VISIBILITY_TIER_LIVE:
+			live_cnt += 1
+		if bool(r_d.get("has_warehouse", false)) or bool(r_d.get("has_workshop", false)) or bool(r_d.get("has_housing", false)):
+			branch_cnt += 1
 	for i in range(_gazette_rows.size()):
 		var ent: Dictionary = _gazette_rows[i] as Dictionary
 		var wrap: Control = ent["wrap"] as Control
@@ -2880,13 +2899,16 @@ func _render_gazette_page() -> void:
 		var port_name: String = String(rd["name_zh"])
 		var depth_short: String = String(rd.get("depth_short", rd.get("depth_zh", "")))
 		var depth_zh: String = String(rd.get("depth_zh", depth_short))
-		var sy_short: String = String(rd.get("shipyard_short", GameSession.UNKNOWN_PORT_LABEL))
+		var sy_short: String = String(rd.get("shipyard_short", "無"))
 		var circle_zh: String = String(rd["circle_zh"])
 		if circle_zh.ends_with("商圈"):
 			circle_zh = circle_zh.trim_suffix("商圈")
 		var polity_zh: String = _session.city_local_polity_label(cid)
 		var spec_txt: String = String(rd.get("specialty_text", GameSession.NO_VALUE_DASH))
-		var known: bool = int(rd["tier"]) != GameSession.VISIBILITY_TIER_UNKNOWN
+		var tax_txt: String = String(rd.get("tax_text", GameSession.NO_VALUE_DASH))
+		var age_txt: String = String(rd.get("freshness_text", rd.get("age_text", "開局快照")))
+		if age_txt.is_empty():
+			age_txt = "開局快照"
 
 		# 0: 港口
 		var nm: Button = cells[GAZETTE_NAME_COL] as Button
@@ -2910,73 +2932,61 @@ func _render_gazette_page() -> void:
 		depth_lbl.add_theme_color_override("font_color", INK_DARK)
 		depth_lbl.tooltip_text = "港灣水深：%s" % depth_zh
 
-		# 4: 船塢（隨迷霧）
+		# 4: 船塢
 		var sy_lbl: Label = cells[GAZETTE_SHIPYARD_COL] as Label
-		sy_lbl.text = sy_short if known else GameSession.UNKNOWN_PORT_LABEL
-		sy_lbl.add_theme_color_override("font_color", INK_DARK if known else INK_SUB)
-		sy_lbl.tooltip_text = ("船塢規模：%s" % sy_short) if known else "尚未探明船塢規模"
+		sy_lbl.text = sy_short
+		sy_lbl.add_theme_color_override("font_color", INK_DARK)
+		sy_lbl.tooltip_text = "船塢規模：%s" % sy_short
 
-		# 5: 人口（嚴守三級迷霧）
-		var pop_lbl: Label = cells[GAZETTE_POP_COL] as Label
-		if not known:
-			pop_lbl.text = GameSession.UNKNOWN_PORT_LABEL
-			pop_lbl.add_theme_color_override("font_color", INK_SUB)
-			pop_lbl.tooltip_text = "尚未派船造訪，暫無人口情報"
-		else:
-			pop_lbl.text = String(rd["pop_text"])
-			pop_lbl.add_theme_color_override("font_color", INK_DARK)
-			var pcs: Array = rd["pop_classes"]
-			var has_all_cls: bool = (pcs.size() >= 4)
-			if has_all_cls:
-				for k in range(4):
-					if int(pcs[k]) < 0:
-						has_all_cls = false
-						break
-			if has_all_cls:
-				var tip_lines: PackedStringArray = PackedStringArray()
-				tip_lines.append("人口階層明細（%s）" % String(rd["age_text"]))
-				for k in range(4):
-					tip_lines.append("%s：%s" % [GAZETTE_POP_CLASS_NAMES[k], _session.format_int_comma(int(pcs[k]))])
-				pop_lbl.tooltip_text = "\n".join(tip_lines)
-			else:
-				pop_lbl.tooltip_text = "人口細目暫未錄得"
-
-		# 6: 規模（嚴守三級迷霧）
+		# 5: 規模
 		var scale_lbl: Label = cells[GAZETTE_SCALE_COL] as Label
-		if not known:
-			scale_lbl.text = GameSession.UNKNOWN_PORT_LABEL
-			scale_lbl.add_theme_color_override("font_color", INK_SUB)
-			scale_lbl.tooltip_text = "尚未探明此港規模"
-		else:
-			var scale_zh: String = _gazette_scale_label(cid)
-			var tax_txt: String = String(rd["tax_text"])
-			scale_lbl.text = scale_zh
-			scale_lbl.add_theme_color_override("font_color", INK_DARK)
-			scale_lbl.tooltip_text = "港埠規模：%s\n實質港稅：%s" % [scale_zh, tax_txt]
+		var scale_zh: String = _gazette_scale_label(cid)
+		scale_lbl.text = scale_zh
+		scale_lbl.add_theme_color_override("font_color", INK_DARK)
+		scale_lbl.tooltip_text = "港埠規模：%s\n情報時效：%s" % [scale_zh, age_txt]
 
-		# 7: 急單（與大海圖一致）
-		var urg_lbl: Label = cells[GAZETTE_URGENT_COL] as Label
-		var uhc: Dictionary = _session.port_urgent_hover_card_data(cid)
-		if not bool(uhc.get("live", false)):
-			urg_lbl.text = GameSession.UNKNOWN_PORT_LABEL
-			urg_lbl.add_theme_color_override("font_color", INK_SUB)
-			urg_lbl.tooltip_text = "尚未掌握急單情報"
-		else:
-			var urg_list: Array = _session.port_active_buy_orders_summary(cid)
-			if urg_list.is_empty():
-				urg_lbl.text = "無"
-				urg_lbl.add_theme_color_override("font_color", INK_SUB)
-				urg_lbl.tooltip_text = "當前無公開急單"
-			else:
-				urg_lbl.text = "急單（%d）" % urg_list.size()
-				urg_lbl.add_theme_color_override("font_color", INK_LOSS)
-				var u_lines: PackedStringArray = PackedStringArray()
-				u_lines.append("公開急單明細")
-				for uv in urg_list:
-					u_lines.append(String((uv as Dictionary).get("display_text", "")))
-				urg_lbl.tooltip_text = "\n".join(u_lines)
+		# 6: 實質港稅
+		var tax_lbl: Label = cells[GAZETTE_TAX_COL] as Label
+		tax_lbl.text = tax_txt
+		tax_lbl.add_theme_color_override("font_color", INK_DARK)
+		tax_lbl.tooltip_text = "實質貿易港稅：%s" % tax_txt
 
-		# 8: 本號據點
+		# 7..10: 人口拆分（總人口、貧民、中產、富戶）
+		var pop_tot: int = int(rd.get("pop_total", 0))
+		var pop_poor: int = int(rd.get("pop_poor", 0))
+		var pop_mid: int = int(rd.get("pop_middle", 0))
+		var pop_rich: int = int(rd.get("pop_rich", rd.get("rich_count", 0)))
+		var poor_pct: int = int(rd.get("pop_poor_pct", 0))
+		var mid_pct: int = int(rd.get("pop_middle_pct", 0))
+		var rich_pct: int = int(rd.get("pop_rich_pct", 0))
+		var demo_tip_lines: PackedStringArray = PackedStringArray()
+		demo_tip_lines.append("人口階層明細（%s）" % age_txt)
+		demo_tip_lines.append("貧民：%s（%d%%）" % [_session.format_int_comma(pop_poor), poor_pct])
+		demo_tip_lines.append("中產：%s（%d%%）" % [_session.format_int_comma(pop_mid), mid_pct])
+		demo_tip_lines.append("富戶：%s（%d%%）" % [_session.format_int_comma(pop_rich), rich_pct])
+		var demo_tip: String = "\n".join(demo_tip_lines)
+
+		var pop_tot_lbl: Label = cells[GAZETTE_POP_TOTAL_COL] as Label
+		pop_tot_lbl.text = _session.format_int_comma(pop_tot)
+		pop_tot_lbl.add_theme_color_override("font_color", INK_DARK)
+		pop_tot_lbl.tooltip_text = demo_tip
+
+		var pop_poor_lbl: Label = cells[GAZETTE_POP_POOR_COL] as Label
+		pop_poor_lbl.text = _session.format_int_comma(pop_poor)
+		pop_poor_lbl.add_theme_color_override("font_color", INK_SUB)
+		pop_poor_lbl.tooltip_text = "貧民：%s 人（佔 %d%%）" % [_session.format_int_comma(pop_poor), poor_pct]
+
+		var pop_mid_lbl: Label = cells[GAZETTE_POP_MIDDLE_COL] as Label
+		pop_mid_lbl.text = _session.format_int_comma(pop_mid)
+		pop_mid_lbl.add_theme_color_override("font_color", INK_DARK)
+		pop_mid_lbl.tooltip_text = "中產：%s 人（佔 %d%%）" % [_session.format_int_comma(pop_mid), mid_pct]
+
+		var pop_rich_lbl: Label = cells[GAZETTE_POP_RICH_COL] as Label
+		pop_rich_lbl.text = _session.format_int_comma(pop_rich)
+		pop_rich_lbl.add_theme_color_override("font_color", INK_BRONZE if pop_rich > 0 else INK_SUB)
+		pop_rich_lbl.tooltip_text = "富戶：%s 人（佔 %d%%）" % [_session.format_int_comma(pop_rich), rich_pct]
+
+		# 11: 本號據點
 		var br_lbl: Label = cells[GAZETTE_BRANCH_COL] as Label
 		var marks: PackedStringArray = PackedStringArray()
 		if bool(rd["has_warehouse"]):
@@ -2995,19 +3005,13 @@ func _render_gazette_page() -> void:
 			br_lbl.add_theme_color_override("font_color", INK_PROFIT if bool(rd["has_warehouse"]) else INK_DARK)
 			br_lbl.tooltip_text = "本號已設：%s" % m_str
 
-		# 9: 情報時效
+		# 12: 情報時效（僅顯示 即時、開局快照、N 日前）
 		var age_lbl: Label = cells[GAZETTE_AGE_COL] as Label
-		if not known:
-			age_lbl.text = GameSession.UNKNOWN_PORT_LABEL
-			age_lbl.add_theme_color_override("font_color", INK_SUB)
-			age_lbl.tooltip_text = "尚未探明"
-		else:
-			var age_txt: String = String(rd["age_text"])
-			age_lbl.text = age_txt
-			age_lbl.add_theme_color_override("font_color", INK_PROFIT if age_txt == "即時" else INK_BRONZE)
-			age_lbl.tooltip_text = "情報時效：%s" % age_txt
+		age_lbl.text = age_txt
+		age_lbl.add_theme_color_override("font_color", INK_PROFIT if age_txt == "即時" else INK_BRONZE)
+		age_lbl.tooltip_text = "情報時效：%s" % age_txt
 
-		# 10: 距母港（無「／操作」字樣）
+		# 13: 距母港
 		var dist_lbl: Label = ent.get("dist_lbl", null) as Label
 		if dist_lbl != null:
 			dist_lbl.text = _gazette_dist_text(home_pid, cid)
@@ -3017,41 +3021,10 @@ func _render_gazette_page() -> void:
 			loc_btn.set_meta("city_id", cid)
 			loc_btn.tooltip_text = "前往大海圖定位 %s" % port_name
 
-		(panel as Control).tooltip_text = "%s　%s" % [port_name, depth_zh]
+		(panel as Control).tooltip_text = "%s　%s　特產：%s" % [port_name, depth_zh, spec_txt]
 	_rendered_counts["gazette_rows"] = rows.size()
-	if _gazette_kpi_cards.size() >= 4:
-		var known_cnt: int = 0
-		var live_cnt: int = 0
-		var urg_tot: int = 0
-		var branch_cnt: int = 0
-		for rv in rows:
-			var r_d: Dictionary = rv as Dictionary
-			var t_i: int = int(r_d.get("tier", GameSession.VISIBILITY_TIER_UNKNOWN))
-			if t_i != GameSession.VISIBILITY_TIER_UNKNOWN:
-				known_cnt += 1
-			if t_i == GameSession.VISIBILITY_TIER_LIVE:
-				live_cnt += 1
-			var cid_k: String = String(r_d.get("city_id", ""))
-			var u_k: Dictionary = _session.port_urgent_hover_card_data(cid_k)
-			if bool(u_k.get("live", false)):
-				urg_tot += _session.port_active_buy_orders_summary(cid_k).size()
-			if bool(r_d.get("has_warehouse", false)) or bool(r_d.get("has_workshop", false)) or bool(r_d.get("has_housing", false)):
-				branch_cnt += 1
-		var gc0: Dictionary = _gazette_kpi_cards[0] as Dictionary
-		(gc0["val"] as Label).text = "%d 港" % known_cnt
-		(gc0["sub"] as Label).text = "全圖共 %d 座港口" % rows.size()
-		var gc1: Dictionary = _gazette_kpi_cards[1] as Dictionary
-		(gc1["val"] as Label).text = "%d 港" % live_cnt
-		(gc1["sub"] as Label).text = "有駐船或本號商棧"
-		var gc2: Dictionary = _gazette_kpi_cards[2] as Dictionary
-		(gc2["val"] as Label).text = "急單（%d）" % urg_tot
-		(gc2["val"] as Label).add_theme_color_override("font_color", INK_LOSS if urg_tot > 0 else INK_DARK)
-		(gc2["sub"] as Label).text = "當前公開收購需求"
-		var gc3: Dictionary = _gazette_kpi_cards[3] as Dictionary
-		(gc3["val"] as Label).text = "%d 港" % branch_cnt
-		(gc3["sub"] as Label).text = "含商棧、工坊或民居"
-		if _gazette_summary_lbl != null:
-			_gazette_summary_lbl.text = "海疆輿圖：共 %d 座海港　已探明 %d 港　即時 %d 港　本號設點 %d 港" % [rows.size(), known_cnt, live_cnt, branch_cnt]
+	if _gazette_summary_lbl != null:
+		_gazette_summary_lbl.text = "海疆輿圖：共 %d 座海港　即時情報 %d 港　本號設點 %d 港" % [rows.size(), live_cnt, branch_cnt]
 
 
 func get_merchant_page() -> VBoxContainer:
@@ -3081,8 +3054,15 @@ func set_merchant_sort(sort_key: String) -> void:
 
 
 func set_gazette_sort(sort_key: String) -> void:
-	_gazette_sort_key = sort_key
-	var idx: int = GAZETTE_SORT_IDS.find(sort_key)
+	var norm_key: String = sort_key
+	if norm_key == GameSession.GAZETTE_SORT_POP:
+		norm_key = GameSession.GAZETTE_SORT_POP_TOTAL
+	elif norm_key == GameSession.GAZETTE_SORT_RICH:
+		norm_key = GameSession.GAZETTE_SORT_POP_RICH
+	elif norm_key == GameSession.GAZETTE_SORT_TAX:
+		norm_key = GameSession.GAZETTE_SORT_TAX_ASC
+	_gazette_sort_key = norm_key
+	var idx: int = GAZETTE_SORT_IDS.find(norm_key)
 	if idx >= 0 and _gazette_sort_bar != null:
 		_gazette_sort_bar.set_active_index(idx, false)
 	if visible and _active_tab == TAB_GAZETTE:

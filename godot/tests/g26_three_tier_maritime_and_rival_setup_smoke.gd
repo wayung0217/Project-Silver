@@ -101,13 +101,13 @@ func _test_four_class_names_and_gazette_headers() -> void:
 	_assert_eq_str(String(LivelihoodUIHelper.CLASS_NAMES_ZH.get(Settlement.ResidentClass.MIDDLE, "")), "中產", "Helper middle 應為中產")
 	_assert_eq_str(String(LivelihoodUIHelper.CLASS_NAMES_ZH.get(Settlement.ResidentClass.ELITE, "")), "精英", "Helper elite 應為精英")
 	_assert_eq_str(String(LivelihoodUIHelper.CLASS_NAMES_ZH.get(Settlement.ResidentClass.RICH, "")), "富人", "Helper rich 應為富人")
-	var found_total_pop: bool = false
+	var found_cols: Dictionary = {}
 	for col_v in AccountingModal.GAZETTE_COLUMNS:
 		var lbl: String = String((col_v as Array)[0])
-		_assert_true(not ("貧民" in lbl), "海疆港誌表頭不可殘留 '貧民': %s" % lbl)
-		if lbl == "人口":
-			found_total_pop = true
-	_assert_true(found_total_pop, "海疆港誌表頭應包含 '人口'（四階層人數收至人口懸停說明）")
+		found_cols[lbl] = true
+	for req_col in ["總人口", "貧民", "中產", "富戶", "實質港稅"]:
+		_assert_true(found_cols.has(req_col), "G39-W2B 海疆港誌表頭應包含 '%s'" % req_col)
+	_assert_true(not found_cols.has("急單"), "G39-W2B 海疆港誌表頭應移除 '急單'")
 
 
 func _test_new_game_setup_modal_rival_controls() -> void:
