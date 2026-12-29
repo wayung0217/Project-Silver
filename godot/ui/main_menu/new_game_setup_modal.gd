@@ -209,6 +209,11 @@ var _ind_label_by_id: Dictionary = {}
 var _pol_label_by_id: Dictionary = {}
 var _diff_label_by_id: Dictionary = {}
 
+var _launching: bool = false
+var _launch_click_armed: bool = false
+var _launch_click_dispatched: bool = false
+var _launch_click_cancelled: bool = false
+
 
 func setup(p_assets: AssetProvider, p_tb: ThemeBuilder, p_catalog: Dictionary = {}) -> void:
 	_assets = p_assets
@@ -469,10 +474,13 @@ func _build_ui() -> void:
 	_btn_launch.name = "BtnSetupLaunch"
 	_btn_launch.text = "揚帆啟程"
 	_btn_launch.custom_minimum_size = Vector2(FOOTER_BTN_W, FOOTER_BTN_H)
+	_btn_launch.focus_mode = Control.FOCUS_ALL
 	_btn_launch.add_theme_font_size_override("font_size", 15)
 	_tb.style_primary_button(_btn_launch, [14, 6], "regular")
 	UIMotion.attach_button_feedback(_btn_launch)
-	_btn_launch.pressed.connect(func() -> void: submit_launch())
+	_btn_launch.button_down.connect(_on_launch_btn_down)
+	_btn_launch.gui_input.connect(_on_launch_btn_gui_input)
+	_btn_launch.pressed.connect(_on_launch_btn_pressed)
 	footer.add_child(_btn_launch)
 
 
@@ -775,6 +783,7 @@ func _build_tab_firm_page() -> Control:
 	_firm_edit.placeholder_text = "請輸入商號名諱"
 	_firm_edit.add_theme_font_size_override("font_size", 14)
 	_firm_edit.text_changed.connect(func(_t: String) -> void: _refresh_summary_bar())
+	_firm_edit.focus_exited.connect(_on_setup_line_edit_focus_exited)
 	firm_row.add_child(_firm_edit)
 
 	var firm_hint := Label.new()
@@ -851,6 +860,7 @@ func _build_tab_firm_page() -> Control:
 		_sync_preset_highlight_from_inputs()
 		_refresh_summary_bar()
 	)
+	_silver_edit.focus_exited.connect(_on_setup_line_edit_focus_exited)
 	silver_row.add_child(_silver_edit)
 
 	var silver_unit := Label.new()
@@ -903,6 +913,7 @@ func _build_tab_firm_page() -> Control:
 	_seed_edit.select_all_on_focus = true
 	_seed_edit.add_theme_font_size_override("font_size", 14)
 	_tb.apply_bold_numeric_font(_seed_edit)
+	_seed_edit.focus_exited.connect(_on_setup_line_edit_focus_exited)
 	seed_row.add_child(_seed_edit)
 
 	var btn_roll := Button.new()
@@ -1309,7 +1320,15 @@ func _make_port_spec_value(parent: Node, cap_txt: String) -> Label:
 	return val
 
 
+func _reset_launch_flags() -> void:
+	_launching = false
+	_launch_click_armed = false
+	_launch_click_dispatched = false
+	_launch_click_cancelled = false
+
+
 func _reset_to_defaults() -> void:
+	_reset_launch_flags()
 	_clear_error()
 	_npc_name_seed_override = 0
 	_mirror_player_start = true
@@ -1345,6 +1364,7 @@ func _reset_to_defaults() -> void:
 
 
 func open_modal(reset_defaults: bool = true) -> void:
+	_reset_launch_flags()
 	if reset_defaults:
 		_reset_to_defaults()
 	visible = true
@@ -1353,6 +1373,7 @@ func open_modal(reset_defaults: bool = true) -> void:
 
 
 func close_modal() -> void:
+	_reset_launch_flags()
 	if not visible:
 		return
 	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
@@ -1651,7 +1672,8 @@ func _recompute_difficulty_from_dims() -> void:
 	_selected_rival_difficulty = "custom"
 
 
-func _sync_preset_highlight_from_inputs() -> void:
+func _sync_preset_highlight_from_inputs(force: bool = false) -> void:
+	var prev_preset_id: String = _active_preset_id
 	_active_preset_id = ""
 	var parsed: Array = _parse_silver_int_strict(_silver_edit.text if _silver_edit != null else "")
 	var cur_s: String = str(int(parsed[1])) if bool(parsed[0]) else ""
@@ -1660,6 +1682,8 @@ func _sync_preset_highlight_from_inputs() -> void:
 		if String(pr.get("starting_silver", "")) == cur_s and String(pr.get("ship_type_id", "")) == _selected_ship_id:
 			_active_preset_id = String(pr.get("id", ""))
 			break
+	if not force and _active_preset_id == prev_preset_id:
+		return
 	for pid_v in _preset_buttons:
 		var pid: String = String(pid_v)
 		var b: Button = _preset_buttons[pid_v] as Button
@@ -2043,7 +2067,72 @@ func get_current_config() -> Dictionary:
 	}
 
 
+func _on_setup_line_edit_focus_exited() -> void:
+	# 僅軟更新底部摘要文字（固定高度與省略號），絕不更動按鈕位置、尺寸或觸發焦點外重排
+	_refresh_summary_bar()
+
+
+func _release_setup_line_edit_focus() -> void:
+	for le in [_firm_edit, _silver_edit, _seed_edit]:
+		if le != null and is_instance_valid(le) and le.has_focus():
+			le.release_focus()
+
+
+func _on_launch_btn_down() -> void:
+	if _btn_launch == null or _btn_launch.disabled:
+		return
+	_launch_click_armed = true
+	_launch_click_dispatched = false
+	_launch_click_cancelled = false
+
+
+func _on_launch_btn_gui_input(event: InputEvent) -> void:
+	if _btn_launch == null or _btn_launch.disabled:
+		return
+	if not (event is InputEventMouseButton):
+		return
+	var mb: InputEventMouseButton = event as InputEventMouseButton
+	if mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if mb.pressed:
+		_launch_click_armed = true
+		_launch_click_dispatched = false
+		_launch_click_cancelled = false
+		return
+	if not _launch_click_armed:
+		return
+	_launch_click_armed = false
+	var hit_rect: Rect2 = Rect2(Vector2.ZERO, _btn_launch.size).grow(2.0)
+	if hit_rect.has_point(mb.position) and not _launch_click_dispatched:
+		_launch_click_dispatched = true
+		_launch_click_cancelled = false
+		_release_setup_line_edit_focus()
+		submit_launch()
+	elif not hit_rect.has_point(mb.position):
+		_launch_click_cancelled = true
+
+
+func _on_launch_btn_pressed() -> void:
+	if _launch_click_cancelled:
+		_launch_click_cancelled = false
+		_launch_click_dispatched = false
+		return
+	if _launch_click_dispatched:
+		_launch_click_dispatched = false
+		return
+	_launch_click_armed = false
+	_release_setup_line_edit_focus()
+	submit_launch()
+
+
+func _reset_launch_guard_if_still_visible() -> void:
+	if visible:
+		_launching = false
+
+
 func submit_launch() -> Dictionary:
+	if _launching:
+		return {"ok": false, "error": "正在啟程中。", "ignored": true}
 	_clear_error()
 	var firm: String = _firm_edit.text.strip_edges() if _firm_edit != null else ""
 	if firm.is_empty():
@@ -2097,5 +2186,7 @@ func submit_launch() -> Dictionary:
 		"rival_industry_profile": _selected_industry_profile,
 		"rival_politics_profile": _selected_politics_profile,
 	}
+	_launching = true
 	launch_requested.emit(seed_i, overrides)
+	call_deferred("_reset_launch_guard_if_still_visible")
 	return {"ok": true, "seed": seed_i, "overrides": overrides}

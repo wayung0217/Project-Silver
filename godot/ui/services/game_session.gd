@@ -9026,7 +9026,11 @@ func list_auto_route_templates(exclude_fleet_id: String = "") -> Array:
 	var out: Array = []
 	for t_v in _saved_auto_route_templates:
 		if t_v is Dictionary:
-			out.append((t_v as Dictionary).duplicate(true))
+			var dup: Dictionary = (t_v as Dictionary).duplicate(true)
+			var spec_v: Variant = dup.get("spec", null)
+			if spec_v is Dictionary and (spec_v as Dictionary).has("templates"):
+				(spec_v as Dictionary).erase("templates")
+			out.append(dup)
 	if _world != null:
 		for pf_v in all_player_fleets():
 			var pf: Fleet.FleetInstance = pf_v
@@ -9043,7 +9047,7 @@ func list_auto_route_templates(exclude_fleet_id: String = "") -> Array:
 					"source": "fleet",
 					"name": "複製他隊：%s（%s）" % [fleet_display_name(pf), " → ".join(st_names)],
 					"fleet_id": pf.fleet_id,
-					"spec": build_fleet_auto_route_ui_data(pf.fleet_id),
+					"spec": build_fleet_auto_route_ui_data(pf.fleet_id, false),
 				})
 	return out
 
@@ -9474,7 +9478,7 @@ func _format_effective_tax_pct_text(port_id: String) -> String:
 	return "%d.%02d%%" % [bps_int / 100, absi(bps_int % 100)]
 
 
-func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
+func build_fleet_auto_route_ui_data(fleet_id: String = "", include_templates: bool = true) -> Dictionary:
 	if _world == null or not is_ready():
 		return {"ok": false, "error": "世界尚未初始化"}
 	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
@@ -9739,7 +9743,7 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "") -> Dictionary:
 		"route_pnl_bucket": pnl_bucket,
 		"loop_metrics": loop_metrics,
 		"default_min_margin_bps": def_min_margin_bps,
-		"templates": list_auto_route_templates(fl.fleet_id),
+		"templates": list_auto_route_templates(fl.fleet_id) if include_templates else [],
 		"stops": ui_stops,
 		"recent_logs": recent_logs,
 		"port_options": port_opts,
@@ -12583,9 +12587,68 @@ func set_guide_dismissed(val: bool) -> void:
 	_guide_dismissed = val
 
 
+func dismiss_first_voyage_guide() -> void:
+	set_guide_dismissed(true)
+
+
+func should_auto_dismiss_first_voyage_guide() -> bool:
+	if _guide_dismissed:
+		return true
+	if _world == null or not is_ready():
+		return false
+	var acct_eng: Accounting = _world.accounting_engine()
+	if acct_eng != null:
+		var owner_b: Accounting.PnLBucket = acct_eng.account_bucket_of(player_account_ref())
+		if owner_b != null and (owner_b.capex_housing_raw > 0 or owner_b.capex_workshop_raw > 0):
+			return true
+	var pg: RefCounted = _world.polity_governance()
+	var prop_tier: int = int((pg.call("config") as Dictionary).get("min_tier_for_property", 2)) if pg != null else 2
+	var gov_active: bool = is_polity_governance_active()
+	var checked_circles: Dictionary = {}
+	for cid_v in _world.list_city_ids():
+		var cid: String = String(cid_v)
+		if gov_active:
+			var circle_id: String = city_trade_circle_id(cid)
+			if not checked_circles.has(circle_id):
+				checked_circles[circle_id] = true
+				var standing: Dictionary = player_circle_standing_info(cid)
+				if int(standing.get("tier", 0)) >= prop_tier:
+					return true
+		var sim: SingleCitySimulation = _world.get_city(cid)
+		if sim == null:
+			continue
+		for ws_v in sim.workshops():
+			if ws_v is SingleCitySimulation.WorkshopState and _is_player_owner_acct((ws_v as SingleCitySimulation.WorkshopState).owner_account):
+				return true
+		for hb_v in sim.housing_buildings():
+			if hb_v is SingleCitySimulation.HousingBuildingSpec and _is_player_owner_acct((hb_v as SingleCitySimulation.HousingBuildingSpec).owner_account):
+				return true
+		var cm: RefCounted = sim.construction_manager() if sim.has_method("construction_manager") else null
+		if cm != null and cm.has_method("list_projects"):
+			for proj_v in cm.list_projects():
+				var kind_s: String = ""
+				var st_s: String = ""
+				var owner_v: Variant = null
+				if proj_v is Dictionary:
+					var pd: Dictionary = proj_v as Dictionary
+					kind_s = String(pd.get("kind", ""))
+					st_s = String(pd.get("status", ""))
+					owner_v = pd.get("owner_account", null)
+				elif proj_v is Object:
+					var po: Object = proj_v as Object
+					kind_s = String(po.get("kind"))
+					st_s = String(po.get("status"))
+					owner_v = po.get("owner_account")
+				if (kind_s == Construction.KIND_HOUSING or kind_s == Construction.KIND_WORKSHOP) \
+						and (st_s == Construction.STATUS_GATHERING_MATERIALS or st_s == Construction.STATUS_BUILDING) \
+						and owner_v is Array and _is_player_owner_acct(owner_v as Array):
+					return true
+	return false
+
+
 func _notice_is_auto_pinned(kind: String) -> bool:
 	match kind:
-		NOTICE_KIND_FLEET_SUNK, NOTICE_KIND_SHIP_READY, NOTICE_KIND_PROJECT_COMPLETED, NOTICE_KIND_GOVERNOR, NOTICE_KIND_BANKRUPTCY_PROTECTION, NOTICE_KIND_ENGINE_PAUSED:
+		NOTICE_KIND_FLEET_SUNK, NOTICE_KIND_BATTLE_START, NOTICE_KIND_SHIP_READY, NOTICE_KIND_PROJECT_COMPLETED, NOTICE_KIND_GOVERNOR, NOTICE_KIND_BANKRUPTCY_PROTECTION, NOTICE_KIND_ENGINE_PAUSED:
 			return true
 	return false
 
@@ -12655,13 +12718,16 @@ func _normalize_notice_entry_view(nt: Dictionary) -> Dictionary:
 	var tgt_k: String = String(nt.get("target_kind", ""))
 	var tgt_id: String = String(nt.get("target_id", ""))
 	var out: Dictionary = nt.duplicate(true)
+	var is_pinned: bool = bool(nt.get("pinned", false))
 	out["id"] = nid_i
 	out["day"] = day_num
 	out["category"] = cat_s
 	out["summary"] = body_s
 	out["action_kind"] = tgt_k
 	out["action_payload"] = tgt_id
-	out["priority"] = 2 if cat_s == "combat" else (1 if cat_s == "monthly" or cat_s == "route" else 0)
+	out["pinned"] = is_pinned
+	out["repeat_count"] = maxi(1, int(nt.get("repeat_count", 1)))
+	out["priority"] = 3 if (is_pinned or cat_s == "combat") else (1 if cat_s == "monthly" or cat_s == "route" else 0)
 	return out
 
 
@@ -12723,6 +12789,27 @@ func notice_by_id(nid: int) -> Dictionary:
 	return {}
 
 
+func _notice_is_foldable(kind: String) -> bool:
+	match kind:
+		"auto_route_pause", NOTICE_KIND_AUTO_ROUTE_EMPTY_WARN, NOTICE_KIND_BREAKEVEN_HOLD, NOTICE_KIND_WORKSHOP_STARVE, NOTICE_KIND_STOCK_CAP, NOTICE_KIND_PROCUREMENT:
+			return true
+	return false
+
+
+func _strip_notice_repeat_suffix(body: String) -> String:
+	const PREFIX: String = "（累計 "
+	const SUFFIX: String = " 次）"
+	if not body.ends_with(SUFFIX):
+		return body
+	var p_idx: int = body.rfind(PREFIX)
+	if p_idx < 0:
+		return body
+	var num_s: String = body.substr(p_idx + PREFIX.length(), body.length() - p_idx - PREFIX.length() - SUFFIX.length())
+	if num_s.is_valid_int():
+		return body.substr(0, p_idx)
+	return body
+
+
 func _push_notice(
 		kind: String,
 		title: String,
@@ -12734,7 +12821,8 @@ func _push_notice(
 	var now_t: int = _world.current_tick() if _world != null else 0
 	var is_pinned: bool = pinned or _notice_is_auto_pinned(kind)
 	var is_red_ring: bool = urgent_red_ring or (kind == NOTICE_KIND_FLEET_SUNK)
-	if kind == "auto_route_pause" or kind == NOTICE_KIND_AUTO_ROUTE_EMPTY_WARN:
+	if _notice_is_foldable(kind):
+		var base_body: String = _strip_notice_repeat_suffix(body)
 		for nt_v in _notices:
 			var nt: Dictionary = nt_v
 			if not bool(nt.get("read", false)) and String(nt.get("kind", "")) == kind and String(nt.get("target_id", "")) == target_id:
@@ -12742,7 +12830,7 @@ func _push_notice(
 				nt["repeat_count"] = rep
 				nt["tick"] = now_t
 				nt["title"] = title
-				nt["body"] = "%s（累計 %d 次）" % [body, rep]
+				nt["body"] = "%s（累計 %d 次）" % [base_body, rep]
 				return
 	_notice_seq += 1
 	_notices.append({
@@ -12763,9 +12851,23 @@ func _push_notice(
 		var drop_i: int = -1
 		for i in range(_notices.size()):
 			var d_ent: Dictionary = _notices[i] as Dictionary
-			if bool(d_ent.get("read", false)):
+			if bool(d_ent.get("read", false)) and not bool(d_ent.get("pinned", false)):
 				drop_i = i
 				break
+		if drop_i < 0:
+			for i in range(_notices.size()):
+				var d_ent_r: Dictionary = _notices[i] as Dictionary
+				if bool(d_ent_r.get("read", false)):
+					drop_i = i
+					break
+		if drop_i < 0:
+			for i in range(_notices.size()):
+				var d_ent_lp: Dictionary = _notices[i] as Dictionary
+				if not bool(d_ent_lp.get("pinned", false)):
+					var d_cat: String = String(d_ent_lp.get("category", ""))
+					if d_cat == "monthly" or d_cat == "industry" or d_cat == "civic":
+						drop_i = i
+						break
 		if drop_i < 0:
 			for i in range(_notices.size()):
 				var d_ent2: Dictionary = _notices[i] as Dictionary
@@ -13124,7 +13226,7 @@ func _poll_notices() -> int:
 						_push_notice(
 							NOTICE_KIND_AUTO_ROUTE_EMPTY_WARN,
 							"航線連空",
-							"%s已連續 %d 圈未成交（市場可能飽和），建議調整限價或更換航線。" % [fleet_display_name(pf), e_loops],
+							"%s已連續 %d 圈未成交，可能因限價過嚴或壓艙佔滿，建議調整排程。" % [fleet_display_name(pf), e_loops],
 							"auto_route",
 							pf.fleet_id
 						)
@@ -16185,7 +16287,7 @@ func assign_fleet_procurement_route(
 	var backup_tpl_name: String = ""
 	var prev_ar: Variant = _world.get_player_auto_route(fleet_id)
 	if prev_ar != null:
-		var prev_spec: Dictionary = build_fleet_auto_route_ui_data(fleet_id)
+		var prev_spec: Dictionary = build_fleet_auto_route_ui_data(fleet_id, false)
 		var prev_stops: Array = prev_spec.get("stops", []) as Array
 		if prev_stops.size() >= AutoRoute.MIN_ROUTE_STOPS:
 			backup_tpl_name = "備料前原線・%s" % fleet_display_name(fl)
