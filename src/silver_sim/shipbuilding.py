@@ -716,6 +716,10 @@ class ShipbuildingManager:
             if self._orders[oid].status in ACTIVE_SLOT_STATUSES
         )
 
+    def active_order_count_for_port(self, port_id: str) -> int:
+        """回傳指定港口目前佔用排隊／籌料／候台／施工名額之活躍造船單數。"""
+        return self.active_slot_count(port_id)
+
     def building_count(self, port_id: str) -> int:
         """僅計入正在施工船台 BUILDING 狀態之船隻數。"""
         self.facility_of(port_id)

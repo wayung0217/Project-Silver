@@ -368,6 +368,28 @@ static func min_manhattan_pts(gx: int, gy: int, pts: Array) -> int:
 	return best
 
 
+static func min_manhattan_half_pts(cx2: int, cy2: int, pts: Array) -> int:
+	var best: int = 9999
+	for p_v in pts:
+		var p: Array = p_v
+		var d2: int = absi(cx2 - 2 * int(p[0])) + absi(cy2 - 2 * int(p[1]))
+		if d2 < best:
+			best = d2
+	return best
+
+
+static func ward_origin_for_tpl(tpl: Dictionary, gx: int, gy: int) -> Vector2i:
+	var px: int = int(tpl["ward_period_x"])
+	var py: int = int(tpl["ward_period_y"])
+	var ox: int = ((int(tpl["ward_phase_x"]) % px) + px) % px
+	var oy: int = ((int(tpl["ward_phase_y"]) % py) + py) % py
+	var dx: int = gx - ox
+	var dy: int = gy - oy
+	var fx: int = int(dx / px) if dx >= 0 else int((dx - px + 1) / px)
+	var fy: int = int(dy / py) if dy >= 0 else int((dy - py + 1) / py)
+	return Vector2i(fx * px + ox, fy * py + oy)
+
+
 static func location_score_for_cell(tpl: Dictionary, wall_stage: int, gx: int, gy: int, rules: Dictionary) -> int:
 	var z: String = zone_of_cell(tpl, gx, gy)
 	var gate_d: int = int(rules.get("gate_outer_ring_distance", DEFAULT_GATE_OUTER_DIST))
@@ -383,8 +405,12 @@ static func location_score_for_cell(tpl: Dictionary, wall_stage: int, gx: int, g
 	if wall_stage == WALL_STAGE_INNER:
 		if z == ZONE_A:
 			return s_in
-		if z == ZONE_B and min_manhattan_pts(gx, gy, tpl["gate_pass_inner_pts"] as Array) <= gate_d:
-			return s_out
+		if z == ZONE_B:
+			var wo: Vector2i = ward_origin_for_tpl(tpl, gx, gy)
+			var cx2: int = 2 * wo.x + int(tpl["ward_net_w"]) - 1
+			var cy2: int = 2 * wo.y + int(tpl["ward_net_h"]) - 1
+			if min_manhattan_half_pts(cx2, cy2, tpl["gate_pass_inner_pts"] as Array) <= 2 * gate_d:
+				return s_out
 		return s_sub
 	if z == ZONE_A:
 		return s_in
@@ -450,6 +476,7 @@ class PortCityGridState extends RefCounted:
 	var buildings: Dictionary = {}
 	var roads: Dictionary = {}
 	var _occupied: Dictionary = {}
+	var _initial_road_cells: Dictionary = {}
 	var _prop_seq: int = 1
 
 	static func default_rules() -> Dictionary:
@@ -508,6 +535,26 @@ class PortCityGridState extends RefCounted:
 				best = d
 		return best
 
+	static func min_manhattan_half_pts(cx2: int, cy2: int, pts: Array) -> int:
+		var best: int = 9999
+		for p_v in pts:
+			var p: Array = p_v
+			var d2: int = absi(cx2 - 2 * int(p[0])) + absi(cy2 - 2 * int(p[1]))
+			if d2 < best:
+				best = d2
+		return best
+
+	static func ward_origin_for_tpl(tpl: Dictionary, gx: int, gy: int) -> Vector2i:
+		var px: int = int(tpl["ward_period_x"])
+		var py: int = int(tpl["ward_period_y"])
+		var ox: int = ((int(tpl["ward_phase_x"]) % px) + px) % px
+		var oy: int = ((int(tpl["ward_phase_y"]) % py) + py) % py
+		var dx: int = gx - ox
+		var dy: int = gy - oy
+		var fx: int = int(dx / px) if dx >= 0 else int((dx - px + 1) / px)
+		var fy: int = int(dy / py) if dy >= 0 else int((dy - py + 1) / py)
+		return Vector2i(fx * px + ox, fy * py + oy)
+
 	static func location_score_for_cell(tpl: Dictionary, ws: int, gx: int, gy: int, r: Dictionary) -> int:
 		var z: String = zone_of_cell(tpl, gx, gy)
 		var gate_d: int = int(r.get("gate_outer_ring_distance", DEFAULT_GATE_OUTER_DIST))
@@ -523,8 +570,12 @@ class PortCityGridState extends RefCounted:
 		if ws == WALL_STAGE_INNER:
 			if z == ZONE_A:
 				return s_in
-			if z == ZONE_B and min_manhattan_pts(gx, gy, tpl["gate_pass_inner_pts"] as Array) <= gate_d:
-				return s_out
+			if z == ZONE_B:
+				var wo: Vector2i = ward_origin_for_tpl(tpl, gx, gy)
+				var cx2: int = 2 * wo.x + int(tpl["ward_net_w"]) - 1
+				var cy2: int = 2 * wo.y + int(tpl["ward_net_h"]) - 1
+				if min_manhattan_half_pts(cx2, cy2, tpl["gate_pass_inner_pts"] as Array) <= 2 * gate_d:
+					return s_out
 			return s_sub
 		if z == ZONE_A:
 			return s_in
@@ -580,11 +631,13 @@ class PortCityGridState extends RefCounted:
 		_seed_template_base()
 
 	func _seed_template_base() -> void:
+		_initial_road_cells.clear()
 		for r_v in template.get("initial_roads", []):
 			var r: Dictionary = r_v
 			var gx: int = int(r["gx"])
 			var gy: int = int(r["gy"])
 			var k: int = (gy << 16) | (gx & 0xFFFF)
+			_initial_road_cells[k] = true
 			roads[k] = road_style_for_cell(template, wall_stage, gx, gy)
 		for cb_v in template.get("civic_buildings", []):
 			var cb: Dictionary = cb_v
@@ -659,6 +712,41 @@ class PortCityGridState extends RefCounted:
 				if String(_occupied.get(ck, "")) == bid:
 					_occupied.erase(ck)
 		return b
+
+	func get_building_by_id(building_id: String) -> Dictionary:
+		if not buildings.has(building_id):
+			return {}
+		return buildings[building_id] as Dictionary
+
+	func find_building_by_sub_id(sub_id: String) -> Dictionary:
+		var bkeys: Array = buildings.keys()
+		bkeys.sort()
+		for bk_v in bkeys:
+			var b: Dictionary = buildings[bk_v]
+			if String(b.get("sub_id", "")) == sub_id:
+				return b
+		return {}
+
+	func remove_building(building_id: String) -> Dictionary:
+		var b: Dictionary = _unregister_building(building_id)
+		if b.is_empty():
+			return {}
+		_prune_dead_end_road_stubs()
+		var raw_facing: String = String(b.get("facing", FACING_SW)).strip_edges().to_upper()
+		return {
+			"building_id": String(b["building_id"]),
+			"kind": String(b["kind"]),
+			"sub_id": String(b.get("sub_id", "")),
+			"gx": int(b["gx"]),
+			"gy": int(b["gy"]),
+			"w": int(b["w"]),
+			"h": int(b["h"]),
+			"facing": FACING_SE if raw_facing == FACING_SE else FACING_SW,
+			"good_id": String(b.get("good_id", "")),
+			"tier": int(b.get("tier", 1)),
+			"variant": int(b.get("variant", 1)),
+			"owner_id": String(b.get("owner_id", "city")),
+		}
 
 	func set_building_owner(building_id: String, new_owner_id: String) -> bool:
 		if not buildings.has(building_id):
@@ -884,12 +972,106 @@ class PortCityGridState extends RefCounted:
 				return FACING_SE
 		return FACING_SW if ((gx + gy) % 2 == 0) else FACING_SE
 
+	func _is_road_or_plaza(gx: int, gy: int, extra_roads: Dictionary = {}) -> bool:
+		var ck: int = (gy << 16) | (gx & 0xFFFF)
+		if roads.has(ck) or (template["plaza_reserved"] as Dictionary).has(ck):
+			return true
+		if not extra_roads.is_empty() and extra_roads.has(ck):
+			return true
+		return false
+
+	func _would_create_parallel_road(gx: int, gy: int, axis: String = "", extra_roads: Dictionary = {}) -> bool:
+		# 1. Prevent completing any 2x2 block of (roads | plaza_reserved)
+		for ox in [-1, 0]:
+			for oy in [-1, 0]:
+				var bx: int = gx + int(ox)
+				var by: int = gy + int(oy)
+				var filled: bool = true
+				for dy in [0, 1]:
+					for dx in [0, 1]:
+						var cx: int = bx + int(dx)
+						var cy: int = by + int(dy)
+						if cx == gx and cy == gy:
+							continue
+						if not _is_road_or_plaza(cx, cy, extra_roads):
+							filled = false
+							break
+					if not filled:
+						break
+				if filled:
+					return true
+		# 2. Prevent laying a parallel adjacent road cell next to an existing same-axis road/plaza edge
+		if axis == "h":
+			for ny_v in [gy - 1, gy + 1]:
+				var ny: int = int(ny_v)
+				if _is_road_or_plaza(gx, ny, extra_roads) and (_is_road_or_plaza(gx - 1, ny, extra_roads) or _is_road_or_plaza(gx + 1, ny, extra_roads)):
+					return true
+		elif axis == "v":
+			for nx_v in [gx - 1, gx + 1]:
+				var nx: int = int(nx_v)
+				if _is_road_or_plaza(nx, gy, extra_roads) and (_is_road_or_plaza(nx, gy - 1, extra_roads) or _is_road_or_plaza(nx, gy + 1, extra_roads)):
+					return true
+		return false
+
+	func _prune_dead_end_road_stubs() -> int:
+		var gp_in: Dictionary = template["gate_pass_inner"] as Dictionary
+		var gp_out: Dictionary = template["gate_pass_outer"] as Dictionary
+		var plaza_d: Dictionary = template["plaza_reserved"] as Dictionary
+		var gate_cells: Dictionary = {}
+		for k_in in gp_in:
+			gate_cells[int(k_in)] = true
+		for k_out in gp_out:
+			gate_cells[int(k_out)] = true
+		for gs_list_v in [template["gate_slots_inner"], template["gate_slots_outer"]]:
+			var gs_list: Array = gs_list_v
+			for gs_v in gs_list:
+				var gs: Dictionary = gs_v
+				var gx0: int = int(gs["gx"])
+				var gy0: int = int(gs["gy"])
+				var gw: int = int(gs["w"])
+				var gh: int = int(gs["h"])
+				for dy in range(gh):
+					for dx in range(gw):
+						gate_cells[((gy0 + dy) << 16) | ((gx0 + dx) & 0xFFFF)] = true
+		var removed: int = 0
+		var changed: bool = true
+		while changed:
+			changed = false
+			var to_remove: Array = []
+			var rkeys: Array = roads.keys()
+			rkeys.sort()
+			for rk_v in rkeys:
+				var rk: int = int(rk_v)
+				if _initial_road_cells.has(rk) or gp_in.has(rk) or gp_out.has(rk):
+					continue
+				var rx: int = rk & 0xFFFF
+				var ry: int = rk >> 16
+				var road_deg: int = 0
+				var touches_bldg_or_gate: bool = false
+				for dir_v in [[-1, 0], [1, 0], [0, -1], [0, 1]]:
+					var d: Array = dir_v
+					var nx: int = rx + int(d[0])
+					var ny: int = ry + int(d[1])
+					var nk: int = (ny << 16) | (nx & 0xFFFF)
+					if roads.has(nk) or plaza_d.has(nk):
+						road_deg += 1
+					if _occupied.has(nk) or gate_cells.has(nk):
+						touches_bldg_or_gate = true
+				if road_deg <= 1 and not touches_bldg_or_gate:
+					to_remove.append(rk)
+			for rem_k_v in to_remove:
+				roads.erase(int(rem_k_v))
+				removed += 1
+				changed = true
+		return removed
+
 	func _run_astar_from_starts(
 			starts: Array,
 			footprint: Dictionary,
 			targets: Dictionary,
 			target_keys: Array,
-			protected_cells: Dictionary = {}) -> Array:
+			protected_cells: Dictionary = {},
+			avoid_parallel: bool = true) -> Array:
 		if starts.is_empty():
 			return []
 		var open_arr: Array = []
@@ -899,6 +1081,8 @@ class PortCityGridState extends RefCounted:
 			var sk: int = int(sk_v)
 			var sx: int = sk & 0xFFFF
 			var sy: int = sk >> 16
+			if avoid_parallel and _would_create_parallel_road(sx, sy):
+				continue
 			var step_cost: int = ROAD_STEP_BASE_COST + (PROTECTED_LOT_ROAD_STEP_PENALTY if protected_cells.has(sk) else 0)
 			var hv: int = _h_cost(sx, sy, target_keys)
 			g_score[sk] = step_cost
@@ -939,6 +1123,10 @@ class PortCityGridState extends RefCounted:
 				var nk: int = (ny << 16) | (nx & 0xFFFF)
 				if footprint.has(nk) or not is_cell_walkable_for_road(nx, ny):
 					continue
+				if avoid_parallel:
+					var step_axis: String = "h" if nx != cx else "v"
+					if _would_create_parallel_road(nx, ny, step_axis):
+						continue
 				var step_cost: int = ROAD_STEP_BASE_COST + (PROTECTED_LOT_ROAD_STEP_PENALTY if protected_cells.has(nk) else 0)
 				var ng: int = g + step_cost
 				if ng < int(g_score.get(nk, LARGE_INT)):
@@ -1031,34 +1219,39 @@ class PortCityGridState extends RefCounted:
 		var target_keys: Array = targets.keys()
 		target_keys.sort()
 
-		# When facing is auto-selected, avoid punching the road into an intact vacant 2×2 lot
-		# if an unprotected corridor front or flank start is reachable.
-		if prefer_unprotected_front:
-			var front_open: Array = []
-			for fk_o in front_starts:
-				if not protected_cells.has(int(fk_o)):
-					front_open.append(fk_o)
-			if not front_open.is_empty():
-				var open_door_path: Array = _run_astar_from_starts(front_open, footprint, targets, target_keys, protected_cells)
-				if not open_door_path.is_empty():
-					return open_door_path
-			var flank_open: Array = []
-			for flk_o in flank_starts:
-				if not protected_cells.has(int(flk_o)):
-					flank_open.append(flk_o)
-			if not flank_open.is_empty():
-				var open_flank_path: Array = _run_astar_from_starts(flank_open, footprint, targets, target_keys, protected_cells)
-				if not open_flank_path.is_empty():
-					return open_flank_path
+		for avoid_parallel in [true, false]:
+			# When facing is auto-selected, avoid punching the road into an intact vacant 2×2 lot
+			# if an unprotected corridor front or flank start is reachable.
+			if prefer_unprotected_front:
+				var front_open: Array = []
+				for fk_o in front_starts:
+					if not protected_cells.has(int(fk_o)):
+						front_open.append(fk_o)
+				if not front_open.is_empty():
+					var open_door_path: Array = _run_astar_from_starts(front_open, footprint, targets, target_keys, protected_cells, bool(avoid_parallel))
+					if not open_door_path.is_empty():
+						return open_door_path
+				var flank_open: Array = []
+				for flk_o in flank_starts:
+					if not protected_cells.has(int(flk_o)):
+						flank_open.append(flk_o)
+				if not flank_open.is_empty():
+					var open_flank_path: Array = _run_astar_from_starts(flank_open, footprint, targets, target_keys, protected_cells, bool(avoid_parallel))
+					if not open_flank_path.is_empty():
+						return open_flank_path
 
-		# Phase A: prefer connecting road to the building's front door edge
-		if not front_starts.is_empty():
-			var door_path: Array = _run_astar_from_starts(front_starts, footprint, targets, target_keys, protected_cells)
-			if not door_path.is_empty():
-				return door_path
+			# Phase A: prefer connecting road to the building's front door edge
+			if not front_starts.is_empty():
+				var door_path: Array = _run_astar_from_starts(front_starts, footprint, targets, target_keys, protected_cells, bool(avoid_parallel))
+				if not door_path.is_empty():
+					return door_path
 
-		# Phase B: fallback to any open flank edge (guarantees reachability under 田-shaped occlusion)
-		return _run_astar_from_starts(flank_starts, footprint, targets, target_keys, protected_cells)
+			# Phase B: fallback to any open flank edge (guarantees reachability under 田-shaped occlusion)
+			if not flank_starts.is_empty():
+				var flank_path: Array = _run_astar_from_starts(flank_starts, footprint, targets, target_keys, protected_cells, bool(avoid_parallel))
+				if not flank_path.is_empty():
+					return flank_path
+		return []
 
 	static func _cmp_astar(a: Array, b: Array) -> bool:
 		if int(a[0]) != int(b[0]):
@@ -1143,15 +1336,7 @@ class PortCityGridState extends RefCounted:
 		return false
 
 	func _ward_origin_of(gx: int, gy: int) -> Vector2i:
-		var px: int = int(template["ward_period_x"])
-		var py: int = int(template["ward_period_y"])
-		var ox: int = int(template["ward_phase_x"]) % px
-		var oy: int = int(template["ward_phase_y"]) % py
-		var dx: int = gx - ox
-		var dy: int = gy - oy
-		var fx: int = int(dx / px) if dx >= 0 else int((dx - px + 1) / px)
-		var fy: int = int(dy / py) if dy >= 0 else int((dy - py + 1) / py)
-		return Vector2i(fx * px + ox, fy * py + oy)
+		return ward_origin_for_tpl(template, gx, gy)
 
 	func _ward_building_count(wx: int, wy: int) -> int:
 		var nw: int = int(template["ward_net_w"])
@@ -1172,18 +1357,27 @@ class PortCityGridState extends RefCounted:
 	func _ensure_ward_perimeter_roads(wx: int, wy: int) -> void:
 		var nw: int = int(template["ward_net_w"])
 		var nh: int = int(template["ward_net_h"])
-		for dx in range(-1, nw + 1):
-			for cy in [wy - 1, wy + nh]:
+		for dx in range(0, nw):
+			for cy_v in [wy - 1, wy + nh]:
 				var cx: int = wx + dx
+				var cy: int = int(cy_v)
 				var ck: int = (cy << 16) | (cx & 0xFFFF)
-				if not roads.has(ck) and is_cell_walkable_for_road(cx, cy):
+				if not roads.has(ck) and is_cell_walkable_for_road(cx, cy) and not _would_create_parallel_road(cx, cy, "h"):
 					roads[ck] = road_style_for_cell(template, wall_stage, cx, cy)
 		for dy in range(0, nh):
-			for cx in [wx - 1, wx + nw]:
+			for cx_v in [wx - 1, wx + nw]:
+				var cx: int = int(cx_v)
 				var cy: int = wy + dy
 				var ck: int = (cy << 16) | (cx & 0xFFFF)
-				if not roads.has(ck) and is_cell_walkable_for_road(cx, cy):
+				if not roads.has(ck) and is_cell_walkable_for_road(cx, cy) and not _would_create_parallel_road(cx, cy, "v"):
 					roads[ck] = road_style_for_cell(template, wall_stage, cx, cy)
+		for corner_v in [[wx - 1, wy - 1], [wx + nw, wy - 1], [wx - 1, wy + nh], [wx + nw, wy + nh]]:
+			var cc: Array = corner_v
+			var cx_c: int = int(cc[0])
+			var cy_c: int = int(cc[1])
+			var ck_c: int = (cy_c << 16) | (cx_c & 0xFFFF)
+			if not roads.has(ck_c) and is_cell_walkable_for_road(cx_c, cy_c) and not _would_create_parallel_road(cx_c, cy_c, ""):
+				roads[ck_c] = road_style_for_cell(template, wall_stage, cx_c, cy_c)
 
 	func _maybe_seed_ward_prop(wx: int, wy: int) -> void:
 		if _ward_building_count(wx, wy) < 5:
@@ -1344,7 +1538,7 @@ class PortCityGridState extends RefCounted:
 							var part: int = 0 if (wcnt > 0 and wcnt < 6) else 1
 							skey = [pr, part, dist, gy, gx, 0]
 						else:
-							var lscore: int = _cached_lscore(gx, gy) if is_housing else 0
+							var lscore: int = _cached_lscore(gx, gy)
 							var pr: int = 0 if (preferred_zone.is_empty() or z == preferred_zone) else 1
 							var mr: int = _housing_target_match_rank(target_location_score, lscore)
 							var part: int = 0 if (wcnt > 0 and wcnt < 6) else 1
@@ -1450,6 +1644,7 @@ class PortCityGridState extends RefCounted:
 			_ensure_ward_perimeter_roads(wo.x, wo.y)
 		if _ward_building_count(wo.x, wo.y) >= 5:
 			_maybe_seed_ward_prop(wo.x, wo.y)
+		_prune_dead_end_road_stubs()
 		return b
 
 	func place_construction_site(
@@ -1593,6 +1788,8 @@ class PortCityGridState extends RefCounted:
 		var errors: Array = []
 		var bkeys: Array = buildings.keys()
 		bkeys.sort()
+		var water_axis: String = String(template["water_axis"])
+		var water_min_idx: int = int(template["water_min_index"])
 		for bid_v in bkeys:
 			var b: Dictionary = buildings[bid_v]
 			var gx: int = int(b["gx"])
@@ -1600,6 +1797,7 @@ class PortCityGridState extends RefCounted:
 			var bw: int = int(b["w"])
 			var bh: int = int(b["h"])
 			var kind: String = String(b["kind"])
+			var is_maritime_facility: bool = (kind == "dock" or kind == "shipyard")
 			if (kind == "prop" or kind == "foliage") and (template["plaza_reserved"] as Dictionary).has((gy << 16) | (gx & 0xFFFF)):
 				continue
 			for dy in range(bh):
@@ -1610,8 +1808,11 @@ class PortCityGridState extends RefCounted:
 					if not is_in_bounds(cx, cy):
 						errors.append("%s: out_of_bounds (%d,%d)" % [String(bid_v), cx, cy])
 					if (template["water_cells"] as Dictionary).has(ck):
-						errors.append("%s: in_water (%d,%d)" % [String(bid_v), cx, cy])
-					if kind != "dock" and kind != "shipyard" and (template["quay_cells"] as Dictionary).has(ck):
+						var axis_idx: int = cy if water_axis == "gy" else cx
+						var is_near_sea: bool = is_maritime_facility and axis_idx >= water_min_idx and axis_idx <= water_min_idx + 1
+						if not is_near_sea:
+							errors.append("%s: in_water (%d,%d)" % [String(bid_v), cx, cy])
+					if not is_maritime_facility and (template["quay_cells"] as Dictionary).has(ck):
 						errors.append("%s: in_quay (%d,%d)" % [String(bid_v), cx, cy])
 					if (template["plaza_reserved"] as Dictionary).has(ck):
 						errors.append("%s: in_plaza (%d,%d)" % [String(bid_v), cx, cy])

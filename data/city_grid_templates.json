@@ -1771,106 +1771,106 @@
       },
       "gate_slots_inner": [
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 31,
           "w": 2,
           "h": 2,
           "axis": "NW_SE",
           "pass_cells": [
             [
-              42,
+              40,
               32
             ],
             [
-              43,
+              41,
               32
             ]
           ]
         },
         {
           "gx": 29,
-          "gy": 46,
+          "gy": 49,
           "w": 2,
           "h": 2,
           "axis": "SW_NE",
           "pass_cells": [
             [
               30,
-              46
+              49
             ],
             [
               30,
-              47
+              50
             ]
           ]
         },
         {
           "gx": 55,
-          "gy": 46,
+          "gy": 49,
           "w": 2,
           "h": 2,
           "axis": "SW_NE",
           "pass_cells": [
             [
               55,
-              46
+              49
             ],
             [
               55,
-              47
+              50
             ]
           ]
         }
       ],
       "gate_slots_outer": [
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 21,
           "w": 2,
           "h": 2,
           "axis": "NW_SE",
           "pass_cells": [
             [
-              42,
+              40,
               22
             ],
             [
-              43,
+              41,
               22
             ]
           ]
         },
         {
           "gx": 21,
-          "gy": 46,
+          "gy": 49,
           "w": 2,
           "h": 2,
           "axis": "SW_NE",
           "pass_cells": [
             [
               22,
-              46
+              49
             ],
             [
               22,
-              47
+              50
             ]
           ]
         },
         {
           "gx": 60,
-          "gy": 46,
+          "gy": 49,
           "w": 2,
           "h": 2,
           "axis": "SW_NE",
           "pass_cells": [
             [
               60,
-              46
+              49
             ],
             [
               60,
-              47
+              50
             ]
           ]
         }
@@ -2075,7 +2075,7 @@
           "kind": "dock",
           "sub_id": "dock",
           "gx": 41,
-          "gy": 59,
+          "gy": 61,
           "w": 3,
           "h": 3,
           "asset_key": "City_Ming_Core_Dock_Deep_3x3"
@@ -2084,8 +2084,8 @@
           "id": "bldg_shipyard",
           "kind": "shipyard",
           "sub_id": "shipyard",
-          "gx": 32,
-          "gy": 59,
+          "gx": 34,
+          "gy": 61,
           "w": 3,
           "h": 3,
           "asset_key": "City_Ming_Core_Shipyard_Small_3x3"
@@ -2166,142 +2166,142 @@
       "initial_roads": [
         {
           "gx": 15,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 16,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 17,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 18,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 19,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 20,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 21,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 22,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 23,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 24,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 25,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 26,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 27,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 28,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 29,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 30,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 31,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 31,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 31,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 32,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 32,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 32,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 33,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 33,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 33,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 34,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 34,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 34,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
@@ -2435,208 +2435,308 @@
           "style": "bluestone"
         },
         {
-          "gx": 36,
-          "gy": 46,
+          "gx": 35,
+          "gy": 59,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 36,
-          "gy": 53,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 36,
-          "gy": 58,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 37,
-          "gy": 53,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 37,
-          "gy": 58,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 37,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 37,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 38,
-          "gy": 53,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 38,
-          "gy": 58,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 38,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 38,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 39,
-          "gy": 46,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 39,
-          "gy": 53,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 39,
-          "gy": 58,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 39,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 40,
-          "gy": 38,
-          "style": "bluestone"
-        },
-        {
-          "gx": 40,
-          "gy": 39,
-          "style": "bluestone"
-        },
-        {
-          "gx": 40,
-          "gy": 40,
-          "style": "bluestone"
-        },
-        {
-          "gx": 40,
-          "gy": 41,
-          "style": "bluestone"
-        },
-        {
-          "gx": 40,
-          "gy": 53,
-          "style": "bluestone"
-        },
-        {
-          "gx": 40,
-          "gy": 58,
-          "style": "bluestone"
-        },
-        {
-          "gx": 41,
-          "gy": 38,
-          "style": "bluestone"
-        },
-        {
-          "gx": 41,
-          "gy": 53,
-          "style": "bluestone"
-        },
-        {
-          "gx": 41,
-          "gy": 58,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
           "gy": 14,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 15,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 16,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 17,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 18,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 19,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 20,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 21,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 22,
           "style": "bluestone"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 23,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 24,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 25,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 26,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 27,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 28,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 29,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 30,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 31,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 32,
           "style": "bluestone"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 33,
           "style": "bluestone"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 34,
           "style": "bluestone"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 36,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 37,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 38,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 39,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 41,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 51,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 52,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 53,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 54,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 55,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 56,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 58,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 59,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 60,
+          "style": "bluestone"
+        },
+        {
+          "gx": 41,
+          "gy": 36,
+          "style": "bluestone"
+        },
+        {
+          "gx": 41,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 41,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 41,
+          "gy": 60,
           "style": "bluestone"
         },
         {
@@ -2646,47 +2746,7 @@
         },
         {
           "gx": 42,
-          "gy": 37,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 38,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
           "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 51,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 52,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 53,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 54,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 55,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 56,
           "style": "bluestone"
         },
         {
@@ -2696,107 +2756,172 @@
         },
         {
           "gx": 42,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 43,
-          "gy": 38,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 43,
-          "gy": 53,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 43,
-          "gy": 58,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 43,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 44,
-          "gy": 38,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 44,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 44,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 44,
+          "gy": 60,
+          "style": "bluestone"
+        },
+        {
+          "gx": 45,
+          "gy": 36,
+          "style": "bluestone"
+        },
+        {
+          "gx": 45,
+          "gy": 37,
+          "style": "bluestone"
+        },
+        {
+          "gx": 45,
+          "gy": 38,
+          "style": "bluestone"
+        },
+        {
+          "gx": 45,
           "gy": 39,
           "style": "bluestone"
         },
         {
-          "gx": 44,
+          "gx": 45,
           "gy": 40,
           "style": "bluestone"
         },
         {
-          "gx": 44,
+          "gx": 45,
           "gy": 41,
           "style": "bluestone"
         },
         {
-          "gx": 44,
-          "gy": 53,
-          "style": "bluestone"
-        },
-        {
-          "gx": 44,
-          "gy": 58,
+          "gx": 45,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 45,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 45,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 46,
-          "gy": 46,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 46,
-          "gy": 53,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 46,
-          "gy": 58,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 46,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 47,
-          "gy": 53,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 47,
-          "gy": 58,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 47,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 47,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 48,
-          "gy": 53,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 48,
-          "gy": 58,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 48,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 48,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 49,
-          "gy": 53,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 49,
-          "gy": 58,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 49,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 49,
+          "gy": 60,
           "style": "bluestone"
         },
         {
@@ -2930,123 +3055,133 @@
           "style": "bluestone"
         },
         {
-          "gx": 51,
-          "gy": 46,
+          "gx": 50,
+          "gy": 59,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 51,
-          "gy": 53,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 51,
-          "gy": 58,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 51,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 52,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 52,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 52,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 53,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 53,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 53,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 54,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 54,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 54,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 55,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 56,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 57,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 58,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 59,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 60,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 61,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 62,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 63,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 64,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 65,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 66,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         }
       ],
@@ -8605,51 +8740,51 @@
       "gate_slots_inner": [
         {
           "gx": 31,
-          "gy": 42,
+          "gy": 40,
           "w": 2,
           "h": 2,
           "axis": "SW_NE",
           "pass_cells": [
             [
               32,
-              42
+              40
             ],
             [
               32,
-              43
+              41
             ]
           ]
         },
         {
-          "gx": 46,
+          "gx": 49,
           "gy": 29,
           "w": 2,
           "h": 2,
           "axis": "NW_SE",
           "pass_cells": [
             [
-              46,
+              49,
               30
             ],
             [
-              47,
+              50,
               30
             ]
           ]
         },
         {
-          "gx": 46,
+          "gx": 49,
           "gy": 55,
           "w": 2,
           "h": 2,
           "axis": "NW_SE",
           "pass_cells": [
             [
-              46,
+              49,
               55
             ],
             [
-              47,
+              50,
               55
             ]
           ]
@@ -8658,51 +8793,51 @@
       "gate_slots_outer": [
         {
           "gx": 21,
-          "gy": 42,
+          "gy": 40,
           "w": 2,
           "h": 2,
           "axis": "SW_NE",
           "pass_cells": [
             [
               22,
-              42
+              40
             ],
             [
               22,
-              43
+              41
             ]
           ]
         },
         {
-          "gx": 46,
+          "gx": 49,
           "gy": 21,
           "w": 2,
           "h": 2,
           "axis": "NW_SE",
           "pass_cells": [
             [
-              46,
+              49,
               22
             ],
             [
-              47,
+              50,
               22
             ]
           ]
         },
         {
-          "gx": 46,
+          "gx": 49,
           "gy": 60,
           "w": 2,
           "h": 2,
           "axis": "NW_SE",
           "pass_cells": [
             [
-              46,
+              49,
               60
             ],
             [
-              47,
+              50,
               60
             ]
           ]
@@ -8907,7 +9042,7 @@
           "id": "bldg_dock",
           "kind": "dock",
           "sub_id": "dock",
-          "gx": 59,
+          "gx": 61,
           "gy": 41,
           "w": 3,
           "h": 3,
@@ -8917,8 +9052,8 @@
           "id": "bldg_shipyard",
           "kind": "shipyard",
           "sub_id": "shipyard",
-          "gx": 59,
-          "gy": 32,
+          "gx": 61,
+          "gy": 34,
           "w": 3,
           "h": 3,
           "asset_key": "City_Ming_Core_Shipyard_Small_3x3"
@@ -8999,202 +9134,257 @@
       "initial_roads": [
         {
           "gx": 14,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 15,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 16,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 17,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 18,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 19,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 20,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 21,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 22,
-          "gy": 42,
+          "gy": 40,
           "style": "bluestone"
         },
         {
           "gx": 23,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 24,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 25,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 26,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 27,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 28,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 29,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 30,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 31,
-          "gy": 42,
+          "gy": 40,
           "style": "suburb"
         },
         {
           "gx": 32,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 33,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 33,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 33,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 34,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 34,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 34,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 35,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 35,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 35,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 36,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 36,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 36,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 37,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 37,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 37,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 38,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 38,
           "gy": 40,
           "style": "bluestone"
         },
         {
-          "gx": 38,
+          "gx": 33,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 33,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 33,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 34,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 36,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 37,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 38,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 39,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
           "gy": 41,
           "style": "bluestone"
         },
         {
-          "gx": 38,
+          "gx": 36,
           "gy": 42,
           "style": "bluestone"
         },
         {
-          "gx": 38,
+          "gx": 36,
           "gy": 43,
           "style": "bluestone"
         },
         {
+          "gx": 36,
+          "gy": 44,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 45,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 46,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 47,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 48,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 49,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 37,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 37,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 37,
+          "gy": 45,
+          "style": "bluestone"
+        },
+        {
+          "gx": 37,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
           "gx": 38,
-          "gy": 44,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 38,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 38,
+          "gy": 45,
           "style": "bluestone"
         },
         {
@@ -9214,7 +9404,7 @@
         },
         {
           "gx": 39,
-          "gy": 44,
+          "gy": 45,
           "style": "bluestone"
         },
         {
@@ -9234,7 +9424,7 @@
         },
         {
           "gx": 40,
-          "gy": 44,
+          "gy": 45,
           "style": "bluestone"
         },
         {
@@ -9254,7 +9444,7 @@
         },
         {
           "gx": 41,
-          "gy": 44,
+          "gy": 45,
           "style": "bluestone"
         },
         {
@@ -9304,262 +9494,312 @@
         },
         {
           "gx": 46,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 46,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 47,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 47,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 48,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 48,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 49,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 49,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
           "gy": 15,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 16,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 17,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 18,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 19,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 20,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 21,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 22,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 23,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 24,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 25,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 26,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 27,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 28,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 29,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 30,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 31,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 32,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 33,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 34,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 35,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 36,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
+          "gy": 37,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
+          "gy": 38,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
           "gy": 39,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
+          "gy": 41,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
+          "gy": 42,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
+          "gy": 43,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
+          "gy": 44,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
+          "gy": 45,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
           "gy": 46,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
+          "gy": 47,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
+          "gy": 48,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
+          "gy": 49,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
           "gy": 50,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 51,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 52,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 53,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 54,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 55,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 56,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 57,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 58,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 59,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 60,
           "style": "bluestone"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 61,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 62,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 63,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 64,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 65,
           "style": "suburb"
         },
         {
-          "gx": 46,
+          "gx": 50,
           "gy": 66,
           "style": "suburb"
         },
         {
-          "gx": 47,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 47,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 48,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 48,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 49,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 49,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 50,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 50,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 50,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
           "gx": 51,
           "gy": 35,
           "style": "bluestone"
         },
         {
           "gx": 51,
-          "gy": 42,
+          "gy": 40,
           "style": "bluestone"
         },
         {
@@ -9574,7 +9814,7 @@
         },
         {
           "gx": 52,
-          "gy": 42,
+          "gy": 40,
           "style": "bluestone"
         },
         {
@@ -9584,47 +9824,7 @@
         },
         {
           "gx": 53,
-          "gy": 31,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 32,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 33,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 34,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
           "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 36,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 37,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 38,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 39,
           "style": "bluestone"
         },
         {
@@ -9634,177 +9834,177 @@
         },
         {
           "gx": 53,
-          "gy": 41,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 43,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 44,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 45,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 46,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 47,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 48,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
-          "gy": 49,
-          "style": "bluestone"
-        },
-        {
-          "gx": 53,
           "gy": 50,
           "style": "bluestone"
         },
         {
-          "gx": 53,
+          "gx": 54,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 54,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 54,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 55,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 55,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 55,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 56,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 56,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 56,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 31,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 32,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 33,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 36,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 37,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 38,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 39,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 41,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 42,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 43,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 44,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 45,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 46,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 47,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 48,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 49,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 57,
           "gy": 51,
           "style": "bluestone"
         },
         {
-          "gx": 53,
+          "gx": 57,
           "gy": 52,
           "style": "bluestone"
         },
         {
-          "gx": 53,
+          "gx": 57,
           "gy": 53,
           "style": "bluestone"
         },
         {
-          "gx": 53,
+          "gx": 57,
           "gy": 54,
           "style": "bluestone"
         },
         {
-          "gx": 54,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 54,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 54,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 55,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 55,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 55,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 56,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 56,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 56,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 57,
-          "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 57,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 57,
-          "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 31,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 32,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 33,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 34,
-          "style": "bluestone"
-        },
-        {
           "gx": 58,
           "gy": 35,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 36,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 37,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 38,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 39,
           "style": "bluestone"
         },
         {
@@ -9814,71 +10014,141 @@
         },
         {
           "gx": 58,
-          "gy": 41,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 42,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 43,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 44,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 45,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 46,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 47,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 48,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
-          "gy": 49,
-          "style": "bluestone"
-        },
-        {
-          "gx": 58,
           "gy": 50,
           "style": "bluestone"
         },
         {
-          "gx": 58,
+          "gx": 59,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 59,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 59,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 31,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 32,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 33,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 34,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 36,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 37,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 38,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 39,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 41,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 42,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 43,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 44,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 45,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 46,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 47,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 48,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 49,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 60,
           "gy": 51,
           "style": "bluestone"
         },
         {
-          "gx": 58,
+          "gx": 60,
           "gy": 52,
           "style": "bluestone"
         },
         {
-          "gx": 58,
+          "gx": 60,
           "gy": 53,
           "style": "bluestone"
         },
         {
-          "gx": 58,
+          "gx": 60,
           "gy": 54,
           "style": "bluestone"
         }
@@ -15437,106 +15707,106 @@
       },
       "gate_slots_inner": [
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 31,
           "w": 2,
           "h": 2,
           "axis": "NW_SE",
           "pass_cells": [
             [
-              42,
+              40,
               32
             ],
             [
-              43,
+              41,
               32
             ]
           ]
         },
         {
           "gx": 29,
-          "gy": 46,
+          "gy": 49,
           "w": 2,
           "h": 2,
           "axis": "SW_NE",
           "pass_cells": [
             [
               30,
-              46
+              49
             ],
             [
               30,
-              47
+              50
             ]
           ]
         },
         {
           "gx": 55,
-          "gy": 46,
+          "gy": 49,
           "w": 2,
           "h": 2,
           "axis": "SW_NE",
           "pass_cells": [
             [
               55,
-              46
+              49
             ],
             [
               55,
-              47
+              50
             ]
           ]
         }
       ],
       "gate_slots_outer": [
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 21,
           "w": 2,
           "h": 2,
           "axis": "NW_SE",
           "pass_cells": [
             [
-              42,
+              40,
               22
             ],
             [
-              43,
+              41,
               22
             ]
           ]
         },
         {
           "gx": 21,
-          "gy": 46,
+          "gy": 49,
           "w": 2,
           "h": 2,
           "axis": "SW_NE",
           "pass_cells": [
             [
               22,
-              46
+              49
             ],
             [
               22,
-              47
+              50
             ]
           ]
         },
         {
           "gx": 60,
-          "gy": 46,
+          "gy": 49,
           "w": 2,
           "h": 2,
           "axis": "SW_NE",
           "pass_cells": [
             [
               60,
-              46
+              49
             ],
             [
               60,
-              47
+              50
             ]
           ]
         }
@@ -15741,7 +16011,7 @@
           "kind": "dock",
           "sub_id": "dock",
           "gx": 41,
-          "gy": 59,
+          "gy": 61,
           "w": 3,
           "h": 3,
           "asset_key": "City_Ming_Core_Lighterage_Shallow_3x3"
@@ -15750,8 +16020,8 @@
           "id": "bldg_shipyard",
           "kind": "shipyard",
           "sub_id": "shipyard",
-          "gx": 32,
-          "gy": 59,
+          "gx": 34,
+          "gy": 61,
           "w": 3,
           "h": 3,
           "asset_key": "City_Ming_Core_Shipyard_Small_3x3"
@@ -15832,142 +16102,142 @@
       "initial_roads": [
         {
           "gx": 15,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 16,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 17,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 18,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 19,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 20,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 21,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 22,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 23,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 24,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 25,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 26,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 27,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 28,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 29,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 30,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 31,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 31,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 31,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 32,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 32,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 32,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 33,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 33,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 33,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 34,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 34,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 34,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
@@ -16101,208 +16371,308 @@
           "style": "bluestone"
         },
         {
-          "gx": 36,
-          "gy": 46,
+          "gx": 35,
+          "gy": 59,
+          "style": "bluestone"
+        },
+        {
+          "gx": 35,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 36,
-          "gy": 53,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 36,
-          "gy": 58,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 36,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 37,
-          "gy": 53,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 37,
-          "gy": 58,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 37,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 37,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 38,
-          "gy": 53,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 38,
-          "gy": 58,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 38,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 38,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 39,
-          "gy": 46,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 39,
-          "gy": 53,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 39,
-          "gy": 58,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 39,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 40,
-          "gy": 38,
-          "style": "bluestone"
-        },
-        {
-          "gx": 40,
-          "gy": 39,
-          "style": "bluestone"
-        },
-        {
-          "gx": 40,
-          "gy": 40,
-          "style": "bluestone"
-        },
-        {
-          "gx": 40,
-          "gy": 41,
-          "style": "bluestone"
-        },
-        {
-          "gx": 40,
-          "gy": 53,
-          "style": "bluestone"
-        },
-        {
-          "gx": 40,
-          "gy": 58,
-          "style": "bluestone"
-        },
-        {
-          "gx": 41,
-          "gy": 38,
-          "style": "bluestone"
-        },
-        {
-          "gx": 41,
-          "gy": 53,
-          "style": "bluestone"
-        },
-        {
-          "gx": 41,
-          "gy": 58,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
           "gy": 14,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 15,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 16,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 17,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 18,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 19,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 20,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 21,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 22,
           "style": "bluestone"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 23,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 24,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 25,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 26,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 27,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 28,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 29,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 30,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 31,
           "style": "suburb"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 32,
           "style": "bluestone"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 33,
           "style": "bluestone"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 34,
           "style": "bluestone"
         },
         {
-          "gx": 42,
+          "gx": 40,
           "gy": 35,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 36,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 37,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 38,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 39,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 40,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 41,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 51,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 52,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 53,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 54,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 55,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 56,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 58,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 59,
+          "style": "bluestone"
+        },
+        {
+          "gx": 40,
+          "gy": 60,
+          "style": "bluestone"
+        },
+        {
+          "gx": 41,
+          "gy": 36,
+          "style": "bluestone"
+        },
+        {
+          "gx": 41,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 41,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 41,
+          "gy": 60,
           "style": "bluestone"
         },
         {
@@ -16312,47 +16682,7 @@
         },
         {
           "gx": 42,
-          "gy": 37,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 38,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
           "gy": 50,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 51,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 52,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 53,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 54,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 55,
-          "style": "bluestone"
-        },
-        {
-          "gx": 42,
-          "gy": 56,
           "style": "bluestone"
         },
         {
@@ -16362,107 +16692,172 @@
         },
         {
           "gx": 42,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 43,
-          "gy": 38,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 43,
-          "gy": 53,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 43,
-          "gy": 58,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 43,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 44,
-          "gy": 38,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 44,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 44,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 44,
+          "gy": 60,
+          "style": "bluestone"
+        },
+        {
+          "gx": 45,
+          "gy": 36,
+          "style": "bluestone"
+        },
+        {
+          "gx": 45,
+          "gy": 37,
+          "style": "bluestone"
+        },
+        {
+          "gx": 45,
+          "gy": 38,
+          "style": "bluestone"
+        },
+        {
+          "gx": 45,
           "gy": 39,
           "style": "bluestone"
         },
         {
-          "gx": 44,
+          "gx": 45,
           "gy": 40,
           "style": "bluestone"
         },
         {
-          "gx": 44,
+          "gx": 45,
           "gy": 41,
           "style": "bluestone"
         },
         {
-          "gx": 44,
-          "gy": 53,
-          "style": "bluestone"
-        },
-        {
-          "gx": 44,
-          "gy": 58,
+          "gx": 45,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 45,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 45,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 46,
-          "gy": 46,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 46,
-          "gy": 53,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 46,
-          "gy": 58,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 46,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 47,
-          "gy": 53,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 47,
-          "gy": 58,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 47,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 47,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 48,
-          "gy": 53,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 48,
-          "gy": 58,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 48,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 48,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 49,
-          "gy": 53,
+          "gy": 36,
           "style": "bluestone"
         },
         {
           "gx": 49,
-          "gy": 58,
+          "gy": 50,
+          "style": "bluestone"
+        },
+        {
+          "gx": 49,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 49,
+          "gy": 60,
           "style": "bluestone"
         },
         {
@@ -16596,123 +16991,133 @@
           "style": "bluestone"
         },
         {
-          "gx": 51,
-          "gy": 46,
+          "gx": 50,
+          "gy": 59,
+          "style": "bluestone"
+        },
+        {
+          "gx": 50,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 51,
-          "gy": 53,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 51,
-          "gy": 58,
+          "gy": 57,
+          "style": "bluestone"
+        },
+        {
+          "gx": 51,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 52,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 52,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 52,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 53,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 53,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 53,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 54,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 54,
-          "gy": 53,
+          "gy": 57,
           "style": "bluestone"
         },
         {
           "gx": 54,
-          "gy": 58,
+          "gy": 60,
           "style": "bluestone"
         },
         {
           "gx": 55,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 56,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 57,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 58,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 59,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 60,
-          "gy": 46,
+          "gy": 50,
           "style": "bluestone"
         },
         {
           "gx": 61,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 62,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 63,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 64,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 65,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         },
         {
           "gx": 66,
-          "gy": 46,
+          "gy": 50,
           "style": "suburb"
         }
       ],

@@ -49,7 +49,9 @@ def test_g30b_anping_30day_conservation_and_no_floor_collapse() -> None:
     w = built.world
     anp = w.get_city("anping")
     goods_map = bundle.goods_by_id()
-    target = ("rice", "salt", "sugar", "timber")
+    # G38 W1A §2.2：官督漕船停止常態搬運非米鹽商業品（如 sugar），大員 sugar 依產地盈餘自然探底留給玩家／私商套利；
+    # 活命品 rice/salt 與基礎建材 timber 維持不崩盤紅線。
+    target = ("rice", "salt", "timber")
 
     for _ in range(30 * 24):
         w.advance_tick()

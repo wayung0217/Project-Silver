@@ -366,6 +366,22 @@ func fleet_telemetry_snapshot() -> Dictionary:
 	return out
 
 
+func record_external_ship_claim(
+		fleet: Fleet.FleetInstance,
+		ship_id: String,
+		crew_assigned: int) -> void:
+	if ship_id.is_empty() or _added_ship_crews.has(ship_id):
+		return
+	var crew_c: int = maxi(0, crew_assigned)
+	_added_ship_crews[ship_id] = crew_c
+	_ships_added += 1
+	_crew_added += crew_c
+	if fleet != null:
+		var stats: Dictionary = _get_fleet_stats(fleet)
+		stats["ships_added"] = int(stats["ships_added"]) + 1
+		stats["crew_added"] = int(stats["crew_added"]) + crew_c
+
+
 func _get_fleet_stats(fleet: Fleet.FleetInstance) -> Dictionary:
 	if not _fleet_stats.has(fleet.fleet_id):
 		_fleet_stats[fleet.fleet_id] = TraderIntel.make_mutable_fleet_telemetry(fleet.fleet_id, fleet.home_port_id)
@@ -619,6 +635,25 @@ func review_trader_advisor_mandates(world_ctx: Dictionary, day_index: int) -> in
 	var reg: Fleet.FleetRegistry = world_ctx["fleet_registry"]
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
 	var excl: Dictionary = world_ctx.get("official_staple_trader_ids_map", {}) as Dictionary
+	var w_ref: Variant = world_ctx.get("world_ref", null)
+	var has_auto_cb: Variant = world_ctx.get("has_active_auto_route", null)
+	var rival_map: Dictionary = {}
+	var max_tramp: int = 2
+	if w_ref != null and (w_ref is Object):
+		var w_obj: Object = w_ref as Object
+		var rfe: Variant = w_obj.call("rival_fleet_evolver") if w_obj.has_method("rival_fleet_evolver") else null
+		if rfe != null and (rfe is Object):
+			for rid in (rfe as Object).call("active_rival_ids"):
+				rival_map[String(rid)] = true
+			var r_tf: Dictionary = (rfe as Object).call("resolved_trade_fleet_profile") as Dictionary
+			max_tramp = maxi(0, int(r_tf.get("max_tramp_fleets", 2)))
+		var rdir: Variant = w_obj.call("rival_tycoon_director") if w_obj.has_method("rival_tycoon_director") else null
+		if rdir != null and (rdir is Object):
+			for rid2 in (rdir as Object).call("active_rival_ids"):
+				rival_map[String(rid2)] = true
+			if rfe == null:
+				var d_tf: Dictionary = (rdir as Object).call("resolved_trade_fleet_profile") as Dictionary
+				max_tramp = maxi(0, int(d_tf.get("max_tramp_fleets", 2)))
 	var fleets_by_owner: Dictionary = {}
 	for fl_v in reg.list_fleets():
 		var fl: Fleet.FleetInstance = fl_v
@@ -626,6 +661,14 @@ func review_trader_advisor_mandates(world_ctx: Dictionary, day_index: int) -> in
 			continue
 		var oid: String = String(fl.owner_account_ref[Fleet.ACCT_ENTITY_POS])
 		if excl.has(oid):
+			continue
+		var on_auto_route: bool = false
+		if w_ref != null and (w_ref is Object) and (w_ref as Object).has_method("has_active_auto_route"):
+			on_auto_route = bool((w_ref as Object).call("has_active_auto_route", fl))
+		elif has_auto_cb is Callable and (has_auto_cb as Callable).is_valid():
+			on_auto_route = bool((has_auto_cb as Callable).call(fl))
+		if on_auto_route:
+			_mandates.erase(fl.fleet_id)
 			continue
 		if not fleets_by_owner.has(oid):
 			fleets_by_owner[oid] = []
@@ -677,6 +720,10 @@ func review_trader_advisor_mandates(world_ctx: Dictionary, day_index: int) -> in
 	for oid in owner_keys:
 		var oid_s: String = String(oid)
 		var o_fleets: Array = fleets_by_owner[oid]
+		if rival_map.has(oid_s) and o_fleets.size() <= max_tramp:
+			for fl_t_v in o_fleets:
+				_mandates.erase((fl_t_v as Fleet.FleetInstance).fleet_id)
+			continue
 		var due_by_phase: bool = (int(_advisor_owner_phase.get(oid, -1)) == phase_due)
 		var needs_catchup: bool = false
 		if perf_on and not due_by_phase:
@@ -2259,6 +2306,16 @@ func _sell_fleet_cargo_at_port(
 	var deliver_hook: Variant = world_ctx.get("deliver_fleet_to_port_buy_order", null)
 	var has_deliver_hook: bool = deliver_hook is Callable and (deliver_hook as Callable).is_valid()
 
+	var w_ref_s: Variant = world_ctx.get("world_ref", null)
+	var audit_on_s: bool = (
+		w_ref_s != null
+		and (w_ref_s is Object)
+		and (w_ref_s as Object).has_method("is_audit_capture_enabled")
+		and bool((w_ref_s as Object).call("is_audit_capture_enabled"))
+		and (w_ref_s as Object).has_method("set_audit_trade_context")
+		and (w_ref_s as Object).has_method("clear_audit_trade_context")
+	)
+
 	while remaining_raw > 0:
 		var top_order: Variant = null
 		var top_order_px: Array = BigFrac.from_int(-1)
@@ -2294,7 +2351,23 @@ func _sell_fleet_cargo_at_port(
 					var net_cash_bf: Array = BigFrac.make_ints(int(q_sell["net_cash_delta_raw"]), money_scale)
 					var req_net_bf: Array = BigFrac.mul(BigFrac.div(BigFrac.from_int(mkt_chunk), qty_scale_bf), min_net_unit_price_bf)
 					if BigFrac.cmp(net_cash_bf, req_net_bf) >= 0:
+						if audit_on_s:
+							(w_ref_s as Object).call("set_audit_trade_context", {
+								"fleet_id": fleet.fleet_id,
+								"is_liner": false,
+								"intel_source": "live",
+								"intel_age_days": 0,
+							})
 						var rcpt_s: Dictionary = Fleet.fleet_sell_to_market(fleet, local_market, round_index, good_id, mkt_chunk)
+						if audit_on_s:
+							if not rcpt_s.is_empty() and rcpt_s.has("accounting_events") and (w_ref_s as Object).has_method("record_audit_accounting_events"):
+								(w_ref_s as Object).call("record_audit_accounting_events", rcpt_s["accounting_events"], {
+									"fleet_id": fleet.fleet_id,
+									"is_liner": false,
+									"intel_source": "live",
+									"intel_age_days": 0,
+								})
+							(w_ref_s as Object).call("clear_audit_trade_context")
 						if not rcpt_s.is_empty():
 							all_events.append_array(rcpt_s.get("accounting_events", []))
 							stats["goods_sold_qty_raw"] = int(stats["goods_sold_qty_raw"]) + mkt_chunk
@@ -2340,7 +2413,16 @@ func _sell_fleet_cargo_at_port(
 
 		var deliv_res: Dictionary = {}
 		if has_deliver_hook:
+			if audit_on_s:
+				(w_ref_s as Object).call("set_audit_trade_context", {
+					"fleet_id": fleet.fleet_id,
+					"is_liner": false,
+					"intel_source": "live",
+					"intel_age_days": 0,
+				})
 			var hook_v: Variant = (deliver_hook as Callable).call(fleet.fleet_id, ord_id, deliver_qty_raw)
+			if audit_on_s:
+				(w_ref_s as Object).call("clear_audit_trade_context")
 			if hook_v is Dictionary:
 				deliv_res = hook_v
 			if not bool(deliv_res.get("ok", false)):
@@ -2364,9 +2446,25 @@ func _sell_fleet_cargo_at_port(
 			elif world_ctx.get("shipbuilding_manager", null) != null:
 				sb_cb = Callable(_static_sb_delivery_bridge).bind(world_ctx["shipbuilding_manager"], world_ctx, round_index)
 				used_default_sb = true
+			if audit_on_s:
+				(w_ref_s as Object).call("set_audit_trade_context", {
+					"fleet_id": fleet.fleet_id,
+					"is_liner": false,
+					"intel_source": "live",
+					"intel_age_days": 0,
+				})
 			var rec: Dictionary = book.execute_fleet_delivery_to_order(
 				ord_id, fleet, local_market, round_index, deliver_qty_raw,
 				world_ctx.get("warehouses", null), con_cb, sb_cb)
+			if audit_on_s:
+				if not rec.is_empty() and rec.has("accounting_events") and (w_ref_s as Object).has_method("record_audit_accounting_events"):
+					(w_ref_s as Object).call("record_audit_accounting_events", rec["accounting_events"], {
+						"fleet_id": fleet.fleet_id,
+						"is_liner": false,
+						"intel_source": "live",
+						"intel_age_days": 0,
+					})
+				(w_ref_s as Object).call("clear_audit_trade_context")
 			if rec.is_empty():
 				var err_s: String = Int128Math.take_error()
 				if err_s == ERR_INSUFFICIENT_FUNDS:
@@ -2540,6 +2638,48 @@ func _depart_fleet_tracked(
 	return true
 
 
+func _resolve_audit_intel_meta(
+		w_ref: Variant,
+		fleet: Fleet.FleetInstance,
+		origin_port_id: String,
+		dest_port_id: String,
+		current_tick: int,
+		ticks_per_day: int) -> Dictionary:
+	if dest_port_id.is_empty() or dest_port_id == origin_port_id or not (w_ref is Object):
+		return {"intel_source": "live", "intel_age_days": 0}
+	var w_obj: Object = w_ref as Object
+	if not w_obj.has_method("intel_sync_hook"):
+		return {"intel_source": "live", "intel_age_days": 0}
+	var ih: Variant = w_obj.call("intel_sync_hook")
+	if ih == null or not (ih is Object):
+		return {"intel_source": "live", "intel_age_days": 0}
+	var ih_obj: Object = ih as Object
+	var owner_tick: int = 0
+	var port_tick: int = 0
+	if ih_obj.has_method("owner_ledger_snapshot"):
+		var o_map: Dictionary = ih_obj.call("owner_ledger_snapshot", fleet.owner_account_ref) as Dictionary
+		var o_snap: Variant = o_map.get(dest_port_id, null)
+		if o_snap != null and not bool(o_snap.is_unknown_fallback):
+			owner_tick = int(o_snap.observed_tick)
+	if ih_obj.has_method("port_ledger_snapshot"):
+		var p_map: Dictionary = ih_obj.call("port_ledger_snapshot", origin_port_id) as Dictionary
+		var p_snap: Variant = p_map.get(dest_port_id, null)
+		if p_snap != null and not bool(p_snap.is_unknown_fallback):
+			port_tick = int(p_snap.observed_tick)
+	var src: String = "live"
+	var best_tick: int = 0
+	if owner_tick > 0 and owner_tick >= port_tick:
+		src = "owner_ledger"
+		best_tick = owner_tick
+	elif port_tick > 0:
+		src = "port_ledger"
+		best_tick = port_tick
+	if best_tick <= 0:
+		return {"intel_source": "live", "intel_age_days": 0}
+	var age_days: int = maxi(0, int(maxi(0, current_tick - best_tick) / maxi(1, ticks_per_day)))
+	return {"intel_source": src, "intel_age_days": age_days}
+
+
 func _execute_outbound_plan(
 		world_ctx: Dictionary,
 		fleet: Fleet.FleetInstance,
@@ -2561,6 +2701,25 @@ func _execute_outbound_plan(
 	var per_good_sp: Variant = wcfg.get("per_good_cargo_spaces", null)
 	var def_good_sp: Variant = wcfg.get("default_good_cargo_space", [1, 1])
 	var stats: Dictionary = _get_fleet_stats(fleet)
+	var w_ref_b: Variant = world_ctx.get("world_ref", null)
+	var audit_on_b: bool = (
+		w_ref_b != null
+		and (w_ref_b is Object)
+		and (w_ref_b as Object).has_method("is_audit_capture_enabled")
+		and bool((w_ref_b as Object).call("is_audit_capture_enabled"))
+		and (w_ref_b as Object).has_method("set_audit_trade_context")
+		and (w_ref_b as Object).has_method("clear_audit_trade_context")
+	)
+	var audit_meta_b: Dictionary = {}
+	if audit_on_b:
+		audit_meta_b = _resolve_audit_intel_meta(
+			w_ref_b,
+			fleet,
+			port_id,
+			String(plan.get("destination_port_id", "")),
+			current_tick,
+			int(wcfg.get("ticks_per_day", 24))
+		)
 
 	var buy_qtys: Array = plan["buy_quantities"]
 	var track_burn: bool = (
@@ -2620,8 +2779,24 @@ func _execute_outbound_plan(
 		buy_raw = Fleet.floor_to_whole_units_raw(buy_raw, qty_scale)
 		if buy_raw <= 0:
 			continue
+		if audit_on_b:
+			(w_ref_b as Object).call("set_audit_trade_context", {
+				"fleet_id": fleet.fleet_id,
+				"is_liner": false,
+				"intel_source": String(audit_meta_b.get("intel_source", "live")),
+				"intel_age_days": int(audit_meta_b.get("intel_age_days", 0)),
+			})
 		var buy_rcpt: Dictionary = Fleet.fleet_buy_from_market(
 			fleet, local_market, round_index, current_tick, gid, buy_raw, per_good_sp, def_good_sp)
+		if audit_on_b:
+			if not buy_rcpt.is_empty() and buy_rcpt.has("accounting_events") and (w_ref_b as Object).has_method("record_audit_accounting_events"):
+				(w_ref_b as Object).call("record_audit_accounting_events", buy_rcpt["accounting_events"], {
+					"fleet_id": fleet.fleet_id,
+					"is_liner": false,
+					"intel_source": String(audit_meta_b.get("intel_source", "live")),
+					"intel_age_days": int(audit_meta_b.get("intel_age_days", 0)),
+				})
+			(w_ref_b as Object).call("clear_audit_trade_context")
 		if buy_rcpt.is_empty():
 			continue
 		all_events.append_array(buy_rcpt.get("accounting_events", []))

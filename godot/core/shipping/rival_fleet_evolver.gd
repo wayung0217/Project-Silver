@@ -16,6 +16,12 @@ const Shipbuilding = preload("res://core/shipping/shipbuilding.gd")
 const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
 
 const BPS_DENOM: int = 10000
+const PERCENT_SCALE: int = 100
+const HEAVY_SHIP_SCARCE_MATERIAL_PENALTY: int = 80
+const TRACK_A_DRAFT_MISMATCH_PENALTY: int = 120
+const CANNONS_GOOD_ID: String = "cannons"
+const DRAFT_SHALLOW: String = "shallow"
+const DRAFT_DEEP: String = "deep"
 const DOCTRINE_ORDER: Array[String] = [
 	"industrial_monopolist", "ocean_galleon", "speculative_clipper", "bulk_lifeline",
 ]
@@ -41,11 +47,17 @@ var _raw_cfg: Dictionary = {}
 
 var _fleet_review_interval_days: int = 30
 var _add_ship_min_load_ratio_bps: int = 6800
-var _priority_expand_fleet_max_ships: int = 3
+var _priority_expand_fleet_max_ships: int = 4
 var _max_orders_per_review: int = 2
-var _max_ships_per_fleet: int = 5
-var _max_fleets_general: int = 5
-var _max_fleets_wealthy: int = 8
+var _max_ships_per_fleet: int = 4
+var _max_fleets_general: int = 7
+var _max_fleets_wealthy: int = 11
+var _max_concurrent_shipbuilding_orders_per_rival: int = 1
+var _shipyard_queue_penalty_per_order: int = 40
+var _shipyard_material_full_bonus: int = 60
+var _shipyard_light_fallback_material_threshold_pct: int = 50
+var _max_tramp_fleets: int = 2
+var _liner_empty_loop_replan_threshold: int = 2
 var _wealthy_cash_threshold: Array = []
 var _wealthy_preferred_min_cargo_capacity: Array = []
 var _new_fleet_min_retained_surplus: Array = []
@@ -102,6 +114,22 @@ static func parse_rival_tycoon_config(raw_cfg: Dictionary) -> Dictionary:
 	out["property_acquisition_enabled"] = bool(raw_cfg.get("property_acquisition_enabled", false))
 	out["forbid_acquiring_player_properties"] = bool(raw_cfg.get("forbid_acquiring_player_properties", true))
 	out["default_difficulty_preset"] = String(raw_cfg.get("default_difficulty_preset", "standard"))
+	out["liner_review_interval_days"] = maxi(1, int(raw_cfg.get("liner_review_interval_days", 15)))
+	out["priority_expand_fleet_max_ships"] = maxi(1, int(raw_cfg.get("priority_expand_fleet_max_ships", 4)))
+	out["max_ships_per_fleet"] = maxi(1, int(raw_cfg.get("max_ships_per_fleet", 4)))
+	out["max_fleets_general"] = maxi(1, int(raw_cfg.get("max_fleets_general", 7)))
+	out["max_fleets_wealthy"] = maxi(1, int(raw_cfg.get("max_fleets_wealthy", 11)))
+	out["max_warehouses_general"] = maxi(0, int(raw_cfg.get("max_warehouses_general", 4)))
+	out["max_warehouses_wealthy"] = maxi(0, int(raw_cfg.get("max_warehouses_wealthy", 7)))
+	out["greenfield_max_workshops_per_city"] = maxi(0, int(raw_cfg.get("greenfield_max_workshops_per_city", 4)))
+	out["max_industrial_liner_fleets_general"] = maxi(0, int(raw_cfg.get("max_industrial_liner_fleets_general", 5)))
+	out["max_industrial_liner_fleets_wealthy"] = maxi(0, int(raw_cfg.get("max_industrial_liner_fleets_wealthy", 9)))
+	out["max_concurrent_shipbuilding_orders_per_rival"] = maxi(1, int(raw_cfg.get("max_concurrent_shipbuilding_orders_per_rival", 1)))
+	out["shipyard_queue_penalty_per_order"] = maxi(0, int(raw_cfg.get("shipyard_queue_penalty_per_order", 40)))
+	out["shipyard_material_full_bonus"] = maxi(0, int(raw_cfg.get("shipyard_material_full_bonus", 60)))
+	out["shipyard_light_fallback_material_threshold_pct"] = clampi(int(raw_cfg.get("shipyard_light_fallback_material_threshold_pct", 50)), 0, PERCENT_SCALE)
+	out["max_tramp_fleets"] = maxi(0, int(raw_cfg.get("max_tramp_fleets", 2)))
+	out["liner_empty_loop_replan_threshold"] = maxi(1, int(raw_cfg.get("liner_empty_loop_replan_threshold", 2)))
 	var dp_in: Variant = raw_cfg.get("difficulty_presets", {})
 	var dp_out: Dictionary = {}
 	if dp_in is Dictionary:
@@ -127,13 +155,16 @@ static func parse_rival_tycoon_config(raw_cfg: Dictionary) -> Dictionary:
 					"port_dwell_min_ticks": maxi(0, int(tv.get("port_dwell_min_ticks", 0))),
 					"port_dwell_max_ticks": maxi(0, int(tv.get("port_dwell_max_ticks", 0))),
 					"fleet_review_interval_days": maxi(1, int(tv.get("fleet_review_interval_days", raw_cfg.get("fleet_review_interval_days", 30)))),
-					"max_orders_per_review": maxi(1, int(tv.get("max_orders_per_review", raw_cfg.get("max_orders_per_review", 2)))),
-					"max_fleets_general": maxi(1, int(tv.get("max_fleets_general", raw_cfg.get("max_fleets_general", 5)))),
-					"max_fleets_wealthy": maxi(1, int(tv.get("max_fleets_wealthy", raw_cfg.get("max_fleets_wealthy", 8)))),
-					"max_ships_per_fleet": maxi(1, int(tv.get("max_ships_per_fleet", raw_cfg.get("max_ships_per_fleet", 5)))),
+					"max_orders_per_review": maxi(1, int(tv.get("max_orders_per_review", raw_cfg.get("max_orders_per_review", 1)))),
+					"max_fleets_general": maxi(1, int(tv.get("max_fleets_general", out["max_fleets_general"]))),
+					"max_fleets_wealthy": maxi(1, int(tv.get("max_fleets_wealthy", out["max_fleets_wealthy"]))),
+					"max_ships_per_fleet": maxi(1, int(tv.get("max_ships_per_fleet", out["max_ships_per_fleet"]))),
 					"surplus_req_bps": int(tv.get("surplus_req_bps", 10000)),
 					"load_ratio_delta_bps": int(tv.get("load_ratio_delta_bps", 0)),
-					"new_fleet_cooldown_days": maxi(0, int(tv.get("new_fleet_cooldown_days", 30))),
+					"new_fleet_cooldown_days": maxi(0, int(tv.get("new_fleet_cooldown_days", 45))),
+					"max_tramp_fleets": maxi(0, int(tv.get("max_tramp_fleets", out["max_tramp_fleets"]))),
+					"liner_review_interval_days": maxi(1, int(tv.get("liner_review_interval_days", out["liner_review_interval_days"]))),
+					"liner_empty_loop_replan_threshold": maxi(1, int(tv.get("liner_empty_loop_replan_threshold", out["liner_empty_loop_replan_threshold"]))),
 				}
 	out["trade_fleet_profiles"] = tf_out
 
@@ -147,11 +178,12 @@ static func parse_rival_tycoon_config(raw_cfg: Dictionary) -> Dictionary:
 				ind_out[String(ik)] = {
 					"industrial_expansion_enabled": bool(iv.get("industrial_expansion_enabled", true)),
 					"industrial_review_interval_days": maxi(0, int(iv.get("industrial_review_interval_days", raw_cfg.get("industrial_review_interval_days", 15)))),
-					"max_warehouses_general": maxi(0, int(iv.get("max_warehouses_general", raw_cfg.get("max_warehouses_general", 4)))),
-					"max_warehouses_wealthy": maxi(0, int(iv.get("max_warehouses_wealthy", raw_cfg.get("max_warehouses_wealthy", 7)))),
-					"greenfield_max_workshops_per_city": maxi(0, int(iv.get("greenfield_max_workshops_per_city", raw_cfg.get("greenfield_max_workshops_per_city", 3)))),
-					"max_industrial_liner_fleets_general": maxi(0, int(iv.get("max_industrial_liner_fleets_general", raw_cfg.get("max_industrial_liner_fleets_general", 1)))),
-					"max_industrial_liner_fleets_wealthy": maxi(0, int(iv.get("max_industrial_liner_fleets_wealthy", raw_cfg.get("max_industrial_liner_fleets_wealthy", 2)))),
+					"max_warehouses_general": maxi(0, int(iv.get("max_warehouses_general", out["max_warehouses_general"]))),
+					"max_warehouses_wealthy": maxi(0, int(iv.get("max_warehouses_wealthy", out["max_warehouses_wealthy"]))),
+					"greenfield_max_workshops_per_city": maxi(0, int(iv.get("greenfield_max_workshops_per_city", out["greenfield_max_workshops_per_city"]))),
+					"max_industrial_liner_fleets_general": maxi(0, int(iv.get("max_industrial_liner_fleets_general", out["max_industrial_liner_fleets_general"]))),
+					"max_industrial_liner_fleets_wealthy": maxi(0, int(iv.get("max_industrial_liner_fleets_wealthy", out["max_industrial_liner_fleets_wealthy"]))),
+					"liner_review_interval_days": maxi(1, int(iv.get("liner_review_interval_days", out["liner_review_interval_days"]))),
 				}
 	out["industry_profiles"] = ind_out
 
@@ -244,18 +276,21 @@ static func resolve_rival_profile(
 	else:
 		var aggs: Dictionary = parsed_cfg.get("aggression_multipliers", {}) as Dictionary
 		var def_agg: String = String(parsed_cfg.get("default_rival_aggression", "standard"))
-		var ag: Dictionary = aggs.get(def_agg, {"surplus_req_bps": 10000, "load_ratio_delta_bps": 0, "new_fleet_cooldown_days": 30}) as Dictionary
+		var ag: Dictionary = aggs.get(def_agg, {"surplus_req_bps": 10000, "load_ratio_delta_bps": 0, "new_fleet_cooldown_days": 45}) as Dictionary
 		tf_prof = {
 			"port_dwell_min_ticks": 0,
 			"port_dwell_max_ticks": 0,
 			"fleet_review_interval_days": maxi(1, int(parsed_cfg.get("fleet_review_interval_days", 30))),
 			"max_orders_per_review": maxi(1, int(parsed_cfg.get("max_orders_per_review", 2))),
-			"max_fleets_general": maxi(1, int(parsed_cfg.get("max_fleets_general", 5))),
-			"max_fleets_wealthy": maxi(1, int(parsed_cfg.get("max_fleets_wealthy", 8))),
-			"max_ships_per_fleet": maxi(1, int(parsed_cfg.get("max_ships_per_fleet", 5))),
+			"max_fleets_general": maxi(1, int(parsed_cfg.get("max_fleets_general", 7))),
+			"max_fleets_wealthy": maxi(1, int(parsed_cfg.get("max_fleets_wealthy", 11))),
+			"max_ships_per_fleet": maxi(1, int(parsed_cfg.get("max_ships_per_fleet", 4))),
 			"surplus_req_bps": int(ag.get("surplus_req_bps", 10000)),
 			"load_ratio_delta_bps": int(ag.get("load_ratio_delta_bps", 0)),
-			"new_fleet_cooldown_days": maxi(0, int(ag.get("new_fleet_cooldown_days", 30))),
+			"new_fleet_cooldown_days": maxi(0, int(ag.get("new_fleet_cooldown_days", 45))),
+			"max_tramp_fleets": maxi(0, int(parsed_cfg.get("max_tramp_fleets", 2))),
+			"liner_review_interval_days": maxi(1, int(parsed_cfg.get("liner_review_interval_days", 15))),
+			"liner_empty_loop_replan_threshold": maxi(1, int(parsed_cfg.get("liner_empty_loop_replan_threshold", 2))),
 		}
 
 	var ind_prof: Dictionary
@@ -267,9 +302,10 @@ static func resolve_rival_profile(
 			"industrial_review_interval_days": maxi(1, int(parsed_cfg.get("industrial_review_interval_days", 15))),
 			"max_warehouses_general": maxi(0, int(parsed_cfg.get("max_warehouses_general", 4))),
 			"max_warehouses_wealthy": maxi(0, int(parsed_cfg.get("max_warehouses_wealthy", 7))),
-			"greenfield_max_workshops_per_city": maxi(0, int(parsed_cfg.get("greenfield_max_workshops_per_city", 3))),
-			"max_industrial_liner_fleets_general": maxi(0, int(parsed_cfg.get("max_industrial_liner_fleets_general", 1))),
-			"max_industrial_liner_fleets_wealthy": maxi(0, int(parsed_cfg.get("max_industrial_liner_fleets_wealthy", 2))),
+			"greenfield_max_workshops_per_city": maxi(0, int(parsed_cfg.get("greenfield_max_workshops_per_city", 4))),
+			"max_industrial_liner_fleets_general": maxi(0, int(parsed_cfg.get("max_industrial_liner_fleets_general", 5))),
+			"max_industrial_liner_fleets_wealthy": maxi(0, int(parsed_cfg.get("max_industrial_liner_fleets_wealthy", 9))),
+			"liner_review_interval_days": maxi(1, int(parsed_cfg.get("liner_review_interval_days", 15))),
 		}
 
 	var pol_prof: Dictionary
@@ -319,11 +355,17 @@ func _init(
 	_fleet_review_interval_days = maxi(1, int(_raw_cfg.get("fleet_review_interval_days", 30)))
 	var load_bf: Array = _parse_bf_safe(_raw_cfg.get("add_ship_min_load_ratio", "0.68"), 68, 100)
 	_add_ship_min_load_ratio_bps = BigFrac.floor_int(BigFrac.mul(load_bf, BigFrac.from_int(BPS_DENOM)))
-	_priority_expand_fleet_max_ships = maxi(1, int(_raw_cfg.get("priority_expand_fleet_max_ships", 3)))
+	_priority_expand_fleet_max_ships = maxi(1, int(_raw_cfg.get("priority_expand_fleet_max_ships", 4)))
 	_max_orders_per_review = maxi(1, int(_raw_cfg.get("max_orders_per_review", 2)))
-	_max_ships_per_fleet = maxi(1, int(_raw_cfg.get("max_ships_per_fleet", 5)))
-	_max_fleets_general = maxi(1, int(_raw_cfg.get("max_fleets_general", 5)))
-	_max_fleets_wealthy = maxi(1, int(_raw_cfg.get("max_fleets_wealthy", 8)))
+	_max_ships_per_fleet = maxi(1, int(_raw_cfg.get("max_ships_per_fleet", 4)))
+	_max_fleets_general = maxi(1, int(_raw_cfg.get("max_fleets_general", 7)))
+	_max_fleets_wealthy = maxi(1, int(_raw_cfg.get("max_fleets_wealthy", 11)))
+	_max_concurrent_shipbuilding_orders_per_rival = maxi(1, int(_raw_cfg.get("max_concurrent_shipbuilding_orders_per_rival", 1)))
+	_shipyard_queue_penalty_per_order = maxi(0, int(_raw_cfg.get("shipyard_queue_penalty_per_order", 40)))
+	_shipyard_material_full_bonus = maxi(0, int(_raw_cfg.get("shipyard_material_full_bonus", 60)))
+	_shipyard_light_fallback_material_threshold_pct = clampi(int(_raw_cfg.get("shipyard_light_fallback_material_threshold_pct", 50)), 0, PERCENT_SCALE)
+	_max_tramp_fleets = maxi(0, int(_raw_cfg.get("max_tramp_fleets", 2)))
+	_liner_empty_loop_replan_threshold = maxi(1, int(_raw_cfg.get("liner_empty_loop_replan_threshold", 2)))
 	_wealthy_cash_threshold = _parse_bf_safe(_raw_cfg.get("wealthy_cash_threshold", "120000"), 120000, 1)
 	_wealthy_preferred_min_cargo_capacity = _parse_bf_safe(_raw_cfg.get("wealthy_preferred_min_cargo_capacity", "300"), 300, 1)
 	_new_fleet_min_retained_surplus = _parse_bf_safe(_raw_cfg.get("new_fleet_min_retained_surplus", "18000"), 18000, 1)
@@ -584,6 +626,10 @@ func doctrine_of(trader_id: String) -> String:
 	return String(_rival_doctrines.get(trader_id, ""))
 
 
+func home_port_of(trader_id: String) -> String:
+	return String(_rival_home_ports.get(trader_id, ""))
+
+
 func created_tick_of_fleet(fleet_id: String) -> int:
 	return int(_fleet_created_ticks.get(fleet_id, 0))
 
@@ -711,7 +757,7 @@ func _claim_ready_orders(world: Variant, day_index: int, tick_idx: int) -> void:
 		return
 	var world_ctx: Dictionary = world.build_ctx_snapshot()
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
-	var ready_orders: Array = sb.list_orders(null, null, Shipbuilding.STATUS_READY_FOR_PICKUP)
+	var ready_orders: Array = sb.list_orders(null, null, null, Shipbuilding.STATUS_READY_FOR_PICKUP)
 	for o_v in ready_orders:
 		var order: Dictionary = o_v
 		var buyer: Array = order["buyer_account"]
@@ -731,6 +777,11 @@ func _claim_ready_orders(world: Variant, day_index: int, tick_idx: int) -> void:
 				if bool(cr_a.get("ok", false)):
 					if world.has_method("_consume_accounting_events"):
 						world._consume_accounting_events(cr_a.get("accounting_events", []))
+					if world.has_method("trader_ai_handler"):
+						var tai_a: Variant = world.call("trader_ai_handler")
+						if tai_a != null and (tai_a as Object).has_method("record_external_ship_claim"):
+							var rec_a: Dictionary = cr_a.get("receipt", {}) as Dictionary
+							(tai_a as Object).call("record_external_ship_claim", fl, String(rec_a.get("ship_id", "")), int(rec_a.get("crew_assigned", 0)))
 					continue
 			var wait_base_day: int = int(order["ready_day"]) if order.get("ready_day", null) != null else day_index
 			if day_index - wait_base_day < 30:
@@ -752,6 +803,99 @@ func _claim_ready_orders(world: Variant, day_index: int, tick_idx: int) -> void:
 			var ae = world.accounting_engine()
 			if ae != null:
 				ae.register_fleet_owner(new_fid, buyer)
+			if world.has_method("trader_ai_handler"):
+				var tai_b: Variant = world.call("trader_ai_handler")
+				if tai_b != null and (tai_b as Object).has_method("record_external_ship_claim"):
+					var rec_b: Dictionary = cr_b.get("receipt", {}) as Dictionary
+					var new_fl: Fleet.FleetInstance = world.fleet_registry().get_fleet(new_fid)
+					(tai_b as Object).call("record_external_ship_claim", new_fl, String(rec_b.get("ship_id", "")), int(rec_b.get("crew_assigned", 0)))
+
+
+func _known_shipyard_context(world: Variant, trader_id: String) -> Dictionary:
+	var valid_map: Dictionary = {}
+	for pid_s in world.sea_chart().list_port_ids():
+		valid_map[String(pid_s)] = true
+	var live_ports: Dictionary = {}
+	var known_ports: Dictionary = {}
+	var legal_snaps: Dictionary = {}
+	var hp: String = String(_rival_home_ports.get(trader_id, ""))
+	if not hp.is_empty() and valid_map.has(hp):
+		live_ports[hp] = true
+		known_ports[hp] = true
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var acct_ref: Array = [trader_type, trader_id]
+	for cid_s in world.list_city_ids():
+		var cid: String = String(cid_s)
+		if valid_map.has(cid) and world.get_trader_warehouse(cid, trader_id) != null:
+			live_ports[cid] = true
+			known_ports[cid] = true
+	for fl_v in world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if String(fl.owner_account_ref[0]) == trader_type and String(fl.owner_account_ref[1]) == trader_id:
+			if fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null:
+				var cpid: String = String(fl.current_port_id)
+				if valid_map.has(cpid):
+					live_ports[cpid] = true
+					known_ports[cpid] = true
+	var ih: Variant = world.intel_sync_hook() if world.has_method("intel_sync_hook") else null
+	if ih != null and (ih as Object).has_method("owner_ledger_snapshot"):
+		var snaps: Dictionary = (ih as Object).call("owner_ledger_snapshot", acct_ref)
+		for k_v in snaps:
+			var ck: String = String(k_v)
+			if not valid_map.has(ck):
+				continue
+			var sn: Variant = snaps[k_v]
+			if sn != null and int(sn.observed_tick) > 0 and not bool(sn.is_unknown_fallback):
+				known_ports[ck] = true
+				legal_snaps[ck] = sn
+	return {"known_ports": known_ports, "live_ports": live_ports, "legal_snaps": legal_snaps}
+
+
+func _material_fulfillment_info(
+		world: Variant,
+		port_id: String,
+		phys_mats: Array,
+		live_ports: Dictionary,
+		legal_snaps: Dictionary) -> Dictionary:
+	if phys_mats.is_empty():
+		return {"pct": PERCENT_SCALE, "has_active_cannons": false, "cannons_pct": PERCENT_SCALE}
+	var is_live: bool = live_ports.has(port_id)
+	var city_wh: Variant = null
+	if is_live:
+		var city_obj: Variant = world.get_city(port_id)
+		if city_obj != null:
+			city_wh = city_obj.city_warehouse()
+	var snap: Variant = legal_snaps.get(port_id, null)
+	var pct_sum: int = 0
+	var count: int = 0
+	var has_active_cannons: bool = false
+	var cannons_pct: int = PERCENT_SCALE
+	for pair_v in phys_mats:
+		var pair: Array = pair_v
+		if pair.size() < 2:
+			continue
+		var gid: String = String(pair[0])
+		var req_raw: int = int(pair[1])
+		if req_raw <= 0:
+			continue
+		var have_raw: int = 0
+		if city_wh != null:
+			have_raw = int(city_wh.quantity_of(gid))
+		elif snap != null and (snap as Object).has_method("stock_of"):
+			have_raw = int((snap as Object).call("stock_of", gid))
+		var mat_pct: int = mini(PERCENT_SCALE, int((maxi(0, have_raw) * PERCENT_SCALE) / req_raw))
+		pct_sum += mat_pct
+		count += 1
+		if gid == CANNONS_GOOD_ID:
+			has_active_cannons = true
+			cannons_pct = mat_pct
+	if count <= 0:
+		return {"pct": PERCENT_SCALE, "has_active_cannons": false, "cannons_pct": PERCENT_SCALE}
+	return {
+		"pct": int(pct_sum / count),
+		"has_active_cannons": has_active_cannons,
+		"cannons_pct": cannons_pct,
+	}
 
 
 func _choose_best_ship_and_port(
@@ -762,7 +906,7 @@ func _choose_best_ship_and_port(
 		prefer_shallow: bool,
 		escort_main_speed: Variant,
 		budget_bf: Array,
-		day_index: int) -> Dictionary:
+		_day_index: int) -> Dictionary:
 	var sb: Shipbuilding = world.shipbuilding_manager() as Shipbuilding
 	var doc: String = String(_rival_doctrines.get(trader_id, "bulk_lifeline"))
 	var aff: Dictionary = _doctrine_ship_affinity.get(doc, _doctrine_ship_affinity.get("bulk_lifeline", {}))
@@ -789,12 +933,23 @@ func _choose_best_ship_and_port(
 			if String(sp2.get("ship_role", "")) == Fleet.ROLE_WARSHIP and bool(sp2.get("buildable", false)) and BigFrac.cmp(BigFrac.from_variant(sp2["speed_cells_per_tick"]), escort_main_speed as Array) >= 0 and not cand_types.has(k_s):
 				cand_types.append(k_s)
 
-	var best_score: int = -1
+	var intel_ctx: Dictionary = _known_shipyard_context(world, trader_id)
+	var known_ports: Dictionary = intel_ctx["known_ports"] as Dictionary
+	var live_ports: Dictionary = intel_ctx["live_ports"] as Dictionary
+	var legal_snaps: Dictionary = intel_ctx["legal_snaps"] as Dictionary
+	var port_ids: Array = known_ports.keys()
+	port_ids.sort()
+	if port_ids.is_empty():
+		return {}
+
+	var has_best: bool = false
+	var best_score: int = 0
+	var best_tie_hash: int = 0
 	var best_port: String = ""
 	var best_type: String = ""
-	var port_ids: Array = world.sea_chart().list_port_ids()
-	port_ids.sort()
-	var pg_v: Variant = world.polity_governance()
+	var pg_v: Variant = world.polity_governance() if world.has_method("polity_governance") else null
+	var is_track_a: bool = escort_main_speed != null
+	var target_draft: String = DRAFT_SHALLOW if prefer_shallow else DRAFT_DEEP
 
 	for st_id in cand_types:
 		if not ship_types.has(st_id):
@@ -806,21 +961,21 @@ func _choose_best_ship_and_port(
 		if BigFrac.cmp(ref_px, budget_bf) > 0:
 			continue
 		var st_role: String = String(st_spec.get("ship_role", ""))
-		var st_draft: String = String(st_spec.get("draft_class", "deep"))
+		var st_draft: String = String(st_spec.get("draft_class", DRAFT_DEEP))
 		for pid_v in port_ids:
 			var pid: String = String(pid_v)
 			var fac: Dictionary = sb.facility_of(pid)
 			if fac.is_empty():
 				continue
-			if sb.active_slot_count(pid) >= Shipbuilding.facility_max_active_orders(fac, sb.config()):
+			var active_orders: int = sb.active_order_count_for_port(pid)
+			if active_orders >= Shipbuilding.facility_max_active_orders(fac, sb.config()):
 				continue
 			var hl = world.harbor_lighterage_manager()
-			var h_depth: String = String(hl.harbor_depth_of(pid)) if hl != null else "deep"
-			var pg_q: Variant = world.polity_governance() if world.has_method("polity_governance") else null
+			var h_depth: String = String(hl.harbor_depth_of(pid)) if hl != null else DRAFT_DEEP
 			var gov_prio_q: bool = false
 			var fee_mult_q: Variant = null
-			if pg_q != null and bool(pg_q.call("enabled")):
-				var terms_q: Dictionary = pg_q.call("governor_shipyard_terms", pid, [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER], trader_id]) as Dictionary
+			if pg_v != null and bool((pg_v as Object).call("enabled")):
+				var terms_q: Dictionary = (pg_v as Object).call("governor_shipyard_terms", pid, acct_ref) as Dictionary
 				gov_prio_q = bool(terms_q.get("is_governor_priority", false))
 				fee_mult_q = terms_q.get("cash_fee_multiplier", null)
 			var q: Dictionary = sb.quote_order(pid, st_id, h_depth, gov_prio_q, fee_mult_q)
@@ -846,23 +1001,48 @@ func _choose_best_ship_and_port(
 				score = 165
 			else:
 				score = int(aff.get(st_id, 100))
-				if prefer_shallow and st_draft == "shallow":
+				if prefer_shallow and st_draft == DRAFT_SHALLOW:
 					score += 35
-				elif not prefer_shallow and st_draft == "deep":
+				elif not prefer_shallow and st_draft == DRAFT_DEEP:
 					score += 35
+				if is_track_a and st_draft != target_draft:
+					score -= TRACK_A_DRAFT_MISMATCH_PENALTY
 				if not owned_types.has(st_id):
 					score += int((score * _diversity_unowned_bonus_bps) / BPS_DENOM)
 					var already_ord: int = int(_orders_placed_by_type.get(st_id, 0))
 					score += maxi(0, 90 - already_ord * 20)
-				if BigFrac.cmp(cash_bf, _wealthy_cash_threshold) >= 0 and st_draft == "deep" and BigFrac.cmp(BigFrac.from_variant(st_spec["cargo_capacity"]), _wealthy_preferred_min_cargo_capacity) >= 0:
+				if BigFrac.cmp(cash_bf, _wealthy_cash_threshold) >= 0 and st_draft == DRAFT_DEEP and BigFrac.cmp(BigFrac.from_variant(st_spec["cargo_capacity"]), _wealthy_preferred_min_cargo_capacity) >= 0:
 					score += 30
 			if pid == home_port:
 				score += 12
-			if score > best_score or (score == best_score and ((day_index + _deterministic_str_hash(pid)) % 3 == 0)):
+			score -= _shipyard_queue_penalty_per_order * active_orders
+			var mat_info: Dictionary = _material_fulfillment_info(
+				world, pid, q.get("physical_materials", []) as Array, live_ports, legal_snaps
+			)
+			var fulfillment_pct: int = int(mat_info["pct"])
+			var has_active_cannons: bool = bool(mat_info["has_active_cannons"])
+			var cannons_pct: int = int(mat_info["cannons_pct"])
+			score += int((_shipyard_material_full_bonus * fulfillment_pct) / PERCENT_SCALE)
+			if ((st_draft == DRAFT_DEEP or has_active_cannons) and fulfillment_pct < _shipyard_light_fallback_material_threshold_pct) or (has_active_cannons and cannons_pct < _shipyard_light_fallback_material_threshold_pct):
+				score -= HEAVY_SHIP_SCARCE_MATERIAL_PENALTY
+			var tie_hash: int = _deterministic_str_hash("%s|%s" % [trader_id, pid])
+			var is_better: bool = false
+			if not has_best:
+				is_better = true
+			elif score > best_score:
+				is_better = true
+			elif score == best_score:
+				if tie_hash < best_tie_hash:
+					is_better = true
+				elif tie_hash == best_tie_hash and (pid < best_port or (pid == best_port and st_id < best_type)):
+					is_better = true
+			if is_better:
+				has_best = true
 				best_score = score
+				best_tie_hash = tie_hash
 				best_port = pid
 				best_type = st_id
-	if best_port.is_empty() or best_type.is_empty():
+	if not has_best or best_port.is_empty() or best_type.is_empty():
 		return {}
 	return {"port_id": best_port, "ship_type_id": best_type}
 
@@ -875,7 +1055,7 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 
 	var tf_prof: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
 	var review_interval: int = int(tf_prof.get("fleet_review_interval_days", _fleet_review_interval_days))
-	if review_interval <= 0 or day_index % review_interval != 0:
+	if review_interval <= 0:
 		return
 	var sb_v: Variant = world.shipbuilding_manager()
 	if sb_v == null:
@@ -890,7 +1070,7 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 	var money_scale: int = int(world.config()["money_scale"])
 	var led: Ledger = world.ledger()
 	var world_ctx: Dictionary = world.build_ctx_snapshot()
-	var max_per_trader: int = int(sb.config()["max_concurrent_orders_per_trader"])
+	var max_per_trader: int = mini(int(sb.config()["max_concurrent_orders_per_trader"]), _max_concurrent_shipbuilding_orders_per_rival)
 	var max_per_fleet: int = int(sb.config()["max_concurrent_orders_per_fleet"])
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
 	var all_fleets: Array = world.fleet_registry().list_fleets()
@@ -898,10 +1078,12 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 	var max_ships_per_fleet: int = maxi(1, int(tf_prof.get("max_ships_per_fleet", _max_ships_per_fleet)))
 	var max_fleets_general_eff: int = maxi(1, int(tf_prof.get("max_fleets_general", _max_fleets_general)))
 	var max_fleets_wealthy_eff: int = maxi(1, int(tf_prof.get("max_fleets_wealthy", _max_fleets_wealthy)))
-	var prio_max_ships: int = maxi(1, _priority_expand_fleet_max_ships)
 
 	var dir_v: Variant = world.rival_tycoon_director() if world.has_method("rival_tycoon_director") else null
 	for tid in active_rival_ids():
+		# 錯開檢視避免第 45/46 日全體宿敵同時擠爆造船廠
+		if (day_index + (_deterministic_str_hash(tid) % review_interval)) % review_interval != 0:
+			continue
 		if dir_v != null and bool((dir_v as Object).call("is_investment_paused", tid)):
 			continue
 		var acct_idx: int = led.find_account(Ledger.AccountType.TRADER, tid)
@@ -932,26 +1114,13 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 
 		var orders_this_review: int = 0
 
-		# 1) 優先執行軌道 A：先把船數 < priority_expand_fleet_max_ships (3) 之活躍獲利商隊擴編至 2~3 艘
-		for fl_v in trader_fleets:
-			if orders_this_review >= max_orders_review or sb.open_orders_for_owner_count(acct_ref) >= max_per_trader or BigFrac.sign_of(budget_bf) <= 0:
-				break
-			var fl_p: Fleet.FleetInstance = fl_v
-			if fl_p.ships.size() >= prio_max_ships:
-				continue
-			var r_a1: Dictionary = _try_place_track_a(world, sb, world_ctx, led, acct_idx, acct_ref, tid, fl_p, owned_types, cash_bf, budget_bf, min_load_bps, max_per_fleet, money_scale, day_index)
-			if bool(r_a1["ok"]):
-				orders_this_review += 1
-				cash_bf = r_a1["cash_bf"] as Array
-				budget_bf = r_a1["budget_bf"] as Array
-
-		# 2) 軌道 B（保留盈餘另開新隊）：將剩餘超額保留盈餘投入開新隊
+		# 1) 優先執行軌道 B（保留盈餘另開新隊）：讓宿敵迅速擴展至多隊以開闢專線
 		var max_fleets: int = max_fleets_wealthy_eff if BigFrac.cmp(cash_bf, _wealthy_cash_threshold) >= 0 else max_fleets_general_eff
 		var last_new_d: int = int(_last_new_fleet_day.get(tid, -999))
 		if orders_this_review < max_orders_review and sb.open_orders_for_owner_count(acct_ref) < max_per_trader and trader_fleets.size() < max_fleets and BigFrac.cmp(budget_bf, surplus_req) >= 0 and (day_index - last_new_d) >= int(agg["new_fleet_cooldown_days"]):
 			var hp: String = String(_rival_home_ports.get(tid, ""))
 			var hl_b = world.harbor_lighterage_manager()
-			var hp_shallow: bool = hl_b != null and not hp.is_empty() and String(hl_b.harbor_depth_of(hp)) == "shallow"
+			var hp_shallow: bool = hl_b != null and not hp.is_empty() and String(hl_b.harbor_depth_of(hp)) == DRAFT_SHALLOW
 			var pick_b: Dictionary = _choose_best_ship_and_port(world, tid, cash_bf, owned_types, hp_shallow, null, budget_bf, day_index)
 			if not pick_b.is_empty():
 				var port_b: String = String(pick_b["port_id"])
@@ -976,18 +1145,16 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 					cash_bf = g_b["cash_bf"] as Array
 					budget_bf = g_b["available_bf"] as Array
 
-		# 3) 若仍有額度與資金，繼續對船數 >= 3 且 < max_ships_per_fleet 之滿載船隊執行軌道 A 擴容
-		for fl_v2 in trader_fleets:
+		# 2) 軌道 A：未開新隊或仍有額度時，優先對船數較少且同吃水適配之滿載船隊加船擴容
+		for fl_v in trader_fleets:
 			if orders_this_review >= max_orders_review or sb.open_orders_for_owner_count(acct_ref) >= max_per_trader or BigFrac.sign_of(budget_bf) <= 0:
 				break
-			var fl_o: Fleet.FleetInstance = fl_v2
-			if fl_o.ships.size() < prio_max_ships:
-				continue
-			var r_a2: Dictionary = _try_place_track_a(world, sb, world_ctx, led, acct_idx, acct_ref, tid, fl_o, owned_types, cash_bf, budget_bf, min_load_bps, max_per_fleet, money_scale, day_index)
-			if bool(r_a2["ok"]):
+			var fl_a: Fleet.FleetInstance = fl_v
+			var r_a: Dictionary = _try_place_track_a(world, sb, world_ctx, led, acct_idx, acct_ref, tid, fl_a, owned_types, cash_bf, budget_bf, min_load_bps, max_per_fleet, money_scale, day_index)
+			if bool(r_a["ok"]):
 				orders_this_review += 1
-				cash_bf = r_a2["cash_bf"] as Array
-				budget_bf = r_a2["budget_bf"] as Array
+				cash_bf = r_a["cash_bf"] as Array
+				budget_bf = r_a["budget_bf"] as Array
 
 
 static func compute_rival_capital_guard(

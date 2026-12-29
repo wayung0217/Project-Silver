@@ -4659,13 +4659,32 @@ class TrampTraderAI:
         if adv is None or not adv.enabled:
             return 0
         excl = getattr(world, "official_staple_trader_ids", ())
+        rfe = getattr(world, "rival_fleet_evolver", None)
+        director = getattr(world, "rival_tycoon_director", None)
+        rival_ids: set[str] = set()
+        if rfe is not None:
+            rival_ids.update(getattr(rfe, "active_rival_ids", ()))
+        if director is not None:
+            rival_ids.update(getattr(director, "active_rival_ids", ()))
+        max_tramp = 2
+        if rfe is not None:
+            prof = rfe.resolved_trade_fleet_profile()
+            max_tramp = max(0, int(getattr(prof, "max_tramp_fleets", 2)))
+        elif director is not None:
+            prof_d = director.resolved_trade_fleet_profile()
+            max_tramp = max(0, int(getattr(prof_d, "max_tramp_fleets", 2)))
+
         fleets_by_owner: dict[str, list[Fleet]] = {}
         for fl in sorted(world.fleet_registry.list_fleets(), key=lambda f: f.fleet_id):
             if fl.owner_account.account_type is not AccountType.TRADER:
                 continue
-            if fl.owner_account.entity_id in excl:
+            oid = fl.owner_account.entity_id
+            if oid in excl:
                 continue
-            fleets_by_owner.setdefault(fl.owner_account.entity_id, []).append(fl)
+            if world._has_active_auto_route(fl):  # noqa: SLF001
+                self._mandates.pop(fl.fleet_id, None)
+                continue
+            fleets_by_owner.setdefault(oid, []).append(fl)
         if not fleets_by_owner:
             return 0
         self._ensure_advisor_phases(fleets_by_owner.keys())
@@ -4675,6 +4694,11 @@ class TrampTraderAI:
         reviewed = 0
         for owner_id in sorted(fleets_by_owner.keys()):
             o_fleets = fleets_by_owner[owner_id]
+            # 宿敵保留最後 <= max_tramp 支自由船純散跑，不轉成 TraderAdvisor 固定專線委任
+            if owner_id in rival_ids and len(o_fleets) <= max_tramp:
+                for fl_t in o_fleets:
+                    self._mandates.pop(fl_t.fleet_id, None)
+                continue
             due_by_phase = (self._advisor_owner_phase.get(owner_id) == phase_due)
             needs_catchup = False
             if self._config.perf_enabled and not due_by_phase:
@@ -6197,6 +6221,24 @@ class TrampTraderAI:
             fid: self._fleet_stats[fid].to_frozen()
             for fid in sorted(self._fleet_stats.keys())
         }
+
+    def record_external_ship_claim(
+        self,
+        fleet: Fleet | None,
+        ship_id: str,
+        crew_assigned: int,
+    ) -> None:
+        """冪等登記外部演化器（RivalFleetEvolver）領取之新造船隻與標準水手編制。"""
+        if not ship_id or ship_id in self._added_ship_crews:
+            return
+        crew_c = max(0, int(crew_assigned))
+        self._added_ship_crews[ship_id] = crew_c
+        self._ships_added += 1
+        self._crew_added += crew_c
+        if fleet is not None:
+            stats = self._get_fleet_stats(fleet)
+            stats.ships_added += 1
+            stats.crew_added += crew_c
 
     def _get_fleet_stats(self, fleet: Fleet) -> _MutableFleetTelemetry:
         stats = self._fleet_stats.get(fleet.fleet_id)

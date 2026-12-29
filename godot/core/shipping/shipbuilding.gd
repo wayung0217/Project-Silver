@@ -94,6 +94,9 @@ const EVENT_SHIPBUILDING_MARGIN_SPLIT: String = "record_shipbuilding_margin_spli
 const EVENT_SHIPBUILDING_CANCELLATION: String = "record_shipbuilding_cancellation"
 const EVENT_REATTRIBUTE_CAPEX: String = "reattribute_shipbuilding_capex_to_fleet"
 
+## 唯讀審計擴充欄位開關（預設關閉，確保 golden_runner 零多餘鍵；由 world/AIAuditLogger 啟閉）。
+static var audit_fields_enabled: bool = false
+
 ## 編號、分隔與分類帳備忘錄常數（來源：shipbuilding.py L938, L952, L1060, L1192, L1299, L1656, L1742, L1784 規格已定）。
 const ORDER_ID_PREFIX: String = "sb_"
 const ORDER_ID_PAD_WIDTH: int = 6
@@ -742,6 +745,10 @@ func active_slot_count(port_id: String) -> int:
 	return cnt
 
 
+func active_order_count_for_port(port_id: String) -> int:
+	return active_slot_count(port_id)
+
+
 func building_count(port_id: String) -> int:
 	var fac: Dictionary = facility_of(port_id)
 	if fac.is_empty():
@@ -1132,13 +1139,18 @@ func place_order(
 	if approved_day != null:
 		(_telemetry["stage0_seek_days"] as Array).append(maxi(0, round_idx - int(approved_day)))
 
-	var events: Array = [{
+	var ev_pre: Dictionary = {
 		"kind": EVENT_SHIPBUILDING_PREPAYMENT,
 		"buyer_account": _copy_acct_ref(buyer),
 		"target_fleet_id": target_fleet_id,
 		"dockyard_account": _copy_acct_ref(fac["owner_account"]),
 		"amount_raw": prepaid_raw,
-	}]
+	}
+	if audit_fields_enabled:
+		ev_pre["order_id"] = order_id
+		ev_pre["port_id"] = port_id
+		ev_pre["ship_type_id"] = ship_type_id
+	var events: Array = [ev_pre]
 	return {"ok": true, "order": order, "accounting_events": events}
 
 

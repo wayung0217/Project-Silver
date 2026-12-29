@@ -17,6 +17,7 @@ const RivalFleetEvolver = preload("res://core/shipping/rival_fleet_evolver.gd")
 const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
 const FixedPoint = preload("res://core/num/fixed_point.gd")
 const Settlement = preload("res://core/economy/settlement.gd")
+const SeaChart = preload("res://core/world/sea_chart.gd")
 
 const FNV_OFFSET_64: int = -3750763034362895579  # 0xcbf29ce484222325 two's complement signed int64
 const FNV_PRIME_64: int = 1099511628211  # 0x100000001b3
@@ -35,6 +36,41 @@ const DOCTRINE_GOOD_AFFINITY: Dictionary = {
 	"bulk_lifeline": {"cloth": true, "salt": true, "timber": true, "bricks": true, "tools": true, "liquor": true},
 }
 
+# G38 W1A 宿敵專線模板、防扎堆評分與克制改建常數（集中管理，零硬編碼）
+const LINER_PREFIX_IND: String = "rival_ind_"
+const LINER_PREFIX_COM: String = "rival_com_"
+const MAX_TEMPLATE_A_INPUTS: int = 3
+const MAX_TEMPLATE_A_SUPPLIER_STOPS: int = 3
+const SUSTAINED_LOSS_MIN_LOOPS: int = 2
+const DEFAULT_REBUILD_COOLDOWN_DAYS: int = 90
+const DEFAULT_REBUILD_LOSS_WINDOW_DAYS: int = 30
+const SAME_ROUTE_CROWDING_PENALTY: int = 150
+const OWN_WAREHOUSE_PAIR_BONUS: int = 200
+const ONE_WAREHOUSE_PAIR_BONUS: int = 80
+const CROSS_CIRCLE_BONUS: int = 100
+const DOCTRINE_GOOD_MATCH_BONUS: int = 60
+const SPECIALTY_SUPPLIER_BONUS: int = 1000
+const IN_STOCK_SUPPLIER_BONUS: int = 500
+const AVOID_PAIR_PENALTY: int = 10000
+const PERCENT_SCALE: int = 100
+const HASH_TIE_MOD: int = 100
+const DEFAULT_MAX_TRAMP_FLEETS: int = 2
+const DEFAULT_EMPTY_LOOP_REPLAN: int = 2
+const DEFAULT_LINER_REVIEW_INTERVAL_DAYS: int = 15
+const ZOMBIE_RELOC_POOL_SPAN: int = 4
+const HOUSING_MAT_BUF_NUM: int = 3
+const HOUSING_MAT_BUF_DEN: int = 2
+const REBUILD_SCORE_FLOOR: int = -100000000
+# G38 W1A CI 修復：宿敵專線航程上限與距離扣分（單位：ticks / 評分點；對應 max_cargo_hold_ticks 比例）
+const DEFAULT_TRADER_MAX_CARGO_HOLD_TICKS: int = 336  # 無設定時備援最長持倉 tick 數（14 日）
+const LINER_MAX_ONE_WAY_HOLD_NUM: int = 1  # 優先專線單程航時上限比例分子（1/2 = 168 ticks = 7 日）
+const LINER_MAX_ONE_WAY_HOLD_DEN: int = 2  # 優先專線單程航時上限比例分母
+const LINER_FALLBACK_ONE_WAY_HOLD_NUM: int = 3  # 無近程港時之備援單程航時上限分子（3/4 = 252 ticks）
+const LINER_FALLBACK_ONE_WAY_HOLD_DEN: int = 4  # 無近程港時之備援單程航時上限分母
+const LINER_MAX_MULTI_STOP_DELIVERY_NUM: int = 2  # Template A 多站運料總航時上限分子（2/3 = 224 ticks）
+const LINER_MAX_MULTI_STOP_DELIVERY_DEN: int = 3  # Template A 多站運料總航時上限分母
+const LINER_DISTANCE_PENALTY_PER_DAY: int = 6  # Template B 航距每增 1 日之評分扣減（避免跨全圖馬拉松）
+
 var _raw_cfg: Dictionary = {}
 var _enabled: bool = true
 var _director_enabled: bool = true
@@ -47,12 +83,14 @@ var _politics_profile_id: String = "pragmatic"
 var _resolved_profile: Dictionary = {}
 
 var _industrial_review_interval_days: int = 15
-var _liner_review_interval_days: int = 45
-var _max_ships_per_fleet: int = 5
+var _liner_review_interval_days: int = 15
+var _max_ships_per_fleet: int = 4
 var _max_warehouses_general: int = 4
 var _max_warehouses_wealthy: int = 7
-var _max_liners_general: int = 1
-var _max_liners_wealthy: int = 2
+var _max_liners_general: int = 5
+var _max_liners_wealthy: int = 9
+var _max_tramp_fleets: int = 2
+var _liner_empty_loop_replan_threshold: int = 2
 var _wealthy_cash_threshold: Array = []
 var _working_capital_reserve: Array = []
 var _working_capital_per_ship: Array = []
@@ -63,7 +101,7 @@ var _prefer_greenfield_when_land_available: bool = true
 var _opportunistic_mna_min_tier_when_land_available: int = 2
 var _use_active_workers_for_greenfield_check: bool = true
 var _workshop_input_buffer_days: int = 2
-var _greenfield_max_workshops_per_city: int = 3
+var _greenfield_max_workshops_per_city: int = 4
 var _greenfield_materials_buffer_multiplier: Array = []
 var _greenfield_max_price_band: int = 2
 var _greenfield_shortage_band_threshold: int = 1
@@ -83,9 +121,11 @@ var _investment_paused: Dictionary = {}
 var _liner_assigned_day: Dictionary = {}
 var _last_workshop_count: Dictionary = {}
 var _last_consolidate_day: Dictionary = {}
+var _pending_clear_fleets: Dictionary = {}
 
 var _warehouses_established: int = 0
 var _workshops_started: int = 0
+var _workshops_rebuilt: int = 0
 var _workshops_t2_t3_started: int = 0
 var _workshops_t2_started: int = 0
 var _workshops_t3_started: int = 0
@@ -145,12 +185,14 @@ func _init(
 	_property_acquisition_enabled = bool(_raw_cfg.get("property_acquisition_enabled", false))
 	_forbid_acquiring_player_properties = bool(_raw_cfg.get("forbid_acquiring_player_properties", true))
 	_industrial_review_interval_days = maxi(1, int(_raw_cfg.get("industrial_review_interval_days", 15)))
-	_liner_review_interval_days = maxi(1, int(_raw_cfg.get("liner_review_interval_days", 45)))
-	_max_ships_per_fleet = maxi(1, int(_raw_cfg.get("max_ships_per_fleet", 5)))
+	_liner_review_interval_days = maxi(1, int(_raw_cfg.get("liner_review_interval_days", DEFAULT_LINER_REVIEW_INTERVAL_DAYS)))
+	_max_ships_per_fleet = maxi(1, int(_raw_cfg.get("max_ships_per_fleet", 4)))
 	_max_warehouses_general = maxi(1, int(_raw_cfg.get("max_warehouses_general", 4)))
 	_max_warehouses_wealthy = maxi(1, int(_raw_cfg.get("max_warehouses_wealthy", 7)))
-	_max_liners_general = maxi(0, int(_raw_cfg.get("max_industrial_liner_fleets_general", 1)))
-	_max_liners_wealthy = maxi(0, int(_raw_cfg.get("max_industrial_liner_fleets_wealthy", 2)))
+	_max_liners_general = maxi(0, int(_raw_cfg.get("max_industrial_liner_fleets_general", 5)))
+	_max_liners_wealthy = maxi(0, int(_raw_cfg.get("max_industrial_liner_fleets_wealthy", 9)))
+	_max_tramp_fleets = maxi(0, int(_raw_cfg.get("max_tramp_fleets", DEFAULT_MAX_TRAMP_FLEETS)))
+	_liner_empty_loop_replan_threshold = maxi(1, int(_raw_cfg.get("liner_empty_loop_replan_threshold", DEFAULT_EMPTY_LOOP_REPLAN)))
 	_wealthy_cash_threshold = _parse_bf_safe(_raw_cfg.get("wealthy_cash_threshold", "120000"), 120000, 1)
 	_working_capital_reserve = _parse_bf_safe(_raw_cfg.get("working_capital_reserve", "15000"), 15000, 1)
 	_working_capital_per_ship = _parse_bf_safe(_raw_cfg.get("working_capital_per_ship", "2500"), 2500, 1)
@@ -161,7 +203,7 @@ func _init(
 	_opportunistic_mna_min_tier_when_land_available = maxi(1, int(_raw_cfg.get("opportunistic_mna_min_tier_when_land_available", 2)))
 	_use_active_workers_for_greenfield_check = bool(_raw_cfg.get("use_active_workers_for_greenfield_check", true))
 	_workshop_input_buffer_days = maxi(1, int(_raw_cfg.get("workshop_input_buffer_days", 2)))
-	_greenfield_max_workshops_per_city = maxi(1, int(_raw_cfg.get("greenfield_max_workshops_per_city", 3)))
+	_greenfield_max_workshops_per_city = maxi(1, int(_raw_cfg.get("greenfield_max_workshops_per_city", 4)))
 	_greenfield_materials_buffer_multiplier = _parse_bf_safe(_raw_cfg.get("greenfield_materials_buffer_multiplier", "1.5"), 3, 2)
 	_greenfield_max_price_band = int(_raw_cfg.get("greenfield_max_price_band", 2))
 	_greenfield_shortage_band_threshold = int(_raw_cfg.get("greenfield_shortage_band_threshold", 1))
@@ -278,6 +320,7 @@ func telemetry() -> Dictionary:
 		"politics_profile": _politics_profile_id,
 		"warehouses_established": _warehouses_established,
 		"workshops_started": _workshops_started,
+		"workshops_rebuilt": _workshops_rebuilt,
 		"workshops_t2_t3_started": _workshops_t2_t3_started,
 		"workshops_t2_started": _workshops_t2_started,
 		"workshops_t3_started": _workshops_t3_started,
@@ -314,8 +357,10 @@ func to_save_dict() -> Dictionary:
 		"liner_assigned_day": _liner_assigned_day.duplicate(),
 		"last_workshop_count": _last_workshop_count.duplicate(),
 		"last_consolidate_day": _last_consolidate_day.duplicate(),
+		"pending_clear_fleets": _pending_clear_fleets.duplicate(),
 		"warehouses_established": _warehouses_established,
 		"workshops_started": _workshops_started,
+		"workshops_rebuilt": _workshops_rebuilt,
 		"workshops_t2_t3_started": _workshops_t2_t3_started,
 		"workshops_t2_started": _workshops_t2_started,
 		"workshops_t3_started": _workshops_t3_started,
@@ -368,8 +413,14 @@ func restore_save_dict(d: Dictionary) -> void:
 		_last_workshop_count = (d["last_workshop_count"] as Dictionary).duplicate()
 	if d.get("last_consolidate_day", null) is Dictionary:
 		_last_consolidate_day = (d["last_consolidate_day"] as Dictionary).duplicate()
+	_pending_clear_fleets = {}
+	if d.get("pending_clear_fleets", null) is Dictionary:
+		for pk in (d["pending_clear_fleets"] as Dictionary):
+			if bool((d["pending_clear_fleets"] as Dictionary)[pk]):
+				_pending_clear_fleets[String(pk)] = true
 	_warehouses_established = int(d.get("warehouses_established", 0))
 	_workshops_started = int(d.get("workshops_started", 0))
+	_workshops_rebuilt = int(d.get("workshops_rebuilt", 0))
 	_workshops_t2_t3_started = int(d.get("workshops_t2_t3_started", 0))
 	_workshops_t2_started = int(d.get("workshops_t2_started", 0))
 	_workshops_t3_started = int(d.get("workshops_t3_started", 0))
@@ -409,27 +460,78 @@ func _max_liners(cash_bf: Array) -> int:
 	return w_cap if _is_wealthy_tier(cash_bf) else g_cap
 
 
-func _known_ports_for(world: Variant, trader_id: String) -> Dictionary:
-	var known: Dictionary = {}
+func _effective_liner_review_interval() -> int:
+	var tf: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+	return maxi(1, int(tf.get("liner_review_interval_days", _liner_review_interval_days)))
+
+
+func _effective_max_tramp_fleets() -> int:
+	var tf: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+	return maxi(0, int(tf.get("max_tramp_fleets", _max_tramp_fleets)))
+
+
+func _effective_empty_loop_replan_threshold() -> int:
+	var tf: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+	return maxi(1, int(tf.get("liner_empty_loop_replan_threshold", _liner_empty_loop_replan_threshold)))
+
+
+static func _pair_key(port_a: String, port_b: String) -> String:
+	return "%s|%s" % [port_a, port_b] if port_a <= port_b else "%s|%s" % [port_b, port_a]
+
+
+static func _route_primary_pair_key(ctrl: AutoRoute.RouteController) -> String:
+	var ports: Array[String] = []
+	for stop_v in ctrl.stops():
+		var pid: String = String((stop_v as Dictionary).get("port_id", ""))
+		if not pid.is_empty() and not ports.has(pid):
+			ports.append(pid)
+	if ports.size() >= 2:
+		return _pair_key(ports[0], ports[1])
+	return ""
+
+
+static func _route_primary_good_id(ctrl: AutoRoute.RouteController) -> String:
+	for stop_v in ctrl.stops():
+		for act_v in ((stop_v as Dictionary).get("actions", []) as Array):
+			var gid: String = String((act_v as Dictionary).get("good_id", ""))
+			if not gid.is_empty():
+				return gid
+	return ""
+
+
+static func _audit_enabled(world: Variant) -> bool:
+	return world != null and world.has_method("is_audit_capture_enabled") and bool(world.is_audit_capture_enabled())
+
+
+static func _audit_event(world: Variant, kind: String, payload: Dictionary) -> void:
+	if _audit_enabled(world) and world.has_method("record_audit_event"):
+		world.record_audit_event(kind, payload)
+
+
+func _known_port_context(world: Variant, trader_id: String) -> Dictionary:
 	var cids: PackedStringArray = world.list_city_ids()
 	var valid_map: Dictionary = {}
 	for cid_s in cids:
-		valid_map[cid_s] = true
+		valid_map[String(cid_s)] = true
+	var live_ports: Dictionary = {}
 	var hp: String = String(_rival_home_ports.get(trader_id, ""))
 	if not hp.is_empty() and valid_map.has(hp):
-		known[hp] = true
+		live_ports[hp] = true
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
 	var acct_ref: Array = [trader_type, trader_id]
 	for cid_s2 in cids:
-		if world.get_trader_warehouse(cid_s2, trader_id) != null:
-			known[cid_s2] = true
+		var cid2: String = String(cid_s2)
+		if world.get_trader_warehouse(cid2, trader_id) != null:
+			live_ports[cid2] = true
 	for fl_v in world.fleet_registry().list_fleets():
 		var fl: Fleet.FleetInstance = fl_v
 		if String(fl.owner_account_ref[0]) == trader_type and String(fl.owner_account_ref[1]) == trader_id:
 			if fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null:
 				var cpid: String = String(fl.current_port_id)
 				if valid_map.has(cpid):
-					known[cpid] = true
+					live_ports[cpid] = true
+	var known: Dictionary = live_ports.duplicate()
+	var snap_by_port: Dictionary = {}
 	var ih: Variant = world.intel_sync_hook() if world.has_method("intel_sync_hook") else null
 	if ih != null and (ih as Object).has_method("owner_ledger_snapshot"):
 		var snaps: Dictionary = (ih as Object).call("owner_ledger_snapshot", acct_ref)
@@ -440,7 +542,63 @@ func _known_ports_for(world: Variant, trader_id: String) -> Dictionary:
 			var sn: Variant = snaps[k_v]
 			if sn != null and int(sn.observed_tick) > 0 and not bool(sn.is_unknown_fallback):
 				known[ck] = true
-	return known
+				snap_by_port[ck] = sn
+	return {"known_ports": known, "live_ports": live_ports, "snap_by_port": snap_by_port}
+
+
+func _known_ports_for(world: Variant, trader_id: String) -> Dictionary:
+	return (_known_port_context(world, trader_id)["known_ports"] as Dictionary)
+
+
+func _known_port_price_bf(world: Variant, live_ports: Dictionary, snap_by_port: Dictionary, pid: String, gid: String) -> Array:
+	if live_ports.has(pid):
+		var sim = world.get_city(pid)
+		if sim == null or not sim.tracked_goods().has(gid):
+			return []
+		var px_bf: Array = BigFrac.from_int_frac(sim.market().current_price(gid))
+		return px_bf if BigFrac.sign_of(px_bf) > 0 else []
+	if snap_by_port.has(pid):
+		var sn: Variant = snap_by_port[pid]
+		var px_s: Array = sn.current_price_big(gid)
+		return px_s if (not px_s.is_empty() and BigFrac.sign_of(px_s) > 0) else []
+	return []
+
+
+func _known_port_is_specialty(world: Variant, live_ports: Dictionary, snap_by_port: Dictionary, pid: String, gid: String) -> bool:
+	if live_ports.has(pid):
+		var sim = world.get_city(pid)
+		return sim != null and sim.specialty_goods().has(gid)
+	if snap_by_port.has(pid):
+		var sn: Variant = snap_by_port[pid]
+		return bool(sn.is_specialty(gid))
+	return false
+
+
+func _known_port_stock_raw(world: Variant, live_ports: Dictionary, snap_by_port: Dictionary, pid: String, gid: String) -> int:
+	if live_ports.has(pid):
+		var sim = world.get_city(pid)
+		if sim == null:
+			return 0
+		return int(sim.market().max_buyable_quantity(gid))
+	if snap_by_port.has(pid):
+		var sn: Variant = snap_by_port[pid]
+		return int(sn.stock_of(gid))
+	return 0
+
+
+func _known_port_tradable_goods(world: Variant, live_ports: Dictionary, snap_by_port: Dictionary, pid: String) -> Array[String]:
+	var out: Array[String] = []
+	if live_ports.has(pid):
+		var sim = world.get_city(pid)
+		if sim != null:
+			for g in sim.tracked_goods():
+				out.append(String(g))
+	elif snap_by_port.has(pid):
+		var sn: Variant = snap_by_port[pid]
+		for g2 in sn.list_tradable_goods():
+			out.append(String(g2))
+	out.sort()
+	return out
 
 
 func _trader_warehouse_ports(world: Variant, trader_id: String) -> Array[String]:
@@ -484,56 +642,42 @@ func _is_official_staple(world: Variant, trader_id: String) -> bool:
 	return world.has_method("is_official_staple_trader") and bool(world.is_official_staple_trader(trader_id))
 
 
-func _heal_stuck_fleet_route_and_cargo(world: Variant, fl: Fleet.FleetInstance, tid: String, day_index: int) -> void:
+func _heal_stuck_fleet_route_and_cargo(world: Variant, fl: Fleet.FleetInstance, tid: String, day_index: int, tick_idx: int = 0) -> void:
 	var cur_port: String = String(fl.current_port_id) if fl.current_port_id != null else ""
-	if world.get_player_auto_route(fl.fleet_id) != null:
+	var ctrl_old: AutoRoute.RouteController = world.get_player_auto_route(fl.fleet_id)
+	if ctrl_old != null:
+		var old_rname: String = ctrl_old.route_name()
+		var old_gid: String = _route_primary_good_id(ctrl_old)
 		world.clear_merchant_auto_route(fl.fleet_id)
 		_liner_assigned_day.erase(fl.fleet_id)
 		_liners_detached += 1
+		_audit_event(world, "liner_detach", {
+			"trader_id": tid,
+			"fleet_id": fl.fleet_id,
+			"port_id": cur_port,
+			"route_id": old_rname,
+			"good_id": old_gid,
+			"reason": "zombie_heal",
+			"day_index": day_index,
+		})
 	world.set_fleet_dwell_until_tick(fl.fleet_id, 0)
-	var active_goods: Array = fl.cargo_hold.list_active_goods()
-	if active_goods.is_empty() or cur_port.is_empty():
-		return
-	active_goods.sort()
-	var wh: Warehouse = world.get_trader_warehouse(cur_port, tid)
-	if wh != null:
-		for g_v in active_goods:
-			var gid: String = String(g_v)
-			var avail_raw: int = fl.cargo_hold.quantity_of(gid)
-			if avail_raw > 0:
-				Fleet.transfer_fleet_to_warehouse(fl, wh, gid, avail_raw)
-		return
-	var sim = world.get_city(cur_port)
-	if sim == null:
-		return
-	var mkt = sim.market()
-	var led: Ledger = world.ledger()
-	var seller_idx: int = led.find_account(Ledger.AccountType.TRADER, tid)
-	if seller_idx < 0:
-		return
-	for g_v2 in active_goods:
-		var gid2: String = String(g_v2)
-		var avail_raw2: int = fl.cargo_hold.quantity_of(gid2)
-		if avail_raw2 <= 0:
-			continue
-		var q: Dictionary = mkt.quote_sell(gid2, avail_raw2, seller_idx)
-		if q.is_empty():
-			continue
-		if int(q.get("trade_amount_raw", 0)) < int(q.get("city_tax_raw", 0)) + int(q.get("gov_tax_raw", 0)):
-			continue
-		var res: Dictionary = Fleet.fleet_sell_to_market(fl, mkt, day_index, gid2, avail_raw2)
-		if not res.is_empty() and world.has_method("_consume_accounting_events"):
-			world._consume_accounting_events(res.get("accounting_events", []))
+	if not cur_port.is_empty():
+		AutoRoute.clear_fleet_hold_safely(world, fl, cur_port, tick_idx, false)
+		_pending_clear_fleets.erase(fl.fleet_id)
 
 
 func _choose_zombie_relocation_port(world: Variant, tid: String, cur_port: String, has_cargo: bool, day_index: int) -> String:
 	var sc = world.sea_chart()
 	if sc == null:
 		return ""
+	# 嚴守非全知：僅限合法已知港口（母港 ∪ 自家商棧 ∪ 駐船港 ∪ BrokerIntel 已探明港）
+	var known_ports: Dictionary = _known_ports_for(world, tid)
+	var kkeys: Array = known_ports.keys()
+	kkeys.sort()
 	var cands_all: Array = []
 	var cands_wh: Array = []
-	for cid_s in world.list_city_ids():
-		var cid: String = String(cid_s)
+	for cid_v in kkeys:
+		var cid: String = String(cid_v)
 		if cid == cur_port:
 			continue
 		var r_res: Dictionary = sc.shortest_route(cur_port, cid)
@@ -546,6 +690,11 @@ func _choose_zombie_relocation_port(world: Variant, tid: String, cur_port: Strin
 			cands_wh.append(entry)
 	var pool: Array = cands_wh if not cands_wh.is_empty() else cands_all
 	if pool.is_empty():
+		var hp: String = String(_rival_home_ports.get(tid, ""))
+		if not hp.is_empty() and hp != cur_port:
+			var r_hp: Dictionary = sc.shortest_route(cur_port, hp)
+			if bool(r_hp.get("ok", false)):
+				return hp
 		return ""
 	pool.sort_custom(func(a: Array, b: Array) -> bool:
 		var c: int = BigFrac.cmp(a[0] as Array, b[0] as Array)
@@ -553,7 +702,7 @@ func _choose_zombie_relocation_port(world: Variant, tid: String, cur_port: Strin
 			return c < 0
 		return String(a[1]) < String(b[1])
 	)
-	var span: int = mini(4, pool.size())
+	var span: int = mini(ZOMBIE_RELOC_POOL_SPAN, pool.size())
 	var idx: int = int(day_index / _zombie_idle_days_threshold) % span
 	return String((pool[idx] as Array)[1])
 
@@ -595,6 +744,13 @@ func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int
 		_fleet_idle_days.erase(sf)
 		_fleet_last_state.erase(sf)
 		_liner_assigned_day.erase(sf)
+		_pending_clear_fleets.erase(sf)
+	var stale_pc: Array = []
+	for pc_v in _pending_clear_fleets:
+		if not live_fids.has(String(pc_v)):
+			stale_pc.append(pc_v)
+	for spc in stale_pc:
+		_pending_clear_fleets.erase(spc)
 
 	var min_stay_ticks: int = int(world.config().get("port_min_stay_ticks", 0))
 	var tavern_mgr: Variant = world.tavern_manager() if world.has_method("tavern_manager") else null
@@ -612,11 +768,18 @@ func _update_idle_and_heal_zombies(world: Variant, day_index: int, tick_idx: int
 				break
 		_investment_paused[tid] = (BigFrac.sign_of(guard["available_bf"] as Array) <= 0) or has_long_idle
 
+		# 階段 0：若先前在海拆線之船隊已靠港，安全卸貨／變現並解除待清旗標
+		for fl_p_v in fls:
+			var fl_p: Fleet.FleetInstance = fl_p_v
+			if _pending_clear_fleets.has(fl_p.fleet_id) and fl_p.status == Fleet.STATUS_DOCKED and fl_p.current_port_id != null and (not fl_p.in_combat):
+				AutoRoute.clear_fleet_hold_safely(world, fl_p, String(fl_p.current_port_id), tick_idx, false)
+				_pending_clear_fleets.erase(fl_p.fleet_id)
+
 		# 階段 1：解除僵死船隊之卡住專線（含 pause_with_alert 停用殘留）、清除停泊鎖、安全卸載或變現滯留餘貨
 		for fl_h_v in fls:
 			var fl_h: Fleet.FleetInstance = fl_h_v
 			if fl_h.status == Fleet.STATUS_DOCKED and fl_h.current_port_id != null and (not fl_h.is_repairing(tick_idx)) and (not fl_h.in_combat) and fl_h.voyage == null and int(_fleet_idle_days.get(fl_h.fleet_id, 0)) >= _zombie_idle_days_threshold:
-				_heal_stuck_fleet_route_and_cargo(world, fl_h, tid, day_index)
+				_heal_stuck_fleet_route_and_cargo(world, fl_h, tid, day_index, tick_idx)
 
 		# 階段 2：同港 >= 2 支閒置空艙自由船隊整併
 		var idle_by_port: Dictionary = {}
@@ -1005,12 +1168,22 @@ func _procure_private_warehouse_inputs(world: Variant, trader_id: String, day_in
 					est_units -= 1
 				if chosen_units <= 0:
 					continue
+			var audit_on_buy: bool = _audit_enabled(world) and world.has_method("set_audit_trade_context") and world.has_method("clear_audit_trade_context")
+			if audit_on_buy:
+				world.set_audit_trade_context({
+					"fleet_id": "",
+					"is_liner": false,
+					"intel_source": "live",
+					"intel_age_days": 0,
+				})
 			var res: Dictionary = mkt.buy_from_city(day_index, buyer_idx, gid, exec_raw, wh)
 			if not res.is_empty():
 				if world.has_method("_consume_accounting_events"):
 					world._consume_accounting_events(res.get("accounting_events", []))
 				avail_raw = maxi(0, avail_raw - cost_raw)
 				_private_inputs_procured_qty_raw += exec_raw
+			if audit_on_buy:
+				world.clear_audit_trade_context()
 
 
 func _clear_private_warehouse_surplus(world: Variant, trader_id: String, day_index: int) -> void:
@@ -1021,6 +1194,7 @@ func _clear_private_warehouse_surplus(world: Variant, trader_id: String, day_ind
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
 	var q_scale: int = int(world.config()["qty_scale"])
 	var input_buffer_days: int = _workshop_input_buffer_days
+	var audit_on_sell: bool = _audit_enabled(world) and world.has_method("set_audit_trade_context") and world.has_method("clear_audit_trade_context")
 	for cid in _trader_warehouse_ports(world, trader_id):
 		var wh: Warehouse = world.get_trader_warehouse(cid, trader_id)
 		if wh == null:
@@ -1077,9 +1251,18 @@ func _clear_private_warehouse_surplus(world: Variant, trader_id: String, day_ind
 				continue
 			if int(q.get("trade_amount_raw", 0)) <= int(q.get("city_tax_raw", 0)) + int(q.get("gov_tax_raw", 0)):
 				continue
+			if audit_on_sell:
+				world.set_audit_trade_context({
+					"fleet_id": "",
+					"is_liner": false,
+					"intel_source": "live",
+					"intel_age_days": 0,
+				})
 			var res: Dictionary = mkt.sell_to_city(day_index, seller_idx, gid, sell_raw, wh)
 			if not res.is_empty() and world.has_method("_consume_accounting_events"):
 				world._consume_accounting_events(res.get("accounting_events", []))
+			if audit_on_sell:
+				world.clear_audit_trade_context()
 
 
 func _try_start_housing(
@@ -1143,12 +1326,20 @@ func _try_start_housing(
 			"round_index": day_index,
 		})
 		if bool(res.get("ok", false)):
+			var proj: Dictionary = res.get("project", {}) as Dictionary
+			var h_spec: Dictionary = proj.get("housing_spec", {}) as Dictionary if proj.get("housing_spec", null) is Dictionary else {}
+			var bid: String = String(h_spec.get("building_id", ""))
 			var g = world.city_grid_of(cid)
 			if g != null:
-				var proj: Dictionary = res.get("project", {}) as Dictionary
-				var h_spec: Dictionary = proj.get("housing_spec", {}) as Dictionary if proj.get("housing_spec", null) is Dictionary else {}
-				g.place_construction_site(String(proj.get("project_id", "")), "housing", String(h_spec.get("building_id", "")), trader_id, "", 1, 1, -1, -1, 2, 2)
+				g.place_construction_site(String(proj.get("project_id", "")), "housing", bid, trader_id, "", 1, 1, -1, -1, 2, 2)
 			_housings_started += 1
+			_audit_event(world, "build_housing", {
+				"trader_id": trader_id,
+				"port_id": cid,
+				"building_id": bid,
+				"beds": beds,
+				"day_index": day_index,
+			})
 			return true
 	return false
 
@@ -1339,11 +1530,12 @@ func _try_start_workshop(
 		"tier": b_tier,
 	})
 	if bool(res_w.get("ok", false)):
+		var proj_w: Dictionary = res_w.get("project", {}) as Dictionary
+		var w_spec: Dictionary = proj_w.get("workshop_spec", {}) as Dictionary if proj_w.get("workshop_spec", null) is Dictionary else {}
+		var wid: String = String(w_spec.get("workshop_id", ""))
 		var gw = world.city_grid_of(best_cid)
 		if gw != null:
-			var proj_w: Dictionary = res_w.get("project", {}) as Dictionary
-			var w_spec: Dictionary = proj_w.get("workshop_spec", {}) as Dictionary if proj_w.get("workshop_spec", null) is Dictionary else {}
-			gw.place_construction_site(String(proj_w.get("project_id", "")), "workshop", String(w_spec.get("workshop_id", "")), trader_id, best_gid, b_tier, 1, -1, -1, 2, 2)
+			gw.place_construction_site(String(proj_w.get("project_id", "")), "workshop", wid, trader_id, best_gid, b_tier, 1, -1, -1, 2, 2)
 		_workshops_started += 1
 		if b_tier >= 2 or PRIORITY_T2_T3_GOODS.has(best_gid):
 			_workshops_t2_t3_started += 1
@@ -1352,8 +1544,618 @@ func _try_start_workshop(
 		elif b_tier >= 3:
 			_workshops_t3_started += 1
 		_workshops_started_by_good[best_gid] = int(_workshops_started_by_good.get(best_gid, 0)) + 1
+		_audit_event(world, "build_workshop", {
+			"trader_id": trader_id,
+			"port_id": best_cid,
+			"workshop_id": wid,
+			"good_id": best_gid,
+			"tier": b_tier,
+			"day_index": day_index,
+		})
 		return true
 	return false
+
+
+func _read_ce_rebuild_cfg(world: Variant) -> Dictionary:
+	var ce: Variant = world.city_expansion_handler() if world.has_method("city_expansion_handler") else null
+	var ce_cfg: Dictionary = (ce as Object).call("config") as Dictionary if ce != null and (ce as Object).has_method("config") else {}
+	if ce_cfg.is_empty():
+		return {
+			"enabled": true,
+			"cash_cost_mult": BigFrac.one(),
+			"cooldown_days": DEFAULT_REBUILD_COOLDOWN_DAYS,
+			"loss_window_days": DEFAULT_REBUILD_LOSS_WINDOW_DAYS,
+			"ai_mat_buf_mult": BigFrac.from_int(2),
+		}
+	return {
+		"enabled": bool(ce_cfg.get("workshop_rebuild_enabled", true)),
+		"cash_cost_mult": _parse_bf_safe(ce_cfg.get("workshop_rebuild_cash_cost_multiplier", "1.00"), 1, 1),
+		"cooldown_days": maxi(0, int(ce_cfg.get("workshop_rebuild_cooldown_days", DEFAULT_REBUILD_COOLDOWN_DAYS))),
+		"loss_window_days": maxi(1, int(ce_cfg.get("workshop_rebuild_loss_window_days", DEFAULT_REBUILD_LOSS_WINDOW_DAYS))),
+		"ai_mat_buf_mult": _parse_bf_safe(ce_cfg.get("workshop_rebuild_ai_material_buffer_multiplier", "2.00"), 2, 1),
+	}
+
+
+func _try_rebuild_workshop(
+		world: Variant,
+		trader_id: String,
+		cat: Dictionary,
+		wh_ports: Array[String],
+		cash_bf: Array,
+		avail_bf: Array,
+		day_index: int) -> bool:
+	var ind_r: Dictionary = _resolved_profile.get("industry", {}) as Dictionary
+	if not bool(ind_r.get("industrial_expansion_enabled", true)):
+		return false
+	if cat.is_empty():
+		return false
+	var rb_cfg: Dictionary = _read_ce_rebuild_cfg(world)
+	if not bool(rb_cfg.get("enabled", true)):
+		return false
+	if not world.has_method("rebuild_workshop"):
+		return false
+
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var acct_ref: Array = [trader_type, trader_id]
+	var doc: String = String(_rival_doctrines.get(trader_id, "bulk_lifeline"))
+	var aff: Dictionary = DOCTRINE_GOOD_AFFINITY.get(doc, {}) as Dictionary
+	var m_scale: int = int(world.config()["money_scale"])
+	var q_scale: int = int(world.config()["qty_scale"])
+	var max_gf_ws: int = maxi(1, int(ind_r.get("greenfield_max_workshops_per_city", _greenfield_max_workshops_per_city)))
+	var cooldown_days: int = int(rb_cfg["cooldown_days"])
+	var loss_window_days: int = int(rb_cfg["loss_window_days"])
+	var cash_mult_bf: Array = rb_cfg["cash_cost_mult"] as Array
+	var mat_buf_mult_bf: Array = rb_cfg["ai_mat_buf_mult"] as Array
+	var recipes: Dictionary = cat.get("recipes_by_output", {}) as Dictionary
+	var req_by_tier: Dictionary = cat.get("workshop_required_materials_by_tier_raw", {}) as Dictionary
+	var cash_by_tier: Dictionary = cat.get("workshop_cash_cost_by_tier_raw", {}) as Dictionary
+	var base_prices: Dictionary = cat.get("base_prices", {}) as Dictionary
+	var rkeys: Array = recipes.keys()
+	rkeys.sort()
+	var sorted_wh: Array[String] = wh_ports.duplicate()
+	sorted_wh.sort()
+
+	var best_score_bf: Array = BigFrac.from_int(REBUILD_SCORE_FLOOR)
+	var best_cid: String = ""
+	var best_ws_id: String = ""
+	var best_from_gid: String = ""
+	var best_target_gid: String = ""
+
+	for cid in sorted_wh:
+		var sim = world.get_city(cid)
+		if sim == null:
+			continue
+		var owned_ws_list: Array = []
+		for ws in sim.workshops():
+			if ws.owner_account.size() >= 2 and String(ws.owner_account[0]) == trader_type and String(ws.owner_account[1]) == trader_id:
+				owned_ws_list.append(ws)
+		if owned_ws_list.is_empty():
+			continue
+		var has_ws_plot: bool = _city_grid_has_buildable_plot(world, cid, "workshop")
+		if owned_ws_list.size() < max_gf_ws and has_ws_plot:
+			continue
+		var mkt = sim.market()
+		var tracked: PackedStringArray = sim.tracked_goods()
+		var specs: Dictionary = sim.specialty_goods()
+		for ws_e in owned_ws_list:
+			var last_acq_i: int = int(ws_e.last_acquired_day) if ws_e.last_acquired_day != null else 0
+			var base_day: int = maxi(int(ws_e.completed_day), last_acq_i)
+			if day_index - base_day < cooldown_days:
+				continue
+			var is_idle: bool = bool(ws_e.is_mothballed) or int(ws_e.active_workers) == 0
+			var is_losing: bool = false
+			if (not is_idle) and sim.has_method("get_workshop_rolling_ebitda"):
+				var eb: Dictionary = sim.get_workshop_rolling_ebitda(String(ws_e.workshop_id))
+				if int(eb.get("recorded_days", 0)) >= loss_window_days and int(eb.get("sum_profit_raw", 0)) <= 0:
+					is_losing = true
+			if not (is_idle or is_losing):
+				continue
+			var ws_out_gid: String = String(ws_e.output_good_id)
+			var ws_id_s: String = String(ws_e.workshop_id)
+			for gid_v in rkeys:
+				var gid: String = String(gid_v)
+				if gid == ws_out_gid:
+					continue
+				if (not tracked.has(gid)) and (not specs.has(gid)):
+					continue
+				var rec: Dictionary = recipes[gid_v]
+				var tier: int = int(rec.get("tier", 1))
+				var is_t2_t3: bool = (tier >= 2) or PRIORITY_T2_T3_GOODS.has(gid)
+				if not is_t2_t3 and not specs.has(gid):
+					continue
+				var w_cls: int = int(rec.get("worker_class", 0))
+				var max_w: int = int(rec.get("max_workers", 1))
+				if not _can_build_greenfield_for_class(world, sim, w_cls, max_w):
+					continue
+				if not req_by_tier.has(tier) or not cash_by_tier.has(tier):
+					continue
+				var req_mats: Dictionary = req_by_tier[tier] as Dictionary
+				var cash_cost_raw: int = int(cash_by_tier[tier])
+				var need_bf: Array = BigFrac.add(
+					BigFrac.mul(BigFrac.make_ints(cash_cost_raw, m_scale), cash_mult_bf),
+					BigFrac.mul(_estimate_mats_bf(req_mats, base_prices, q_scale), mat_buf_mult_bf)
+				)
+				if BigFrac.cmp(avail_bf, need_bf) < 0:
+					continue
+				var out_q_raw: int = int(rec.get("full_output_qty_raw", 0))
+				var inp_demands_r: Array = rec.get("full_input_demands", []) as Array
+				var net_margin_bf: Array = _estimate_workshop_daily_net_margin(
+					sim, acct_ref, gid, out_q_raw, inp_demands_r, w_cls, max_w, tier, q_scale
+				)
+				if BigFrac.sign_of(net_margin_bf) <= 0:
+					continue
+				if (not inp_demands_r.is_empty()) and (not _has_viable_input_supply(world, trader_id, cid, gid, out_q_raw, inp_demands_r, w_cls, max_w, tier, cash_bf)):
+					continue
+				var sc_bf: Array = net_margin_bf
+				if is_t2_t3:
+					sc_bf = BigFrac.add(sc_bf, _greenfield_t2_t3_score_bonus)
+				if aff.has(gid):
+					sc_bf = BigFrac.add(sc_bf, _greenfield_doctrine_affinity_bonus)
+				if int(mkt.current_band(gid)) <= _greenfield_shortage_band_threshold:
+					sc_bf = BigFrac.add(sc_bf, _greenfield_shortage_score_bonus)
+				var better: bool = false
+				if best_cid.is_empty():
+					better = true
+				else:
+					var cmp_s: int = BigFrac.cmp(sc_bf, best_score_bf)
+					if cmp_s != 0:
+						better = cmp_s > 0
+					elif cid != best_cid:
+						better = cid < best_cid
+					elif ws_id_s != best_ws_id:
+						better = ws_id_s < best_ws_id
+					else:
+						better = gid < best_target_gid
+				if better:
+					best_score_bf = sc_bf
+					best_cid = cid
+					best_ws_id = ws_id_s
+					best_from_gid = ws_out_gid
+					best_target_gid = gid
+
+	if best_cid.is_empty():
+		return false
+	var rb_res: Variant = world.call("rebuild_workshop", acct_ref, best_cid, best_ws_id, best_target_gid)
+	var ok: bool = false
+	if rb_res is Dictionary:
+		ok = bool((rb_res as Dictionary).get("ok", false))
+	elif typeof(rb_res) == TYPE_BOOL:
+		ok = bool(rb_res)
+	if ok:
+		_workshops_rebuilt += 1
+		_audit_event(world, "rebuild_workshop", {
+			"trader_id": trader_id,
+			"port_id": best_cid,
+			"workshop_id": best_ws_id,
+			"from_good_id": best_from_gid,
+			"good_id": best_target_gid,
+			"day_index": day_index,
+		})
+		return true
+	return false
+
+
+static func _start_stop_index_for_fleet(fl: Fleet.FleetInstance, stops: Array) -> int:
+	var cur_p: String = String(fl.current_port_id) if fl.current_port_id != null else ""
+	for idx in range(stops.size()):
+		if String((stops[idx] as Dictionary).get("port_id", "")) == cur_p:
+			return idx
+	return 0
+
+
+static func _max_cargo_hold_ticks(world: Variant) -> int:
+	if world != null and world.has_method("trader_ai_handler"):
+		var tai: Variant = world.call("trader_ai_handler")
+		if tai != null and (tai as Object).has_method("config"):
+			var tcfg: Dictionary = (tai as Object).call("config") as Dictionary
+			var v1: int = int(tcfg.get("max_cargo_hold_ticks", 0))
+			if v1 > 0:
+				return v1
+	if world != null and world.has_method("config"):
+		var wcfg: Dictionary = world.call("config") as Dictionary
+		var v2: int = int(wcfg.get("trader_max_cargo_hold_ticks", 0))
+		if v2 > 0:
+			return v2
+	return DEFAULT_TRADER_MAX_CARGO_HOLD_TICKS
+
+
+static func _est_fleet_leg_ticks(world: Variant, fl: Fleet.FleetInstance, port_a: String, port_b: String) -> int:
+	if world == null or fl == null or port_a.is_empty() or port_b.is_empty() or port_a == port_b:
+		return -1
+	var sc: Variant = world.sea_chart()
+	if sc == null:
+		return -1
+	var rt: Dictionary = (sc as SeaChart).shortest_route(port_a, port_b)
+	if not bool(rt.get("ok", false)):
+		return -1
+	var total_dist: PackedInt64Array = (rt["route"] as Dictionary)["total"] as PackedInt64Array
+	var spd: PackedInt64Array = fl.speed_cells_per_tick
+	if spd.size() < 2 or int(spd[0]) <= 0:
+		return -1
+	var min_vt: int = int((world.config() as Dictionary).get("min_voyage_ticks", 1))
+	var vt_r: Dictionary = SeaChart.compute_voyage_ticks(total_dist, spd, min_vt)
+	if not bool(vt_r.get("ok", false)):
+		return -1
+	return int(vt_r["value"])
+
+
+func _build_template_a_route(
+		world: Variant,
+		trader_id: String,
+		ws_port: String,
+		ws: Variant,
+		other_ports: Array[String],
+		live_ports: Dictionary,
+		snap_by_port: Dictionary,
+		avoid_pairs: Dictionary,
+		empty_thresh: int,
+		fl: Fleet.FleetInstance) -> Variant:
+	var out_gid: String = String(ws.output_good_id)
+	if other_ports.is_empty() or world.get_trader_warehouse(ws_port, trader_id) == null:
+		return null
+
+	var hold_ticks: int = _max_cargo_hold_ticks(world)
+	var max_leg_ticks: int = int((hold_ticks * LINER_MAX_ONE_WAY_HOLD_NUM) / LINER_MAX_ONE_WAY_HOLD_DEN)
+	var fallback_leg_ticks: int = int((hold_ticks * LINER_FALLBACK_ONE_WAY_HOLD_NUM) / LINER_FALLBACK_ONE_WAY_HOLD_DEN)
+	var max_delivery_ticks: int = int((hold_ticks * LINER_MAX_MULTI_STOP_DELIVERY_NUM) / LINER_MAX_MULTI_STOP_DELIVERY_DEN)
+
+	var pref_ports: Array[String] = []
+	var fb_ports: Array[String] = []
+	for cp_f in other_ports:
+		var leg_t: int = _est_fleet_leg_ticks(world, fl, cp_f, ws_port)
+		if leg_t <= 0 or leg_t > fallback_leg_ticks:
+			continue
+		fb_ports.append(cp_f)
+		if leg_t <= max_leg_ticks:
+			pref_ports.append(cp_f)
+	var cand_ports: Array[String] = pref_ports if not pref_ports.is_empty() else fb_ports
+	if cand_ports.is_empty():
+		return null
+
+	var distinct_inputs: Array[String] = []
+	for id_v in ws.full_input_demands:
+		var ig_s: String = String((id_v as Array)[0])
+		if not distinct_inputs.has(ig_s):
+			distinct_inputs.append(ig_s)
+		if distinct_inputs.size() >= MAX_TEMPLATE_A_INPUTS:
+			break
+
+	var stops: Array = []
+	if not distinct_inputs.is_empty():
+		var by_supplier: Dictionary = {}
+		for in_gid in distinct_inputs:
+			var best_sup: String = ""
+			var best_sc: int = 0
+			var best_px_bf: Array = []
+			for cp in cand_ports:
+				if (not by_supplier.has(cp)) and by_supplier.size() >= MAX_TEMPLATE_A_SUPPLIER_STOPS:
+					continue
+				var is_spec: bool = _known_port_is_specialty(world, live_ports, snap_by_port, cp, in_gid)
+				var stk_raw: int = _known_port_stock_raw(world, live_ports, snap_by_port, cp, in_gid)
+				var px_bf: Array = _known_port_price_bf(world, live_ports, snap_by_port, cp, in_gid)
+				var sc_i: int = 0
+				if is_spec:
+					sc_i += SPECIALTY_SUPPLIER_BONUS
+				if stk_raw > 0:
+					sc_i += IN_STOCK_SUPPLIER_BONUS
+				if avoid_pairs.has(_pair_key(ws_port, cp)):
+					sc_i -= AVOID_PAIR_PENALTY
+				var eff_px: Array = px_bf if not px_bf.is_empty() else BigFrac.from_int(1000000000)
+				var better: bool = false
+				if best_sup.is_empty():
+					better = true
+				elif sc_i != best_sc:
+					better = sc_i > best_sc
+				else:
+					var c_px: int = BigFrac.cmp(eff_px, best_px_bf)
+					if c_px != 0:
+						better = c_px < 0
+					else:
+						better = cp < best_sup
+				if better:
+					best_sup = cp
+					best_sc = sc_i
+					best_px_bf = eff_px
+			if best_sup.is_empty():
+				continue
+			if not by_supplier.has(best_sup):
+				by_supplier[best_sup] = []
+			(by_supplier[best_sup] as Array).append(in_gid)
+
+		if by_supplier.is_empty():
+			return null
+		var sup_ports: Array = by_supplier.keys()
+		sup_ports.sort()
+		if sup_ports.size() >= 2:
+			var chain_ticks: int = 0
+			var chain_ok: bool = true
+			for s_i in range(sup_ports.size() - 1):
+				var seg_t: int = _est_fleet_leg_ticks(world, fl, String(sup_ports[s_i]), String(sup_ports[s_i + 1]))
+				if seg_t <= 0:
+					chain_ok = false
+					break
+				chain_ticks += seg_t
+			var last_t: int = _est_fleet_leg_ticks(world, fl, String(sup_ports[sup_ports.size() - 1]), ws_port)
+			if last_t <= 0:
+				chain_ok = false
+			else:
+				chain_ticks += last_t
+			if (not chain_ok) or chain_ticks > max_delivery_ticks:
+				var keep_port: String = String(sup_ports[0])
+				var keep_dist: int = _est_fleet_leg_ticks(world, fl, keep_port, ws_port)
+				for k_i in range(1, sup_ports.size()):
+					var kp: String = String(sup_ports[k_i])
+					var kd: int = _est_fleet_leg_ticks(world, fl, kp, ws_port)
+					if kd < keep_dist or (kd == keep_dist and kp < keep_port):
+						keep_port = kp
+						keep_dist = kd
+				sup_ports = [keep_port]
+		var all_chosen_inputs: Array[String] = []
+		for sp_v in sup_ports:
+			var sp: String = String(sp_v)
+			var acts: Array = []
+			var out_is_spec_sp: bool = _known_port_is_specialty(world, live_ports, snap_by_port, sp, out_gid)
+			if sup_ports.size() == 1 or not out_is_spec_sp:
+				acts.append(AutoRoute.make_action(AutoRoute.ACTION_SELL_TO_MARKET, out_gid, null, null, null, null, true, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO))
+			for in_v in (by_supplier[sp] as Array):
+				var ig_c: String = String(in_v)
+				acts.append(AutoRoute.make_action(AutoRoute.ACTION_BUY_FROM_MARKET, ig_c, null, null, null, null, false, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO))
+				if not all_chosen_inputs.has(ig_c):
+					all_chosen_inputs.append(ig_c)
+			stops.append(AutoRoute.make_stop(sp, acts))
+
+		var ws_acts: Array = []
+		for ig_w in all_chosen_inputs:
+			ws_acts.append(AutoRoute.make_action(AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE, ig_w, null, null, null, null, false, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_FULL))
+		ws_acts.append(AutoRoute.make_action(AutoRoute.ACTION_LOAD_FROM_WAREHOUSE, out_gid, null, null, null, null, false, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO))
+		stops.append(AutoRoute.make_stop(ws_port, ws_acts))
+	else:
+		var dest_port: String = ""
+		var best_d_sc: int = 0
+		var best_d_px: Array = []
+		for cp2 in cand_ports:
+			var is_spec_out: bool = _known_port_is_specialty(world, live_ports, snap_by_port, cp2, out_gid)
+			var px_out_bf: Array = _known_port_price_bf(world, live_ports, snap_by_port, cp2, out_gid)
+			var sc_d: int = 0 if is_spec_out else SPECIALTY_SUPPLIER_BONUS
+			if avoid_pairs.has(_pair_key(ws_port, cp2)):
+				sc_d -= AVOID_PAIR_PENALTY
+			var eff_out: Array = px_out_bf if not px_out_bf.is_empty() else BigFrac.zero()
+			var better_d: bool = false
+			if dest_port.is_empty():
+				better_d = true
+			elif sc_d != best_d_sc:
+				better_d = sc_d > best_d_sc
+			else:
+				var c_out: int = BigFrac.cmp(eff_out, best_d_px)
+				if c_out != 0:
+					better_d = c_out > 0
+				else:
+					better_d = cp2 < dest_port
+			if better_d:
+				dest_port = cp2
+				best_d_sc = sc_d
+				best_d_px = eff_out
+		if dest_port.is_empty():
+			return null
+		stops = [
+			AutoRoute.make_stop(ws_port, [
+				AutoRoute.make_action(AutoRoute.ACTION_LOAD_FROM_WAREHOUSE, out_gid, null, null, null, null, false, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO),
+			]),
+			AutoRoute.make_stop(dest_port, [
+				AutoRoute.make_action(AutoRoute.ACTION_SELL_TO_MARKET, out_gid, null, null, null, null, true, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO),
+			]),
+		]
+
+	if stops.size() < 2:
+		return null
+	var rname: String = "%s%s_%s" % [LINER_PREFIX_IND, ws_port, out_gid]
+	var start_idx: int = _start_stop_index_for_fleet(fl, stops)
+	return AutoRoute.create_route(
+		stops, world.sea_chart(), start_idx, true, true, null, null,
+		rname, AutoRoute.UNSET_ACTIVATED_DAY, AutoRoute.DEFAULT_MAX_RECENT_LOGS,
+		AutoRoute.CREW_REFILL_MIN, false, AutoRoute.DEFAULT_ARMORY_MAX_PRICE_RAW,
+		0, true, empty_thresh
+	)
+
+
+func _build_template_b_route(
+		world: Variant,
+		trader_id: String,
+		known_ports: Dictionary,
+		live_ports: Dictionary,
+		snap_by_port: Dictionary,
+		pair_counts: Dictionary,
+		avoid_pairs: Dictionary,
+		empty_thresh: int,
+		fl: Fleet.FleetInstance) -> Variant:
+	var valid_map: Dictionary = {}
+	for cid_s in world.list_city_ids():
+		valid_map[String(cid_s)] = true
+	var sorted_known: Array[String] = []
+	for kv in known_ports:
+		var ks: String = String(kv)
+		if valid_map.has(ks):
+			sorted_known.append(ks)
+	sorted_known.sort()
+	if sorted_known.size() < 2:
+		return null
+
+	var owned_wh: Dictionary = {}
+	for wp in _trader_warehouse_ports(world, trader_id):
+		owned_wh[wp] = true
+	var doc: String = String(_rival_doctrines.get(trader_id, "bulk_lifeline"))
+	var aff: Dictionary = DOCTRINE_GOOD_AFFINITY.get(doc, {}) as Dictionary
+	var sc = world.sea_chart()
+	if sc == null:
+		return null
+
+	var hold_ticks: int = _max_cargo_hold_ticks(world)
+	var max_leg_ticks: int = int((hold_ticks * LINER_MAX_ONE_WAY_HOLD_NUM) / LINER_MAX_ONE_WAY_HOLD_DEN)
+	var fallback_leg_ticks: int = int((hold_ticks * LINER_FALLBACK_ONE_WAY_HOLD_NUM) / LINER_FALLBACK_ONE_WAY_HOLD_DEN)
+	var tpd: int = maxi(1, int((world.config() as Dictionary).get("ticks_per_day", 24)))
+
+	var goods_by_port: Dictionary = {}
+	for pid in sorted_known:
+		var glist: Array[String] = _known_port_tradable_goods(world, live_ports, snap_by_port, pid)
+		var gmap: Dictionary = {}
+		for g in glist:
+			gmap[g] = true
+		goods_by_port[pid] = {"list": glist, "map": gmap}
+
+	var has_pref: bool = false
+	var pref_score: int = 0
+	var pref_tie: int = 0
+	var pref_pa: String = ""
+	var pref_pb: String = ""
+	var pref_ab: String = ""
+	var pref_ba: String = ""
+
+	var has_fb: bool = false
+	var fb_score: int = 0
+	var fb_tie: int = 0
+	var fb_pa: String = ""
+	var fb_pb: String = ""
+	var fb_ab: String = ""
+	var fb_ba: String = ""
+
+	for i in range(sorted_known.size()):
+		var pa: String = sorted_known[i]
+		var ga_list: Array[String] = ((goods_by_port[pa] as Dictionary)["list"] as Array[String])
+		for j in range(i + 1, sorted_known.size()):
+			var pb: String = sorted_known[j]
+			var pk: String = _pair_key(pa, pb)
+			if avoid_pairs.has(pk) and sorted_known.size() > 2:
+				continue
+			var gb_map: Dictionary = (goods_by_port[pb] as Dictionary)["map"] as Dictionary
+			var common: Array[String] = []
+			for g_c in ga_list:
+				if gb_map.has(g_c):
+					common.append(g_c)
+			if common.is_empty():
+				continue
+			var leg_ticks: int = _est_fleet_leg_ticks(world, fl, pa, pb)
+			if leg_ticks <= 0 or leg_ticks > fallback_leg_ticks:
+				continue
+
+			var ab_gid: String = ""
+			var ab_spread: int = 0
+			var ba_gid: String = ""
+			var ba_spread: int = 0
+			for gid in common:
+				var px_a: Array = _known_port_price_bf(world, live_ports, snap_by_port, pa, gid)
+				var px_b: Array = _known_port_price_bf(world, live_ports, snap_by_port, pb, gid)
+				if px_a.is_empty() or px_b.is_empty():
+					continue
+				var cmp_ab: int = BigFrac.cmp(px_b, px_a)
+				if cmp_ab > 0:
+					var diff_ab: Array = BigFrac.sub(px_b, px_a)
+					var ratio_ab: Array = BigFrac.div(BigFrac.mul(diff_ab, BigFrac.from_int(PERCENT_SCALE)), px_a)
+					var sp_ab: int = BigFrac.floor_int(ratio_ab)
+					var bonus_ab: int = DOCTRINE_GOOD_MATCH_BONUS if aff.has(gid) else 0
+					var tot_ab: int = sp_ab + bonus_ab
+					if tot_ab > ab_spread or (tot_ab == ab_spread and (not ab_gid.is_empty()) and gid < ab_gid) or ab_gid.is_empty():
+						ab_spread = tot_ab
+						ab_gid = gid
+				elif cmp_ab < 0:
+					var diff_ba: Array = BigFrac.sub(px_a, px_b)
+					var ratio_ba: Array = BigFrac.div(BigFrac.mul(diff_ba, BigFrac.from_int(PERCENT_SCALE)), px_b)
+					var sp_ba: int = BigFrac.floor_int(ratio_ba)
+					var bonus_ba: int = DOCTRINE_GOOD_MATCH_BONUS if aff.has(gid) else 0
+					var tot_ba: int = sp_ba + bonus_ba
+					if tot_ba > ba_spread or (tot_ba == ba_spread and (not ba_gid.is_empty()) and gid < ba_gid) or ba_gid.is_empty():
+						ba_spread = tot_ba
+						ba_gid = gid
+
+			if ab_gid.is_empty() and ba_gid.is_empty():
+				continue
+
+			var sc_pair: int = ab_spread + ba_spread
+			var wh_cnt: int = (1 if owned_wh.has(pa) else 0) + (1 if owned_wh.has(pb) else 0)
+			if wh_cnt == 2:
+				sc_pair += OWN_WAREHOUSE_PAIR_BONUS
+			elif wh_cnt == 1:
+				sc_pair += ONE_WAREHOUSE_PAIR_BONUS
+			var ca: String = String(_city_circles.get(pa, ""))
+			var cb: String = String(_city_circles.get(pb, ""))
+			if not ca.is_empty() and not cb.is_empty() and ca != cb:
+				sc_pair += CROSS_CIRCLE_BONUS
+			sc_pair -= SAME_ROUTE_CROWDING_PENALTY * int(pair_counts.get(pk, 0))
+			if avoid_pairs.has(pk):
+				sc_pair -= AVOID_PAIR_PENALTY
+			sc_pair -= int((leg_ticks * LINER_DISTANCE_PENALTY_PER_DAY) / tpd)
+
+			var tie_h: int = RivalFleetEvolver._deterministic_str_hash("%s|%s|%s|%s" % [trader_id, doc, pa, pb]) % HASH_TIE_MOD
+			if leg_ticks <= max_leg_ticks:
+				var better_p: bool = false
+				if not has_pref:
+					better_p = true
+				elif sc_pair != pref_score:
+					better_p = sc_pair > pref_score
+				elif tie_h != pref_tie:
+					better_p = tie_h < pref_tie
+				elif pa != pref_pa:
+					better_p = pa < pref_pa
+				else:
+					better_p = pb < pref_pb
+				if better_p:
+					has_pref = true
+					pref_score = sc_pair
+					pref_tie = tie_h
+					pref_pa = pa
+					pref_pb = pb
+					pref_ab = ab_gid
+					pref_ba = ba_gid
+			else:
+				var better_f: bool = false
+				if not has_fb:
+					better_f = true
+				elif sc_pair != fb_score:
+					better_f = sc_pair > fb_score
+				elif tie_h != fb_tie:
+					better_f = tie_h < fb_tie
+				elif pa != fb_pa:
+					better_f = pa < fb_pa
+				else:
+					better_f = pb < fb_pb
+				if better_f:
+					has_fb = true
+					fb_score = sc_pair
+					fb_tie = tie_h
+					fb_pa = pa
+					fb_pb = pb
+					fb_ab = ab_gid
+					fb_ba = ba_gid
+
+	var has_best: bool = has_pref or has_fb
+	var best_pa: String = pref_pa if has_pref else fb_pa
+	var best_pb: String = pref_pb if has_pref else fb_pb
+	var best_ab: String = pref_ab if has_pref else fb_ab
+	var best_ba: String = pref_ba if has_pref else fb_ba
+	if not has_best:
+		return null
+	var acts_a: Array = []
+	var acts_b: Array = []
+	if not best_ba.is_empty():
+		acts_a.append(AutoRoute.make_action(AutoRoute.ACTION_SELL_TO_MARKET, best_ba, null, null, null, null, true, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO))
+	if not best_ab.is_empty():
+		acts_a.append(AutoRoute.make_action(AutoRoute.ACTION_BUY_FROM_MARKET, best_ab, null, null, null, null, false, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO))
+		acts_b.append(AutoRoute.make_action(AutoRoute.ACTION_SELL_TO_MARKET, best_ab, null, null, null, null, true, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO))
+	if not best_ba.is_empty():
+		acts_b.append(AutoRoute.make_action(AutoRoute.ACTION_BUY_FROM_MARKET, best_ba, null, null, null, null, false, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO))
+	if acts_a.is_empty() and acts_b.is_empty():
+		return null
+	var stops_b: Array = [
+		AutoRoute.make_stop(best_pa, acts_a),
+		AutoRoute.make_stop(best_pb, acts_b),
+	]
+	var rname_b: String = "%s%s_%s" % [LINER_PREFIX_COM, best_pa, best_pb]
+	var start_idx_b: int = _start_stop_index_for_fleet(fl, stops_b)
+	return AutoRoute.create_route(
+		stops_b, sc, start_idx_b, true, true, null, null,
+		rname_b, AutoRoute.UNSET_ACTIVATED_DAY, AutoRoute.DEFAULT_MAX_RECENT_LOGS,
+		AutoRoute.CREW_REFILL_MIN, false, AutoRoute.DEFAULT_ARMORY_MAX_PRICE_RAW,
+		0, true, empty_thresh
+	)
 
 
 func _review_liners(
@@ -1363,14 +2165,38 @@ func _review_liners(
 		cash_bf: Array,
 		day_index: int,
 		tick_idx: int,
-		force_assign: bool = false) -> void:
+		force_assign: bool = false,
+		live_ports: Dictionary = {},
+		snap_by_port: Dictionary = {},
+		has_intel_ctx: bool = false) -> void:
+	var eff_known: Dictionary = known_ports
+	var eff_live: Dictionary = live_ports
+	var eff_snaps: Dictionary = snap_by_port
+	if not has_intel_ctx:
+		var ctx: Dictionary = _known_port_context(world, trader_id)
+		if eff_known.is_empty():
+			eff_known = ctx["known_ports"] as Dictionary
+		eff_live = ctx["live_ports"] as Dictionary
+		eff_snaps = ctx["snap_by_port"] as Dictionary
+
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
-	var workshops: Array = _trader_workshops(world, trader_id)
+	var ind_l: Dictionary = _resolved_profile.get("industry", {}) as Dictionary
+	var ind_on: bool = bool(ind_l.get("industrial_expansion_enabled", true))
+	var workshops: Array = _trader_workshops(world, trader_id) if ind_on else []
+	var empty_thresh: int = _effective_empty_loop_replan_threshold()
+	var max_tramp: int = _effective_max_tramp_fleets()
+	var max_ind_liners: int = _max_liners(cash_bf) if ind_on else 0
+
 	var trader_fleets: Array = []
 	var active_liners: Array = []
 	for fl_v in world.fleet_registry().list_fleets():
 		var fl: Fleet.FleetInstance = fl_v
 		if String(fl.owner_account_ref[0]) == trader_type and String(fl.owner_account_ref[1]) == trader_id:
+			if fl.ships.is_empty():
+				continue
+			var first_st: Dictionary = fl.ships[0]["ship_type"]
+			if not bool(first_st.get("is_ai_trade_ship", false)):
+				continue
 			trader_fleets.append(fl)
 			if bool(world.has_active_auto_route(fl)):
 				active_liners.append(fl)
@@ -1378,108 +2204,190 @@ func _review_liners(
 		return a.fleet_id < b.fleet_id
 	)
 
-	var detached_now: Dictionary = {}
-	if not force_assign:
-		for fl_l_v in active_liners.duplicate():
-			var fl_l: Fleet.FleetInstance = fl_l_v
-			var ad: int = int(_liner_assigned_day.get(fl_l.fleet_id, day_index))
-			if workshops.is_empty():
-				world.clear_merchant_auto_route(fl_l.fleet_id)
-				_liner_assigned_day.erase(fl_l.fleet_id)
-				_liners_detached += 1
-				active_liners.erase(fl_l)
-				detached_now[fl_l.fleet_id] = true
-				continue
-			if day_index - ad >= _liner_review_interval_days:
-				var ctrl: AutoRoute.RouteController = world.get_player_auto_route(fl_l.fleet_id)
-				if ctrl != null:
-					var b: Dictionary = ctrl.route_pnl_bucket()
-					var net_raw: int = int(b.get("sales_revenue_raw", 0)) - int(b.get("cogs_raw", 0)) - int(b.get("trade_tax_raw", 0)) - int(b.get("crew_wages_raw", 0)) - int(b.get("ship_repair_raw", 0)) - int(b.get("lighterage_fee_raw", 0))
-					if net_raw < 0 or int(_fleet_idle_days.get(fl_l.fleet_id, 0)) >= _zombie_idle_days_threshold:
-						world.clear_merchant_auto_route(fl_l.fleet_id)
-						_liner_assigned_day.erase(fl_l.fleet_id)
-						_liners_detached += 1
-						active_liners.erase(fl_l)
-						detached_now[fl_l.fleet_id] = true
+	var skip_replan_fids: Dictionary = {}
+	var avoid_pairs_by_fleet: Dictionary = {}
+	for fl_l_v in active_liners.duplicate():
+		var fl_l: Fleet.FleetInstance = fl_l_v
+		var ctrl: AutoRoute.RouteController = world.get_player_auto_route(fl_l.fleet_id)
+		var should_detach: bool = false
+		var reason: String = ""
+		if ctrl == null:
+			should_detach = true
+			reason = "missing_route"
+		else:
+			var b: Dictionary = ctrl.route_pnl_bucket()
+			var net_raw: int = int(b.get("operating_net_profit_raw", 0))
+			var loops: int = int(b.get("completed_loops", 0))
+			var empty_loops: int = int(ctrl.consecutive_empty_loops())
+			var paused: bool = bool(ctrl.is_paused())
+			var idle_d: int = int(_fleet_idle_days.get(fl_l.fleet_id, 0))
+			if paused:
+				should_detach = true
+				reason = "paused"
+			elif empty_loops >= empty_thresh:
+				should_detach = true
+				reason = "empty_loops"
+			elif idle_d >= _zombie_idle_days_threshold:
+				should_detach = true
+				reason = "zombie_idle"
+			elif loops >= SUSTAINED_LOSS_MIN_LOOPS and net_raw < 0:
+				should_detach = true
+				reason = "sustained_loss"
+		if should_detach:
+			var old_rname: String = ""
+			var old_gid: String = ""
+			if ctrl != null:
+				old_rname = ctrl.route_name()
+				old_gid = _route_primary_good_id(ctrl)
+				var pk_d: String = _route_primary_pair_key(ctrl)
+				if not pk_d.is_empty():
+					if not avoid_pairs_by_fleet.has(fl_l.fleet_id):
+						avoid_pairs_by_fleet[fl_l.fleet_id] = {}
+					(avoid_pairs_by_fleet[fl_l.fleet_id] as Dictionary)[pk_d] = true
+			world.clear_merchant_auto_route(fl_l.fleet_id)
+			_liner_assigned_day.erase(fl_l.fleet_id)
+			_liners_detached += 1
+			active_liners.erase(fl_l)
+			var det_port: String = String(fl_l.current_port_id) if fl_l.current_port_id != null else ""
+			_audit_event(world, "liner_detach", {
+				"trader_id": trader_id,
+				"fleet_id": fl_l.fleet_id,
+				"port_id": det_port,
+				"route_id": old_rname,
+				"good_id": old_gid,
+				"reason": reason,
+				"day_index": day_index,
+			})
+			if fl_l.status == Fleet.STATUS_DOCKED and (not det_port.is_empty()) and (not fl_l.in_combat):
+				AutoRoute.clear_fleet_hold_safely(world, fl_l, det_port, tick_idx, false)
+				_pending_clear_fleets.erase(fl_l.fleet_id)
+			else:
+				_pending_clear_fleets[fl_l.fleet_id] = true
+			if reason == "zombie_idle":
+				skip_replan_fids[fl_l.fleet_id] = true
 
-	var ind_l: Dictionary = _resolved_profile.get("industry", {}) as Dictionary
-	if not bool(ind_l.get("industrial_expansion_enabled", true)):
+	var non_liner_count: int = trader_fleets.size() - active_liners.size()
+	var can_convert: int = non_liner_count - max_tramp
+	if can_convert <= 0:
 		return
-	var cap: int = _max_liners(cash_bf)
-	if workshops.is_empty() or active_liners.size() >= cap:
-		return
-	var free_fl: Fleet.FleetInstance = null
+
+	var free_fleets_empty: Array = []
+	var free_fleets_loaded: Array = []
 	for fl_c_v in trader_fleets:
 		var fl_c: Fleet.FleetInstance = fl_c_v
-		if fl_c.status == Fleet.STATUS_DOCKED and (not fl_c.is_repairing(tick_idx)) and (not fl_c.in_combat) and (not fl_c.ships.is_empty()) and (not detached_now.has(fl_c.fleet_id)) and int(_fleet_idle_days.get(fl_c.fleet_id, 0)) < _zombie_idle_days_threshold and (not bool(world.has_active_auto_route(fl_c))) and fl_c.cargo_hold.list_active_goods().is_empty():
-			free_fl = fl_c
-			break
-	if free_fl == null:
+		if fl_c.status == Fleet.STATUS_DOCKED and (not fl_c.is_repairing(tick_idx)) and (not fl_c.in_combat) and (not fl_c.ships.is_empty()) and (not skip_replan_fids.has(fl_c.fleet_id)) and (not _pending_clear_fleets.has(fl_c.fleet_id)) and int(_fleet_idle_days.get(fl_c.fleet_id, 0)) < _zombie_idle_days_threshold and (not bool(world.has_active_auto_route(fl_c))):
+			if fl_c.cargo_hold.list_active_goods().is_empty():
+				free_fleets_empty.append(fl_c)
+			else:
+				free_fleets_loaded.append(fl_c)
+	var free_fleets: Array = []
+	free_fleets.append_array(free_fleets_empty)
+	free_fleets.append_array(free_fleets_loaded)
+	if free_fleets.is_empty():
 		return
 
-	workshops.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+	var pair_counts: Dictionary = {}
+	var ind_liner_count: int = 0
+	var served_ws_keys: Dictionary = {}
+	for afl_v in active_liners:
+		var afl: Fleet.FleetInstance = afl_v
+		var ar: AutoRoute.RouteController = world.get_player_auto_route(afl.fleet_id)
+		if ar == null:
+			continue
+		var pk_a: String = _route_primary_pair_key(ar)
+		if not pk_a.is_empty():
+			pair_counts[pk_a] = int(pair_counts.get(pk_a, 0)) + 1
+		var rn_a: String = ar.route_name()
+		if rn_a.begins_with(LINER_PREFIX_IND):
+			ind_liner_count += 1
+			served_ws_keys[rn_a] = true
+		elif rn_a.is_empty():
+			ind_liner_count += 1
+
+	var eligible_ws: Array = []
+	for ws_item in workshops:
+		var wp: String = String(ws_item["city_id"])
+		var ws_obj = ws_item["ws"]
+		if (not bool(ws_obj.is_mothballed)) and world.get_trader_warehouse(wp, trader_id) != null:
+			eligible_ws.append(ws_item)
+	eligible_ws.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var oa: String = String(a["ws"].output_good_id)
+		var ob: String = String(b["ws"].output_good_id)
 		var ta: int = int(a["ws"].tier)
 		var tb: int = int(b["ws"].tier)
+		var pa_i: int = 0 if (ta >= 2 or PRIORITY_T2_T3_GOODS.has(oa)) else 1
+		var pb_i: int = 0 if (tb >= 2 or PRIORITY_T2_T3_GOODS.has(ob)) else 1
+		if pa_i != pb_i:
+			return pa_i < pb_i
 		if ta != tb:
 			return ta > tb
 		if String(a["city_id"]) != String(b["city_id"]):
 			return String(a["city_id"]) < String(b["city_id"])
-		return String(a["ws"].output_good_id) < String(b["ws"].output_good_id)
+		return oa < ob
 	)
-	var ws_port: String = String(workshops[0]["city_id"])
-	var ws = workshops[0]["ws"]
-	if world.get_trader_warehouse(ws_port, trader_id) == null:
-		return
-	var out_gid: String = String(ws.output_good_id)
-	var other_ports: Array[String] = []
-	for k_v in known_ports:
-		var cp: String = String(k_v)
-		if cp != ws_port:
-			other_ports.append(cp)
-	other_ports.sort()
-	if other_ports.is_empty():
-		return
 
-	var stops: Array = []
-	var inp_demands: Array = ws.full_input_demands
-	if not inp_demands.is_empty():
-		var in_gid: String = String((inp_demands[0] as Array)[0])
-		var raw_port: String = other_ports[0]
-		for cp2 in other_ports:
-			if world.get_city(cp2).specialty_goods().has(in_gid):
-				raw_port = cp2
-				break
-		stops = [
-			AutoRoute.make_stop(raw_port, [
-				AutoRoute.make_action(AutoRoute.ACTION_SELL_TO_MARKET, out_gid),
-				AutoRoute.make_action(AutoRoute.ACTION_BUY_FROM_MARKET, in_gid),
-			]),
-			AutoRoute.make_stop(ws_port, [
-				AutoRoute.make_action(AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE, in_gid),
-				AutoRoute.make_action(AutoRoute.ACTION_LOAD_FROM_WAREHOUSE, out_gid),
-			]),
-		]
-	else:
-		var dest_port: String = other_ports[0]
-		for cp3 in other_ports:
-			if not world.get_city(cp3).specialty_goods().has(out_gid):
-				dest_port = cp3
-				break
-		stops = [
-			AutoRoute.make_stop(ws_port, [
-				AutoRoute.make_action(AutoRoute.ACTION_LOAD_FROM_WAREHOUSE, out_gid),
-			]),
-			AutoRoute.make_stop(dest_port, [
-				AutoRoute.make_action(AutoRoute.ACTION_SELL_TO_MARKET, out_gid),
-			]),
-		]
+	var valid_cities: Dictionary = {}
+	for cid_s in world.list_city_ids():
+		valid_cities[String(cid_s)] = true
+	var assigned_so_far: int = 0
+	for chosen_v in free_fleets:
+		if assigned_so_far >= can_convert:
+			break
+		var chosen_fl: Fleet.FleetInstance = chosen_v
+		var avoid_p: Dictionary = (avoid_pairs_by_fleet.get(chosen_fl.fleet_id, {}) as Dictionary)
+		var new_route: Variant = null
+		var is_ind_route: bool = false
 
-	var ctrl_new: Variant = AutoRoute.create_route(stops, world.sea_chart(), 0, true)
-	if ctrl_new != null:
-		var sr: Dictionary = world.set_merchant_auto_route(free_fl.fleet_id, ctrl_new as AutoRoute.RouteController)
+		if ind_on and (not eligible_ws.is_empty()) and ind_liner_count < max_ind_liners:
+			for ws_e in eligible_ws:
+				var ws_port: String = String(ws_e["city_id"])
+				var ws_obj2 = ws_e["ws"]
+				var r_key: String = "%s%s_%s" % [LINER_PREFIX_IND, ws_port, String(ws_obj2.output_good_id)]
+				if served_ws_keys.has(r_key):
+					continue
+				var other_ports: Array[String] = []
+				for k_v in eff_known:
+					var cp: String = String(k_v)
+					if cp != ws_port and valid_cities.has(cp):
+						other_ports.append(cp)
+				other_ports.sort()
+				if other_ports.is_empty():
+					continue
+				var cand_a: Variant = _build_template_a_route(world, trader_id, ws_port, ws_obj2, other_ports, eff_live, eff_snaps, avoid_p, empty_thresh, chosen_fl)
+				if cand_a != null:
+					new_route = cand_a
+					is_ind_route = true
+					served_ws_keys[r_key] = true
+					break
+
+		if new_route == null:
+			new_route = _build_template_b_route(world, trader_id, eff_known, eff_live, eff_snaps, pair_counts, avoid_p, empty_thresh, chosen_fl)
+
+		if new_route == null:
+			continue
+		var ctrl_new: AutoRoute.RouteController = new_route as AutoRoute.RouteController
+		if (not chosen_fl.cargo_hold.list_active_goods().is_empty()) and chosen_fl.current_port_id != null:
+			AutoRoute.clear_fleet_hold_safely(world, chosen_fl, String(chosen_fl.current_port_id), tick_idx, false)
+		if not chosen_fl.cargo_hold.list_active_goods().is_empty():
+			continue
+		var sr: Dictionary = world.set_merchant_auto_route(chosen_fl.fleet_id, ctrl_new)
 		if bool(sr.get("ok", false)):
-			_liner_assigned_day[free_fl.fleet_id] = day_index
+			_liner_assigned_day[chosen_fl.fleet_id] = day_index
 			_liners_assigned += 1
+			assigned_so_far += 1
+			if is_ind_route:
+				ind_liner_count += 1
+			var pk_new: String = _route_primary_pair_key(ctrl_new)
+			if not pk_new.is_empty():
+				pair_counts[pk_new] = int(pair_counts.get(pk_new, 0)) + 1
+			_audit_event(world, "liner_assign", {
+				"trader_id": trader_id,
+				"fleet_id": chosen_fl.fleet_id,
+				"port_id": String(chosen_fl.current_port_id) if chosen_fl.current_port_id != null else "",
+				"route_id": ctrl_new.route_name(),
+				"good_id": _route_primary_good_id(ctrl_new),
+				"day_index": day_index,
+			})
 
 
 func _city_grid_has_buildable_plot(world: Variant, city_id: String, kind: String) -> bool:
@@ -1520,6 +2428,10 @@ func detach_orphaned_liners_for_trader(
 		var ctrl: AutoRoute.RouteController = world.get_player_auto_route(fl_o.fleet_id)
 		if ctrl == null:
 			continue
+		var rname_o: String = ctrl.route_name()
+		# 僅檢查舊版未命名或 rival_ind_* 工坊專線，絕不誤拆 rival_com_* 商業對流專線
+		if (not rname_o.is_empty()) and (not rname_o.begins_with(LINER_PREFIX_IND)):
+			continue
 		var is_orphan: bool = false
 		for stop_v in ctrl.stops():
 			var stop: Dictionary = stop_v as Dictionary
@@ -1558,12 +2470,29 @@ func detach_orphaned_liners_for_trader(
 			if is_orphan:
 				break
 		if is_orphan:
+			var old_gid_o: String = _route_primary_good_id(ctrl)
 			world.clear_merchant_auto_route(fl_o.fleet_id)
 			_liner_assigned_day.erase(fl_o.fleet_id)
 			_fleet_idle_days[fl_o.fleet_id] = 0
 			_liners_detached += 1
 			_orphan_liners_detached += 1
 			detached += 1
+			var det_port_o: String = String(fl_o.current_port_id) if fl_o.current_port_id != null else ""
+			if fl_o.status == Fleet.STATUS_DOCKED and (not det_port_o.is_empty()) and (not fl_o.in_combat):
+				var cur_tick_o: int = int(world.current_tick()) if world.has_method("current_tick") else 0
+				AutoRoute.clear_fleet_hold_safely(world, fl_o, det_port_o, cur_tick_o, false)
+				_pending_clear_fleets.erase(fl_o.fleet_id)
+			else:
+				_pending_clear_fleets[fl_o.fleet_id] = true
+			_audit_event(world, "liner_detach", {
+				"trader_id": trader_id,
+				"fleet_id": fl_o.fleet_id,
+				"port_id": det_port_o,
+				"route_id": rname_o,
+				"good_id": old_gid_o,
+				"reason": "orphan_workshop",
+				"day_index": int(world.active_round_index()) if world.has_method("active_round_index") else 0,
+			})
 	return detached
 
 
@@ -1774,34 +2703,66 @@ func _try_acquire_property(
 	return false
 
 
+func _has_excess_free_fleets(world: Variant, trader_id: String, tick_idx: int) -> bool:
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var max_tramp: int = _effective_max_tramp_fleets()
+	var non_liner: int = 0
+	var free_docked: int = 0
+	for fl_v in world.fleet_registry().list_fleets():
+		var fl: Fleet.FleetInstance = fl_v
+		if String(fl.owner_account_ref[0]) != trader_type or String(fl.owner_account_ref[1]) != trader_id:
+			continue
+		if bool(world.has_active_auto_route(fl)):
+			continue
+		non_liner += 1
+		if fl.status == Fleet.STATUS_DOCKED and (not fl.is_repairing(tick_idx)) and (not fl.in_combat) and (not fl.ships.is_empty()) and (not _pending_clear_fleets.has(fl.fleet_id)) and int(_fleet_idle_days.get(fl.fleet_id, 0)) < _zombie_idle_days_threshold:
+			free_docked += 1
+	return non_liner > max_tramp and free_docked > 0
+
+
 func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 	if not enabled():
 		return
 	# 關鍵紅線：即使 maritime_only（關閉實業擴張），仍必須每日常駐防僵屍自癒與投資暫停巡檢
 	_update_idle_and_heal_zombies(world, day_index, tick_idx)
 	var ind: Dictionary = _resolved_profile.get("industry", {}) as Dictionary
-	if not bool(ind.get("industrial_expansion_enabled", true)):
-		for tid_m in active_rival_ids():
-			detach_orphaned_liners_for_trader(world, tid_m)
-		return
+	var ind_on: bool = bool(ind.get("industrial_expansion_enabled", true))
 	var cat: Dictionary = world.player_build_catalog() if world.has_method("player_build_catalog") else {}
 	var ind_interval: int = int(ind.get("industrial_review_interval_days", _industrial_review_interval_days))
-	var ind_due: bool = (ind_interval > 0 and day_index > 0 and day_index % ind_interval == 0)
-	var liner_due: bool = (day_index > 0 and day_index % _liner_review_interval_days == 0)
+	var ind_due: bool = (ind_on and ind_interval > 0 and day_index > 0 and day_index % ind_interval == 0)
+	var liner_interval: int = _effective_liner_review_interval()
 
-	for tid in active_rival_ids():
+	var sorted_rivals: Array[String] = active_rival_ids()
+	for slot_idx in range(sorted_rivals.size()):
+		var tid: String = sorted_rivals[slot_idx]
+		var slot: int = slot_idx % liner_interval
+		var liner_due: bool = (liner_interval > 0 and day_index > 0 and (day_index + slot) % liner_interval == 0)
+
 		detach_orphaned_liners_for_trader(world, tid)
-		_procure_private_warehouse_inputs(world, tid, day_index)
-		_clear_private_warehouse_surplus(world, tid, day_index)
-		var ws_now: int = _trader_workshops(world, tid).size()
-		var prev_ws: int = int(_last_workshop_count.get(tid, ws_now))
-		var ws_completed: bool = (ws_now > prev_ws)
-		_last_workshop_count[tid] = ws_now
+		var ws_completed: bool = false
+		if ind_on:
+			_procure_private_warehouse_inputs(world, tid, day_index)
+			_clear_private_warehouse_surplus(world, tid, day_index)
+			var ws_now: int = _trader_workshops(world, tid).size()
+			var prev_ws: int = int(_last_workshop_count.get(tid, ws_now))
+			ws_completed = (ws_now > prev_ws)
+			_last_workshop_count[tid] = ws_now
 
+		var excess_free: bool = _has_excess_free_fleets(world, tid, tick_idx)
+		var need_liner_review: bool = liner_due or ws_completed or excess_free
 		var guard: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
 		var cash_bf: Array = guard["cash_bf"] as Array
 		var avail_bf: Array = guard["available_bf"] as Array
-		var known_ports: Dictionary = _known_ports_for(world, tid) if (ind_due or liner_due or ws_completed) else {}
+		var known_ports: Dictionary = {}
+		var live_ports: Dictionary = {}
+		var snap_by_port: Dictionary = {}
+		var has_intel_ctx: bool = false
+		if ind_due or need_liner_review:
+			var ctx: Dictionary = _known_port_context(world, tid)
+			known_ports = ctx["known_ports"] as Dictionary
+			live_ports = ctx["live_ports"] as Dictionary
+			snap_by_port = ctx["snap_by_port"] as Dictionary
+			has_intel_ctx = true
 
 		if ind_due and (not is_investment_paused(tid)) and BigFrac.sign_of(avail_bf) > 0:
 			var wh_ports: Array[String] = _trader_warehouse_ports(world, tid)
@@ -1825,6 +2786,12 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 						var g4g: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
 						cash_bf = g4g["cash_bf"] as Array
 						avail_bf = g4g["available_bf"] as Array
+				if (not did_act) and (not wh_ports.is_empty()):
+					did_act = _try_rebuild_workshop(world, tid, cat, wh_ports, cash_bf, avail_bf, day_index)
+					if did_act:
+						var grg: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
+						cash_bf = grg["cash_bf"] as Array
+						avail_bf = grg["available_bf"] as Array
 				if (not did_act) and (not wh_ports.is_empty()):
 					did_act = _try_acquire_property(world, tid, wh_ports, avail_bf, true, cash_bf)
 					if did_act:
@@ -1850,9 +2817,15 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 						var g4: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
 						cash_bf = g4["cash_bf"] as Array
 						avail_bf = g4["available_bf"] as Array
+				if (not did_act) and (not wh_ports.is_empty()):
+					did_act = _try_rebuild_workshop(world, tid, cat, wh_ports, cash_bf, avail_bf, day_index)
+					if did_act:
+						var gr: Dictionary = RivalFleetEvolver.compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
+						cash_bf = gr["cash_bf"] as Array
+						avail_bf = gr["available_bf"] as Array
 
 			if (not did_act) and (not wh_ports.is_empty()):
 				_try_acquire_property(world, tid, wh_ports, avail_bf, false, cash_bf)
 
-		if liner_due or ws_completed:
-			_review_liners(world, tid, known_ports, cash_bf, day_index, tick_idx, ws_completed)
+		if need_liner_review:
+			_review_liners(world, tid, known_ports, cash_bf, day_index, tick_idx, ws_completed or excess_free, live_ports, snap_by_port, has_intel_ctx)

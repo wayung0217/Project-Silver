@@ -559,7 +559,7 @@ def _build_player_ops_scenario() -> dict[str, Any]:
     world.player_buy_for_fleet(
         fleet_id=PLAYER_FLEET_COASTAL,
         good_id="tools",
-        quantity=Quantity(raw=15000, scale=q_scale),
+        quantity=Quantity(raw=5000, scale=q_scale),
     )
     ticks_wait_shallow = 0
     while world.current_tick < world.fleet_registry.get_fleet(PLAYER_FLEET_COASTAL).earliest_departure_tick(world.config.port_min_stay_ticks):
@@ -579,7 +579,7 @@ def _build_player_ops_scenario() -> dict[str, Any]:
     sell_rep = world.sell_fleet_cargo_at_port(
         fleet_id=PLAYER_FLEET_COASTAL,
         good_id="tools",
-        quantity=Quantity(raw=15000, scale=q_scale),
+        quantity=Quantity(raw=5000, scale=q_scale),
     )
     cancel_b = world.player_cancel_shipbuilding_order(
         player_account=p_acct, order_id=order_b.order_id

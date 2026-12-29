@@ -2453,6 +2453,13 @@ class AccountingEngine:
             self._fleet_owners[fleet_id] = owner_account
         return fb
 
+    def register_fleet_owner(
+        self, fleet_id: str, owner_account: AccountId
+    ) -> None:
+        if not fleet_id or owner_account.account_type is AccountType.MARS_POOL:
+            return
+        self._ensure_fleet_bucket(owner_account, fleet_id)
+
     def record_sailor_recruitment(
         self,
         *,
@@ -4544,15 +4551,51 @@ class AccountingEngine:
                     continue
         return total
 
-    def _compute_player_snapshot_from_world(
+    @staticmethod
+    def _normalize_account_ref(acct_ref: Any) -> AccountId | None:
+        if acct_ref is None:
+            return None
+        if isinstance(acct_ref, AccountId):
+            return acct_ref
+        if isinstance(acct_ref, (list, tuple)) and len(acct_ref) == 2:
+            try:
+                return AccountId(AccountType(str(acct_ref[0])), str(acct_ref[1]))
+            except (TypeError, ValueError):
+                return None
+        if isinstance(acct_ref, str) and ":" in acct_ref:
+            t_str, e_str = acct_ref.split(":", 1)
+            if t_str and e_str:
+                try:
+                    return AccountId(AccountType(t_str), e_str)
+                except (TypeError, ValueError):
+                    return None
+        return None
+
+    def compute_account_net_worth_snapshot(
         self,
         world: MultiCityWorld | None,
-        day_index: int,
-        player_account: AccountId | None,
+        acct_ref: AccountId | tuple[str, str] | list[str] | str | None,
     ) -> dict[str, int]:
-        snap = _empty_history_snapshot(day_index)
-        if world is None or player_account is None:
-            return snap
+        """計算單一帳戶（PLAYER / TRADER）權威 8 分量純整數淨值快照（唯讀、零副作用）。"""
+        empty = {
+            "total_net_worth_raw": 0,
+            "cash_raw": 0,
+            "cargo_inv_raw": 0,
+            "wh_inv_raw": 0,
+            "sb_prepaid_raw": 0,
+            "constr_cip_raw": 0,
+            "ship_val_raw": 0,
+            "outport_wh_cap_raw": 0,
+            "prop_fixed_raw": 0,
+            "fleet_count": 0,
+            "ship_count": 0,
+            "warehouse_count": 0,
+            "workshop_count": 0,
+            "housing_count": 0,
+        }
+        acct_id = self._normalize_account_ref(acct_ref)
+        if world is None or acct_id is None:
+            return empty
         m_scale = self._money_scale
         q_scale = self._qty_scale
 
@@ -4560,7 +4603,7 @@ class AccountingEngine:
         cash_raw = 0
         if hasattr(world, "ledger"):
             try:
-                cash_raw = int(world.ledger.balance_of(player_account).raw)
+                cash_raw = int(world.ledger.balance_of(acct_id).raw)
             except Exception:
                 cash_raw = 0
 
@@ -4572,7 +4615,7 @@ class AccountingEngine:
         fleet_reg = getattr(world, "fleet_registry", None)
         if fleet_reg is not None and hasattr(fleet_reg, "list_fleets"):
             for fl in fleet_reg.list_fleets():
-                if fl.owner_account != player_account:
+                if fl.owner_account != acct_id:
                     continue
                 fleet_count += 1
                 ships = getattr(fl, "ships", ())
@@ -4590,14 +4633,19 @@ class AccountingEngine:
                             ship_val_raw += eff_ref * m_scale
 
         # 3. 商棧與商棧不含稅存貨
+        want_wh_owner_type: WarehouseOwnerType | None = None
+        if acct_id.account_type is AccountType.PLAYER:
+            want_wh_owner_type = WarehouseOwnerType.PLAYER
+        elif acct_id.account_type is AccountType.TRADER:
+            want_wh_owner_type = WarehouseOwnerType.TRADER
         warehouse_count = 0
         wh_inv_raw = 0
-        if hasattr(world, "all_warehouses"):
+        if want_wh_owner_type is not None and hasattr(world, "all_warehouses"):
             for wh in world.all_warehouses():
                 wid = wh.warehouse_id
                 if (
-                    wid.owner_type is WarehouseOwnerType.PLAYER
-                    and wid.owner_id == player_account.entity_id
+                    wid.owner_type is want_wh_owner_type
+                    and wid.owner_id == acct_id.entity_id
                 ):
                     warehouse_count += 1
                     wh_inv_raw += int(wh.total_accounting_inventory_value_raw())
@@ -4621,7 +4669,7 @@ class AccountingEngine:
                 st_str = st_val.value if isinstance(st_val, Enum) else str(st_val or "")
                 if st_str not in active_sb_statuses:
                     continue
-                if getattr(od, "buyer_account", None) == player_account:
+                if getattr(od, "buyer_account", None) == acct_id:
                     sb_prepaid_raw += int(getattr(od, "prepaid_price_raw", 0))
 
         # 5. 基準建材價／住宅工坊標準造價／外港開棧費
@@ -4685,7 +4733,7 @@ class AccountingEngine:
             except Exception:
                 pass
 
-        # 6. 玩家擁有之住宅、工坊與在建工程（CIP）
+        # 6. 擁有之住宅、工坊與在建工程（CIP）
         housing_count = 0
         workshop_count = 0
         prop_fixed_raw = 0
@@ -4694,11 +4742,11 @@ class AccountingEngine:
             for cid in world.list_city_ids():
                 city = world.get_city(cid)
                 for hb in getattr(city, "housing_buildings", ()):
-                    if getattr(hb, "owner_account", None) == player_account:
+                    if getattr(hb, "owner_account", None) == acct_id:
                         housing_count += 1
                         prop_fixed_raw += h_std_cost_raw
                 for ws in getattr(city, "workshops", ()):
-                    if getattr(ws, "owner_account", None) == player_account:
+                    if getattr(ws, "owner_account", None) == acct_id:
                         workshop_count += 1
                         t_lvl = int(getattr(ws, "tier", 1))
                         prop_fixed_raw += int(
@@ -4713,7 +4761,7 @@ class AccountingEngine:
                         pst_s = pst.value if isinstance(pst, Enum) else str(pst or "")
                         if pst_s == "completed":
                             continue
-                        if getattr(proj, "owner_account", None) == player_account:
+                        if getattr(proj, "owner_account", None) == acct_id:
                             p_cash = int(getattr(proj, "cash_cost_raw", 0))
                             p_deliv = getattr(proj, "delivered_materials", ())
                             p_mat = self._calc_materials_base_value_raw(
@@ -4732,13 +4780,40 @@ class AccountingEngine:
             + outport_wh_cap_raw
             + prop_fixed_raw
         )
-        snap["total_net_worth_raw"] = int(total_net_worth_raw)
-        snap["cash_raw"] = int(cash_raw)
-        snap["ship_count"] = int(ship_count)
-        snap["fleet_count"] = int(fleet_count)
-        snap["warehouse_count"] = int(warehouse_count)
-        snap["workshop_count"] = int(workshop_count)
-        snap["housing_count"] = int(housing_count)
+        return {
+            "total_net_worth_raw": int(total_net_worth_raw),
+            "cash_raw": int(cash_raw),
+            "cargo_inv_raw": int(cargo_inv_raw),
+            "wh_inv_raw": int(wh_inv_raw),
+            "sb_prepaid_raw": int(sb_prepaid_raw),
+            "constr_cip_raw": int(constr_cip_raw),
+            "ship_val_raw": int(ship_val_raw),
+            "outport_wh_cap_raw": int(outport_wh_cap_raw),
+            "prop_fixed_raw": int(prop_fixed_raw),
+            "fleet_count": int(fleet_count),
+            "ship_count": int(ship_count),
+            "warehouse_count": int(warehouse_count),
+            "workshop_count": int(workshop_count),
+            "housing_count": int(housing_count),
+        }
+
+    def _compute_player_snapshot_from_world(
+        self,
+        world: MultiCityWorld | None,
+        day_index: int,
+        player_account: AccountId | None,
+    ) -> dict[str, int]:
+        snap = _empty_history_snapshot(day_index)
+        if world is None or player_account is None:
+            return snap
+        nw = self.compute_account_net_worth_snapshot(world, player_account)
+        snap["total_net_worth_raw"] = int(nw["total_net_worth_raw"])
+        snap["cash_raw"] = int(nw["cash_raw"])
+        snap["ship_count"] = int(nw["ship_count"])
+        snap["fleet_count"] = int(nw["fleet_count"])
+        snap["warehouse_count"] = int(nw["warehouse_count"])
+        snap["workshop_count"] = int(nw["workshop_count"])
+        snap["housing_count"] = int(nw["housing_count"])
         return snap
 
     def record_player_daily_snapshot(

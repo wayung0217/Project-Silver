@@ -30,7 +30,7 @@ from silver_sim.hull_repair import HullRepairManager
 from silver_sim.ledger import AccountId, AccountType, Ledger
 from silver_sim.market import CityMarket
 from silver_sim.pricing import FiveBandPriceModel
-from silver_sim.sea_chart import SeaChart
+from silver_sim.sea_chart import SeaChart, compute_voyage_ticks
 from silver_sim.shipbuilding import ShipbuildingStatus
 from silver_sim.warehouse import Warehouse, WarehouseId, WarehouseOwnerType
 
@@ -320,6 +320,170 @@ FALLBACK_EQ_DAYS_NON_SPECIALTY = 10
 DEFAULT_TICKS_PER_DAY = 24
 PERCENT_DENOMINATOR = 100
 MAX_SMART_HOLD_RESERVE_PCT_CAP = 90
+# G38 W1A CI 修復：TRADER 專線超齡貨提前清倉常數（不影響玩家船隊，且不計入 record_loop_trade_qty）
+TRADER_LINER_DEFAULT_MAX_HOPS = 4  # 預設最長持貨跳數上限
+TRADER_LINER_DEFAULT_MAX_HOLD_TICKS = 336  # 預設最長持貨 tick 數上限（14 日）
+TRADER_LINER_OVERDUE_HOP_MARGIN = 1  # 距跳數上限提前清倉餘裕（達 3 跳即清）
+TRADER_LINER_OVERDUE_DAY_MARGIN = 1  # 距天數上限提前清倉餘裕（提前 1 日）
+
+
+def _liquidate_overdue_trader_liner_cargo(
+    *,
+    fleet: Fleet,
+    auto_route: PlayerAutoRoute,
+    market: CityMarket,
+    player_warehouse: Warehouse | None,
+    port_id: str,
+    target_port: str,
+    round_index: int,
+    current_tick: int,
+    sell_unified: Callable[..., tuple[Quantity, Money]] | None,
+    hull_repair_manager: HullRepairManager | None,
+    world_ref: object | None,
+    sold_goods_this_call: set[str],
+    records: list[AutoRouteActionRecord],
+) -> None:
+    """僅限 TRADER 商號專線：清倉逼近或超過跳數／天數上限之貨物（不計入 record_loop_trade_qty，避免掩蓋空轉斷路器）。"""
+    if fleet.owner_account.account_type is not AccountType.TRADER:
+        return
+    active_goods = sorted(fleet.cargo_hold.list_active_goods())
+    if not active_goods:
+        return
+
+    max_hops = TRADER_LINER_DEFAULT_MAX_HOPS
+    max_hold_ticks = TRADER_LINER_DEFAULT_MAX_HOLD_TICKS
+    ticks_per_day = DEFAULT_TICKS_PER_DAY
+    min_voyage_ticks = 1
+    sea_chart = None
+    hull_cfg = hull_repair_manager.config if hull_repair_manager is not None else None
+    if world_ref is not None:
+        sea_chart = getattr(world_ref, "sea_chart", None)
+        wcfg = getattr(world_ref, "config", None)
+        if wcfg is not None:
+            ticks_per_day = max(1, int(getattr(wcfg, "ticks_per_day", DEFAULT_TICKS_PER_DAY)))
+            min_voyage_ticks = max(1, int(getattr(wcfg, "min_voyage_ticks", 1)))
+            cfg_h = getattr(wcfg, "trader_max_cargo_hops", None)
+            cfg_t = getattr(wcfg, "trader_max_cargo_hold_ticks", None)
+            if cfg_h is not None and int(cfg_h) > 0:
+                max_hops = int(cfg_h)
+            if cfg_t is not None and int(cfg_t) > 0:
+                max_hold_ticks = int(cfg_t)
+        tai = getattr(world_ref, "trader_ai_handler", None)
+        tai_cfg = getattr(tai, "config", None) if tai is not None else None
+        if tai_cfg is not None:
+            th = getattr(tai_cfg, "max_cargo_hops", None)
+            tt = getattr(tai_cfg, "max_cargo_hold_ticks", None)
+            if th is not None and int(th) > 0:
+                max_hops = int(th)
+            if tt is not None and int(tt) > 0:
+                max_hold_ticks = int(tt)
+        if hull_cfg is None:
+            hrm = getattr(world_ref, "hull_repair_manager", None)
+            if hrm is not None:
+                hull_cfg = getattr(hrm, "config", None)
+
+    next_stop_port = (
+        target_port
+        if port_id != target_port
+        else auto_route.stops[(auto_route.current_stop_index + 1) % len(auto_route.stops)].port_id
+    )
+    next_leg_ticks = 0
+    if sea_chart is not None and next_stop_port and next_stop_port != port_id:
+        try:
+            rt = sea_chart.shortest_route(port_id, next_stop_port)
+            spd = fleet.effective_speed_cells_per_tick(hull_cfg)
+            if spd > 0:
+                next_leg_ticks = int(
+                    compute_voyage_ticks(
+                        rt.total_distance_cells, spd, min_voyage_ticks=min_voyage_ticks
+                    )
+                )
+        except Exception:
+            next_leg_ticks = 0
+
+    hop_cutoff = max(1, max_hops - TRADER_LINER_OVERDUE_HOP_MARGIN)
+    hold_cutoff = max(1, max_hold_ticks - ticks_per_day * TRADER_LINER_OVERDUE_DAY_MARGIN)
+    zero_money = Money.zero(fleet.cargo_hold.money_scale)
+    tracked_goods: set[str] | None = None
+    if world_ref is not None and callable(getattr(world_ref, "get_city", None)):
+        city_sim = world_ref.get_city(port_id)
+        if city_sim is not None:
+            tracked_goods = set(getattr(city_sim, "tracked_goods", ()))
+
+    for gid in active_goods:
+        qty = fleet.cargo_hold.quantity_of(gid)
+        if qty.raw <= 0:
+            continue
+        age = fleet.cargo_hold.lot_age_of(gid)
+        if age is None:
+            continue
+        age_ticks = current_tick - age.first_loaded_tick
+        is_overdue = (
+            age.hops_held >= hop_cutoff
+            or age_ticks >= hold_cutoff
+            or (next_leg_ticks > 0 and age_ticks + next_leg_ticks >= max_hold_ticks)
+        )
+        if not is_overdue:
+            continue
+
+        if player_warehouse is not None:
+            transfer_fleet_to_warehouse(
+                fleet=fleet,
+                warehouse=player_warehouse,
+                good_id=gid,
+                quantity=qty,
+            )
+            records.append(
+                AutoRouteActionRecord(
+                    stop_port_id=port_id,
+                    action_type=AutoRouteActionType.UNLOAD_TO_WAREHOUSE,
+                    good_id=gid,
+                    executed_qty=qty,
+                    net_cash_delta=zero_money,
+                )
+            )
+            continue
+
+        if tracked_goods is not None and gid not in tracked_goods:
+            continue
+        try:
+            q = market.quote_sell(gid, qty, counterparty=fleet.owner_account)
+        except Exception:
+            continue
+        if q.trade_amount.raw < q.city_tax_amount.raw + q.gov_tax_amount.raw:
+            continue
+
+        if sell_unified is not None:
+            exec_qty, net_delta = sell_unified(fleet, gid, qty, None)
+            if exec_qty.raw > 0:
+                sold_goods_this_call.add(gid)
+                records.append(
+                    AutoRouteActionRecord(
+                        stop_port_id=port_id,
+                        action_type=AutoRouteActionType.SELL_TO_MARKET,
+                        good_id=gid,
+                        executed_qty=exec_qty,
+                        net_cash_delta=net_delta,
+                    )
+                )
+        else:
+            rcpt = fleet_sell_to_market(
+                fleet=fleet,
+                market=market,
+                round_index=round_index,
+                good_id=gid,
+                quantity=qty,
+            )
+            sold_goods_this_call.add(gid)
+            records.append(
+                AutoRouteActionRecord(
+                    stop_port_id=port_id,
+                    action_type=AutoRouteActionType.SELL_TO_MARKET,
+                    good_id=gid,
+                    executed_qty=qty,
+                    net_cash_delta=rcpt.quote.counterparty_net_cash_delta,
+                )
+            )
 
 
 def resolve_auto_route_rules(rules: Mapping[str, int] | None) -> dict[str, int]:
@@ -492,6 +656,7 @@ class PlayerAutoRoute:
         empty_loop_pause_threshold: int = DEFAULT_EMPTY_LOOP_PAUSE_THRESHOLD,
         combat_doctrine: str = DEFAULT_COMBAT_DOCTRINE,
         smart_hold_reserve: bool = True,
+        route_name: str = "",
     ) -> None:
         if len(stops) < 2:
             raise ValueError("PlayerAutoRoute requires at least 2 stops")
@@ -555,6 +720,7 @@ class PlayerAutoRoute:
         self._empty_loop_pause_threshold = empty_loop_pause_threshold
         self._combat_doctrine = combat_doctrine
         self._smart_hold_reserve = bool(smart_hold_reserve)
+        self._route_name: str = str(route_name).strip()
         self._last_executed_arrived_tick: int | None = None
         self._last_sell_executed_arrived_tick: int | None = None
         self._last_buy_executed_arrived_tick: int | None = None
@@ -583,6 +749,17 @@ class PlayerAutoRoute:
     @property
     def enabled(self) -> bool:
         return self._enabled
+
+    @property
+    def is_paused(self) -> bool:
+        return (not self._enabled) and bool(self._last_pause_reason)
+
+    @property
+    def route_name(self) -> str:
+        return self._route_name
+
+    def set_route_name(self, name: str) -> None:
+        self._route_name = str(name).strip()
 
     @property
     def auto_repair_enabled(self) -> bool:
@@ -2530,7 +2707,23 @@ def execute_player_auto_route_at_port(
         if current_tick >= fleet.earliest_departure_tick(
             port_min_stay_ticks, zero_stay_if_no_cargo=zero_stay_if_no_cargo
         ):
-            return ((), target_port)
+            nt_records: list[AutoRouteActionRecord] = []
+            _liquidate_overdue_trader_liner_cargo(
+                fleet=fleet,
+                auto_route=auto_route,
+                market=market,
+                player_warehouse=player_warehouse,
+                port_id=port_id,
+                target_port=target_port,
+                round_index=round_index,
+                current_tick=current_tick,
+                sell_unified=sell_unified,
+                hull_repair_manager=hull_repair_manager,
+                world_ref=world_ref,
+                sold_goods_this_call=set(),
+                records=nt_records,
+            )
+            return (tuple(nt_records), target_port)
         return ((), None)
 
     qty_scale = fleet.cargo_hold.qty_scale
@@ -2890,6 +3083,21 @@ def execute_player_auto_route_at_port(
         if auto_route.last_executed_arrived_tick != fleet.arrived_tick:
             for action in stop.actions:
                 _run_action(action)
+            _liquidate_overdue_trader_liner_cargo(
+                fleet=fleet,
+                auto_route=auto_route,
+                market=market,
+                player_warehouse=player_warehouse,
+                port_id=port_id,
+                target_port=target_port,
+                round_index=round_index,
+                current_tick=current_tick,
+                sell_unified=sell_unified,
+                hull_repair_manager=hull_repair_manager,
+                world_ref=world_ref,
+                sold_goods_this_call=sold_goods_this_call,
+                records=records,
+            )
             auto_route.mark_sell_executed_for_arrival(fleet.arrived_tick)
             auto_route.mark_buy_executed_for_arrival(fleet.arrived_tick)
             auto_route.mark_executed_for_arrival(fleet.arrived_tick)
@@ -2926,6 +3134,21 @@ def execute_player_auto_route_at_port(
                         plan=sell_plans_list[a_i] if dynamic_active else None,
                         reserved_for_wh=reserved_map,
                     )
+            _liquidate_overdue_trader_liner_cargo(
+                fleet=fleet,
+                auto_route=auto_route,
+                market=market,
+                player_warehouse=player_warehouse,
+                port_id=port_id,
+                target_port=target_port,
+                round_index=round_index,
+                current_tick=current_tick,
+                sell_unified=sell_unified,
+                hull_repair_manager=hull_repair_manager,
+                world_ref=world_ref,
+                sold_goods_this_call=sold_goods_this_call,
+                records=records,
+            )
             auto_route.mark_sell_executed_for_arrival(fleet.arrived_tick)
 
         if auto_route.last_buy_executed_arrived_tick != fleet.arrived_tick:
@@ -3056,3 +3279,77 @@ def execute_player_auto_route_at_port(
 # 商號通用自動循環航線別名（向後相容既有 PlayerAutoRoute 與 execute_player_auto_route_at_port）
 MerchantAutoRoute = PlayerAutoRoute
 execute_merchant_auto_route_at_port = execute_player_auto_route_at_port
+
+
+def clear_fleet_hold_safely(
+    world: Any,
+    fleet: Fleet,
+    port_id: str,
+    tick_idx: int = 0,
+    *,
+    is_liner: bool = False,
+) -> int:
+    """安全清空船艙：優先卸入業主於本港之商棧，否則在貨值 >= 港稅時售入市場（100% 守恆）。"""
+    _ = is_liner
+    if fleet is None or not port_id:
+        return 0
+    if fleet.status is not FleetStatus.DOCKED or fleet.current_port_id != port_id:
+        return 0
+    active_goods = sorted(fleet.cargo_hold.list_active_goods())
+    if not active_goods:
+        return 0
+
+    owner_acct = fleet.owner_account
+    owner_type = owner_acct.account_type
+    owner_id = owner_acct.entity_id
+    wh = None
+    if owner_type is AccountType.PLAYER:
+        fn_p = getattr(world, "get_player_warehouse", None)
+        if callable(fn_p):
+            wh = fn_p(port_id, owner_id)
+    elif owner_type is AccountType.TRADER:
+        fn_t = getattr(world, "get_trader_warehouse", None)
+        if callable(fn_t):
+            wh = fn_t(port_id, owner_id)
+
+    moved_raw = 0
+    if wh is not None:
+        for gid in active_goods:
+            avail_q = fleet.cargo_hold.quantity_of(gid)
+            if avail_q.raw > 0:
+                try:
+                    transfer_fleet_to_warehouse(
+                        fleet=fleet,
+                        warehouse=wh,
+                        good_id=gid,
+                        quantity=avail_q,
+                    )
+                    moved_raw += avail_q.raw
+                except Exception:
+                    continue
+        return moved_raw
+
+    sim = world.get_city(port_id)
+    if sim is None:
+        return 0
+    ticks_per_day = max(1, int(world.config.ticks_per_day))
+    day_index = tick_idx // ticks_per_day if tick_idx > 0 else int(world.active_round_index)
+    for gid in active_goods:
+        avail_q = fleet.cargo_hold.quantity_of(gid)
+        if avail_q.raw <= 0:
+            continue
+        try:
+            q = sim.market.quote_sell(gid, avail_q, counterparty=owner_acct)
+            if q.trade_amount.raw < q.city_tax_amount.raw + q.gov_tax_amount.raw:
+                continue
+            fleet_sell_to_market(
+                fleet=fleet,
+                market=sim.market,
+                round_index=day_index,
+                good_id=gid,
+                quantity=avail_q,
+            )
+            moved_raw += avail_q.raw
+        except Exception:
+            continue
+    return moved_raw

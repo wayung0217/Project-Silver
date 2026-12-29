@@ -961,6 +961,9 @@ func start_housing_project(
 		"buy_order_ids": pull_res["order_pairs"],
 		"housing_spec": h_spec,
 		"workshop_spec": null,
+		"fixed_gx": -1,
+		"fixed_gy": -1,
+		"fixed_facing": "",
 	}
 	_projects[resolved_pid] = project
 	_active_project_ids[resolved_pid] = true
@@ -998,11 +1001,30 @@ func start_workshop_project(
 		workshop_id: Variant = null,
 		recipe_id: Variant = null,
 		tier: Variant = MIN_TIER,
-		city_market: Variant = null) -> Dictionary:
+		city_market: Variant = null,
+		fixed_gx: Variant = -1,
+		fixed_gy: Variant = -1,
+		fixed_facing: String = "") -> Dictionary:
 	Int128Math.clear_error()
 	if not _validate_owner_and_warehouse(owner_account, owner_warehouse, ledger):
 		return _fail_state()
 	if buy_order_book.city_id() != _city_id or buy_order_book.qty_scale() != _qty_scale:
+		return _fail_dict(ERR_VALUE)
+
+	var eff_gx: int = -1
+	var eff_gy: int = -1
+	if fixed_gx != null:
+		if typeof(fixed_gx) != TYPE_INT:
+			return _fail_dict(ERR_TYPE)
+		eff_gx = int(fixed_gx)
+	if fixed_gy != null:
+		if typeof(fixed_gy) != TYPE_INT:
+			return _fail_dict(ERR_TYPE)
+		eff_gy = int(fixed_gy)
+	if (eff_gx >= 0) != (eff_gy >= 0):
+		return _fail_dict(ERR_VALUE)
+	var norm_facing: String = fixed_facing.strip_edges().to_upper()
+	if norm_facing != "" and norm_facing != "SW" and norm_facing != "SE":
 		return _fail_dict(ERR_VALUE)
 
 	var req_triples: Array = _validate_materials_and_build_params(
@@ -1085,6 +1107,9 @@ func start_workshop_project(
 		"buy_order_ids": pull_res["order_pairs"],
 		"housing_spec": null,
 		"workshop_spec": w_spec,
+		"fixed_gx": eff_gx,
+		"fixed_gy": eff_gy,
+		"fixed_facing": norm_facing,
 	}
 	_projects[resolved_pid] = project
 	_active_project_ids[resolved_pid] = true
@@ -1487,6 +1512,14 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	if String(st.get("city_id", "")) != _city_id or int(st.get("qty_scale", -1)) != _qty_scale or int(st.get("money_scale", -1)) != _money_scale:
 		return {"ok": false, "error": "ConstructionManager 識別不符"}
 	_projects = (st["projects"] as Dictionary).duplicate(true)
+	for pid_v in _projects:
+		var proj: Dictionary = _projects[pid_v]
+		if not proj.has("fixed_gx"):
+			proj["fixed_gx"] = -1
+		if not proj.has("fixed_gy"):
+			proj["fixed_gy"] = -1
+		if not proj.has("fixed_facing"):
+			proj["fixed_facing"] = ""
 	_active_project_ids = (st["active_project_ids"] as Dictionary).duplicate(true)
 	_used_building_ids = (st["used_building_ids"] as Dictionary).duplicate(true)
 	_used_workshop_ids = (st["used_workshop_ids"] as Dictionary).duplicate(true)

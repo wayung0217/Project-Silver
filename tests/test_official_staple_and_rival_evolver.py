@@ -326,8 +326,15 @@ def test_rival_evolver_g26b_config_and_two_order_track_a_priority() -> None:
     tid = ev_w.active_rival_ids[0]
     acct = built_w.trader_accounts[tid]
     fl = next(f for f in world_w.fleet_registry.list_fleets() if f.owner_account == acct)
-    ev_w._load_samples[fl.fleet_id] = [7500] * 10
-    ev_w.on_day_end(world_w, day_index=30, tick_idx=30 * 24)
-    assert ev_w.telemetry["track_a_orders"] >= 1
-    assert ev_w.telemetry["track_a_orders"] + ev_w.telemetry["track_b_orders"] >= 2
+    # G38 W1A：錯峰審查＋單商號同時在建上限 1 艘＋Track B 優先開新隊
+    from silver_sim.rival_fleet_evolver import _deterministic_str_hash
+    interval = ev_w.config.fleet_review_interval_days
+    stagger_day = next(
+        d for d in range(1, interval + 1)
+        if (d + (_deterministic_str_hash(tid) % interval)) % interval == 0
+    )
+    ev_w.on_day_end(world_w, day_index=stagger_day, tick_idx=stagger_day * 24)
+    assert ev_w.config.max_concurrent_shipbuilding_orders_per_rival == 1
+    assert ev_w.telemetry["track_a_orders"] + ev_w.telemetry["track_b_orders"] == 1
+    assert ev_w.telemetry["track_b_orders"] == 1
 

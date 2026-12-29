@@ -133,11 +133,16 @@ var _staple_relay_hub_release_floor_days: Array = []
 var _staple_relay_hub_origin_min_days: Array = []
 var _staple_relay_hub_origin_reserve_days: Array = []
 var _staple_relay_hub_release_min_gap_days: Array = []
+var _commercial_emergency_stock_days: Array = []
+var _commercial_emergency_target_stock_days: Array = []
+var _commercial_origin_min_reserve_days: Array = []
+var _commercial_route_cooldown_ticks: int = 168
 
 var _trader_routes: Dictionary = {}        # trader_id -> [port_a, port_b]
 var _trader_display_names: Dictionary = {} # trader_id -> display_name_zh
 var _next_action_tick: Dictionary = {}     # fleet_id -> int
 var _idle_pending_return: Dictionary = {}  # fleet_id -> bool
+var _commercial_cooldown_until: Dictionary = {} # "trader_id|dest_id" -> tick_idx
 var total_trips: int = 0
 var total_units_moved_raw: int = 0
 var emergency_trips: int = 0
@@ -150,7 +155,7 @@ func _init(
 		trader_display_names: Dictionary = {}) -> void:
 	_enabled = bool(raw_cfg.get("enabled", true))
 	_allowed_goods = _parse_str_list(raw_cfg.get("allowed_goods", DEFAULT_ALLOWED_GOODS), DEFAULT_ALLOWED_GOODS, true)
-	_emergency_goods = _parse_str_list(raw_cfg.get("emergency_goods", DEFAULT_ALLOWED_GOODS), DEFAULT_ALLOWED_GOODS, true)
+	_emergency_goods = _parse_str_list(raw_cfg.get("emergency_goods", DEFAULT_EMERGENCY_GOODS), DEFAULT_EMERGENCY_GOODS, true)
 	_construction_goods = _parse_str_list(raw_cfg.get("construction_goods", DEFAULT_CONSTRUCTION_GOODS), DEFAULT_CONSTRUCTION_GOODS, true)
 	_pure_industrial_goods = _parse_str_list(raw_cfg.get("pure_industrial_goods", DEFAULT_PURE_INDUSTRIAL_GOODS), DEFAULT_PURE_INDUSTRIAL_GOODS, true)
 	_hub_relay_ports = _parse_str_list(raw_cfg.get("hub_relay_ports", DEFAULT_HUB_RELAY_PORTS), DEFAULT_HUB_RELAY_PORTS, false)
@@ -197,6 +202,10 @@ func _init(
 	_staple_relay_hub_origin_min_days = _parse_bf_safe(raw_cfg.get("staple_relay_hub_origin_min_days", "11"), 11)
 	_staple_relay_hub_origin_reserve_days = _parse_bf_safe(raw_cfg.get("staple_relay_hub_origin_reserve_days", "9"), 9)
 	_staple_relay_hub_release_min_gap_days = _parse_bf_safe(raw_cfg.get("staple_relay_hub_release_min_gap_days", "1"), 1)
+	_commercial_emergency_stock_days = _parse_bf_safe(raw_cfg.get("commercial_emergency_stock_days", "2"), 2)
+	_commercial_emergency_target_stock_days = _parse_bf_safe(raw_cfg.get("commercial_emergency_target_stock_days", "4"), 4)
+	_commercial_origin_min_reserve_days = _parse_bf_safe(raw_cfg.get("commercial_origin_min_reserve_days", "12"), 12)
+	_commercial_route_cooldown_ticks = maxi(0, int(raw_cfg.get("commercial_route_cooldown_ticks", 168)))
 
 	_trader_routes = {}
 	for tid_v in trader_routes:
@@ -289,6 +298,7 @@ func to_save_dict() -> Dictionary:
 	return {
 		"next_action_tick": _next_action_tick.duplicate(),
 		"idle_pending_return": _idle_pending_return.duplicate(),
+		"commercial_cooldown_until": _commercial_cooldown_until.duplicate(),
 		"total_trips": total_trips,
 		"total_units_moved_raw": total_units_moved_raw,
 		"emergency_trips": emergency_trips,
@@ -307,6 +317,11 @@ func restore_save_dict(d: Dictionary) -> void:
 	if ipr_v is Dictionary:
 		for k2 in (ipr_v as Dictionary):
 			_idle_pending_return[String(k2)] = bool((ipr_v as Dictionary)[k2])
+	_commercial_cooldown_until.clear()
+	var ccu_v: Variant = d.get("commercial_cooldown_until", {})
+	if ccu_v is Dictionary:
+		for k3 in (ccu_v as Dictionary):
+			_commercial_cooldown_until[String(k3)] = int((ccu_v as Dictionary)[k3])
 	total_trips = int(d.get("total_trips", 0))
 	total_units_moved_raw = int(d.get("total_units_moved_raw", 0))
 	emergency_trips = int(d.get("emergency_trips", 0))
@@ -423,6 +438,13 @@ func _quote_round_trip(orig_mkt: Variant, dest_mkt: Variant, good_id: String, un
 
 
 func _sell_all_at_port(world: Variant, fleet: Fleet.FleetInstance) -> void:
+	var audit_on: bool = (
+		world != null
+		and world.has_method("is_audit_capture_enabled")
+		and bool(world.is_audit_capture_enabled())
+		and world.has_method("set_audit_trade_context")
+		and world.has_method("clear_audit_trade_context")
+	)
 	var gids: Array = Array(fleet.cargo_hold.list_goods())
 	gids.sort()
 	for gid_v in gids:
@@ -430,7 +452,16 @@ func _sell_all_at_port(world: Variant, fleet: Fleet.FleetInstance) -> void:
 		var q_raw: int = int(fleet.cargo_hold.quantity_of(gid))
 		if q_raw <= 0:
 			continue
+		if audit_on:
+			world.set_audit_trade_context({
+				"fleet_id": fleet.fleet_id,
+				"is_liner": false,
+				"intel_source": "live",
+				"intel_age_days": 0,
+			})
 		world.sell_fleet_cargo_at_port(fleet.fleet_id, gid, q_raw, null)
+		if audit_on:
+			world.clear_audit_trade_context()
 
 
 func _relay_pair_intel(world: Variant, current_port_id: String, other_port_id: String) -> void:
@@ -463,7 +494,7 @@ func _relay_pair_intel(world: Variant, current_port_id: String, other_port_id: S
 			broker_obj.call("_prune_chalkboard_on_snapshot", current_port_id, other_port_id, other_tick)
 
 
-func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Fleet.FleetInstance) -> Dictionary:
+func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Fleet.FleetInstance, tick_idx: int = 0) -> Dictionary:
 	var orig_city = world.get_city(origin_id)
 	var dest_city = world.get_city(dest_id)
 	if orig_city == null or dest_city == null:
@@ -495,6 +526,8 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 	var acct_ref: Array = fleet.owner_account_ref
 	var orig_is_hub: bool = _staple_relay_hub_ports.has(origin_id)
 	var dest_is_hub: bool = _staple_relay_hub_ports.has(dest_id)
+	var cd_key: String = "%s|%s" % [String(fleet.owner_account_ref[1]), dest_id]
+	var commercial_on_cooldown: bool = tick_idx > 0 and tick_idx < int(_commercial_cooldown_until.get(cd_key, 0))
 	var gap_tiebreak_bf: Array = BigFrac.from_int(GAP_TIEBREAK_DIVISOR)
 
 	var seen: Dictionary = {}
@@ -505,6 +538,10 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 			continue
 		seen[gid] = true
 		if not orig_tracked.has(gid) or not dest_tracked.has(gid):
+			continue
+
+		var is_staple_relay: bool = _staple_relay_goods.has(gid)
+		if (not is_staple_relay) and commercial_on_cooldown:
 			continue
 
 		var od: Array = _stock_bundle(world, origin_id, gid, qty_scale)
@@ -520,7 +557,6 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 		if BigFrac.sign_of(orig_ref_bf) <= 0 or BigFrac.sign_of(dest_ref_bf) <= 0:
 			continue
 
-		var is_staple_relay: bool = _staple_relay_goods.has(gid)
 		var orig_qty_bf: Array = BigFrac.make_ints(orig_qty_raw, qty_scale)
 		var dest_qty_bf: Array = BigFrac.make_ints(dest_qty_raw, qty_scale)
 		var gap_days_bf: Array = BigFrac.sub(orig_days_bf, dest_days_bf)
@@ -533,45 +569,57 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 		var is_emergency: bool = false
 		var is_critical_staple: bool = false
 
-		# 條件 1：一般極限斷貨救急（目的港有實耗且庫存 < emergency_stock_days）
-		if BigFrac.sign_of(dest_real_cons_bf) > 0 and BigFrac.cmp(dest_days_bf, _emergency_stock_days) < 0:
-			if is_staple_relay and dest_is_hub and BigFrac.cmp(orig_days_bf, _staple_relay_hub_origin_min_days) > 0:
-				# 1a：產地/富餘港 -> 缺糧樞紐港（米鹽直接補至樞紐目標水位 12 天，出發港保留 >= 9 天）
-				needed_units = _ceil_bf_to_int(BigFrac.sub(BigFrac.mul(dest_ref_bf, _staple_relay_hub_target_days), dest_qty_bf))
-				avail_units = BigFrac.floor_int(BigFrac.sub(orig_qty_bf, BigFrac.mul(orig_ref_bf, _staple_relay_hub_origin_reserve_days)))
+		if is_staple_relay:
+			# 條件 1（米鹽）：極限斷貨救急（目的港有實耗且庫存 < emergency_stock_days）
+			if BigFrac.sign_of(dest_real_cons_bf) > 0 and BigFrac.cmp(dest_days_bf, _emergency_stock_days) < 0:
+				if dest_is_hub and BigFrac.cmp(orig_days_bf, _staple_relay_hub_origin_min_days) > 0:
+					needed_units = _ceil_bf_to_int(BigFrac.sub(BigFrac.mul(dest_ref_bf, _staple_relay_hub_target_days), dest_qty_bf))
+					avail_units = BigFrac.floor_int(BigFrac.sub(orig_qty_bf, BigFrac.mul(orig_ref_bf, _staple_relay_hub_origin_reserve_days)))
+					if needed_units > 0 and avail_units > 0:
+						priority_tier = 0
+						margin_mode = MARGIN_EXEMPT
+						is_emergency = true
+						is_critical_staple = BigFrac.cmp(dest_days_bf, _critical_staple_exempt_days) < 0
+						urgency_bf = BigFrac.add(
+							BigFrac.sub(_emergency_stock_days, dest_days_bf),
+							BigFrac.div(gap_days_bf, gap_tiebreak_bf)
+						)
+				elif orig_is_hub and BigFrac.cmp(orig_days_bf, _staple_relay_hub_release_floor_days) > 0 and BigFrac.cmp(orig_days_bf, BigFrac.add(dest_days_bf, _staple_relay_hub_release_min_gap_days)) > 0:
+					needed_units = _ceil_bf_to_int(BigFrac.sub(BigFrac.mul(dest_real_cons_bf, _emergency_target_stock_days), dest_qty_bf))
+					avail_units = BigFrac.floor_int(BigFrac.sub(orig_qty_bf, BigFrac.mul(orig_ref_bf, _staple_relay_hub_release_floor_days)))
+					if needed_units > 0 and avail_units > 0:
+						priority_tier = 0
+						margin_mode = MARGIN_EXEMPT
+						is_emergency = true
+						is_critical_staple = BigFrac.cmp(dest_days_bf, _critical_staple_exempt_days) < 0
+						urgency_bf = BigFrac.add(
+							BigFrac.sub(_emergency_stock_days, dest_days_bf),
+							BigFrac.div(gap_days_bf, gap_tiebreak_bf)
+						)
+				elif BigFrac.cmp(orig_days_bf, BigFrac.max_val(_origin_min_reserve_days, BigFrac.add(dest_days_bf, _low_relief_origin_gap_days))) > 0:
+					needed_units = _ceil_bf_to_int(BigFrac.sub(BigFrac.mul(dest_real_cons_bf, _emergency_target_stock_days), dest_qty_bf))
+					avail_units = BigFrac.floor_int(BigFrac.sub(orig_qty_bf, BigFrac.mul(orig_ref_bf, _origin_min_reserve_days)))
+					if needed_units > 0 and avail_units > 0:
+						priority_tier = 0
+						margin_mode = MARGIN_EXEMPT if _emergency_goods.has(gid) else MARGIN_POSITIVE
+						is_emergency = true
+						is_critical_staple = BigFrac.cmp(dest_days_bf, _critical_staple_exempt_days) < 0
+						urgency_bf = BigFrac.add(
+							BigFrac.sub(_emergency_stock_days, dest_days_bf),
+							BigFrac.div(gap_days_bf, gap_tiebreak_bf)
+						)
+		else:
+			# 條件 1（商業/工程非民生品）：收斂至 <2 天急救、補至 4 天、起運保留 12 天且嚴格正毛利
+			if BigFrac.sign_of(dest_real_cons_bf) > 0 and BigFrac.cmp(dest_days_bf, _commercial_emergency_stock_days) < 0 and BigFrac.cmp(orig_days_bf, BigFrac.max_val(_commercial_origin_min_reserve_days, BigFrac.add(dest_days_bf, _low_relief_origin_gap_days))) > 0:
+				needed_units = _ceil_bf_to_int(BigFrac.sub(BigFrac.mul(dest_real_cons_bf, _commercial_emergency_target_stock_days), dest_qty_bf))
+				avail_units = BigFrac.floor_int(BigFrac.sub(orig_qty_bf, BigFrac.mul(orig_ref_bf, _commercial_origin_min_reserve_days)))
 				if needed_units > 0 and avail_units > 0:
-					priority_tier = 0
-					margin_mode = MARGIN_EXEMPT
+					priority_tier = 1
+					margin_mode = MARGIN_POSITIVE
 					is_emergency = true
-					is_critical_staple = BigFrac.cmp(dest_days_bf, _critical_staple_exempt_days) < 0
+					is_critical_staple = false
 					urgency_bf = BigFrac.add(
-						BigFrac.sub(_emergency_stock_days, dest_days_bf),
-						BigFrac.div(gap_days_bf, gap_tiebreak_bf)
-					)
-			elif is_staple_relay and orig_is_hub and BigFrac.cmp(orig_days_bf, _staple_relay_hub_release_floor_days) > 0 and BigFrac.cmp(orig_days_bf, BigFrac.add(dest_days_bf, _staple_relay_hub_release_min_gap_days)) > 0:
-				# 1b：樞紐放糧救急（樞紐港最低可釋放至 5 天底線以救援二跳離島）
-				needed_units = _ceil_bf_to_int(BigFrac.sub(BigFrac.mul(dest_real_cons_bf, _emergency_target_stock_days), dest_qty_bf))
-				avail_units = BigFrac.floor_int(BigFrac.sub(orig_qty_bf, BigFrac.mul(orig_ref_bf, _staple_relay_hub_release_floor_days)))
-				if needed_units > 0 and avail_units > 0:
-					priority_tier = 0
-					margin_mode = MARGIN_EXEMPT
-					is_emergency = true
-					is_critical_staple = BigFrac.cmp(dest_days_bf, _critical_staple_exempt_days) < 0
-					urgency_bf = BigFrac.add(
-						BigFrac.sub(_emergency_stock_days, dest_days_bf),
-						BigFrac.div(gap_days_bf, gap_tiebreak_bf)
-					)
-			elif BigFrac.cmp(orig_days_bf, BigFrac.max_val(_origin_min_reserve_days, BigFrac.add(dest_days_bf, _low_relief_origin_gap_days))) > 0:
-				# 1c：一般 18 品極限救急（出發港保留 >= 8 天）
-				needed_units = _ceil_bf_to_int(BigFrac.sub(BigFrac.mul(dest_real_cons_bf, _emergency_target_stock_days), dest_qty_bf))
-				avail_units = BigFrac.floor_int(BigFrac.sub(orig_qty_bf, BigFrac.mul(orig_ref_bf, _origin_min_reserve_days)))
-				if needed_units > 0 and avail_units > 0:
-					priority_tier = 0 if is_staple_relay else 1
-					margin_mode = MARGIN_EXEMPT if _emergency_goods.has(gid) else MARGIN_POSITIVE
-					is_emergency = true
-					is_critical_staple = is_staple_relay and BigFrac.cmp(dest_days_bf, _critical_staple_exempt_days) < 0
-					urgency_bf = BigFrac.add(
-						BigFrac.sub(_emergency_stock_days, dest_days_bf),
+						BigFrac.sub(_commercial_emergency_stock_days, dest_days_bf),
 						BigFrac.div(gap_days_bf, gap_tiebreak_bf)
 					)
 
@@ -748,9 +796,12 @@ func _dest_has_urgent_dispatch(world: Variant, dest_id: String, qty_scale: int) 
 		var d_real_cons_bf: Array = dd[3]
 		if BigFrac.sign_of(d_ref_bf) <= 0:
 			continue
-		if BigFrac.sign_of(d_real_cons_bf) > 0 and BigFrac.cmp(d_days_bf, _emergency_stock_days) < 0:
-			return true
-		if dest_is_hub and _staple_relay_goods.has(gid) and BigFrac.cmp(d_days_bf, _staple_relay_hub_trigger_days) < 0:
+		if _staple_relay_goods.has(gid):
+			if BigFrac.sign_of(d_real_cons_bf) > 0 and BigFrac.cmp(d_days_bf, _emergency_stock_days) < 0:
+				return true
+			if dest_is_hub and BigFrac.cmp(d_days_bf, _staple_relay_hub_trigger_days) < 0:
+				return true
+		elif BigFrac.sign_of(d_real_cons_bf) > 0 and BigFrac.cmp(d_days_bf, _commercial_emergency_stock_days) < 0:
 			return true
 	return false
 
@@ -809,26 +860,52 @@ func handle_docked_fleet(world: Variant, fleet: Fleet.FleetInstance, port_id: St
 		_next_action_tick[fleet.fleet_id] = tick_idx + _idle_recheck_ticks
 		return {"ok": true, "handled": true, "accounting_events": events}
 
-	var plan: Dictionary = _plan_loads(world, port_id, dest_id, fleet)
+	var plan: Dictionary = _plan_loads(world, port_id, dest_id, fleet, tick_idx)
 	var picks: Array = plan.get("picks", []) as Array
 	var is_emergency_trip: bool = bool(plan.get("is_emergency", false))
 	var loaded_any: bool = false
+	var dispatched_commercial: bool = false
 	var orig_city = world.get_city(port_id)
+	var audit_on: bool = (
+		world != null
+		and world.has_method("is_audit_capture_enabled")
+		and bool(world.is_audit_capture_enabled())
+		and world.has_method("set_audit_trade_context")
+		and world.has_method("clear_audit_trade_context")
+	)
 	for p_v in picks:
 		var pd: Dictionary = p_v
+		var p_gid: String = String(pd["good_id"])
 		var units: int = int(pd.get("units", 0))
 		if units <= 0:
 			continue
+		if audit_on:
+			var os_ctx: Dictionary = {
+				"fleet_id": fleet.fleet_id,
+				"is_liner": false,
+				"intel_source": "live",
+				"intel_age_days": 0,
+			}
+			world.set_audit_trade_context(os_ctx)
 		var rcpt: Dictionary = Fleet.fleet_buy_from_market(
 			fleet,
 			orig_city.market(),
 			day_index,
 			tick_idx,
-			String(pd["good_id"]),
+			p_gid,
 			units * qty_scale,
 			cfg["per_good_cargo_spaces"],
 			cfg["default_good_cargo_space"]
 		)
+		if audit_on:
+			if not rcpt.is_empty() and rcpt.has("accounting_events") and world.has_method("record_audit_accounting_events"):
+				world.record_audit_accounting_events(rcpt["accounting_events"] as Array, {
+					"fleet_id": fleet.fleet_id,
+					"is_liner": false,
+					"intel_source": "live",
+					"intel_age_days": 0,
+				})
+			world.clear_audit_trade_context()
 		if not rcpt.is_empty():
 			if rcpt.has("accounting_events"):
 				events.append_array(rcpt["accounting_events"] as Array)
@@ -836,6 +913,8 @@ func handle_docked_fleet(world: Variant, fleet: Fleet.FleetInstance, port_id: St
 			var bought_raw: int = int(q_d.get("qty_raw", q_d.get("quantity_raw", rcpt.get("qty_raw", rcpt.get("quantity_raw", 0)))))
 			if bought_raw > 0:
 				loaded_any = true
+				if not _staple_relay_goods.has(p_gid):
+					dispatched_commercial = true
 				total_units_moved_raw += bought_raw
 				if is_emergency_trip:
 					emergency_units_moved_raw += bought_raw
@@ -843,7 +922,7 @@ func handle_docked_fleet(world: Variant, fleet: Fleet.FleetInstance, port_id: St
 	if loaded_any:
 		_idle_pending_return.erase(fleet.fleet_id)
 	else:
-		var rev_plan: Dictionary = _plan_loads(world, dest_id, port_id, fleet)
+		var rev_plan: Dictionary = _plan_loads(world, dest_id, port_id, fleet, tick_idx)
 		var rev_picks: Array = rev_plan.get("picks", []) as Array
 		if rev_picks.is_empty():
 			_idle_pending_return.erase(fleet.fleet_id)
@@ -860,6 +939,9 @@ func handle_docked_fleet(world: Variant, fleet: Fleet.FleetInstance, port_id: St
 		total_trips += 1
 		if is_emergency_trip and loaded_any:
 			emergency_trips += 1
+		if dispatched_commercial and _commercial_route_cooldown_ticks > 0:
+			var cd_key: String = "%s|%s" % [tid, dest_id]
+			_commercial_cooldown_until[cd_key] = tick_idx + _commercial_route_cooldown_ticks
 		_next_action_tick[fleet.fleet_id] = tick_idx + 1
 	else:
 		_next_action_tick[fleet.fleet_id] = tick_idx + _idle_recheck_ticks

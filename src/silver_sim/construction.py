@@ -326,6 +326,9 @@ class ConstructionProject:
     buy_order_ids: tuple[tuple[str, str], ...]
     housing_spec: HousingProjectSpec | None = None
     workshop_spec: WorkshopProjectSpec | None = None
+    fixed_gx: int | None = None
+    fixed_gy: int | None = None
+    fixed_facing: str = ""
 
     def required_of(self, good_id: str, qty_scale: int) -> Quantity:
         for gid, qty in self.required_materials:
@@ -877,6 +880,9 @@ class ConstructionManager:
         recipe_id: str | None = None,
         tier: int = 1,
         city_market: CityMarket | None = None,
+        fixed_gx: int | None = None,
+        fixed_gy: int | None = None,
+        fixed_facing: str = "",
     ) -> tuple[ConstructionProject, dict[str, Quantity]]:
         """立項一筆工坊建案（位於郊區，不佔城內住宅三圈額度）：扣費 → 自倉領料／向市場買餘料 → 差額發單。"""
         self._validate_owner_and_warehouse(owner_account, owner_warehouse, ledger)
@@ -886,6 +892,16 @@ class ConstructionManager:
             raise ValueError(
                 f"full_output_qty scale {full_output_qty.scale} != {self._qty_scale}"
             )
+        if (fixed_gx is None) != (fixed_gy is None):
+            raise ValueError("fixed_gx and fixed_gy must both be provided or both be None")
+        if fixed_gx is not None and fixed_gy is not None:
+            if isinstance(fixed_gx, bool) or not isinstance(fixed_gx, int) or fixed_gx < 0:
+                raise ValueError(f"fixed_gx must be >= 0 int, got {fixed_gx!r}")
+            if isinstance(fixed_gy, bool) or not isinstance(fixed_gy, int) or fixed_gy < 0:
+                raise ValueError(f"fixed_gy must be >= 0 int, got {fixed_gy!r}")
+        norm_facing = str(fixed_facing).strip().upper()
+        if norm_facing not in ("", "SW", "SE"):
+            raise ValueError(f"fixed_facing must be '', 'SW', or 'SE', got {fixed_facing!r}")
         for gid, in_qty in full_input_demands:
             if not gid:
                 raise ValueError("full_input_demands good_id must be non-empty")
@@ -959,6 +975,9 @@ class ConstructionManager:
             buy_order_ids=order_pairs,
             housing_spec=None,
             workshop_spec=spec,
+            fixed_gx=fixed_gx,
+            fixed_gy=fixed_gy,
+            fixed_facing=norm_facing,
         )
         self._projects[resolved_pid] = project
         self._active_project_ids.add(resolved_pid)

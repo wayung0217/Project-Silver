@@ -254,6 +254,9 @@ static func resolve_rival_3d_profile(
 			for k in [
 				"port_dwell_min_ticks", "port_dwell_max_ticks", "fleet_review_interval_days",
 				"max_orders_per_review", "max_fleets_general", "max_fleets_wealthy", "max_ships_per_fleet",
+				"max_tramp_fleets", "liner_review_interval_days", "liner_empty_loop_replan_threshold",
+				"max_concurrent_shipbuilding_orders_per_rival", "shipyard_queue_penalty_per_order",
+				"shipyard_material_full_bonus", "shipyard_light_fallback_material_threshold_pct",
 			]:
 				if tf_d.has(k):
 					merged[k] = tf_d[k]
@@ -263,6 +266,7 @@ static func resolve_rival_3d_profile(
 				"industrial_expansion_enabled", "industrial_review_interval_days",
 				"max_warehouses_general", "max_warehouses_wealthy", "greenfield_max_workshops_per_city",
 				"max_industrial_liner_fleets_general", "max_industrial_liner_fleets_wealthy",
+				"liner_review_interval_days",
 			]:
 				if ind_d.has(k):
 					merged[k] = ind_d[k]
@@ -915,6 +919,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	var rival_names: Dictionary = {}
 	var trader_display_names: Dictionary = {}
 	var trader_actor_tiers: Dictionary = {}
+	var rival_meta: Dictionary = {}
 	var initial_fleet_created_ticks: Dictionary = {}
 
 	for tr_v in active_traders:
@@ -935,11 +940,24 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 				var hp_o: String = String(((tr["fleets"] as Array)[0] as Dictionary)["home_port_id"])
 				official_routes[tid] = [hp_o, hp_o]
 			official_names[tid] = disp_nm
+			var off_home: String = String((official_routes[tid] as Array)[0]) if official_routes.has(tid) else ""
+			rival_meta[tid] = {
+				"firm_name": disp_nm,
+				"doctrine": "official_staple",
+				"home_port": off_home,
+				"actor_tier": "official_staple",
+			}
 		else:
 			rival_doctrines[tid] = String(tr.get("doctrine", "bulk_lifeline"))
 			var r_fls: Array = tr.get("fleets", []) as Array
 			rival_home_ports[tid] = String((r_fls[0] as Dictionary)["home_port_id"]) if not r_fls.is_empty() else ""
 			rival_names[tid] = disp_nm
+			rival_meta[tid] = {
+				"firm_name": disp_nm,
+				"doctrine": String(rival_doctrines[tid]),
+				"home_port": String(rival_home_ports[tid]),
+				"actor_tier": "rival",
+			}
 
 		var cash_bf: Array = tr["initial_cash"] if cash_ov_v == null else cash_ov_bf
 		if cash_ov_v == null and not is_off:
@@ -1727,6 +1745,45 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		var wk_raw_d: Dictionary = wk_raw_v as Dictionary if wk_raw_v is Dictionary else {}
 		warehouse_keeper = WKScript.new(wk_raw_d, money_scale, qty_scale)
 		world.set_warehouse_keeper(warehouse_keeper)
+	var market_share_engine: Variant = null
+	var ms_cfg_v: Variant = rules.get("market_share_titles", null)
+	if ms_cfg_v is Dictionary:
+		var MSScript = load("res://core/economy/market_share.gd")
+		if MSScript != null:
+			var ms_good_tiers: Dictionary = {}
+			var ms_good_names: Dictionary = {}
+			for g_v in active_goods:
+				var gd: Dictionary = g_v as Dictionary
+				var g_id: String = String(gd["good_id"])
+				ms_good_tiers[g_id] = int(gd["tier"])
+				ms_good_names[g_id] = String(gd["name_zh_tw"])
+			var ms_circle_ports: Dictionary = {}
+			var ms_city_names: Dictionary = {}
+			for c_ms_v in world_map["cities"]:
+				var cd_ms: Dictionary = c_ms_v as Dictionary
+				var c_id: String = String(cd_ms["city_id"])
+				ms_city_names[c_id] = String(cd_ms["name_zh_tw"])
+				var cir_id: String = String(city_circles_sel.get(c_id, ""))
+				if not cir_id.is_empty():
+					if not ms_circle_ports.has(cir_id):
+						ms_circle_ports[cir_id] = []
+					(ms_circle_ports[cir_id] as Array).append(c_id)
+			var ms_circle_names: Dictionary = {}
+			for g_ms_v in world_map["governments"]:
+				var gv_ms: Dictionary = g_ms_v as Dictionary
+				ms_circle_names[String(gv_ms["gov_id"])] = String(gv_ms["name_zh_tw"])
+			market_share_engine = MSScript.new(
+				ms_cfg_v as Dictionary,
+				ms_good_tiers,
+				ms_good_names,
+				city_circles_sel,
+				ms_circle_ports,
+				ms_circle_names,
+				ms_city_names,
+				official_routes.keys()
+			)
+			if world.has_method("set_market_share_engine"):
+				world.set_market_share_engine(market_share_engine)
 	world.set_trader_meta(trader_display_names, trader_actor_tiers)
 	world.ensure_city_grids_initialized(rules.get("city_grid", {}) as Dictionary if rules.get("city_grid", null) is Dictionary else {})
 
@@ -1759,8 +1816,10 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"rival_fleet_evolver": rival_evolver,
 			"rival_tycoon_director": rival_director,
 			"warehouse_keeper": warehouse_keeper,
+			"market_share": market_share_engine,
 			"trader_display_names": trader_display_names,
 			"trader_actor_tiers": trader_actor_tiers,
+			"rival_meta": rival_meta,
 			"rival_count": selected_rivals.size(),
 			"rival_starting_preset_id": eff_r_preset,
 			"rival_aggression": eff_r_agg,

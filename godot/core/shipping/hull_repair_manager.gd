@@ -41,6 +41,8 @@ var auto_upper_ratio: PackedInt64Array = PackedInt64Array()
 var telemetry: Dictionary = {}
 var routine_defer_cache: Dictionary = {}
 var deferred_arrivals: Dictionary = {}
+## 開發者審計開關（預設關閉；開啟時於修船會計事件附上 port_id 與 trigger_kind）。
+static var audit_fields_enabled: bool = false
 
 
 ## 建立管理器。config 為 make_config 產出、shipyards_by_port 為 {port_id: make_shipyard 產出}。
@@ -382,13 +384,17 @@ func execute_repair(fleet: Dictionary, port_id: String, ledger: Ledger, round_in
 
 	var receipt: Dictionary = _receipt(fleet["fleet_id"], port_id, trigger_kind, round_index, current_tick, complete_tick,
 			target, quote["total_cost"], net_paid, passive_credit, quote["repaired_ship_count"], posted_pairs, quote)
-	var events: Array = [{
+	var repair_ev: Dictionary = {
 		"kind": EVENT_KIND,
 		"payer_account": _acct_pair(ledger, payer),
 		"fleet_id": fleet["fleet_id"],
 		"net_paid_raw": net_paid,
 		"revenue_transfers": posted_pairs.duplicate(true),
-	}]
+	}
+	if audit_fields_enabled:
+		repair_ev["port_id"] = port_id
+		repair_ev["trigger_kind"] = trigger_kind
+	var events: Array = [repair_ev]
 	return {
 		"ok": true, "receipt": receipt, "accounting_events": events,
 		"fleet_update": {"ship_hull_raw": updated, "repair_complete_tick": new_complete},

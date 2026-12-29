@@ -1,7 +1,7 @@
 {
   "data_files": {
     "city_grid_templates.json": {
-      "sha256": "b8ed35c46e1fd836b09c388eb6b55643cb9d31652924aa52d2825302ee87fc92",
+      "sha256": "ccccb58b34d83b4940686c434908d9aaf9e72a8a487f9556de9bd8a2df093cce",
       "top_level_key_count": 8
     },
     "consumption.json": {
@@ -9,8 +9,8 @@
       "top_level_key_count": 6
     },
     "economy_rules.json": {
-      "sha256": "08f696b941e4bb32fa3b93197cacbc40c53c2c98cb3fb3c2fbfce00cec062562",
-      "top_level_key_count": 37
+      "sha256": "4dd3b0acba8bd89bb758f8ff465bddfe018cda8eeea9604d6e6d628241c3f045",
+      "top_level_key_count": 38
     },
     "goods.json": {
       "sha256": "0a2470d4fb242a66c649cc9b2c8fddaf2f94ea4a02a8f7dea67f504be512e664",

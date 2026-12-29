@@ -174,6 +174,11 @@ from silver_sim.ledger import (
     TransferSpec,
 )
 from silver_sim.market import CityMarket, TradeQuote, TradeReceipt, TradeSide
+from silver_sim.market_share import (
+    MarketShareEngine,
+    MarketShareTitlesConfig,
+    parse_market_share_titles_config,
+)
 from silver_sim.maritime_network import (
     LaneDotLocation,
     MaritimeNetwork,
@@ -537,6 +542,8 @@ __all__ = [
     "MarketIntelProvider",
     "MarketQuadrant",
     "MarketSellDisplaySnapshot",
+    "MarketShareEngine",
+    "MarketShareTitlesConfig",
     "MerchantAdvisorConfig",
     "MerchantArchetype",
     "MerchantTradeMemoryView",
@@ -699,6 +706,7 @@ __all__ = [
     "max_sell_qty_within_price_limit",
     "owner_book_key",
     "parse_exact_fraction",
+    "parse_market_share_titles_config",
     "parse_property_acquisition_config",
     "parse_strict_bool",
     "parse_strict_int",

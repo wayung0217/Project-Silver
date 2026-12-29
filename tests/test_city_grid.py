@@ -164,8 +164,8 @@ def test_wall_stages_0_to_1_to_2_location_scores_roads_and_roundtrip() -> None:
     assert "Res_Outer" in st.buildings["hb_b"].asset_key
     assert r2["upgraded_roads"] > 0
     # Confirm zone_b road upgraded to bluestone while zone_c stays suburb
-    assert st.roads[(42, 26)] == ROAD_BLUESTONE
-    assert st.roads[(42, 18)] == ROAD_SUBURB
+    assert st.roads[(40, 26)] == ROAD_BLUESTONE
+    assert st.roads[(40, 18)] == ROAD_SUBURB
 
     # Export / restore roundtrip 100% identical
     snap = st.export_state()
@@ -203,7 +203,7 @@ def test_g22_80x40_capacity_berths_and_continuous_wall_rings() -> None:
             assert tpl.wall_ring_index_of(stage, ring[0][0], ring[0][1]) == 0
             assert tpl.wall_ring_index_of(stage, ring[-1][0], ring[-1][1]) == len(ring) - 1
             assert tpl.wall_ring_index_of(stage, 0, 0) == -1
-        # Visible ward 2x2 capacity check (450..520 target)
+        # Visible ward 2x2 capacity check (450..540 after v3 cross-seawall dock/road alignment)
         st = PortCityGridState(tid, tpl, WALL_STAGE_OUTER, CityGridRules())
         ox = tpl.ward_phase_x % tpl.ward_period_x
         oy = tpl.ward_phase_y % tpl.ward_period_y
@@ -218,7 +218,7 @@ def test_g22_80x40_capacity_berths_and_continuous_wall_rings() -> None:
                             cy = tpl.origin_y + (gx + 1 + (gy + 1)) * tpl.iso_step_y
                             if 0 <= cx <= 3200 and 0 <= cy <= 2400:
                                 vis_slots += 1
-        assert 450 <= vis_slots <= 520, f"{tid} vis_slots={vis_slots} out of [450, 520]"
+        assert 450 <= vis_slots <= 540, f"{tid} vis_slots={vis_slots} out of [450, 540]"
 
 
 def test_g22_facing_door_astar_flank_fallback_and_legacy_restore() -> None:
@@ -254,11 +254,11 @@ def test_g22_facing_door_astar_flank_fallback_and_legacy_restore() -> None:
 
     # 3. AI deterministic auto-facing
     st2 = PortCityGridState("test_auto", tpl, WALL_STAGE_NONE, CityGridRules())
-    # Directly adjacent to a road on SW side (gy=46, 47 is road -> building at gy=44 touches SW)
-    f_sw = st2.choose_auto_facing(26, 44, 2, 2)
+    # Directly adjacent to a road on SW side (gy=50 is road -> building at gy=48 touches SW)
+    f_sw = st2.choose_auto_facing(26, 48, 2, 2)
     assert f_sw == "SW"
-    # Directly adjacent to a road on SE side (gx=42, 43 is road -> building at gx=40 touches SE)
-    f_se = st2.choose_auto_facing(40, 26, 2, 2)
+    # Directly adjacent to a road on SE side (gx=40 is road -> building at gx=38 touches SE)
+    f_se = st2.choose_auto_facing(38, 26, 2, 2)
     assert f_se == "SE"
 
     # 4. Facing persists across construction completion and save/restore; missing facing defaults to SW
