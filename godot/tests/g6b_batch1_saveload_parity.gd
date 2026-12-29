@@ -169,7 +169,18 @@ func _setup_rich_world_session() -> GameSession:
 	_assert_true(bool(q_sb.get("ok", false)), "香港造鳥船報價應成功")
 	var ord_res: Dictionary = w.player_order_ship(gs.player_account_ref(), "hongkong", "niaochuan", fid1)
 	_assert_true(bool(ord_res.get("ok", false)), "香港造鳥船下單應成功")
-	var oid: String = String((ord_res.get("order", {}) as Dictionary).get("order_id", ""))
+	var ord_d: Dictionary = ord_res.get("order", {}) as Dictionary
+	var oid: String = String(ord_d.get("order_id", ""))
+	# 籌料速度隨 G39-W1A standard AI 節奏變慢；存讀檔對照測試改沿用 g31a 慣例補足玩家商棧缺料，確保穩定進入完工／分拆／封存驗證
+	var hk_wh = w.get_player_warehouse("hongkong", gs.player_id())
+	if hk_wh != null:
+		var req_m: Dictionary = ord_d.get("physical_required_raw", {}) as Dictionary
+		for rk in req_m:
+			var need_q: int = int(req_m[rk])
+			var have_q: int = hk_wh.quantity_of(String(rk))
+			if have_q < need_q:
+				hk_wh.deposit_with_total_cost(String(rk), need_q - have_q, 0)
+		w._day_start_goods = w.snapshot_all_goods()
 
 	# 推進至鳥船完工可領取
 	var claimed_done: bool = false

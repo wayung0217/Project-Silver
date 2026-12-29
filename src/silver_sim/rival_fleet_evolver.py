@@ -39,9 +39,38 @@ DOCTRINE_ORDER: tuple[str, ...] = (
 )
 
 
+FNV_OFFSET_64: int = 0xCBF29CE484222325  # FNV-1a 64-bit offset basis（與 rival_tycoon_director / GDScript 1:1）
+FNV_PRIME_64: int = 0x100000001B3  # FNV-1a 64-bit prime
+MASK_64: int = 0xFFFFFFFFFFFFFFFF  # 64-bit unsigned wrap mask
+MASK_63: int = 0x7FFFFFFFFFFFFFFF  # 63-bit positive modulo mask
+
+
 def _deterministic_str_hash(s: str) -> int:
     """跨進程、跨語言完全確定性之純整數字串雜湊（與 GDScript 1:1 同式）。"""
     return sum((i + 1) * ord(ch) for i, ch in enumerate(s))
+
+
+def compute_deterministic_initial_review_day(
+    world_seed: int,
+    account_id: str,
+    min_day: int,
+    max_day: int,
+) -> int:
+    """跨語言（Python / GDScript）逐位元一致之 FNV-1a 64-bit 首輪造船審查緩衝天數計算。"""
+    if max_day <= 0:
+        return 0
+    lo = min(min_day, max_day)
+    if lo < 0:
+        lo = 0
+    hi = max_day
+    span = hi - lo + 1
+    if span <= 1:
+        return lo
+    payload = f"{world_seed}:init_review:{account_id}".encode("utf-8")
+    h = FNV_OFFSET_64
+    for b in payload:
+        h = ((h ^ b) * FNV_PRIME_64) & MASK_64
+    return lo + ((h & MASK_63) % span)
 
 
 @dataclass(frozen=True)
@@ -62,10 +91,13 @@ class DifficultyPreset:
 class TradeFleetProfile:
     port_dwell_min_ticks: int = 0
     port_dwell_max_ticks: int = 0
+    max_goods_per_dispatch: int = 0
+    initial_fleet_review_min_day_min: int = 0
+    initial_fleet_review_min_day_max: int = 0
     fleet_review_interval_days: int = 45
     max_orders_per_review: int = 1
-    max_fleets_general: int = 7
-    max_fleets_wealthy: int = 11
+    max_fleets_general: int = 20
+    max_fleets_wealthy: int = 20
     max_ships_per_fleet: int = 4
     surplus_req_bps: int = 10000
     load_ratio_delta_bps: int = 0
@@ -122,8 +154,11 @@ class RivalTycoonConfig:
     priority_expand_fleet_max_ships: int = 4
     max_orders_per_review: int = 2
     max_ships_per_fleet: int = 4
-    max_fleets_general: int = 7
-    max_fleets_wealthy: int = 11
+    max_fleets_general: int = 20
+    max_fleets_wealthy: int = 20
+    max_goods_per_dispatch: int = 0
+    initial_fleet_review_min_day_min: int = 0
+    initial_fleet_review_min_day_max: int = 0
     max_warehouses_general: int = 4
     max_warehouses_wealthy: int = 7
     max_industrial_liner_fleets_general: int = 5
@@ -189,6 +224,9 @@ def _fallback_trade_fleet_profile(config: RivalTycoonConfig) -> TradeFleetProfil
     return TradeFleetProfile(
         port_dwell_min_ticks=0,
         port_dwell_max_ticks=0,
+        max_goods_per_dispatch=max(0, config.max_goods_per_dispatch),
+        initial_fleet_review_min_day_min=max(0, config.initial_fleet_review_min_day_min),
+        initial_fleet_review_min_day_max=max(0, config.initial_fleet_review_min_day_max),
         fleet_review_interval_days=max(1, config.fleet_review_interval_days),
         max_orders_per_review=max(1, config.max_orders_per_review),
         max_fleets_general=max(1, config.max_fleets_general),
@@ -349,8 +387,11 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
     default_liner_interval = max(1, int(raw.get("liner_review_interval_days", 15)))
     default_max_tramp = max(0, int(raw.get("max_tramp_fleets", 2)))
     default_empty_replan = max(1, int(raw.get("liner_empty_loop_replan_threshold", 2)))
-    default_max_fleets_gen = max(1, int(raw.get("max_fleets_general", 7)))
-    default_max_fleets_w = max(1, int(raw.get("max_fleets_wealthy", 11)))
+    default_max_fleets_gen = max(1, int(raw.get("max_fleets_general", 20)))
+    default_max_fleets_w = max(1, int(raw.get("max_fleets_wealthy", 20)))
+    default_max_goods = max(0, int(raw.get("max_goods_per_dispatch", 0)))
+    default_init_min = max(0, int(raw.get("initial_fleet_review_min_day_min", 0)))
+    default_init_max = max(0, int(raw.get("initial_fleet_review_min_day_max", 0)))
     default_max_ships = max(1, int(raw.get("max_ships_per_fleet", 4)))
     default_max_wh_gen = max(0, int(raw.get("max_warehouses_general", 4)))
     default_max_wh_w = max(0, int(raw.get("max_warehouses_wealthy", 7)))
@@ -363,6 +404,15 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
                 tf_profiles[str(tk)] = TradeFleetProfile(
                     port_dwell_min_ticks=max(0, int(tv.get("port_dwell_min_ticks", 0))),
                     port_dwell_max_ticks=max(0, int(tv.get("port_dwell_max_ticks", 0))),
+                    max_goods_per_dispatch=max(
+                        0, int(tv.get("max_goods_per_dispatch", default_max_goods))
+                    ),
+                    initial_fleet_review_min_day_min=max(
+                        0, int(tv.get("initial_fleet_review_min_day_min", default_init_min))
+                    ),
+                    initial_fleet_review_min_day_max=max(
+                        0, int(tv.get("initial_fleet_review_min_day_max", default_init_max))
+                    ),
                     fleet_review_interval_days=max(
                         1, int(tv.get("fleet_review_interval_days", raw.get("fleet_review_interval_days", 30)))
                     ),
@@ -451,6 +501,9 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
         max_ships_per_fleet=default_max_ships,
         max_fleets_general=default_max_fleets_gen,
         max_fleets_wealthy=default_max_fleets_w,
+        max_goods_per_dispatch=default_max_goods,
+        initial_fleet_review_min_day_min=default_init_min,
+        initial_fleet_review_min_day_max=default_init_max,
         max_warehouses_general=max(1, default_max_wh_gen),
         max_warehouses_wealthy=max(1, default_max_wh_w),
         max_industrial_liner_fleets_general=default_max_liner_gen,
@@ -750,11 +803,24 @@ class RivalFleetEvolver:
         self._fleet_created_ticks: dict[str, int] = dict(initial_fleet_created_ticks or {})
         self._next_fleet_seq: dict[str, int] = {}
         self._last_new_fleet_day: dict[str, int] = {}
+        self._initial_review_day_by_rival: dict[str, int] = {}
+        self._rivals_with_ship_order: set[str] = set()
         self._load_samples: dict[str, list[int]] = {}  # fleet_id -> load_ratio_bps
         self._orders_placed_by_type: dict[str, int] = {}
         self._new_fleets_formed: int = 0
         self._track_a_orders: int = 0
         self._track_b_orders: int = 0
+
+    @staticmethod
+    def compute_deterministic_initial_review_day(
+        world_seed: int,
+        account_id: str,
+        min_day: int,
+        max_day: int,
+    ) -> int:
+        return compute_deterministic_initial_review_day(
+            world_seed, account_id, min_day, max_day
+        )
 
     @property
     def config(self) -> RivalTycoonConfig:
@@ -797,6 +863,17 @@ class RivalFleetEvolver:
     def get_port_dwell_range(self) -> tuple[int, int]:
         tf = self._resolved_profile.trade_fleet
         return (int(tf.port_dwell_min_ticks), int(tf.port_dwell_max_ticks))
+
+    def get_max_goods_per_dispatch(self) -> int:
+        tf = self._resolved_profile.trade_fleet
+        return max(0, int(tf.max_goods_per_dispatch))
+
+    def get_initial_fleet_review_day_range(self) -> tuple[int, int]:
+        tf = self._resolved_profile.trade_fleet
+        return (
+            max(0, int(tf.initial_fleet_review_min_day_min)),
+            max(0, int(tf.initial_fleet_review_min_day_max)),
+        )
 
     def set_profiles(
         self,
@@ -865,6 +942,8 @@ class RivalFleetEvolver:
             "fleet_created_ticks": dict(self._fleet_created_ticks),
             "next_fleet_seq": dict(self._next_fleet_seq),
             "last_new_fleet_day": dict(self._last_new_fleet_day),
+            "initial_review_day_by_rival": dict(self._initial_review_day_by_rival),
+            "rivals_with_ship_order": sorted(self._rivals_with_ship_order),
             "load_samples": {k: list(v) for k, v in self._load_samples.items()},
             "orders_placed_by_type": dict(self._orders_placed_by_type),
             "new_fleets_formed": self._new_fleets_formed,
@@ -911,6 +990,18 @@ class RivalFleetEvolver:
             self._last_new_fleet_day = {
                 str(k): int(v) for k, v in state["last_new_fleet_day"].items()
             }
+        if isinstance(state.get("initial_review_day_by_rival"), Mapping):
+            self._initial_review_day_by_rival = {
+                str(k): int(v) for k, v in state["initial_review_day_by_rival"].items()
+            }
+        else:
+            self._initial_review_day_by_rival = {}
+        raw_with_ord = state.get("rivals_with_ship_order")
+        if isinstance(raw_with_ord, list):
+            self._rivals_with_ship_order = {str(x) for x in raw_with_ord}
+        else:
+            # 向後相容舊存檔：若已建過新隊，視為已下過造船單
+            self._rivals_with_ship_order = set(self._last_new_fleet_day.keys())
         if isinstance(state.get("load_samples"), Mapping):
             self._load_samples = {
                 str(k): [int(x) for x in v]
@@ -1360,6 +1451,7 @@ class RivalFleetEvolver:
                     self._orders_placed_by_type.get(st_id, 0) + 1
                 )
                 self._track_a_orders += 1
+                self._rivals_with_ship_order.add(tid)
                 owned_types.add(st_id)
                 new_cash, new_floor, new_budget = compute_rival_capital_guard(
                     world, tid, self._config
@@ -1373,10 +1465,26 @@ class RivalFleetEvolver:
             sb.config.max_concurrent_orders_per_trader,
             self._config.max_concurrent_shipbuilding_orders_per_rival,
         )
+        init_min_day = max(0, int(tf.initial_fleet_review_min_day_min))
+        init_max_day = max(0, int(tf.initial_fleet_review_min_day_max))
+        world_seed = int(getattr(world, "world_seed", 0))
         for tid in self.active_rival_ids:
-            # 錯開檢視避免第 45/46 日全體宿敵同時擠爆造船廠
-            if (day_index + (_deterministic_str_hash(tid) % review_interval)) % review_interval != 0:
-                continue
+            if init_max_day > 0:
+                if tid not in self._initial_review_day_by_rival:
+                    self._initial_review_day_by_rival[tid] = (
+                        compute_deterministic_initial_review_day(
+                            world_seed, tid, init_min_day, init_max_day
+                        )
+                    )
+                init_day = self._initial_review_day_by_rival[tid]
+                if tid not in self._rivals_with_ship_order and day_index < init_day:
+                    continue
+                if (day_index - init_day) % review_interval != 0:
+                    continue
+            else:
+                # 舊設定無首輪緩衝區間時，沿用確定性錯開公式避免同日擠爆造船廠
+                if (day_index + (_deterministic_str_hash(tid) % review_interval)) % review_interval != 0:
+                    continue
             if director is not None and director.is_investment_paused(tid):
                 continue
             acct = AccountId(AccountType.TRADER, tid)
@@ -1455,6 +1563,7 @@ class RivalFleetEvolver:
                             self._orders_placed_by_type.get(st_id, 0) + 1
                         )
                         self._track_b_orders += 1
+                        self._rivals_with_ship_order.add(tid)
                         self._last_new_fleet_day[tid] = day_index
                         owned_types.add(st_id)
                         orders_this_review += 1

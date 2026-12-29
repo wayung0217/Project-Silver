@@ -904,15 +904,31 @@ static func _validate_rival_tycoon_w1a_int_bounds(d: Dictionary, prefix: String,
 		var v: Variant = d["max_tramp_fleets"]
 		if typeof(v) == TYPE_BOOL or typeof(v) != TYPE_INT or int(v) < 0:
 			_push_issue(issues, CODE_RULE_INVALID, "%s.max_tramp_fleets 須為 >= 0 整數" % prefix)
+	if d.has("max_goods_per_dispatch"):
+		var mg: Variant = d["max_goods_per_dispatch"]
+		if typeof(mg) == TYPE_BOOL or typeof(mg) != TYPE_INT or int(mg) < 0:
+			_push_issue(issues, CODE_RULE_INVALID, "%s.max_goods_per_dispatch 須為 >= 0 整數" % prefix)
 	for pos_k in [
 		"liner_review_interval_days",
 		"liner_empty_loop_replan_threshold",
 		"max_concurrent_shipbuilding_orders_per_rival",
+		"initial_fleet_review_min_day_min",
+		"initial_fleet_review_min_day_max",
 	]:
 		if d.has(pos_k):
 			var pv: Variant = d[pos_k]
 			if typeof(pv) == TYPE_BOOL or typeof(pv) != TYPE_INT or int(pv) < 1:
 				_push_issue(issues, CODE_RULE_INVALID, "%s.%s 須為 >= 1 整數" % [prefix, pos_k])
+	if d.has("initial_fleet_review_min_day_min") and d.has("initial_fleet_review_min_day_max"):
+		var ir_min_v: Variant = d["initial_fleet_review_min_day_min"]
+		var ir_max_v: Variant = d["initial_fleet_review_min_day_max"]
+		if (
+			typeof(ir_min_v) == TYPE_INT
+			and typeof(ir_max_v) == TYPE_INT
+			and int(ir_min_v) >= 1
+			and int(ir_max_v) < int(ir_min_v)
+		):
+			_push_issue(issues, CODE_RULE_INVALID, "%s 須滿足 1 <= initial_fleet_review_min_day_min <= initial_fleet_review_min_day_max" % prefix)
 	for nn_k in ["shipyard_queue_penalty_per_order", "shipyard_material_full_bonus"]:
 		if d.has(nn_k):
 			var nv: Variant = d[nn_k]

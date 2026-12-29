@@ -281,6 +281,19 @@ func get_port_dwell_range() -> Array:
 	return [int(tf.get("port_dwell_min_ticks", 0)), int(tf.get("port_dwell_max_ticks", 0))]
 
 
+func get_max_goods_per_dispatch() -> int:
+	var tf: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+	return maxi(0, int(tf.get("max_goods_per_dispatch", 0)))
+
+
+func get_initial_fleet_review_day_range() -> Array:
+	var tf: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+	return [
+		maxi(0, int(tf.get("initial_fleet_review_min_day_min", 0))),
+		maxi(0, int(tf.get("initial_fleet_review_min_day_max", 0))),
+	]
+
+
 func set_profiles(
 		difficulty_preset_in: String = "",
 		trade_fleet_in: String = "",

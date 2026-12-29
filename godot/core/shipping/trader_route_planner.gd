@@ -713,6 +713,84 @@ static func _current_good_marginal_per_space(
 
 # ---------------------------------------------------------------- A -> B 完整混裝路線規劃（L2143-L2518）
 
+static func _filter_top_goods_int(
+		segs_by_good: Dictionary,
+		unit_spaces: Dictionary,
+		good_curve_meta: Dictionary,
+		good_rem_orders: Dictionary,
+		max_goods: int) -> void:
+	## 依單位艙容邊際淨利（最高段 y0）由高至低保留最多 max_goods 種商品，同分依 good_id 升序打破平手。
+	if max_goods <= 0 or segs_by_good.size() <= max_goods:
+		return
+	var ranked: Array = []
+	for gid_v in segs_by_good:
+		var gid: String = String(gid_v)
+		var slist: Array = segs_by_good[gid_v] as Array
+		var best_y: int = int((slist[0] as Array)[2])
+		for si in range(1, slist.size()):
+			var sy: int = int((slist[si] as Array)[2])
+			if sy > best_y:
+				best_y = sy
+		ranked.append([best_y, gid])
+	ranked.sort_custom(func(a: Array, b: Array) -> bool:
+		var ay: int = int(a[0])
+		var by: int = int(b[0])
+		if ay != by:
+			return ay > by
+		return String(a[1]) < String(b[1])
+	)
+	var keep: Dictionary = {}
+	for ki in range(max_goods):
+		keep[String((ranked[ki] as Array)[1])] = true
+	var to_drop: Array = []
+	for gid_v2 in segs_by_good:
+		var gid2: String = String(gid_v2)
+		if not keep.has(gid2):
+			to_drop.append(gid2)
+	for drop_g in to_drop:
+		segs_by_good.erase(drop_g)
+		unit_spaces.erase(drop_g)
+		good_curve_meta.erase(drop_g)
+		good_rem_orders.erase(drop_g)
+
+
+static func _filter_top_goods_exact(
+		segments_by_good: Dictionary,
+		unit_spaces: Dictionary,
+		max_goods: int) -> void:
+	## 精確 BigFrac 版 top-N 貨種截斷（最高段 y0 降序，good_id 升序打破平手）。
+	if max_goods <= 0 or segments_by_good.size() <= max_goods:
+		return
+	var ranked: Array = []
+	const SEG_EXACT_Y0: int = 3  # [gid, x0, x1, y0, y1]
+	for gid_v in segments_by_good:
+		var gid: String = String(gid_v)
+		var slist: Array = segments_by_good[gid_v] as Array
+		var best_y: Array = (slist[0] as Array)[SEG_EXACT_Y0]
+		for si in range(1, slist.size()):
+			var sy: Array = (slist[si] as Array)[SEG_EXACT_Y0]
+			if BigFrac.cmp(sy, best_y) > 0:
+				best_y = sy
+		ranked.append([best_y, gid])
+	ranked.sort_custom(func(a: Array, b: Array) -> bool:
+		var c: int = BigFrac.cmp(a[0] as Array, b[0] as Array)
+		if c != 0:
+			return c > 0
+		return String(a[1]) < String(b[1])
+	)
+	var keep: Dictionary = {}
+	for ki in range(max_goods):
+		keep[String((ranked[ki] as Array)[1])] = true
+	var to_drop: Array = []
+	for gid_v2 in segments_by_good:
+		var gid2: String = String(gid_v2)
+		if not keep.has(gid2):
+			to_drop.append(gid2)
+	for drop_g in to_drop:
+		segments_by_good.erase(drop_g)
+		unit_spaces.erase(drop_g)
+
+
 ## 規劃單條 A -> B 航線之最佳混裝載貨方案與評分。
 static func plan_trade_route(params: Dictionary) -> Dictionary:
 	Int128Math.clear_error()
@@ -724,6 +802,7 @@ static func plan_trade_route(params: Dictionary) -> Dictionary:
 	var projection_ticks: Variant = params.get("projection_ticks", null)
 	var dest_lighterage_extra_ticks: int = int(params.get("dest_lighterage_extra_ticks", 0))
 	var dest_lighterage_fee_raw: int = int(params.get("dest_lighterage_fee_raw", 0))
+	var max_goods_per_dispatch: int = maxi(0, int(params.get("max_goods_per_dispatch", 0)))
 
 	if travel_ticks < MIN_TRAVEL_TICKS or port_min_stay_ticks < 0 or ticks_per_day < 1:
 		return _err(ERR_VALUE)
@@ -828,7 +907,7 @@ static func plan_trade_route(params: Dictionary) -> Dictionary:
 					pg_micro[String(pg_k)] = BigFrac.floor_int(BigFrac.mul(pg_bf, sp_scale_bf))
 		var fast_scr: Dictionary = fast_screen_route_int_direct(
 			origin_intel, dest_intel_for_new, rem_sp_micro, available_cash_raw,
-			unlimited_cash, pg_micro, def_sp_micro, null, config, 0, true)
+			unlimited_cash, pg_micro, def_sp_micro, null, config, 0, true, max_goods_per_dispatch)
 		quick_rejects = int(fast_scr.get("quick_rejects", 0))
 		chosen_qtys = (fast_scr.get("est_buy_qty_raw", {}) as Dictionary).duplicate()
 		if not unlimited_cash and not chosen_qtys.is_empty():
@@ -905,6 +984,7 @@ static func plan_trade_route(params: Dictionary) -> Dictionary:
 					unit_spaces[gid] = unit_sp
 
 		# Step C：純艙位限制下之精確水平線掃描混裝
+		_filter_top_goods_exact(segments_by_good, unit_spaces, max_goods_per_dispatch)
 		var active_arr: Array = segments_by_good.keys()
 		active_arr.sort()
 		var active_goods: PackedStringArray = PackedStringArray(active_arr)
@@ -1624,7 +1704,9 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 		int(params["default_space_micro"]),
 		params.get("leftover_goods", null),
 		params["config"],
-		int(params.get("voyage_days_scaled", 0)))
+		int(params.get("voyage_days_scaled", 0)),
+		false,
+		maxi(0, int(params.get("max_goods_per_dispatch", 0))))
 
 
 static func fast_screen_route_int_direct(
@@ -1638,7 +1720,8 @@ static func fast_screen_route_int_direct(
 		leftover_goods: Variant,
 		config: Dictionary,
 		voyage_days_s: int = 0,
-		skip_threshold: bool = false) -> Dictionary:
+		skip_threshold: bool = false,
+		max_goods_per_dispatch: int = 0) -> Dictionary:
 
 	var qty_scale: int = origin_intel.qty_scale
 	var money_scale: int = origin_intel.money_scale
@@ -1931,6 +2014,8 @@ static func fast_screen_route_int_direct(
 				segs_by_good[gid] = good_segs
 				unit_spaces[gid] = unit_sp
 				good_curve_meta[gid] = [sa, sb_eff]
+
+	_filter_top_goods_int(segs_by_good, unit_spaces, good_curve_meta, good_rem_orders, max_goods_per_dispatch)
 
 	var est_buy_qty_raw: Dictionary = {}
 	var new_buy_cost_raw: int = 0

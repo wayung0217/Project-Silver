@@ -5243,15 +5243,38 @@ def _validate_rival_tycoon_w1a_int_bounds(
         v = d["max_tramp_fleets"]
         if isinstance(v, bool) or not isinstance(v, int) or v < 0:
             add_issue(f"{prefix}.max_tramp_fleets 須為 >= 0 整數")
+    if "max_goods_per_dispatch" in d:
+        mg = d["max_goods_per_dispatch"]
+        if isinstance(mg, bool) or not isinstance(mg, int) or mg < 0:
+            add_issue(f"{prefix}.max_goods_per_dispatch 須為 >= 0 整數")
     for pos_k in (
         "liner_review_interval_days",
         "liner_empty_loop_replan_threshold",
         "max_concurrent_shipbuilding_orders_per_rival",
+        "initial_fleet_review_min_day_min",
+        "initial_fleet_review_min_day_max",
     ):
         if pos_k in d:
             pv = d[pos_k]
             if isinstance(pv, bool) or not isinstance(pv, int) or pv < 1:
                 add_issue(f"{prefix}.{pos_k} 須為 >= 1 整數")
+    if (
+        "initial_fleet_review_min_day_min" in d
+        and "initial_fleet_review_min_day_max" in d
+    ):
+        ir_min = d["initial_fleet_review_min_day_min"]
+        ir_max = d["initial_fleet_review_min_day_max"]
+        if (
+            not isinstance(ir_min, bool)
+            and isinstance(ir_min, int)
+            and not isinstance(ir_max, bool)
+            and isinstance(ir_max, int)
+            and ir_min >= 1
+            and ir_max < ir_min
+        ):
+            add_issue(
+                f"{prefix} 須滿足 1 <= initial_fleet_review_min_day_min <= initial_fleet_review_min_day_max"
+            )
     for nn_k in ("shipyard_queue_penalty_per_order", "shipyard_material_full_bonus"):
         if nn_k in d:
             nv = d[nn_k]
@@ -5517,6 +5540,9 @@ def resolve_rival_3d_profile(
             for k in (
                 "port_dwell_min_ticks",
                 "port_dwell_max_ticks",
+                "max_goods_per_dispatch",
+                "initial_fleet_review_min_day_min",
+                "initial_fleet_review_min_day_max",
                 "fleet_review_interval_days",
                 "max_orders_per_review",
                 "max_fleets_general",

@@ -1386,6 +1386,7 @@ func _try_dispatch_liner(
 		if has_proj:
 			v_next_s = BigFrac.floor_int(BigFrac.mul(
 				BigFrac.make_ints(t_next * TraderRoutePlanner.SCREEN_DAYS_SCALE, tpd), proj_ratio))
+		var max_goods: int = _max_goods_per_dispatch_for_fleet(world_ctx, fleet)
 		var scr_p: Dictionary = TraderRoutePlanner.fast_screen_route_int_direct(
 			raw_sub[port_id],
 			sell_intel[next_stop],
@@ -1397,7 +1398,8 @@ func _try_dispatch_liner(
 			screen_leftovers,
 			_config,
 			v_next_s,
-			true)
+			true,
+			max_goods)
 		_quick_reject_skips += int(scr_p["quick_rejects"])
 		if int(scr_p["est_net_profit_raw"]) - lt_fee_next_raw > 0:
 			var prim_res: Dictionary = TraderRoutePlanner.plan_trade_route({
@@ -1415,6 +1417,7 @@ func _try_dispatch_liner(
 				"ticks_per_day": tpd,
 				"dest_lighterage_extra_ticks": lt_ext_next,
 				"dest_lighterage_fee_raw": lt_fee_next_raw,
+				"max_goods_per_dispatch": max_goods,
 			})
 			if prim_res.get("ok", false):
 				var pplan: Dictionary = prim_res["plan"]
@@ -1473,6 +1476,7 @@ func _try_dispatch_liner(
 				"leftover_goods": null,
 				"config": _config,
 				"voyage_days_scaled": v_na_s,
+				"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 			})
 			_quick_reject_skips += int(scr_na["quick_rejects"])
 			if int(scr_na["est_net_profit_raw"]) - lt_fee_next_raw - lt_fee_after_raw > 0:
@@ -1492,6 +1496,7 @@ func _try_dispatch_liner(
 					"projection_ticks": proj_ticks_na,
 					"dest_lighterage_extra_ticks": lt_ext_after,
 					"dest_lighterage_fee_raw": lt_fee_after_raw,
+					"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 				})
 				if na_res.get("ok", false):
 					var nplan: Dictionary = na_res["plan"]
@@ -1557,6 +1562,7 @@ func _try_dispatch_liner(
 				"leftover_goods": screen_leftovers,
 				"config": _config,
 				"voyage_days_scaled": v_skip_s,
+				"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 			})
 			_quick_reject_skips += int(scr_s["quick_rejects"])
 			if int(scr_s["est_net_profit_raw"]) - lt_fee_skip_raw > 0:
@@ -1575,6 +1581,7 @@ func _try_dispatch_liner(
 					"ticks_per_day": tpd,
 					"dest_lighterage_extra_ticks": lt_ext_skip,
 					"dest_lighterage_fee_raw": lt_fee_skip_raw,
+					"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 				})
 				if skip_res.get("ok", false):
 					var splan: Dictionary = skip_res["plan"]
@@ -2017,6 +2024,47 @@ func _try_execute_pending_shipbuilding_order(
 	}
 
 
+func _max_goods_per_dispatch_for_fleet(world_ctx: Dictionary, fleet: Fleet.FleetInstance) -> int:
+	## 回傳民商自由跑商船隊之單艙最多混載貨種數；官督漕船、固定班輪與非宿敵一律回傳 0（不限）。
+	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	if String(fleet.owner_account_ref[Fleet.ACCT_TYPE_POS]) != trader_type:
+		return 0
+	var oid: String = String(fleet.owner_account_ref[Fleet.ACCT_ENTITY_POS])
+	var excl: Dictionary = world_ctx.get("official_staple_trader_ids_map", {}) as Dictionary
+	if excl.has(oid):
+		return 0
+	var w_ref: Variant = world_ctx.get("world_ref", null)
+	var has_auto_cb: Variant = world_ctx.get("has_active_auto_route", null)
+	if w_ref != null and (w_ref is Object) and (w_ref as Object).has_method("has_active_auto_route"):
+		if bool((w_ref as Object).call("has_active_auto_route", fleet)):
+			return 0
+	elif has_auto_cb is Callable and (has_auto_cb as Callable).is_valid():
+		if bool((has_auto_cb as Callable).call(fleet)):
+			return 0
+	if w_ref != null and (w_ref is Object):
+		var w_obj: Object = w_ref as Object
+		var rfe: Variant = w_obj.call("rival_fleet_evolver") if w_obj.has_method("rival_fleet_evolver") else null
+		var rdir: Variant = w_obj.call("rival_tycoon_director") if w_obj.has_method("rival_tycoon_director") else null
+		var is_rival: bool = false
+		if rfe != null and (rfe is Object) and (rfe as Object).has_method("active_rival_ids"):
+			for rid in (rfe as Object).call("active_rival_ids"):
+				if String(rid) == oid:
+					is_rival = true
+					break
+		if not is_rival and rdir != null and (rdir is Object) and (rdir as Object).has_method("active_rival_ids"):
+			for rid2 in (rdir as Object).call("active_rival_ids"):
+				if String(rid2) == oid:
+					is_rival = true
+					break
+		if not is_rival:
+			return 0
+		if rfe != null and (rfe is Object) and (rfe as Object).has_method("get_max_goods_per_dispatch"):
+			return maxi(0, int((rfe as Object).call("get_max_goods_per_dispatch")))
+		if rdir != null and (rdir is Object) and (rdir as Object).has_method("get_max_goods_per_dispatch"):
+			return maxi(0, int((rdir as Object).call("get_max_goods_per_dispatch")))
+	return 0
+
+
 func _try_redirect_fleet_to_port(
 		world_ctx: Dictionary,
 		fleet: Fleet.FleetInstance,
@@ -2079,6 +2127,7 @@ func _try_redirect_fleet_to_port(
 				"ticks_per_day": int(wcfg["ticks_per_day"]),
 				"dest_lighterage_extra_ticks": int(lt_pair[0]),
 				"dest_lighterage_fee_raw": int(lt_pair[1]),
+				"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 			})
 			if plan_res.get("ok", false):
 				var pplan: Dictionary = plan_res["plan"]
@@ -3175,6 +3224,7 @@ func _find_best_outbound_plan_with_rank(
 				"leftover_goods": screen_leftovers,
 				"config": _config,
 				"voyage_days_scaled": v_days_s,
+				"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 			})
 			_quick_reject_skips += int(scr["quick_rejects"])
 			var est_eff_raw: int = int(scr["est_net_profit_raw"]) - lt_fee_raw
@@ -3243,6 +3293,7 @@ func _find_best_outbound_plan_with_rank(
 			"dest_lighterage_extra_ticks": lt_ext,
 			"dest_lighterage_fee_raw": lt_fee_raw,
 			"dest_ordnance_urgent_goods": dest_ord_urgent_goods,
+			"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 		})
 		if not pr_res.get("ok", false):
 			continue
@@ -3545,7 +3596,9 @@ func _find_best_reposition_candidate(
 				def_sp_micro,
 				null,
 				_config,
-				v_xy_s)
+				v_xy_s,
+				false,
+				_max_goods_per_dispatch_for_fleet(world_ctx, fleet))
 			_quick_reject_skips += int(scr["quick_rejects"])
 			var est_eff_raw: int = int(scr["est_net_profit_raw"]) - lt_fee_hx_raw - lt_fee_xy_raw
 			if est_eff_raw > 0:
@@ -3624,6 +3677,7 @@ func _find_best_reposition_candidate(
 			"ticks_per_day": tpd,
 			"dest_lighterage_extra_ticks": lt_ext_xy,
 			"dest_lighterage_fee_raw": lt_fee_xy_raw,
+			"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 		})
 		if not pr_xy.get("ok", false):
 			continue
@@ -3730,6 +3784,7 @@ func _execute_reposition_plan(
 					"ticks_per_day": int(wcfg["ticks_per_day"]),
 					"dest_lighterage_extra_ticks": int(lt_ax[0]),
 					"dest_lighterage_fee_raw": int(lt_ax[1]),
+					"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 				})
 				if pb_res.get("ok", false):
 					var pb_plan: Dictionary = pb_res["plan"]
@@ -3835,6 +3890,7 @@ func _try_dispatch_home_port(
 			"leftover_goods": screen_leftovers,
 			"config": _config,
 			"voyage_days_scaled": v_hb_s,
+			"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 		})
 		_quick_reject_skips += int(scr_out["quick_rejects"])
 		var est_out_eff_raw: int = int(scr_out["est_net_profit_raw"]) - lt_fee_hb_raw
@@ -3861,6 +3917,7 @@ func _try_dispatch_home_port(
 				"leftover_goods": null,
 				"config": _config,
 				"voyage_days_scaled": v_ret_s,
+				"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 			})
 			_quick_reject_skips += int(scr_ret["quick_rejects"])
 			est_ret_leg_eff_raw = int(scr_ret["est_net_profit_raw"]) - lt_fee_bh_raw
@@ -3947,6 +4004,7 @@ func _try_dispatch_home_port(
 			"ticks_per_day": tpd,
 			"dest_lighterage_extra_ticks": lt_ext_hb,
 			"dest_lighterage_fee_raw": lt_fee_hb_raw,
+			"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 		})
 		if not out_res.get("ok", false):
 			continue
@@ -4004,6 +4062,7 @@ func _try_dispatch_home_port(
 				"projection_ticks": ret_proj_t_exact,
 				"dest_lighterage_extra_ticks": lt_ext_bh,
 				"dest_lighterage_fee_raw": lt_fee_bh_raw,
+				"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 			})
 			if ret_res.get("ok", false):
 				ret_plan = ret_res["plan"]
@@ -4192,6 +4251,7 @@ func _try_dispatch_forced_2hop_return(
 			"leftover_goods": screen_leftovers,
 			"config": _config,
 			"voyage_days_scaled": v_ax_s,
+			"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 		})
 		_quick_reject_skips += int(scr_ax["quick_rejects"])
 		var est_ax_eff_raw: int = int(scr_ax["est_net_profit_raw"]) - lt_fee_ax_raw
@@ -4216,6 +4276,7 @@ func _try_dispatch_forced_2hop_return(
 			"leftover_goods": null,
 			"config": _config,
 			"voyage_days_scaled": v_xh_s,
+			"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 		})
 		_quick_reject_skips += int(scr_xh["quick_rejects"])
 		var est_xh_eff_raw: int = int(scr_xh["est_net_profit_raw"]) - lt_fee_xh_raw
@@ -4272,6 +4333,7 @@ func _try_dispatch_forced_2hop_return(
 			"ticks_per_day": tpd,
 			"dest_lighterage_extra_ticks": lt_ext_ax,
 			"dest_lighterage_fee_raw": lt_fee_ax_raw,
+			"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 		})
 		if not pr_ax.get("ok", false):
 			continue
@@ -4322,6 +4384,7 @@ func _try_dispatch_forced_2hop_return(
 			"projection_ticks": t_ax + stay + lt_ext_ax + t_xh,
 			"dest_lighterage_extra_ticks": lt_ext_xh,
 			"dest_lighterage_fee_raw": lt_fee_xh_raw,
+			"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 		})
 		if not pr_xh.get("ok", false):
 			continue
@@ -4447,6 +4510,7 @@ func _try_dispatch_upgraded(
 							"ticks_per_day": tpd,
 							"dest_lighterage_extra_ticks": int(lt_ah[0]),
 							"dest_lighterage_fee_raw": int(lt_ah[1]),
+							"max_goods_per_dispatch": _max_goods_per_dispatch_for_fleet(world_ctx, fleet),
 						})
 						if h_res.get("ok", false):
 							var home_plan: Dictionary = h_res["plan"]
@@ -4895,11 +4959,12 @@ func handle_docked_trader_fleet(
 				if _has_profitable_export_from_port(world_ctx, port_id, gid, export_check_map):
 					floor_ratio = one_bf
 
-			if not can_sell_tax:
+			var eff_tau_sell_bf: Array = BigFrac.from_int_frac(local_market.effective_trade_tax_rate(fleet.owner_account_ref))
+			if BigFrac.cmp(eff_tau_sell_bf, one_bf) >= 0:
 				continue
 			var avg_c_bf: Array = BigFrac.from_int_frac(fleet.cargo_hold.avg_unit_cost_of(gid))
 			var min_net_px: Array = BigFrac.mul(avg_c_bf, floor_ratio)
-			var min_mkt_px: Array = BigFrac.div(min_net_px, k_sell_bf)
+			var min_mkt_px: Array = BigFrac.div(min_net_px, BigFrac.sub(one_bf, eff_tau_sell_bf))
 			var c_before: int = ledger.balance_of(fleet.owner_account_idx) if pending_exp != null else 0
 			var sell_r: Dictionary = _sell_fleet_cargo_at_port(
 				world_ctx, fleet, port_id, gid, qty_held_raw, min_mkt_px, min_net_px)

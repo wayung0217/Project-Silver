@@ -2708,10 +2708,28 @@
       "source": "G32A 施工指令"
     },
     "rival_tycoon.trade_fleet_profiles": {
-      "purpose": "宿敵跑商船隊維度設定檔（歇腳、檢視週期、隊數、單隊上限、盈餘與滿載門檻）",
+      "purpose": "宿敵跑商船隊維度設定檔（歇腳、檢視週期、首輪造船緩衝區間、單艙最多混載貨種、隊數、單隊上限、自由跑商上限、盈餘與滿載門檻）",
       "unit": "對應表",
       "status": "規格已定",
-      "source": "G32A 施工指令"
+      "source": "G32A / G39-W1A 施工指令"
+    },
+    "rival_tycoon.max_goods_per_dispatch": {
+      "purpose": "民商自由跑商船隊單次出航最多混載之商品種類數（0 代表不限；官督漕船與固定班輪不受限）",
+      "unit": "種（整數 >= 0）",
+      "status": "規格已定",
+      "source": "G39-W1A 施工指令"
+    },
+    "rival_tycoon.initial_fleet_review_min_day_min": {
+      "purpose": "民商 AI 首輪造船審查確定性緩衝下限天數（與 max 構成閉區間 [min, max]）",
+      "unit": "天（整數 >= 1）",
+      "status": "規格已定",
+      "source": "G39-W1A 施工指令"
+    },
+    "rival_tycoon.initial_fleet_review_min_day_max": {
+      "purpose": "民商 AI 首輪造船審查確定性緩衝上限天數（須 >= min）",
+      "unit": "天（整數 >= 1）",
+      "status": "規格已定",
+      "source": "G39-W1A 施工指令"
     },
     "rival_tycoon.industry_profiles": {
       "purpose": "宿敵實業維度設定檔（是否擴建、檢視週期、商棧、工坊與專線上限）",
@@ -3556,8 +3574,11 @@
     "priority_expand_fleet_max_ships": 4,
     "max_orders_per_review": 2,
     "max_ships_per_fleet": 4,
-    "max_fleets_general": 7,
-    "max_fleets_wealthy": 11,
+    "max_fleets_general": 20,
+    "max_fleets_wealthy": 20,
+    "max_goods_per_dispatch": 4,
+    "initial_fleet_review_min_day_min": 30,
+    "initial_fleet_review_min_day_max": 45,
     "max_warehouses_general": 4,
     "max_warehouses_wealthy": 7,
     "max_industrial_liner_fleets_general": 5,
@@ -3678,27 +3699,33 @@
     },
     "trade_fleet_profiles": {
       "relaxed": {
-        "port_dwell_min_ticks": 8,
-        "port_dwell_max_ticks": 12,
+        "port_dwell_min_ticks": 24,
+        "port_dwell_max_ticks": 36,
+        "max_goods_per_dispatch": 2,
+        "initial_fleet_review_min_day_min": 80,
+        "initial_fleet_review_min_day_max": 120,
         "fleet_review_interval_days": 60,
         "max_orders_per_review": 1,
-        "max_fleets_general": 3,
-        "max_fleets_wealthy": 4,
+        "max_fleets_general": 20,
+        "max_fleets_wealthy": 20,
         "max_ships_per_fleet": 3,
         "surplus_req_bps": 12500,
         "load_ratio_delta_bps": 500,
         "new_fleet_cooldown_days": 60,
-        "max_tramp_fleets": 2,
+        "max_tramp_fleets": 1,
         "liner_review_interval_days": 30,
         "liner_empty_loop_replan_threshold": 2
       },
       "standard": {
-        "port_dwell_min_ticks": 4,
-        "port_dwell_max_ticks": 8,
+        "port_dwell_min_ticks": 12,
+        "port_dwell_max_ticks": 18,
+        "max_goods_per_dispatch": 4,
+        "initial_fleet_review_min_day_min": 30,
+        "initial_fleet_review_min_day_max": 45,
         "fleet_review_interval_days": 45,
         "max_orders_per_review": 1,
-        "max_fleets_general": 7,
-        "max_fleets_wealthy": 11,
+        "max_fleets_general": 20,
+        "max_fleets_wealthy": 20,
         "max_ships_per_fleet": 4,
         "surplus_req_bps": 10000,
         "load_ratio_delta_bps": 0,
@@ -3708,17 +3735,20 @@
         "liner_empty_loop_replan_threshold": 2
       },
       "cutthroat": {
-        "port_dwell_min_ticks": 0,
-        "port_dwell_max_ticks": 0,
+        "port_dwell_min_ticks": 6,
+        "port_dwell_max_ticks": 12,
+        "max_goods_per_dispatch": 0,
+        "initial_fleet_review_min_day_min": 10,
+        "initial_fleet_review_min_day_max": 20,
         "fleet_review_interval_days": 30,
         "max_orders_per_review": 2,
-        "max_fleets_general": 9,
-        "max_fleets_wealthy": 14,
+        "max_fleets_general": 20,
+        "max_fleets_wealthy": 20,
         "max_ships_per_fleet": 5,
         "surplus_req_bps": 8000,
         "load_ratio_delta_bps": -500,
         "new_fleet_cooldown_days": 20,
-        "max_tramp_fleets": 2,
+        "max_tramp_fleets": 3,
         "liner_review_interval_days": 15,
         "liner_empty_loop_replan_threshold": 2
       }

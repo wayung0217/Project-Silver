@@ -281,6 +281,17 @@ class RivalTycoonDirector:
         tf = self._resolved_profile.trade_fleet
         return (int(tf.port_dwell_min_ticks), int(tf.port_dwell_max_ticks))
 
+    def get_max_goods_per_dispatch(self) -> int:
+        tf = self._resolved_profile.trade_fleet
+        return max(0, int(tf.max_goods_per_dispatch))
+
+    def get_initial_fleet_review_day_range(self) -> tuple[int, int]:
+        tf = self._resolved_profile.trade_fleet
+        return (
+            max(0, int(tf.initial_fleet_review_min_day_min)),
+            max(0, int(tf.initial_fleet_review_min_day_max)),
+        )
+
     def set_profiles(
         self,
         *,
