@@ -2321,6 +2321,7 @@ var _foam_accum_sec: float = 0.0
 var _foam_breathe_speed: float = FOAM_BREATHE_SPEED_DEFAULT
 var _zoom: float = DEFAULT_ZOOM
 var _pan_center: Vector2 = Vector2(1600.0, 1280.0)
+var _right_hud_inset_px: float = 0.0
 var _dragging: bool = false
 var _drag_moved: bool = false
 var _last_drag_pos: Vector2 = Vector2.ZERO
@@ -2878,11 +2879,17 @@ func recenter_camera() -> void:
 	_apply_camera_transform()
 
 
+func set_right_hud_inset(inset_px: float) -> void:
+	_right_hud_inset_px = maxf(0.0, inset_px)
+	_apply_camera_transform()
+
+
 func _apply_camera_transform() -> void:
 	if _world_stage == null:
 		return
-	var vw: float = size.x if size.x > 100.0 else 1560.0
+	var vw: float = size.x if size.x > 100.0 else 1920.0
 	var vh: float = size.y if size.y > 100.0 else 1016.0
+	var usable_w: float = maxf(320.0, vw - _right_hud_inset_px)
 	var min_z_fit: float = maxf(vw / WORLD_W, vh / WORLD_H)
 	_zoom = clampf(_zoom, maxf(MIN_ZOOM, min_z_fit), MAX_ZOOM)
 	var half_w: float = (vw * 0.5) / _zoom
@@ -2891,7 +2898,7 @@ func _apply_camera_transform() -> void:
 	_pan_center.y = clampf(_pan_center.y, half_h, WORLD_H - half_h)
 	_world_stage.scale = Vector2(_zoom, _zoom)
 	_world_stage.position = Vector2(vw * 0.5, vh * 0.5) - _pan_center * _zoom
-	_layout_floating_panels(vw, vh)
+	_layout_floating_panels(vw, vh, usable_w)
 	_reposition_landmarks()
 
 
@@ -2924,16 +2931,24 @@ func _make_demo_icon_pair(parent: HBoxContainer, icon_key: String, lbl_name: Str
 	return {"pair": pair, "icon": ic, "label": lbl}
 
 
-func _layout_floating_panels(vw: float, vh: float) -> void:
+func _layout_floating_panels(vw: float, vh: float, usable_w_in: float = -1.0) -> void:
+	var usable_w: float = usable_w_in if usable_w_in > 0.0 else maxf(320.0, vw - _right_hud_inset_px)
+	var right_ins: float = maxf(0.0, vw - usable_w)
 	if _banner_panel != null:
-		var bw: float = clampf(CITY_BANNER_DEFAULT_W, CITY_BANNER_MIN_W, maxf(CITY_BANNER_MIN_W, vw - 280.0))
+		var bw: float = clampf(CITY_BANNER_DEFAULT_W, CITY_BANNER_MIN_W, maxf(CITY_BANNER_MIN_W, usable_w - 280.0))
 		_banner_panel.custom_minimum_size = Vector2(bw, 0.0)
 		_banner_panel.offset_left = 20.0
 		_banner_panel.offset_top = 16.0
 		_banner_panel.offset_right = 20.0 + bw
 		_banner_panel.reset_size()
+	if _build_toggle_btn != null:
+		_build_toggle_btn.offset_left = -(right_ins + 236.0)
+		_build_toggle_btn.offset_right = -(right_ins + 134.0)
+	if _recenter_btn != null:
+		_recenter_btn.offset_left = -(right_ins + 124.0)
+		_recenter_btn.offset_right = -(right_ins + 20.0)
 	if _build_toolbar_panel != null:
-		var tb_w: float = maxf(640.0, vw - 40.0)
+		var tb_w: float = maxf(640.0, usable_w - 40.0)
 		var tb_h: float = 224.0
 		_build_toolbar_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		_build_toolbar_panel.position = Vector2(20.0, maxf(80.0, vh - tb_h - 16.0))
@@ -2942,7 +2957,7 @@ func _layout_floating_panels(vw: float, vh: float) -> void:
 	if _site_card_panel != null:
 		var sc_w: float = 368.0
 		_site_card_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		_site_card_panel.position = Vector2(maxf(20.0, vw - sc_w - 20.0), 68.0)
+		_site_card_panel.position = Vector2(maxf(20.0, usable_w - sc_w - 20.0), 68.0)
 		_site_card_panel.custom_minimum_size = Vector2(sc_w, 0.0)
 		_site_card_panel.size = Vector2(sc_w, 0.0)
 		_site_card_panel.reset_size()
@@ -2950,7 +2965,7 @@ func _layout_floating_panels(vw: float, vh: float) -> void:
 	if _acq_card_panel != null:
 		var ac_w: float = 432.0
 		_acq_card_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		_acq_card_panel.position = Vector2(maxf(20.0, vw - ac_w - 20.0), 68.0)
+		_acq_card_panel.position = Vector2(maxf(20.0, usable_w - ac_w - 20.0), 68.0)
 		_acq_card_panel.custom_minimum_size = Vector2(ac_w, 0.0)
 		_acq_card_panel.size = Vector2(ac_w, 0.0)
 		_acq_card_panel.reset_size()
@@ -3223,8 +3238,9 @@ func refresh() -> void:
 func _reposition_landmarks() -> void:
 	if _world_canvas == null or _last_snapshot.is_empty():
 		return
-	var vw: float = size.x if size.x > 100.0 else 1560.0
+	var vw: float = size.x if size.x > 100.0 else 1920.0
 	var vh: float = size.y if size.y > 100.0 else 1016.0
+	var usable_w: float = maxf(320.0, vw - _right_hud_inset_px)
 	var bmap: Dictionary = {}
 	for b_v in _last_snapshot.get("buildings", []):
 		var b: Dictionary = b_v
@@ -3258,7 +3274,7 @@ func _reposition_landmarks() -> void:
 		var bh: float = maxf(32.0, btn.size.y)
 		var px: float = spt.x - bw * 0.5
 		var py: float = spt.y - bh * 0.5
-		if px < 4.0 or py < 4.0 or px + bw > vw - 4.0 or py + bh > vh - 4.0:
+		if px < 4.0 or py < 4.0 or px + bw > usable_w - 4.0 or py + bh > vh - 4.0:
 			btn.hide()
 			continue
 		var btn_rect := Rect2(px, py, bw, bh)

@@ -183,6 +183,7 @@ var _auto_route_legs: Array = []
 var _auto_route_stop_ports: PackedStringArray = PackedStringArray()
 var _auto_route_enabled: bool = false
 var _badge_hit_rects: Array = []
+var _port_plaque_hit_rects: Array = []
 var _player_ship_hit_rects: Array = []
 
 # G13 靜態貼圖快取與狀態簽章守門（消除每小時無謂重繪）
@@ -998,6 +999,28 @@ func find_node_at_pos(world_pos: Vector2) -> String:
 	return best_id
 
 
+## 嚴格命中判定（供右鍵派船／開啟停泊港市場使用）：
+## 僅接受節點本體半徑或港口名牌實框，絕不包含懸停翼籤擴張保持區（_hover_keep_rect）。
+func find_node_strict_at_pos(world_pos: Vector2) -> String:
+	var best_id: String = ""
+	var best_d2: float = NODE_HIT_RADIUS_PX * NODE_HIT_RADIUS_PX
+	for nid_s in _all_node_ids:
+		var nid: String = String(nid_s)
+		var p: Vector2 = _node_positions.get(nid, Vector2.ZERO)
+		var d2: float = p.distance_squared_to(world_pos)
+		if d2 <= best_d2:
+			best_d2 = d2
+			best_id = nid
+	if not best_id.is_empty():
+		return best_id
+	for pr_v in _port_plaque_hit_rects:
+		var pr: Dictionary = pr_v as Dictionary
+		var r: Rect2 = pr["rect"] as Rect2
+		if r.has_point(world_pos):
+			return String(pr["node_id"])
+	return ""
+
+
 func _draw_h3slice_texture(tex: Texture2D, rect: Rect2, ml: int, mr: int, tint: Color = Color(1.0, 1.0, 1.0, 1.0)) -> void:
 	if tex == null or rect.size.x <= 0.0 or rect.size.y <= 0.0:
 		return
@@ -1286,6 +1309,7 @@ func _draw() -> void:
 	if _assets == null or _session == null or not _session.is_ready():
 		return
 	_badge_hit_rects.clear()
+	_port_plaque_hit_rects.clear()
 	_player_ship_hit_rects.clear()
 	_urgent_seal_rects.clear()
 	_hover_keep_rect = Rect2()
@@ -1615,6 +1639,8 @@ func _draw() -> void:
 		var pill_y: float = p_label_y if is_port else roundf(pos.y + wp_outer_r + wp_ring_clearance_px)
 		var pill_pos := Vector2(roundf(pos.x - pill_sz.x * 0.5), pill_y)
 		var pill_rect := Rect2(pill_pos, pill_sz)
+		if is_port:
+			_port_plaque_hit_rects.append({"node_id": nid, "rect": pill_rect})
 
 		if is_port and (is_hovered or is_leaving):
 			hovered_overlays.append({

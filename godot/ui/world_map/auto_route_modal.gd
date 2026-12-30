@@ -36,6 +36,8 @@ const DEFAULT_MODAL_H: int = 960
 const FRAME_MARGIN_PX: int = 36
 const LEFT_COL_WIDTH_PX: float = 446.0
 const SCROLL_GUTTER_PX: int = 16
+const SPEC_ICON_PX: int = 20
+const SPEC_ICON_POOL_INIT: int = 8
 const DEFAULT_STOP_ACTION_QTY_UNITS: int = 20
 const MAX_ACTION_QTY_UNITS: int = 99999
 const ROUTE_NAME_MAX_CHARS: int = 24
@@ -135,6 +137,9 @@ var _map_canvas: AutoRouteMapCanvas = null
 var _lbl_map_summary_days: Label = null
 var _lbl_map_summary_wages: Label = null
 var _lbl_map_selected_stop: Label = null
+var _map_sel_spec_row: HBoxContainer = null
+var _map_sel_spec_icons: Array = []
+var _map_sel_spec_none_lbl: Label = null
 var _btn_map_edit_stop: Button = null
 var _btn_map_move_up: Button = null
 var _btn_map_move_dn: Button = null
@@ -844,6 +849,12 @@ func _build_tab_map(host: Control) -> void:
 	_lbl_map_selected_stop = _make_label("尚未選中站點", 14, INK_DARK, true)
 	_lbl_map_selected_stop.name = "LblMapSelectedStop"
 	f_hb.add_child(_lbl_map_selected_stop)
+	var sel_spec_bundle: Dictionary = _build_spec_icon_row("MapSelectedSpecIconsRow", "LblMapSelectedSpecNone")
+	_map_sel_spec_row = sel_spec_bundle["row"] as HBoxContainer
+	_map_sel_spec_row.visible = false
+	_map_sel_spec_icons = sel_spec_bundle["icons"] as Array
+	_map_sel_spec_none_lbl = sel_spec_bundle["none_lbl"] as Label
+	f_hb.add_child(_map_sel_spec_row)
 	var f_sp := Control.new()
 	f_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	f_hb.add_child(f_sp)
@@ -1664,13 +1675,15 @@ func _render_map_tab() -> void:
 	if _lbl_map_selected_stop != null:
 		if n <= 0:
 			_lbl_map_selected_stop.text = "尚未加入停靠站，請點擊海圖上任一港口"
+			if _map_sel_spec_row != null:
+				_map_sel_spec_row.visible = false
 		else:
 			var si: int = clampi(_selected_stop_idx, 0, n - 1)
 			var pid: String = stop_pids[si]
-			var sel_spec: String = String(spec_map.get(pid, "無"))
-			if sel_spec.is_empty():
-				sel_spec = "無"
-			_lbl_map_selected_stop.text = "目前選中：第 %d 站　%s　特產：%s" % [si + 1, _session.node_name_zh(pid), sel_spec]
+			_lbl_map_selected_stop.text = "目前選中：第 %d 站　%s" % [si + 1, _session.node_name_zh(pid)]
+			if _map_sel_spec_row != null:
+				_map_sel_spec_row.visible = true
+				_update_spec_icon_row(_map_sel_spec_icons, _map_sel_spec_none_lbl, _find_port_opt(pid))
 	var has_sel: bool = (n > 0 and _selected_stop_idx >= 0 and _selected_stop_idx < n)
 	if _btn_map_edit_stop != null:
 		_btn_map_edit_stop.disabled = not has_sel
@@ -1842,14 +1855,81 @@ func _render_stop_chain() -> void:
 		var counts_lbl: Label = slot["counts"] as Label
 		counts_lbl.text = "卸賣（%d） 裝買（%d）" % [sell_cnt, buy_cnt]
 		counts_lbl.add_theme_color_override("font_color", INK_DARK if is_sel else INK_SUB)
-		var spec_lbl: Label = slot["spec"] as Label
 		var p_opt: Dictionary = _find_port_opt(pid)
-		var spec_txt: String = _port_specialty_text_zh(p_opt) if not p_opt.is_empty() else "無"
-		spec_lbl.text = "特產：%s" % spec_txt
-		spec_lbl.tooltip_text = "特產：%s" % spec_txt
-		spec_lbl.add_theme_color_override("font_color", INK_DARK if is_sel else INK_SUB)
+		_update_spec_icon_row(slot["spec_icons"] as Array, slot["spec_none_lbl"] as Label, p_opt)
 		(slot["btn_up"] as Button).disabled = (i == 0)
 		(slot["btn_dn"] as Button).disabled = (i == need - 1)
+
+
+func _build_spec_icon_row(row_name: String, none_name: String) -> Dictionary:
+	var row := HBoxContainer.new()
+	row.name = row_name
+	row.add_theme_constant_override("separation", 4)
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	var pfx := _make_label("特產", 12, INK_BRONZE)
+	pfx.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(pfx)
+	var icons: Array = []
+	for k in range(SPEC_ICON_POOL_INIT):
+		var tr := TextureRect.new()
+		tr.name = "%s_Icon_%d" % [row_name, k]
+		tr.custom_minimum_size = Vector2(float(SPEC_ICON_PX), float(SPEC_ICON_PX))
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		tr.mouse_filter = Control.MOUSE_FILTER_PASS
+		tr.visible = false
+		tr.add_to_group("ui_decorative")
+		row.add_child(tr)
+		icons.append(tr)
+	var none_lbl := _make_label("無", 12, INK_SUB)
+	none_lbl.name = none_name
+	none_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	none_lbl.visible = false
+	row.add_child(none_lbl)
+	return {"row": row, "icons": icons, "none_lbl": none_lbl}
+
+
+func _update_spec_icon_row(icons: Array, none_lbl: Label, p_opt: Dictionary) -> void:
+	var specs: Array = (p_opt.get("specialty_goods", []) as Array) if not p_opt.is_empty() else []
+	if specs.size() > icons.size() and none_lbl != null and none_lbl.get_parent() != null:
+		var row: Node = none_lbl.get_parent()
+		var insert_idx: int = none_lbl.get_index()
+		while icons.size() < specs.size():
+			var extra_tr := TextureRect.new()
+			extra_tr.name = "%s_Icon_%d" % [row.name, icons.size()]
+			extra_tr.custom_minimum_size = Vector2(float(SPEC_ICON_PX), float(SPEC_ICON_PX))
+			extra_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			extra_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			extra_tr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			extra_tr.mouse_filter = Control.MOUSE_FILTER_PASS
+			extra_tr.visible = false
+			extra_tr.add_to_group("ui_decorative")
+			row.add_child(extra_tr)
+			row.move_child(extra_tr, insert_idx)
+			insert_idx += 1
+			icons.append(extra_tr)
+	var used: int = 0
+	for k in range(icons.size()):
+		var tr: TextureRect = icons[k] as TextureRect
+		if k < specs.size():
+			var sp_d: Dictionary = specs[k] as Dictionary
+			var gid: String = String(sp_d.get("good_id", ""))
+			var gnm: String = String(sp_d.get("name_zh", gid))
+			var tex: Texture2D = _assets.get_good_texture(gid) if (_assets != null and not gid.is_empty()) else null
+			tr.texture = tex
+			tr.tooltip_text = gnm
+			tr.set_meta("good_id", gid)
+			tr.visible = (tex != null)
+			if tr.visible:
+				used += 1
+		else:
+			tr.visible = false
+			tr.tooltip_text = ""
+			tr.remove_meta("good_id")
+	if none_lbl != null:
+		none_lbl.visible = (used == 0)
 
 
 func _create_stop_chain_card(idx: int) -> Dictionary:
@@ -1876,12 +1956,8 @@ func _create_stop_chain_card(idx: int) -> Dictionary:
 	seal.setup(_assets, _tb, "駁", 24)
 	seal.tooltip_text = "本隊含深吃水船，停靠淺水港須付駁船規費"
 	top_r.add_child(seal)
-	var spec_l := _make_label("", 12, INK_BRONZE)
-	spec_l.name = "LblStopSpecialty_%d" % idx
-	spec_l.clip_text = true
-	spec_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	spec_l.mouse_filter = Control.MOUSE_FILTER_PASS
-	sel_vb.add_child(spec_l)
+	var spec_bundle: Dictionary = _build_spec_icon_row("SpecIconsRow_%d" % idx, "LblStopSpecialtyNone_%d" % idx)
+	sel_vb.add_child(spec_bundle["row"] as HBoxContainer)
 	var counts_l := _make_label("", 12, INK_SUB)
 	sel_vb.add_child(counts_l)
 
@@ -1904,7 +1980,9 @@ func _create_stop_chain_card(idx: int) -> Dictionary:
 		"card": card,
 		"title": title_l,
 		"seal": seal,
-		"spec": spec_l,
+		"spec_row": spec_bundle["row"],
+		"spec_icons": spec_bundle["icons"],
+		"spec_none_lbl": spec_bundle["none_lbl"],
 		"counts": counts_l,
 		"btn_up": btn_up,
 		"btn_dn": btn_dn,

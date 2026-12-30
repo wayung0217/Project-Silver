@@ -3701,8 +3701,8 @@
     },
     "trade_fleet_profiles": {
       "relaxed": {
-        "port_dwell_min_ticks": 72,
-        "port_dwell_max_ticks": 84,
+        "port_dwell_min_ticks": 54,
+        "port_dwell_max_ticks": 66,
         "max_goods_per_dispatch": 1,
         "initial_fleet_review_min_day_min": 120,
         "initial_fleet_review_min_day_max": 150,
@@ -3719,17 +3719,17 @@
         "liner_empty_loop_replan_threshold": 2
       },
       "standard": {
-        "port_dwell_min_ticks": 58,
-        "port_dwell_max_ticks": 70,
+        "port_dwell_min_ticks": 24,
+        "port_dwell_max_ticks": 34,
         "max_goods_per_dispatch": 2,
-        "initial_fleet_review_min_day_min": 75,
-        "initial_fleet_review_min_day_max": 95,
+        "initial_fleet_review_min_day_min": 60,
+        "initial_fleet_review_min_day_max": 80,
         "fleet_review_interval_days": 60,
         "max_orders_per_review": 1,
         "max_fleets_general": 20,
         "max_fleets_wealthy": 20,
         "max_ships_per_fleet": 3,
-        "surplus_req_bps": 15500,
+        "surplus_req_bps": 13000,
         "load_ratio_delta_bps": 0,
         "new_fleet_cooldown_days": 45,
         "max_tramp_fleets": 2,

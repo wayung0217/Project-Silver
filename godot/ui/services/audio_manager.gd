@@ -84,6 +84,7 @@ var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_next_idx: int = 0
 
 var _bgm_tween: Tween = null
+var _menu_fade_tween: Tween = null
 var _combat_tween: Tween = null
 var _amb_tween: Tween = null
 
@@ -102,9 +103,11 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_kill_tween(_bgm_tween)
+	_kill_tween(_menu_fade_tween)
 	_kill_tween(_combat_tween)
 	_kill_tween(_amb_tween)
 	_bgm_tween = null
+	_menu_fade_tween = null
 	_combat_tween = null
 	_amb_tween = null
 	if _instance == self:
@@ -329,6 +332,7 @@ func enter_main_menu() -> void:
 	var fade_in_sec: float = _timing_sec("main_menu_fade_in_ms", 800)
 
 	_kill_tween(_bgm_tween)
+	_kill_tween(_menu_fade_tween)
 	_kill_tween(_combat_tween)
 	_world_gap_active = false
 	_world_gap_paused = false
@@ -341,7 +345,6 @@ func enter_main_menu() -> void:
 		_combat_player.stop()
 	if _world_player != null:
 		if _world_player.playing and fade_out_sec > 0.0 and is_inside_tree():
-			var tw_stop := create_tween()
 			_bgm_tween = create_tween()
 			_bgm_tween.tween_property(_world_player, "volume_db", SILENT_DB, fade_out_sec)
 			_bgm_tween.chain().tween_callback(func() -> void:
@@ -363,8 +366,8 @@ func enter_main_menu() -> void:
 		_menu_player.volume_db = SILENT_DB if fade_in_sec > 0.0 else FULL_DB
 		_menu_player.play(0.0)
 		if fade_in_sec > 0.0 and is_inside_tree():
-			_bgm_tween = create_tween()
-			_bgm_tween.tween_property(_menu_player, "volume_db", FULL_DB, fade_in_sec)
+			_menu_fade_tween = create_tween()
+			_menu_fade_tween.tween_property(_menu_player, "volume_db", FULL_DB, fade_in_sec)
 	bgm_state_changed.emit(_bgm_state, _current_bgm_id)
 
 
@@ -377,12 +380,12 @@ func enter_world_playlist() -> void:
 		return
 
 	var menu_fade_out_sec: float = _timing_sec("main_menu_fade_out_ms", 1000)
-	_kill_tween(_bgm_tween)
+	_kill_tween(_menu_fade_tween)
 	if _menu_player != null:
 		if _menu_player.playing and menu_fade_out_sec > 0.0 and is_inside_tree():
-			_bgm_tween = create_tween()
-			_bgm_tween.tween_property(_menu_player, "volume_db", SILENT_DB, menu_fade_out_sec)
-			_bgm_tween.chain().tween_callback(func() -> void:
+			_menu_fade_tween = create_tween()
+			_menu_fade_tween.tween_property(_menu_player, "volume_db", SILENT_DB, menu_fade_out_sec)
+			_menu_fade_tween.chain().tween_callback(func() -> void:
 				if is_instance_valid(_menu_player) and _bgm_state != STATE_MAIN_MENU:
 					_menu_player.stop())
 		else:
@@ -777,6 +780,14 @@ func get_world_track_id() -> String:
 
 func is_world_paused() -> bool:
 	return _world_paused
+
+
+func is_menu_player_playing() -> bool:
+	return _menu_player != null and _menu_player.playing
+
+
+func has_active_menu_fade_tween() -> bool:
+	return _menu_fade_tween != null and _menu_fade_tween.is_valid()
 
 
 func get_saved_world_position_sec() -> float:
