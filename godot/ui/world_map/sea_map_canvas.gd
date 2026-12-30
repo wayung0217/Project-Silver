@@ -1906,19 +1906,19 @@ func _draw_port_demographics_hover_card(port_id: String, plaque_rect: Rect2, hta
 	var fresh_txt: String = String(htags.get("freshness_text", "開局快照"))
 	var spec_txt: String = String(htags.get("specialty_text_zh", "無"))
 	var tax_txt: String = String(htags.get("tax_text", ""))
-	var meta_txt: String = "%s　特產 %s" % [tax_txt, spec_txt]
+	var meta_txt: String = "特產 %s" % spec_txt if not spec_txt.is_empty() and spec_txt != "無" else "暫無特產"
 	var pop_short: String = String(htags.get("pop_breakdown_short_zh", "貧 0　中 0　富 0"))
 	var p_poor: int = maxi(0, int(htags.get("pop_poor", 0)))
 	var p_mid: int = maxi(0, int(htags.get("pop_middle", 0)))
 	var p_rich: int = maxi(0, int(htags.get("pop_rich", 0)))
 	var p_total: int = maxi(int(htags.get("pop_total", 0)), p_poor + p_mid + p_rich)
 	var pop_total_txt: String = "共 %s 人" % _session.format_int_comma(p_total)
-
+	var tw_tot_calc: float = n_font.get_string_size(pop_total_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
 	var pad_x: float = 12.0
 	var title_w: float = b_font.get_string_size(name_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14).x + 12.0 + n_font.get_string_size(fresh_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
 	var meta_w: float = n_font.get_string_size(meta_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
-	var pop_w: float = n_font.get_string_size(pop_short, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x + 28.0 + n_font.get_string_size(pop_total_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
-	var card_w: float = clampf(roundf(maxf(maxf(title_w, pop_w), minf(meta_w, 280.0)) + pad_x * 2.0), 228.0, 312.0)
+	var pop_w: float = n_font.get_string_size(pop_short, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x + 36.0 + tw_tot_calc
+	var card_w: float = clampf(roundf(maxf(maxf(title_w, pop_w), minf(meta_w, 300.0)) + pad_x * 2.0), 236.0, 344.0)
 	var card_h: float = 88.0
 
 	# 避免遮擋本港已展開之船隊徽牌，往下偏移少許；靠近視窗底緣則翻至上方
@@ -2012,8 +2012,9 @@ func _draw_port_demographics_hover_card(port_id: String, plaque_rect: Rect2, hta
 	draw_rect(Rect2(Vector2(leg_x, sw_y), Vector2(6.0, 6.0)), col_poor, true)
 	draw_rect(Rect2(Vector2(leg_x + 8.0, sw_y), Vector2(6.0, 6.0)), col_mid, true)
 	draw_rect(Rect2(Vector2(leg_x + 16.0, sw_y), Vector2(6.0, 6.0)), col_rich, true)
-	draw_string(n_font, Vector2(leg_x + 26.0, y4), pop_short, HORIZONTAL_ALIGNMENT_LEFT, inner_w * 0.66, 12, ink_dark)
 	var tw_tot: float = n_font.get_string_size(pop_total_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
+	var pop_max_w: float = maxf(60.0, inner_w - 26.0 - tw_tot - 10.0)
+	draw_string(n_font, Vector2(leg_x + 26.0, y4), pop_short, HORIZONTAL_ALIGNMENT_LEFT, pop_max_w, 12, ink_dark)
 	draw_string(n_font, Vector2(lx + inner_w - tw_tot, y4), pop_total_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, ink_sub)
 
 

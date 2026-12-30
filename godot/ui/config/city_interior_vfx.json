@@ -676,7 +676,7 @@
     "ripple_alpha_pct": 36,
     "foam_alpha_pct": 48,
     "ship_ring_alpha_pct": 48,
-    "ship_ring_radius_px": 92,
+    "ship_ring_radius_px": 122,
     "foam_band_px": 62,
     "moored_ship_bob_amp_tenths_px": 24,
     "moored_ship_bob_speed_permille": 1600,

@@ -548,12 +548,12 @@ func _draw() -> void:
 		draw_circle(pt, dot_r, fill_col)
 
 		if is_shallow:
-			var sm_sz: Vector2 = font.get_string_size(SHALLOW_MARK_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10)
+			var sm_sz: Vector2 = font.get_string_size(SHALLOW_MARK_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12)
 			var s_pos := Vector2(pt.x + dot_r + 2.0, pt.y - dot_r + 2.0)
 			var s_rect := Rect2(s_pos - Vector2(2.0, sm_sz.y - 2.0), Vector2(sm_sz.x + 4.0, sm_sz.y + 1.0))
 			draw_rect(s_rect, Color(0.96, 0.94, 0.89, dot_alpha), true)
 			draw_rect(s_rect, Color(shallow_col.r, shallow_col.g, shallow_col.b, dot_alpha), false, 1.0)
-			draw_string(font, s_pos, SHALLOW_MARK_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, Color(shallow_col.r, shallow_col.g, shallow_col.b, dot_alpha))
+			draw_string(font, s_pos, SHALLOW_MARK_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Color(shallow_col.r, shallow_col.g, shallow_col.b, dot_alpha))
 
 		if in_route:
 			var b_center := pt + Vector2(-dot_r - 3.0, -dot_r - 3.0)
@@ -611,7 +611,7 @@ func _draw() -> void:
 			var f_nm_pill_h: float = f_nm_sz.y + LABEL_PAD_Y_PX * 2.0
 			var f_nm_pill_y: float = clampf(f_pt.y + LABEL_OFFSET_Y_PX, 2.0, maxf(2.0, size.y - f_nm_pill_h - 2.0))
 			var sp_lbl_txt: String = "特產：%s" % f_spec
-			var sp_font_px: int = maxi(11, LABEL_FONT_PX - 1)
+			var sp_font_px: int = maxi(12, LABEL_FONT_PX)
 			var sp_sz: Vector2 = font.get_string_size(sp_lbl_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, sp_font_px)
 			var sp_w: float = sp_sz.x + LABEL_PAD_X_PX * 2.0
 			var sp_h: float = sp_sz.y + LABEL_PAD_Y_PX * 2.0

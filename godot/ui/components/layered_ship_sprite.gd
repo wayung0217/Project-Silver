@@ -108,7 +108,8 @@ var _explicit_sunk: bool = false
 var _sunk_active: bool = false
 var _fire_base_scale: float = 1.0
 var _base_modulate: Color = Color.WHITE
-var _impulse_offset: Vector2 = Vector2.ZERO
+var _recoil_offset: Vector2 = Vector2.ZERO
+var _hit_shake_offset: Vector2 = Vector2.ZERO
 var _sink_drop_y: float = 0.0
 var _sink_tilt_rad: float = 0.0
 var _moored: bool = false
@@ -530,8 +531,13 @@ const SMOKE_FADE_SEC: float = 0.75
 const SMOKE_DELAY_STEP_SEC: float = 0.05
 
 
-func _set_impulse_offset(v: Vector2) -> void:
-	_impulse_offset = v
+func _set_recoil_offset(v: Vector2) -> void:
+	_recoil_offset = v
+	_apply_static_or_anim_pose()
+
+
+func _set_hit_shake_offset(v: Vector2) -> void:
+	_hit_shake_offset = v
 	_apply_static_or_anim_pose()
 
 
@@ -593,7 +599,7 @@ func trigger_hit_feedback(hit_kind: String = "solid", from_dir: Vector2 = Vector
 		_flash_tween.kill()
 		_flash_tween = null
 	if is_inst:
-		_impulse_offset = Vector2.ZERO
+		_hit_shake_offset = Vector2.ZERO
 		_body_pivot.modulate = _base_modulate
 		_apply_static_or_anim_pose()
 		return
@@ -602,10 +608,10 @@ func trigger_hit_feedback(hit_kind: String = "solid", from_dir: Vector2 = Vector
 	var p2 := Vector2(-HIT_SHAKE_PX * HIT_SHAKE_DECAY_2 * sign_x, 0.0)
 	var p3 := Vector2(HIT_SHAKE_PX * HIT_SHAKE_DECAY_3 * sign_x, 0.0)
 	_hit_tween = create_tween()
-	_hit_tween.tween_method(_set_impulse_offset, Vector2.ZERO, p1, HIT_SHAKE_STEP1_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_hit_tween.tween_method(_set_impulse_offset, p1, p2, HIT_SHAKE_STEP2_SEC).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_hit_tween.tween_method(_set_impulse_offset, p2, p3, HIT_SHAKE_STEP3_SEC).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_hit_tween.tween_method(_set_impulse_offset, p3, Vector2.ZERO, HIT_SHAKE_STEP4_SEC).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_hit_tween.tween_method(_set_hit_shake_offset, Vector2.ZERO, p1, HIT_SHAKE_STEP1_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_hit_tween.tween_method(_set_hit_shake_offset, p1, p2, HIT_SHAKE_STEP2_SEC).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_hit_tween.tween_method(_set_hit_shake_offset, p2, p3, HIT_SHAKE_STEP3_SEC).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_hit_tween.tween_method(_set_hit_shake_offset, p3, Vector2.ZERO, HIT_SHAKE_STEP4_SEC).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 	_body_pivot.modulate = Color(HIT_FLASH_COLOR.r, HIT_FLASH_COLOR.g, HIT_FLASH_COLOR.b, _base_modulate.a)
 	_flash_tween = create_tween()
@@ -621,8 +627,8 @@ func trigger_recoil(fire_dir: Vector2) -> void:
 	var dir_n: Vector2 = fire_dir.normalized() if fire_dir.length_squared() > 0.0001 else Vector2.RIGHT
 	var kick: Vector2 = -dir_n * RECOIL_PX
 	_impulse_tween = create_tween()
-	_impulse_tween.tween_method(_set_impulse_offset, Vector2.ZERO, kick, RECOIL_OUT_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_impulse_tween.tween_method(_set_impulse_offset, kick, Vector2.ZERO, RECOIL_RETURN_SEC).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_impulse_tween.tween_method(_set_recoil_offset, Vector2.ZERO, kick, RECOIL_OUT_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_impulse_tween.tween_method(_set_recoil_offset, kick, Vector2.ZERO, RECOIL_RETURN_SEC).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 func trigger_impact_bump(bump_dir: Vector2) -> void:
@@ -634,8 +640,8 @@ func trigger_impact_bump(bump_dir: Vector2) -> void:
 	var dir_n: Vector2 = bump_dir.normalized() if bump_dir.length_squared() > 0.0001 else Vector2.RIGHT
 	var bump: Vector2 = dir_n * IMPACT_BUMP_PX
 	_impulse_tween = create_tween()
-	_impulse_tween.tween_method(_set_impulse_offset, Vector2.ZERO, bump, IMPACT_BUMP_OUT_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_impulse_tween.tween_method(_set_impulse_offset, bump, Vector2.ZERO, IMPACT_BUMP_RETURN_SEC).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_impulse_tween.tween_method(_set_recoil_offset, Vector2.ZERO, bump, IMPACT_BUMP_OUT_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_impulse_tween.tween_method(_set_recoil_offset, bump, Vector2.ZERO, IMPACT_BUMP_RETURN_SEC).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 func trigger_sink_animation(duration_sec: float = SINK_DEFAULT_SEC, dir_sign: float = 1.0) -> void:
@@ -646,7 +652,8 @@ func trigger_sink_animation(duration_sec: float = SINK_DEFAULT_SEC, dir_sign: fl
 		_sink_tween.kill()
 		_sink_tween = null
 	_kill_anim_tweens()
-	_impulse_offset = Vector2.ZERO
+	_recoil_offset = Vector2.ZERO
+	_hit_shake_offset = Vector2.ZERO
 	_set_sail_shake_x(0.0)
 
 	var s_sign: float = -1.0 if dir_sign < 0.0 else 1.0
@@ -681,7 +688,8 @@ func reset_sink_pose() -> void:
 	_sunk_active = false
 	_sink_drop_y = 0.0
 	_sink_tilt_rad = 0.0
-	_impulse_offset = Vector2.ZERO
+	_recoil_offset = Vector2.ZERO
+	_hit_shake_offset = Vector2.ZERO
 	_set_sail_shake_x(0.0)
 	if _body_pivot != null:
 		_body_pivot.modulate = _base_modulate
@@ -799,7 +807,7 @@ func _apply_static_or_anim_pose() -> void:
 		return
 	var bob_y: float = sin(_anim_time * 1.9 + _phase_offset) * BOB_AMPLITUDE_PX
 	var tilt_r: float = sin(_anim_time * 1.3 + _phase_offset * 1.7) * TILT_AMPLITUDE_RAD
-	_body_pivot.position = Vector2(0.0, bob_y) + _impulse_offset
+	_body_pivot.position = Vector2(0.0, bob_y) + _recoil_offset + _hit_shake_offset
 	_body_pivot.rotation = tilt_r
 	_apply_fire_smoke_pose()
 

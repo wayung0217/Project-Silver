@@ -321,19 +321,19 @@ func _draw() -> void:
 		draw_dashed_line(Vector2(PAD_LEFT, zy), Vector2(PAD_LEFT + pw, zy), Color(zero_c.r, zero_c.g, zero_c.b, 0.78), 1.3, 5.0, true)
 		var z_ly: float = (zy + 13.0) if (zy - 12.0 < PAD_TOP) else (zy - 4.0)
 		var z_lbl: String = "0" if _value_decimals <= 0 else ("0." + "0".repeat(_value_decimals))
-		draw_string(num_font, Vector2(PAD_LEFT + pw - 46.0, z_ly), z_lbl, HORIZONTAL_ALIGNMENT_RIGHT, 44.0, 11, zero_c)
+		draw_string(num_font, Vector2(PAD_LEFT + pw - 50.0, z_ly), z_lbl, HORIZONTAL_ALIGNMENT_RIGHT, 48.0, 12, zero_c)
 
 	if _base_price_raw >= 0:
 		var by: float = PAD_TOP + ph * (1.0 - float(_base_price_raw - y_lo_raw) / float(span_raw))
 		draw_dashed_line(Vector2(PAD_LEFT, by), Vector2(PAD_LEFT + pw, by), base_c, 1.2, 4.0, true)
-		var base_ly: float = (by + 13.0) if (by - 12.0 < PAD_TOP) else (by - 4.0)
-		draw_string(_tb.body_font(), Vector2(PAD_LEFT + pw - 46.0, base_ly), "基準價", HORIZONTAL_ALIGNMENT_RIGHT, 44.0, 11, Color("#5C4938"))
+		var base_ly: float = (by + 14.0) if (by - 14.0 < PAD_TOP) else (by - 5.0)
+		draw_string(_tb.body_font(), Vector2(PAD_LEFT + pw - 52.0, base_ly), "基準價", HORIZONTAL_ALIGNMENT_RIGHT, 50.0, 12, Color("#5C4938"))
 
 	if _ref_avg_raw >= 0:
 		var ry: float = PAD_TOP + ph * (1.0 - float(_ref_avg_raw - y_lo_raw) / float(span_raw))
 		draw_dashed_line(Vector2(PAD_LEFT, ry), Vector2(PAD_LEFT + pw, ry), ref_c, 1.4, 5.0, true)
-		var ref_ly: float = (ry + 13.0) if (ry - 12.0 < PAD_TOP) else (ry - 4.0)
-		draw_string(_tb.body_font(), Vector2(PAD_LEFT + 4.0, ref_ly), "持倉均價", HORIZONTAL_ALIGNMENT_LEFT, 60.0, 11, ref_c)
+		var ref_ly: float = (ry + 14.0) if (ry - 14.0 < PAD_TOP) else (ry - 5.0)
+		draw_string(_tb.body_font(), Vector2(PAD_LEFT + 6.0, ref_ly), "持倉均價", HORIZONTAL_ALIGNMENT_LEFT, 68.0, 12, ref_c)
 
 	var n: int = _points.size()
 	var mkt_pts: Array = []

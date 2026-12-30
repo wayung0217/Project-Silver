@@ -28,7 +28,7 @@ const CMD_ICON_PX: int = 24
 const STAT_ICON_PX: int = 15
 const LOG_W_PX: int = 418
 const LOG_H_PX: int = 162
-const CARD_W_PX: int = 204
+const CARD_W_PX: int = 216
 const CARD_H_PX: int = 58
 const TOOLBAR_BTN_PX: int = 40
 const SPEED_BTN_W_PX: int = 56
@@ -95,7 +95,7 @@ const FX_SINK_SPLINTER_DUR_SEC: float = 0.55
 const FX_SINK_SPLASH_SIZE_PX: float = 96.0
 const FX_SINK_SPLASH_DUR_SEC: float = 0.62
 const FX_SINK_ANIM_SEC: float = 0.60
-const FX_SINK_GHOST_HOLD_SEC: float = 0.65
+const FX_SINK_GHOST_HOLD_SEC: float = 0.95
 
 # 接舷靠攏、鉤索與合併式飄字池常數（來源：G38-W1C 規格已定）
 const GRAPPLE_SEP_RATIO: float = 0.48
@@ -213,6 +213,7 @@ var _ships_layer: Control = null
 var _cards_layer: Control = null
 var _palettes_layer: Control = null
 var _fx_layer: Control = null
+var _float_layer: Control = null
 var _fx_canvas: FxCanvas = null
 var _empty_placard: PanelContainer = null
 var _outcome_banner: Control = null
@@ -692,6 +693,14 @@ func _build_ui() -> void:
 	_palettes_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sea_stage.add_child(_palettes_layer)
 
+	# 傷害飄字獨立頂層（置於隨船參數卡與指令盤之上，絕不被卡片遮擋）
+	_float_layer = Control.new()
+	_float_layer.name = "FloatDmgLayer"
+	_float_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_float_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_float_layer.add_to_group("ui_decorative")
+	_sea_stage.add_child(_float_layer)
+
 	# 空態提示銘牌
 	_empty_placard = PanelContainer.new()
 	_empty_placard.name = "EmptySeaPlacard"
@@ -878,9 +887,9 @@ func _build_bottom_right_battle_log() -> void:
 	_log_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_log_rtl.add_theme_font_override("normal_font", _tb.body_font())
 	_log_rtl.add_theme_font_override("bold_font", _tb.bold_font())
-	_log_rtl.add_theme_font_size_override("normal_font_size", 13)
-	_log_rtl.add_theme_font_size_override("bold_font_size", 13)
-	_log_rtl.add_theme_font_size_override("font_size", 13)
+	_log_rtl.add_theme_font_size_override("normal_font_size", 14)
+	_log_rtl.add_theme_font_size_override("bold_font_size", 14)
+	_log_rtl.add_theme_font_size_override("font_size", 14)
 	_log_rtl.add_theme_color_override("default_color", Color(LOG_TEXT_IVORY))
 	_log_rtl.add_theme_color_override("font_color", Color(LOG_TEXT_IVORY))
 	mc.add_child(_log_rtl)
@@ -950,7 +959,6 @@ func _build_outcome_banner() -> void:
 	_btn_view_report.pressed.connect(func() -> void:
 		var rbid: String = _outcome_battle_id
 		battle_report_requested.emit(rbid)
-		close_modal()
 	)
 	btn_hb.add_child(_btn_view_report)
 
@@ -1029,7 +1037,9 @@ func _enter_outcome_freeze(bid: String) -> void:
 		_outcome_banner.modulate = banner_tint
 		_outcome_banner.reset_size()
 		_layout_corner_widgets()
-		UIMotion.open_modal(_outcome_banner, null, UIMotion.is_instant())
+		UIMotion.open_modal(_outcome_banner, null, UIMotion.is_instant(), false)
+		if out_code != "victory" and out_code != "defeat" and UIMotion.is_instant():
+			_outcome_banner.modulate = banner_tint
 
 
 func _make_icon_tool_button(node_name: String, icon_key: String, tip: String, danger: bool) -> Button:
@@ -2236,7 +2246,12 @@ func _apply_ship_and_widget_targets(
 		var stid: String = String(s.get("ship_type_id", "fuchuan"))
 		var dir_code: String = _ship_heading_for_state(s, is_player)
 		var is_moored: bool = bool(s.get("is_surrendered", false)) or bool(s.get("is_derelict", false))
-		sprite.configure(_assets, stid, dir_code, "player" if is_player else "pirate", ship_px, is_moored, float(i) * 1.1)
+		var cfg_sig: String = "%s|%s|%d" % [stid, dir_code, int(round(ship_px))]
+		if String(cd.get("cfg_sig", "")) != cfg_sig:
+			sprite.configure(_assets, stid, dir_code, "player" if is_player else "pirate", ship_px, is_moored, float(i) * 1.1)
+			cd["cfg_sig"] = cfg_sig
+		elif sprite.has_method("set_moored"):
+			sprite.call("set_moored", is_moored)
 		sprite.set_sail_hp(int(s.get("sail_cur", 100)))
 		if is_moored:
 			sprite.pivot_offset = sprite.size * 0.5
@@ -2472,7 +2487,10 @@ func _init_fx_pools() -> void:
 		lb.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.05, 0.90))
 		lb.add_theme_constant_override("outline_size", FLOAT_OUTLINE_PX)
 		lb.add_to_group("ui_decorative")
-		_fx_layer.add_child(lb)
+		if _float_layer != null:
+			_float_layer.add_child(lb)
+		else:
+			_fx_layer.add_child(lb)
 		_float_lbl_pool.append(lb)
 		_float_lbl_tweens.append(null)
 
@@ -2741,12 +2759,12 @@ func _flush_merged_damage(tid: String, is_inst: bool) -> void:
 		_spawn_float_text(top_pt + Vector2(0.0, -float(row_idx) * FLOAT_STACK_STEP_PX), "-%d" % cd_i, DMG_CREW_COL, FLOAT_LBL_FS_PX, is_inst)
 
 
-func _trigger_fire_beat1(a_sp: LayeredShipSprite, chosen_side: String, to_t: Vector2) -> void:
+func _trigger_fire_beat1(a_sp: LayeredShipSprite, chosen_side: String, to_t: Vector2, ammo: String = "solid") -> void:
 	if a_sp != null and is_instance_valid(a_sp):
 		a_sp.trigger_broadside(chosen_side, to_t)
 		if a_sp.has_method("trigger_recoil"):
 			a_sp.call("trigger_recoil", to_t)
-	AudioSvc.play_sfx_static("SFX_Combat_Cannon")
+	AudioSvc.play_sfx_static("SFX_Combat_Cannon", ammo if not ammo.is_empty() else "solid")
 
 
 func _trigger_projectile_impact(p: Dictionary, is_inst: bool) -> void:
@@ -2851,7 +2869,7 @@ func _step_fx_projectiles(delta: float) -> bool:
 		if not bool(p.get("fired_beat1", false)):
 			p["fired_beat1"] = true
 			var a_sp: LayeredShipSprite = _find_sprite_any(String(p.get("actor_id", "")))
-			_trigger_fire_beat1(a_sp, String(p.get("chosen_side", "starboard")), p.get("to_dir", Vector2.RIGHT) as Vector2)
+			_trigger_fire_beat1(a_sp, String(p.get("chosen_side", "starboard")), p.get("to_dir", Vector2.RIGHT) as Vector2, String(p.get("ammo", "solid")))
 		var dur: float = maxf(0.04, float(p.get("duration", FLIGHT_SEC_FALLBACK)))
 		var t: float = float(p.get("t", 0.0)) + delta / dur
 		if t >= 1.0:
@@ -3008,7 +3026,7 @@ func _sync_fx_events(v: Dictionary) -> void:
 				var bkt_h: Dictionary = _pending_round_dmg[tid] as Dictionary
 				bkt_h["pending_hits"] = int(bkt_h["pending_hits"]) + 1
 			if is_inst:
-				_trigger_fire_beat1(a_sp, chosen_side, to_t)
+				_trigger_fire_beat1(a_sp, chosen_side, to_t, ammo_s)
 				_trigger_projectile_impact(p_data, true)
 			else:
 				var slot_idx: int = _acquire_projectile_slot()
@@ -3017,11 +3035,11 @@ func _sync_fx_events(v: Dictionary) -> void:
 					p_data["delay_rem"] = delay_s
 					if fire_idx == 0:
 						p_data["fired_beat1"] = true
-						_trigger_fire_beat1(a_sp, chosen_side, to_t)
+						_trigger_fire_beat1(a_sp, chosen_side, to_t, ammo_s)
 					_active_projectiles[slot_idx] = p_data
 					fire_idx += 1
 				else:
-					_trigger_fire_beat1(a_sp, chosen_side, to_t)
+					_trigger_fire_beat1(a_sp, chosen_side, to_t, ammo_s)
 					_trigger_projectile_impact(p_data, false)
 		elif kind == "melee":
 			var p_key: String = "%s:%s" % [aid, tid] if aid <= tid else "%s:%s" % [tid, aid]

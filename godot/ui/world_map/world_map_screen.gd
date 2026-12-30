@@ -86,7 +86,9 @@ var _hud_layer: CanvasLayer = null
 var _top_bar: TopHudBar = null
 var _cal_bar: PanelContainer = null
 var _city_view_slot: Control = null
+var _city_sidebar_backdrop: Control = null
 var _city_interior: CityInteriorView = null
+var _toast_tween: Tween = null
 var _port_info_popup: PortInfoPopup = null
 var _modal_stage: Control = null
 var _fleet_sidebar: FleetSidebar = null
@@ -384,6 +386,27 @@ func _build_scene_nodes() -> void:
 	_placeholder_modal.modal_closed.connect(_on_placeholder_modal_closed)
 
 	_build_danger_warning_plaque(_modal_stage)
+
+	var sb_bg := TextureRect.new()
+	sb_bg.name = "CitySidebarBackdrop"
+	sb_bg.visible = false
+	sb_bg.anchor_left = 1.0
+	sb_bg.anchor_right = 1.0
+	sb_bg.anchor_top = 0.0
+	sb_bg.anchor_bottom = 1.0
+	sb_bg.offset_left = -sb_w
+	sb_bg.offset_right = 0.0
+	sb_bg.offset_top = top_h
+	sb_bg.offset_bottom = 0.0
+	sb_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	sb_bg.stretch_mode = TextureRect.STRETCH_TILE
+	sb_bg.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	sb_bg.texture = _assets.get_texture("City_BaseMap_02_Fujian_MountainBay_Land")
+	sb_bg.modulate = Color(0.84, 0.81, 0.75, 1.0)
+	sb_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sb_bg.add_to_group("ui_decorative")
+	hud_root.add_child(sb_bg)
+	_city_sidebar_backdrop = sb_bg
 
 	_fleet_sidebar = FleetSidebar.new()
 	_fleet_sidebar.name = "FleetSidebar"
@@ -785,7 +808,10 @@ func _build_toast_banner(hud_root: Control, top_h: float, sb_w: float) -> void:
 	_toast_lbl.name = "ToastLabel"
 	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_toast_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_toast_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_toast_lbl.custom_minimum_size = Vector2(280.0, 0.0)
+	_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_toast_lbl.add_theme_font_override("font", _tb.bold_font())
 	_toast_lbl.add_theme_font_size_override("font_size", 15)
 	_toast_lbl.add_theme_color_override("font_color", _assets.color_of("toast_text"))
@@ -794,8 +820,21 @@ func _build_toast_banner(hud_root: Control, top_h: float, sb_w: float) -> void:
 
 func _hide_toast() -> void:
 	_toast_timer = 0.0
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+		_toast_tween = null
 	if _toast_panel != null:
-		_toast_panel.visible = false
+		if UIMotion.is_instant() or not _toast_panel.visible:
+			_toast_panel.visible = false
+			_toast_panel.modulate.a = 1.0
+		else:
+			_toast_tween = _toast_panel.create_tween()
+			_toast_tween.tween_property(_toast_panel, "modulate:a", 0.0, 0.16)
+			_toast_tween.tween_callback(func() -> void:
+				if _toast_panel != null:
+					_toast_panel.visible = false
+					_toast_panel.modulate.a = 1.0
+			)
 
 
 func show_toast(msg: String, duration_sec: float = TOAST_DURATION_SEC) -> void:
@@ -814,12 +853,12 @@ func show_toast(msg: String, duration_sec: float = TOAST_DURATION_SEC) -> void:
 		or _active_modal_id == MODAL_CITY_WORKSHOP
 	)
 	if tall_modal:
-		_tb.style_ebony_plaque_banner(_toast_panel, 16, 4)
-		_toast_panel.offset_left = -170.0
-		_toast_panel.offset_right = 270.0
-		_toast_panel.offset_top = 14.0
-		_toast_panel.offset_bottom = 48.0
-		_toast_panel.custom_minimum_size = Vector2(320.0, 32.0)
+		_tb.style_ebony_plaque_banner(_toast_panel, 18, 6)
+		_toast_panel.offset_left = -280.0 - sb_w * 0.5
+		_toast_panel.offset_right = 280.0 - sb_w * 0.5
+		_toast_panel.offset_top = top_h + 10.0
+		_toast_panel.offset_bottom = top_h + 10.0
+		_toast_panel.custom_minimum_size = Vector2(360.0, 36.0)
 	elif _view_mode == VIEW_CITY:
 		_tb.style_ebony_plaque_banner(_toast_panel, 22, 10)
 		_toast_panel.offset_left = -300.0 - sb_w * 0.5
@@ -834,17 +873,33 @@ func show_toast(msg: String, duration_sec: float = TOAST_DURATION_SEC) -> void:
 		_toast_panel.offset_top = top_h + 14.0
 		_toast_panel.offset_bottom = top_h + 14.0
 		_toast_panel.custom_minimum_size = Vector2(460.0, 44.0)
+	var t_col: Color = _assets.color_of("toast_text")
+	if ("獲利" in msg or "賺" in msg or "成交" in msg or "成功" in msg or "已售" in msg or "售出" in msg) and not ("虧" in msg or "失敗" in msg or "不敷" in msg):
+		t_col = Color("#D8F0DE")
+	elif "虧" in msg or "失敗" in msg or "不敷" in msg or "無法" in msg or "不足" in msg:
+		t_col = Color("#F5C4BE")
+	_toast_lbl.add_theme_color_override("font_color", t_col)
 	_toast_lbl.text = msg
+	_toast_panel.reset_size()
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+		_toast_tween = null
 	_toast_panel.visible = true
 	_toast_panel.move_to_front()
+	if UIMotion.is_instant():
+		_toast_panel.modulate.a = 1.0
+	else:
+		_toast_panel.modulate.a = 0.0
+		_toast_tween = _toast_panel.create_tween()
+		_toast_tween.tween_property(_toast_panel, "modulate:a", 1.0, 0.14)
 	_toast_timer = maxf(0.5, duration_sec)
 
 
 func _process(delta: float) -> void:
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
-		if _toast_timer <= 0.0 and _toast_panel != null:
-			_toast_panel.visible = false
+		if _toast_timer <= 0.0:
+			_hide_toast()
 
 	if _map_canvas != null:
 		_map_canvas.tick_transient_highlights(delta)
@@ -1357,6 +1412,8 @@ func enter_city_view(city_id: String) -> void:
 		_map_canvas.visible = false
 	if _city_view_slot != null:
 		_city_view_slot.visible = true
+	if _city_sidebar_backdrop != null:
+		_city_sidebar_backdrop.visible = true
 	if _city_interior != null:
 		_city_interior.open_city(city_id)
 	if _top_bar != null:
@@ -1371,6 +1428,8 @@ func return_to_seamap() -> void:
 	_sync_hud_overlay_positions()
 	if _city_view_slot != null:
 		_city_view_slot.visible = false
+	if _city_sidebar_backdrop != null:
+		_city_sidebar_backdrop.visible = false
 	if _map_canvas != null:
 		_map_canvas.visible = true
 		_last_auto_route_preview_sig = ""

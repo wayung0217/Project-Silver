@@ -765,7 +765,7 @@ func refresh() -> void:
 		chb.add_child(c_tag)
 
 		var bar_pct: int = clampi((sat_score * 100) / sat_max, 0, 100) if sat_score >= 0 else 0
-		var bar_txt: String = ("民心 %d" % sat_score) if sat_score >= 0 else freshness_txt
+		var bar_txt: String = ("民心 %d" % sat_score) if sat_score >= 0 else ("暫無即時值" if freshness_txt == "開局快照" else freshness_txt)
 		var sat_bar := UIPhysicalBar.new()
 		sat_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, bar_pct, bar_txt, tip_txt, 16, false, 82)
 		row_vb.add_child(sat_bar)

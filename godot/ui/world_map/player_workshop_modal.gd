@@ -1222,7 +1222,7 @@ func _on_supply_fleet_selected(idx: int) -> void:
 
 func execute_build_workshop(good_id: String) -> Dictionary:
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
-		return {"ok": false, "error": "尚未就緒"}
+		return {"ok": false, "error": "介面籌備中"}
 	var res: Dictionary = _session.execute_build_player_workshop(_city_id, good_id)
 	if bool(res.get("ok", false)):
 		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
@@ -1239,7 +1239,7 @@ func execute_build_workshop(good_id: String) -> Dictionary:
 
 func execute_supply_site(site_id: String, from_fleet: bool) -> Dictionary:
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
-		return {"ok": false, "error": "尚未就緒"}
+		return {"ok": false, "error": "介面籌備中"}
 	var res: Dictionary = _session.execute_supply_construction_site(
 		_city_id, site_id, from_fleet, _selected_fleet_id if from_fleet else ""
 	)
@@ -1258,7 +1258,7 @@ func execute_supply_site(site_id: String, from_fleet: bool) -> Dictionary:
 
 func execute_set_capacity(good_id: String, pct: int) -> Dictionary:
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
-		return {"ok": false, "error": "尚未就緒"}
+		return {"ok": false, "error": "介面籌備中"}
 	var res: Dictionary = _session.execute_set_player_workshop_capacity(_city_id, good_id, pct)
 	if bool(res.get("ok", false)):
 		var msg: String = String(res.get("message", "產能已調整"))
@@ -1273,7 +1273,7 @@ func execute_set_capacity(good_id: String, pct: int) -> Dictionary:
 
 func execute_toggle_mothball(good_id: String, mothball: bool) -> Dictionary:
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
-		return {"ok": false, "error": "尚未就緒"}
+		return {"ok": false, "error": "介面籌備中"}
 	var res: Dictionary = _session.execute_toggle_player_workshop_mothball(_city_id, good_id, mothball)
 	if bool(res.get("ok", false)):
 		var msg: String = String(res.get("message", "狀態已更新"))
@@ -2432,7 +2432,9 @@ func _render_buildable_workshops() -> void:
 		var out_str_clean: String = _clean_unit_text(String(o2["full_output_text"]))
 		if out_str_clean.begins_with("每日 "):
 			out_str_clean = out_str_clean.substr(3)
-		(rec["r1"] as Label).text = "%s工坊（%s　%s（%d））日產 %s　規費 %s" % [
+		if out_str_clean.begins_with("日產 "):
+			out_str_clean = out_str_clean.substr(3)
+		(rec["r1"] as Label).text = "%s工坊（%s　%s %d 人）　日產 %s　規費 %s" % [
 			String(o2["output_good_name_zh"]),
 			String(o2["tier_label"]),
 			wcls_zh,

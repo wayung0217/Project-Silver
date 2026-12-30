@@ -364,7 +364,7 @@ func _load_shaders() -> void:
 		_breeze_shader = load(BREEZE_SHADER_PATH) as Shader
 
 
-func setup(p_assets: AssetProvider, water_parent: Node, ysort_parent: Node, smoke_parent: Node) -> void:
+func setup(p_assets: AssetProvider, water_parent: Node, ysort_parent: Node, smoke_parent: Node, sampan_parent: Node = null) -> void:
 	_assets = p_assets
 
 	# 1. 水墨水面 Shader 圖層（位於底圖之上、駁岸與船隊之下）
@@ -386,11 +386,14 @@ func setup(p_assets: AssetProvider, water_parent: Node, ysort_parent: Node, smok
 		_water_poly.material = _water_mat
 	water_parent.add_child(_water_poly)
 
-	# 1b. 港灣搖櫓舢舨層（位於水墨水面之上、駁岸與建築之下）
+	# 1b. 港灣搖櫓舢舨層（優先掛載於浪沫之上之 sampan_parent，避免被駁岸與浪沫壓住）
 	_sampan_root = Node2D.new()
 	_sampan_root.name = "CitySampanLayer"
 	_sampan_root.add_to_group("ui_decorative")
-	water_parent.add_child(_sampan_root)
+	if sampan_parent != null:
+		sampan_parent.add_child(_sampan_root)
+	else:
+		water_parent.add_child(_sampan_root)
 
 	# 2. 真實 Y-Sort 建築／城牆／樹木／行走市民共用圖層
 	_ysort_root = Node2D.new()
@@ -2364,12 +2367,17 @@ func _sync_sampans(tpl: Dictionary, ship_centers: Array, population: int) -> voi
 	var w_axis: String = String(tpl.get("water_axis", "gy"))
 	var w_min: float = float(tpl.get("water_min_index", 62))
 	var is_instant: bool = UIMotion.is_instant()
+	# 校準舢舨比例乘上城圖 g_scale（避免小舢舨與遠洋大船幾乎一樣大）
+	var sampan_g_scale: float = clampf(float(tpl.get("sprite_scale_permille", 625)) / 1000.0, 0.45, 1.25)
+	var sampan_cell_w: float = maxf(1.0, float(_sampan_tex.get_width()) / float(_sampan_hf))
+	var sampan_scaled: float = (_sampan_draw_px * sampan_g_scale) / sampan_cell_w
 
 	for i in range(_sampan_pool.size()):
 		var sp: Sprite2D = _sampan_pool[i]
 		if i >= _sampan_active:
 			sp.visible = false
 			continue
+		sp.scale = Vector2(sampan_scaled, sampan_scaled)
 		var lane_depth: float = w_min + 4.5 + float(i % 3) * 3.2
 		var p_a: Vector2
 		var p_b: Vector2

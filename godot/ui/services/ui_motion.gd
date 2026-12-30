@@ -191,7 +191,7 @@ static func _animate_button(btn: BaseButton, target_mod: Color, target_scale: Ve
 	btn.set_meta(META_TWEEN, tw)
 
 
-static func open_modal(panel: Control, backdrop: ColorRect = null, instant: bool = false) -> void:
+static func open_modal(panel: Control, backdrop: ColorRect = null, instant: bool = false, play_sfx: bool = true) -> void:
 	if panel == null or not is_instance_valid(panel):
 		return
 	_kill_meta_tween(panel)
@@ -211,7 +211,8 @@ static func open_modal(panel: Control, backdrop: ColorRect = null, instant: bool
 			backdrop.modulate = Color(1.0, 1.0, 1.0, 1.0)
 		return
 
-	AudioSvc.play_sfx_static("SFX_UI_WoodDrawer")
+	if play_sfx:
+		AudioSvc.play_sfx_static("SFX_UI_WoodDrawer")
 	panel.scale = MODAL_START_SCALE
 	panel.modulate = Color(panel.modulate.r, panel.modulate.g, panel.modulate.b, 0.0)
 	var tw: Tween = panel.create_tween()

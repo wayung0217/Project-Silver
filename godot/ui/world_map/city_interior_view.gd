@@ -449,9 +449,9 @@ class CitySeaBaseLayer extends Control:
 			var cols := PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE])
 			draw_polygon(_sea_poly, cols, _sea_uvs, sea_tex)
 		if _port_tier <= PORT_TIER_T0_MAX and _shore_band_poly.size() == 4:
-			# T0 漁村／市鎮天然沙泥灘緩坡（不鋪石砌駁岸）
-			draw_colored_polygon(_shore_band_poly, Color(0.76, 0.67, 0.50, 0.72))
-			draw_line(_shore_band_poly[0], _shore_band_poly[1], Color(0.60, 0.50, 0.36, 0.55), 2.0, true)
+			# T0 漁村／市鎮天然沙泥灘緩坡（柔和透明度融入駁岸底圖，避免雙重硬邊線）
+			draw_colored_polygon(_shore_band_poly, Color(0.76, 0.67, 0.50, 0.28))
+			draw_line(_shore_band_poly[0], _shore_band_poly[1], Color(0.60, 0.50, 0.36, 0.20), 1.0, true)
 
 
 class CityWorldCanvas extends Control:
@@ -476,6 +476,7 @@ class CityWorldCanvas extends Control:
 	var _road_map: Dictionary = {}
 	var _plaza_map: Dictionary = {}
 	var _quay_map: Dictionary = {}
+	var _dead_pocket_cells: Dictionary = {}
 	var _draw_items_cache: Array = []
 	var _wall_survey_cache: Array = []
 	var _zone_overlay_cache: Array = []
@@ -885,14 +886,15 @@ class CityWorldCanvas extends Control:
 		)
 
 	func _draw_road_tile(style: String, mask: int, gx: int, gy: int, mod: Color = Color.WHITE) -> void:
-		var adj_plaza: bool = (_port_tier == 1) and _is_adjacent_to_plaza(gx, gy)
-		var use_bs: bool = true if (_port_tier == 1 and (style == "bluestone" or adj_plaza)) else _use_bluestone_for_style(style)
+		var use_bs: bool = _use_bluestone_for_style(style)
+		var adj_plaza: bool = (not use_bs) and _is_adjacent_to_plaza(gx, gy)
+		var tile_mod: Color = Color(mod.r * 0.96, mod.g * 0.94, mod.b * 0.89, mod.a) if adj_plaza else mod
 		var uv_spec: Dictionary = _resolve_road_uv_spec(use_bs, mask)
 		var rkey: String = String(uv_spec["key"])
 		var rot: int = int(uv_spec["rot"])
-		_draw_diamond_tile_uv(rkey, gx, gy, rot, mod)
+		_draw_diamond_tile_uv(rkey, gx, gy, rot, tile_mod)
 		# 非連通邊極淡暖石路緣收邊，避免路面與地域底圖接縫過軟（不繪製生硬黑線）
-		var curb_col := Color(0.46, 0.41, 0.33, 0.18 * mod.a) if adj_plaza else (Color(0.32, 0.30, 0.26, 0.22 * mod.a) if use_bs else Color(0.42, 0.35, 0.24, 0.16 * mod.a))
+		var curb_col := Color(0.42, 0.35, 0.24, 0.14 * mod.a) if not use_bs else Color(0.32, 0.30, 0.26, 0.20 * mod.a)
 		var soft_col := Color(0.50, 0.44, 0.34, 0.08 * mod.a)
 		var p_n: Vector2 = grid_to_world(float(gx), float(gy))
 		var p_e: Vector2 = grid_to_world(float(gx + 1), float(gy))
@@ -900,19 +902,19 @@ class CityWorldCanvas extends Control:
 		var p_w: Vector2 = grid_to_world(float(gx), float(gy + 1))
 		if (mask & ROAD_BIT_NE) == 0 and (not adj_plaza or not _is_road_or_plaza(gx, gy - 1)):
 			if adj_plaza:
-				draw_line(p_n, p_e, soft_col, 2.5, true)
+				draw_line(p_n, p_e, soft_col, 2.2, true)
 			draw_line(p_n, p_e, curb_col, 1.0, true)
 		if (mask & ROAD_BIT_SE) == 0 and (not adj_plaza or not _is_road_or_plaza(gx + 1, gy)):
 			if adj_plaza:
-				draw_line(p_e, p_s, soft_col, 2.5, true)
+				draw_line(p_e, p_s, soft_col, 2.2, true)
 			draw_line(p_e, p_s, curb_col, 1.0, true)
 		if (mask & ROAD_BIT_SW) == 0 and (not adj_plaza or not _is_road_or_plaza(gx, gy + 1)):
 			if adj_plaza:
-				draw_line(p_s, p_w, soft_col, 2.5, true)
+				draw_line(p_s, p_w, soft_col, 2.2, true)
 			draw_line(p_s, p_w, curb_col, 1.0, true)
 		if (mask & ROAD_BIT_NW) == 0 and (not adj_plaza or not _is_road_or_plaza(gx - 1, gy)):
 			if adj_plaza:
-				draw_line(p_w, p_n, soft_col, 2.5, true)
+				draw_line(p_w, p_n, soft_col, 2.2, true)
 			draw_line(p_w, p_n, curb_col, 1.0, true)
 
 	func _draw_plaza_cells(tpl: Dictionary) -> void:
@@ -1415,6 +1417,9 @@ class CityWorldCanvas extends Control:
 			else:
 				_append_gate_scaffolds(tpl.get("gate_slots_outer", []) as Array)
 
+		# 純視覺層：偵測無法容納 2×2 建築之孤立死角空地，轉化為自然庭園過渡地景（絕不動雙核 city_grid 拓撲）
+		_rebuild_dead_pocket_decor(tpl, occupied_cells, water_set, quay_set)
+
 		_draw_items_cache.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 			if int(a["depth"]) != int(b["depth"]):
 				return int(a["depth"]) < int(b["depth"])
@@ -1424,6 +1429,183 @@ class CityWorldCanvas extends Control:
 				return int(a["gx"]) < int(b["gx"])
 			return int(a["sub"]) < int(b["sub"])
 		)
+
+	func _collect_zone_rect_cells(rect_v: Variant, out: Dictionary) -> void:
+		if rect_v is Dictionary:
+			var d: Dictionary = rect_v
+			var x0: int = int(d.get("x", d.get("x0", 0)))
+			var y0: int = int(d.get("y", d.get("y0", 0)))
+			var x1: int = int(d.get("x1", x0 + int(d.get("w", 0)) - 1))
+			var y1: int = int(d.get("y1", y0 + int(d.get("h", 0)) - 1))
+			for gy in range(maxi(0, y0), mini(_rows, y1 + 1)):
+				for gx in range(maxi(0, x0), mini(_cols, x1 + 1)):
+					out[(gy << 16) | (gx & 0xFFFF)] = true
+		elif rect_v is Array and (rect_v as Array).size() >= 4:
+			var a: Array = rect_v as Array
+			var rx0: int = int(a[0])
+			var ry0: int = int(a[1])
+			var rx1: int = rx0 + int(a[2]) - 1
+			var ry1: int = ry0 + int(a[3]) - 1
+			for gy in range(maxi(0, ry0), mini(_rows, ry1 + 1)):
+				for gx in range(maxi(0, rx0), mini(_cols, rx1 + 1)):
+					out[(gy << 16) | (gx & 0xFFFF)] = true
+
+	func _rebuild_dead_pocket_decor(tpl: Dictionary, occupied_cells: Dictionary, water_set: Dictionary, quay_set: Dictionary) -> void:
+		_dead_pocket_cells.clear()
+		if _road_map.is_empty():
+			return
+		var wall_in: Dictionary = tpl.get("wall_inner", {}) as Dictionary
+		var wall_out: Dictionary = tpl.get("wall_outer", {}) as Dictionary
+		var wall_corr_in: Dictionary = _collect_cell_set(tpl.get("wall_corridor_inner", null))
+		var wall_corr_out: Dictionary = _collect_cell_set(tpl.get("wall_corridor_outer", null))
+		var gate_pass_in: Dictionary = _collect_cell_set(tpl.get("gate_pass_inner", null))
+		var gate_pass_out: Dictionary = _collect_cell_set(tpl.get("gate_pass_outer", null))
+		var plaza_set: Dictionary = _plaza_map if not _plaza_map.is_empty() else (tpl.get("plaza_reserved", {}) as Dictionary)
+
+		# 僅掃描城區（zone_a / zone_b）或鄰近建築／道路 1 格內之空地，避免在荒野亂灑裝飾
+		var candidate: Dictionary = {}
+		_collect_zone_rect_cells(tpl.get("zone_a_rect", null), candidate)
+		_collect_zone_rect_cells(tpl.get("zone_b_rect", null), candidate)
+		for rk_v in _road_map.keys():
+			var rk: int = int(rk_v)
+			var rx: int = rk & 0xFFFF
+			var ry: int = rk >> 16
+			for d in [[1, 0], [-1, 0], [0, 1], [0, -1]]:
+				var nx: int = rx + int(d[0])
+				var ny: int = ry + int(d[1])
+				if nx >= 0 and nx < _cols and ny >= 0 and ny < _rows:
+					candidate[(ny << 16) | (nx & 0xFFFF)] = true
+
+		# 先記錄全城所有合法空地（排除水／駁岸／廣場／路／建築／城垣走廊）
+		var open_cells: Dictionary = {}
+		for ck_v in candidate.keys():
+			var ck: int = int(ck_v)
+			if water_set.has(ck) or quay_set.has(ck) or plaza_set.has(ck) or _road_map.has(ck) or occupied_cells.has(ck):
+				continue
+			if wall_in.has(ck) or wall_out.has(ck) or wall_corr_in.has(ck) or wall_corr_out.has(ck):
+				continue
+			if gate_pass_in.has(ck) or gate_pass_out.has(ck) or _valid_cell_set.has(ck):
+				continue
+			open_cells[ck] = true
+
+		if open_cells.is_empty():
+			return
+
+		# 若任一 2×2 視窗四格皆可建，該四格屬正常待建地塊，不視為死角
+		var covered_2x2: Dictionary = {}
+		for ok_v in open_cells.keys():
+			var ok: int = int(ok_v)
+			var ox: int = ok & 0xFFFF
+			var oy: int = ok >> 16
+			var k01: int = (oy << 16) | ((ox + 1) & 0xFFFF)
+			var k10: int = ((oy + 1) << 16) | (ox & 0xFFFF)
+			var k11: int = ((oy + 1) << 16) | ((ox + 1) & 0xFFFF)
+			if open_cells.has(k01) and open_cells.has(k10) and open_cells.has(k11):
+				covered_2x2[ok] = true
+				covered_2x2[k01] = true
+				covered_2x2[k10] = true
+				covered_2x2[k11] = true
+
+		var pockets: Array = []
+		for ok_v2 in open_cells.keys():
+			var ok2: int = int(ok_v2)
+			if covered_2x2.has(ok2):
+				continue
+			# 額外檢查：需至少鄰接 2 側（道路／建築／廣場／城垣），避免孤立散點在荒地邊
+			var px: int = ok2 & 0xFFFF
+			var py: int = ok2 >> 16
+			var adj_struct: int = 0
+			for dd in [[1, 0], [-1, 0], [0, 1], [0, -1]]:
+				var ak: int = ((py + int(dd[1])) << 16) | ((px + int(dd[0])) & 0xFFFF)
+				if _road_map.has(ak) or occupied_cells.has(ak) or plaza_set.has(ak) or wall_in.has(ak) or wall_out.has(ak):
+					adj_struct += 1
+			if adj_struct >= 2:
+				_dead_pocket_cells[ok2] = true
+				pockets.append(Vector2i(px, py))
+
+		if pockets.is_empty():
+			return
+
+		# 蒐集城門緩衝格（禁止在門前插樹遮門）
+		var gate_avoid: Dictionary = {}
+		for gs_list_key in ["gate_slots_inner", "gate_slots_outer"]:
+			for gs_v in tpl.get(gs_list_key, []) as Array:
+				if not (gs_v is Dictionary):
+					continue
+				var gs: Dictionary = gs_v
+				var gsx: int = int(gs.get("gx", 0))
+				var gsy: int = int(gs.get("gy", 0))
+				var gsw: int = maxi(1, int(gs.get("w", 2)))
+				var gsh: int = maxi(1, int(gs.get("h", 2)))
+				for dy in range(-1, gsh + 1):
+					for dx in range(-1, gsw + 1):
+						gate_avoid[((gsy + dy) << 16) | ((gsx + dx) & 0xFFFF)] = true
+
+		# 在死角空地稀疏點綴松、柳竹與古井（bldg_id=""，自動參與 Kahn-DAG Y-sort，零影響點擊與建地）
+		pockets.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			if a.y != b.y:
+				return a.y < b.y
+			return a.x < b.x
+		)
+		var placed_props: Array = []
+		for pv in pockets:
+			var p: Vector2i = pv
+			var pk: int = (p.y << 16) | (p.x & 0xFFFF)
+			if gate_avoid.has(pk):
+				continue
+			var too_close: bool = false
+			for other_v in placed_props:
+				var ot: Vector2i = other_v
+				if absi(p.x - ot.x) + absi(p.y - ot.y) < 3:
+					too_close = true
+					break
+			if too_close:
+				continue
+			var h4: int = _deterministic_hash_4(p.x, p.y)
+			if h4 == 3:
+				continue
+			var prop_key: String = "City_Ming_Infra_Foliage_WillowBamboo_1x1"
+			var prop_kind: String = "foliage"
+			var prop_cfg: Dictionary = SPRITE_DRAW_CFG["willow_1x1"]
+			if h4 == 0:
+				prop_key = "City_Ming_Infra_Foliage_Pine_1x1"
+				prop_cfg = SPRITE_DRAW_CFG["pine_1x1"]
+			elif h4 == 2:
+				prop_key = "City_Ming_Infra_Props_Well_1x1"
+				prop_kind = "prop"
+				prop_cfg = SPRITE_DRAW_CFG["well_1x1"]
+			_draw_items_cache.append(_make_v2_draw_item(
+				p.x, p.y, 1, 1, prop_kind, 12, prop_key, "SW", prop_cfg, ""
+			))
+			placed_props.append(p)
+
+	func _draw_dead_pocket_ground() -> void:
+		if _dead_pocket_cells.is_empty():
+			return
+		var keys: Array = _dead_pocket_cells.keys()
+		keys.sort()
+		var grass_patch_col := Color(0.56, 0.59, 0.42, 0.24)
+		var warm_earth_col := Color(0.72, 0.65, 0.50, 0.30)
+		var pebble_col := Color(0.52, 0.47, 0.38, 0.28)
+		for ck_v in keys:
+			var ck: int = int(ck_v)
+			var gx: int = ck & 0xFFFF
+			var gy: int = ck >> 16
+			var h4: int = _deterministic_hash_4(gx, gy)
+			if h4 == 0 or h4 == 2:
+				_draw_diamond_tile_uv("plaza_01", gx, gy, 0, Color(0.96, 0.94, 0.88, 0.58))
+			else:
+				var rk_dirt: String = "road_dirt_0%d" % ((h4 % 4) + 1)
+				_draw_diamond_tile_uv(rk_dirt, gx, gy, h4, Color(0.95, 0.93, 0.86, 0.42))
+			var p0: Vector2 = grid_to_world(float(gx), float(gy))
+			var p1: Vector2 = grid_to_world(float(gx + 1), float(gy))
+			var p2: Vector2 = grid_to_world(float(gx + 1), float(gy + 1))
+			var p3: Vector2 = grid_to_world(float(gx), float(gy + 1))
+			draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), grass_patch_col if (h4 & 1) == 1 else warm_earth_col)
+			var ctr: Vector2 = (p0 + p1 + p2 + p3) * 0.25
+			# 小石板／碎石庭園肌理（避免單調空草格）
+			draw_circle(ctr + Vector2(-8.0 if h4 == 0 else 7.0, 2.0), 3.0, pebble_col)
+			draw_circle(ctr + Vector2(6.0 if h4 == 1 else -5.0, -3.5), 2.2, pebble_col)
 
 	static func _compute_wall_bbox_center(wall_set: Dictionary) -> Vector2:
 		if wall_set.is_empty():
@@ -1617,6 +1799,9 @@ class CityWorldCanvas extends Control:
 
 		# 2. 駁岸堤（岸線浪沫已拆離至獨立 CityFoamOverlay，避免靜態底圖每幀重繪）
 		_draw_quay_embankment(tpl)
+
+		# 2b. 孤立死角空地之自然泥草石坪過渡（純視覺層，絕不影響建地與點擊）
+		_draw_dead_pocket_ground()
 
 		# 3. 中央廣場（T0 夯土碎石 plaza_01；T1/T2 青石與雕花中心磚 plaza_02/03/04）
 		_draw_plaza_cells(tpl)
@@ -2244,12 +2429,12 @@ func _build_ui() -> void:
 	_foam_overlay.setup(_world_canvas)
 	_world_canvas.bind_foam_overlay(_foam_overlay)
 
-	_moored_ship_layer = Control.new()
-	_moored_ship_layer.name = "MooredHarborShipLayer"
-	_moored_ship_layer.size = Vector2(WORLD_W, WORLD_H)
-	_moored_ship_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_moored_ship_layer.add_to_group("ui_decorative")
-	_world_stage.add_child(_moored_ship_layer)
+	var sampan_host := Control.new()
+	sampan_host.name = "CitySampanHost"
+	sampan_host.size = Vector2(WORLD_W, WORLD_H)
+	sampan_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sampan_host.add_to_group("ui_decorative")
+	_world_stage.add_child(sampan_host)
 
 	_ysort_host = Control.new()
 	_ysort_host.name = "CityYSortHost"
@@ -2257,6 +2442,14 @@ func _build_ui() -> void:
 	_ysort_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ysort_host.add_to_group("ui_decorative")
 	_world_stage.add_child(_ysort_host)
+
+	# 停泊大船置於 _ysort_host 之後、_smoke_host 之前：等角透視下永遠位於岸邊碼頭與建築前景，飄動絕不被切臉遮擋
+	_moored_ship_layer = Control.new()
+	_moored_ship_layer.name = "MooredHarborShipLayer"
+	_moored_ship_layer.size = Vector2(WORLD_W, WORLD_H)
+	_moored_ship_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_moored_ship_layer.add_to_group("ui_decorative")
+	_world_stage.add_child(_moored_ship_layer)
 
 	_smoke_host = Control.new()
 	_smoke_host.name = "CitySmokeHost"
@@ -2271,7 +2464,7 @@ func _build_ui() -> void:
 	_world_stage.add_child(_ghost_overlay)
 
 	_life = CityLifeLayer.new()
-	_life.setup(_assets, _water_host, _ysort_host, _smoke_host)
+	_life.setup(_assets, _water_host, _ysort_host, _smoke_host, sampan_host)
 	var vfx_wcfg: Dictionary = (_life.get_vfx_config().get("water", {}) as Dictionary)
 	_moored_bob_amp_px = float(int(vfx_wcfg.get("moored_ship_bob_amp_tenths_px", 24))) / 10.0
 	_moored_bob_speed = float(int(vfx_wcfg.get("moored_ship_bob_speed_permille", 1600))) / 1000.0
@@ -2450,7 +2643,7 @@ func _build_ui() -> void:
 
 	_banner_sub = Label.new()
 	_banner_sub.name = "CityBannerSub"
-	_banner_sub.text = "港稅 2.0%"
+	_banner_sub.text = ""
 	_banner_sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_banner_sub.clip_text = true
 	_banner_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -2954,7 +3147,7 @@ func refresh() -> void:
 	if _banner_info_tag != null:
 		_banner_info_tag.text = "城情" if is_live_b else fresh_b
 
-	var liv_state_txt: String = "開局快照"
+	var liv_state_txt: String = "暫無即時值"
 	var mood_col: Color = _assets.color_of("secondary_ink", Color("#5C4938"))
 	if is_live_b and not liv_b.is_empty():
 		liv_state_txt = _sanitize_ui_text(String(liv_b.get("banner_state_text", "安穩")))
@@ -2968,9 +3161,9 @@ func refresh() -> void:
 		else:
 			mood_col = _assets.color_of("secondary_ink", Color("#5C4938"))
 	else:
-		liv_state_txt = _sanitize_ui_text(String(liv_b.get("banner_state_text", fresh_b)))
-		if liv_state_txt.is_empty():
-			liv_state_txt = fresh_b
+		liv_state_txt = _sanitize_ui_text(String(liv_b.get("banner_state_text", "")))
+		if liv_state_txt.is_empty() or liv_state_txt == fresh_b:
+			liv_state_txt = "暫無即時值"
 
 	var tax_tip_b: String = "%s\n點擊城牌查看城情、床位與四階層民心明細" % _sanitize_ui_text(_session.city_trade_tax_tooltip(_city_id))
 	_banner_sub.text = "港稅 %s" % eff_tax_txt
@@ -3057,6 +3250,15 @@ func _reposition_landmarks() -> void:
 		if px < 4.0 or py < 4.0 or px + bw > vw - 4.0 or py + bh > vh - 4.0:
 			btn.hide()
 			continue
+		var btn_rect := Rect2(px, py, bw, bh)
+		var blocked_by_hud: bool = false
+		if _banner_panel != null and _banner_panel.visible and _banner_panel.get_rect().grow(6.0).intersects(btn_rect):
+			blocked_by_hud = true
+		if _quay_panel != null and _quay_panel.visible and _quay_panel.get_rect().grow(6.0).intersects(btn_rect):
+			blocked_by_hud = true
+		if blocked_by_hud:
+			btn.hide()
+			continue
 		btn.size = Vector2(bw, bh)
 		btn.position = Vector2(px, py)
 		btn.show()
@@ -3071,9 +3273,21 @@ func _refresh_moored_harbor_ships(docked_player: Array, docked_npc: Array = []) 
 	var keep_ids: Dictionary = {}
 	var ship_centers: Array = []
 	_moored_ship_meta.clear()
-	var ship_px: float = roundf(215.0 * g_scale)
-	if ship_px < 120.0:
-		ship_px = 120.0
+	# 校準停泊大船比例：1024px 畫布中實船體僅佔約 55%，故放大至 310 * g_scale（≈194px 畫布，福船實寬高約 110×128px）
+	var ship_px: float = roundf(310.0 * g_scale)
+	if ship_px < 168.0:
+		ship_px = 168.0
+	# 純視覺向海側外推 1.85 格，讓船體吃水線完全避開岸邊碼頭與造船塢（gy=64 屋簷），不改動核心泊位資料
+	var wf_side_m: String = String(tpl.get("waterfront_side", "SW")).strip_edges().to_upper()
+	var step_x_m: float = float(tpl.get("iso_step_x", 40))
+	var step_y_m: float = float(tpl.get("iso_step_y", 20))
+	var seaward_off := Vector2(-step_x_m * 1.85, step_y_m * 1.85)
+	if wf_side_m == "SE":
+		seaward_off = Vector2(step_x_m * 1.85, step_y_m * 1.85)
+	elif wf_side_m == "NE":
+		seaward_off = Vector2(step_x_m * 1.85, -step_y_m * 1.85)
+	elif wf_side_m == "NW":
+		seaward_off = Vector2(-step_x_m * 1.85, -step_y_m * 1.85)
 
 	var assigned: Array = []
 	for fl_v in docked_player:
@@ -3085,6 +3299,7 @@ func _refresh_moored_harbor_ships(docked_player: Array, docked_npc: Array = []) 
 			break
 		assigned.append({"fleet": npc_v, "is_npc": true})
 
+	var depth_order: Array = []
 	for i in range(assigned.size()):
 		var entry: Dictionary = assigned[i]
 		var fl: Fleet.FleetInstance = entry["fleet"]
@@ -3093,7 +3308,7 @@ func _refresh_moored_harbor_ships(docked_player: Array, docked_npc: Array = []) 
 		keep_ids[fid] = true
 		var lead_type: String = String((fl.ships[0] as Dictionary).get("ship_type_id", "fuchuan")) if not fl.ships.is_empty() else "fuchuan"
 		var berth: Dictionary = berths[i]
-		var default_heading: String = "NW" if String(tpl.get("waterfront_side", "SW")) == "SE" else "NE"
+		var default_heading: String = "NW" if wf_side_m == "SE" else "NE"
 		var dir_code: String = String(berth.get("heading", berth.get("dir", default_heading)))
 		var faction: String = "merchant" if is_npc else "player"
 		var sprite: LayeredShipSprite = _moored_ship_sprites.get(fid, null) as LayeredShipSprite
@@ -3107,14 +3322,17 @@ func _refresh_moored_harbor_ships(docked_player: Array, docked_npc: Array = []) 
 		sprite.set_show_wake(false)
 		if _life != null and _life.flag_breeze_material() != null:
 			sprite.set_flag_material(_life.flag_breeze_material())
-		var sx: float = float(berth["x"]) - ship_px * 0.5
-		var sy: float = float(berth["y"]) - ship_px * 0.58
+		var bx: float = float(berth["x"]) + seaward_off.x
+		var by: float = float(berth["y"]) + seaward_off.y
+		var sx: float = bx - ship_px * 0.5
+		var sy: float = by - ship_px * 0.62
 		var base_pos := Vector2(sx, sy)
-		sprite.pivot_offset = Vector2(ship_px * 0.5, ship_px * 0.58)
+		sprite.pivot_offset = Vector2(ship_px * 0.5, ship_px * 0.62)
 		sprite.position = base_pos
 		sprite.rotation = 0.0
-		var b_center := Vector2(float(berth["x"]), float(berth["y"]) + ship_px * 0.08)
+		var b_center := Vector2(bx, by + ship_px * 0.04)
 		ship_centers.append(b_center)
+		depth_order.append({"sprite": sprite, "sort_y": by})
 		var summary: Dictionary = _session.public_npc_fleet_summary(fl) if (is_npc and _session != null) else {}
 		_moored_ship_meta[fid] = {
 			"fleet_id": fid,
@@ -3122,12 +3340,20 @@ func _refresh_moored_harbor_ships(docked_player: Array, docked_npc: Array = []) 
 			"faction": faction,
 			"heading": dir_code,
 			"berth_index": i,
-			"world_rect": Rect2(sx + ship_px * 0.16, sy + ship_px * 0.18, ship_px * 0.68, ship_px * 0.64),
+			"world_rect": Rect2(sx + ship_px * 0.16, sy + ship_px * 0.16, ship_px * 0.68, ship_px * 0.68),
 			"summary": summary,
 			"center": b_center,
 			"base_pos": base_pos,
 			"phase": float(i) * 1.4,
 		}
+	# 停泊大船彼此依水線 Y 固定排序（飄動僅改 position，不觸發跨幀換序）
+	depth_order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["sort_y"]) < float(b["sort_y"])
+	)
+	for di in range(depth_order.size()):
+		var dsp: Node = depth_order[di]["sprite"] as Node
+		if dsp != null and dsp.get_parent() == _moored_ship_layer:
+			_moored_ship_layer.move_child(dsp, di)
 	if _life != null:
 		_life.sync_water(tpl, ship_centers)
 	for old_id_v in _moored_ship_sprites.keys().duplicate():
@@ -4910,7 +5136,7 @@ func _build_g27b_acquisition_card() -> void:
 	earn_vb.add_theme_constant_override("separation", 3)
 	_acq_earn_box.add_child(earn_vb)
 	_acq_earn_cap_lbl = Label.new()
-	_acq_earn_cap_lbl.text = "近30日年化營業利益（1.0 年）"
+	_acq_earn_cap_lbl.text = "近30日年化營業利益（1 年）"
 	_acq_earn_cap_lbl.add_theme_font_size_override("font_size", 12)
 	_acq_earn_cap_lbl.add_theme_color_override("font_color", Color("#5C4938"))
 	_acq_earn_cap_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -5042,7 +5268,7 @@ func _refresh_acquisition_card() -> void:
 	_acq_nav_val_lbl.add_theme_color_override("font_color", Color("#8E261E") if is_dist else Color("#5C4938"))
 	_acq_earn_val_lbl.add_theme_color_override("font_color", Color("#5C4938") if is_dist else Color("#26593C"))
 	_acq_nav_val_lbl.text = String(info.get("nav_value_text", "0.00 兩"))
-	_acq_earn_cap_lbl.text = _sanitize_ui_text(String(info.get("earnings_label_zh", "近30日年化營業利益（1.0 年）")))
+	_acq_earn_cap_lbl.text = _sanitize_ui_text(String(info.get("earnings_label_zh", "近30日年化營業利益（1 年）"))).replace("（1.0 年）", "（1 年）")
 	_acq_earn_val_lbl.text = String(info.get("earnings_value_text", "0.00 兩"))
 	var earn_raw: int = int(info.get("earnings_value_raw", 0))
 	_acq_distressed_lbl.visible = is_dist

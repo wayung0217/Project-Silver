@@ -342,9 +342,10 @@ func enter_main_menu() -> void:
 	if _world_player != null:
 		if _world_player.playing and fade_out_sec > 0.0 and is_inside_tree():
 			var tw_stop := create_tween()
-			tw_stop.tween_property(_world_player, "volume_db", SILENT_DB, fade_out_sec)
-			tw_stop.chain().tween_callback(func() -> void:
-				if is_instance_valid(_world_player):
+			_bgm_tween = create_tween()
+			_bgm_tween.tween_property(_world_player, "volume_db", SILENT_DB, fade_out_sec)
+			_bgm_tween.chain().tween_callback(func() -> void:
+				if is_instance_valid(_world_player) and _bgm_state == STATE_MAIN_MENU:
 					_world_player.stop()
 					_world_player.stream_paused = false)
 		else:
@@ -379,10 +380,10 @@ func enter_world_playlist() -> void:
 	_kill_tween(_bgm_tween)
 	if _menu_player != null:
 		if _menu_player.playing and menu_fade_out_sec > 0.0 and is_inside_tree():
-			var tw_menu := create_tween()
-			tw_menu.tween_property(_menu_player, "volume_db", SILENT_DB, menu_fade_out_sec)
-			tw_menu.chain().tween_callback(func() -> void:
-				if is_instance_valid(_menu_player):
+			_bgm_tween = create_tween()
+			_bgm_tween.tween_property(_menu_player, "volume_db", SILENT_DB, menu_fade_out_sec)
+			_bgm_tween.chain().tween_callback(func() -> void:
+				if is_instance_valid(_menu_player) and _bgm_state != STATE_MAIN_MENU:
 					_menu_player.stop())
 		else:
 			_menu_player.stop()

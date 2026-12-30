@@ -327,14 +327,14 @@ func _build_ui() -> void:
 	sum_box.add_child(_summary_lbl)
 
 
-func open_modal(battle_id: String) -> void:
+func open_modal(battle_id: String, play_outcome_sfx: bool = false) -> void:
 	_battle_id = battle_id
 	refresh()
 	visible = true
-	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
-	if _outcome_lbl != null and not _is_defeat_outcome(_outcome_lbl.text, ""):
-		var ot: String = _outcome_lbl.text
-		if ot.contains("勝") or ot.contains("捷") or ot.contains("俘") or ot.contains("擒") or ot.contains("潰") or ot.contains("剿"):
+	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant(), true)
+	if play_outcome_sfx and _session != null and not _battle_id.is_empty():
+		var rv_sfx: Dictionary = _session.battle_report_view(_battle_id)
+		if String(rv_sfx.get("outcome_code", "")) == "victory":
 			AudioSvc.play_sfx_static("SFX_Combat_Victory")
 
 
@@ -357,9 +357,11 @@ static func _sanitize_text(raw: String) -> String:
 
 static func _is_defeat_outcome(outcome_zh: String, outcome_code: String) -> bool:
 	var c: String = outcome_code.to_lower()
-	if c.contains("defeat") or c.contains("loss") or c.contains("retreat") or c.contains("flee") or c.contains("ransom") or c.contains("wiped") or c.contains("sunk") or c.contains("surrender"):
+	if c == "victory":
+		return false
+	if c == "breakout" or c == "disengaged" or c == "ransomed" or c.contains("defeat") or c.contains("loss") or c.contains("retreat") or c.contains("flee") or c.contains("ransom") or c.contains("wiped") or c.contains("sunk") or c.contains("surrender"):
 		return true
-	if outcome_zh.contains("敗") or outcome_zh.contains("失利") or outcome_zh.contains("撤") or outcome_zh.contains("退") or outcome_zh.contains("議和") or outcome_zh.contains("贖") or outcome_zh.contains("沉沒") or outcome_zh.contains("全滅"):
+	if outcome_zh.contains("敗") or outcome_zh.contains("失利") or outcome_zh.contains("突圍") or outcome_zh.contains("脫離") or outcome_zh.contains("撤") or outcome_zh.contains("退") or outcome_zh.contains("議和") or outcome_zh.contains("贖") or outcome_zh.contains("沉沒") or outcome_zh.contains("全滅") or outcome_zh.contains("覆沒"):
 		return true
 	return false
 

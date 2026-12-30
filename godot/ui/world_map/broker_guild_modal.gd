@@ -1185,10 +1185,8 @@ func _refresh_tab_macro() -> void:
 		_macro_table.period_id(),
 		_macro_table.selected_good_id()
 	)
+	_macro_table.set("_unknown_toggle_label_base", "其餘海港")
 	_macro_table.update_data(d)
-	var unk_btn: Button = _macro_table.find_child("BtnToggleUnknownPorts", true, false) as Button
-	if unk_btn != null and ("未探明" in unk_btn.text):
-		unk_btn.text = unk_btn.text.replace("未探明港口", "其餘海港")
 	_last_data["macro"] = d
 
 

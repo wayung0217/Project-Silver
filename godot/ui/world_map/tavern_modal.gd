@@ -262,6 +262,8 @@ func _build_armory_card() -> void:
 func open_modal(port_id: String, fleet_id: String = "") -> void:
 	_port_id = port_id
 	_fleet_id = fleet_id
+	if _status_lbl != null:
+		_status_lbl.text = ""
 	visible = true
 	refresh()
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
@@ -299,8 +301,9 @@ func _on_recruit_step() -> void:
 	var res: Dictionary = _session.tavern_recruit(_fleet_id, GameSession.TAVERN_RECRUIT_STEP_DEFAULT)
 	if bool(res.get("ok", false)):
 		AudioSvc.play_sfx_static("SFX_Tavern_Recruit")
-		_emit_msg(res, "已招募水手（%d）" % int(res.get("hired_count", 0)))
-		_status_lbl.text = "已招募水手（%d），雇金 %s 兩" % [int(res.get("hired_count", 0)), _session.format_money_raw(int(res.get("cost_raw", 0)), 2)]
+		var msg: String = "已招募水手（%d），雇金 %s 兩" % [int(res.get("hired_count", 0)), _session.format_money_raw(int(res.get("cost_raw", 0)), 2)]
+		_status_lbl.text = msg
+		world_state_mutated.emit(msg)
 	else:
 		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		_emit_msg(res, "招募未成")
@@ -364,6 +367,14 @@ func refresh() -> void:
 	_plaque.set_title("酒館", String(v["city_name"]))
 	var fleets: Array = v["fleets"] as Array
 	var has_fleet: bool = not fleets.is_empty()
+	if has_fleet:
+		var found_cur: bool = false
+		for f_chk_v in fleets:
+			if String((f_chk_v as Dictionary).get("fleet_id", "")) == _fleet_id:
+				found_cur = true
+				break
+		if not found_cur:
+			_fleet_id = String((fleets[0] as Dictionary).get("fleet_id", ""))
 	_no_fleet_lbl.visible = not has_fleet
 	_left_scroll.visible = true
 	_pool_lbl.text = "酒館水手 %d 人（上限 %d 人）" % [int(v["pool_available"]), int(v["pool_cap"])]

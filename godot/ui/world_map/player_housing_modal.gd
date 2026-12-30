@@ -1121,7 +1121,7 @@ func _on_build_housing_pressed() -> void:
 
 func execute_build_housing() -> Dictionary:
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
-		return {"ok": false, "error": "尚未就緒"}
+		return {"ok": false, "error": "介面籌備中"}
 	var res: Dictionary = _session.execute_build_player_housing(_city_id)
 	if bool(res.get("ok", false)):
 		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
@@ -1138,7 +1138,7 @@ func execute_build_housing() -> Dictionary:
 
 func execute_supply_site(site_id: String, from_fleet: bool) -> Dictionary:
 	if _session == null or not _session.is_ready() or _city_id.is_empty():
-		return {"ok": false, "error": "尚未就緒"}
+		return {"ok": false, "error": "介面籌備中"}
 	var res: Dictionary = _session.execute_supply_construction_site(
 		_city_id, site_id, from_fleet, _selected_fleet_id if from_fleet else ""
 	)

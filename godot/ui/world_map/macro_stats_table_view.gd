@@ -106,6 +106,7 @@ var _row_pool: Array[Dictionary] = []
 var _empty_lbl: Label = null
 var _btn_toggle_unknown: Button = null
 var _show_unknown_ports: bool = false
+var _unknown_toggle_label_base: String = "未探明港口"
 var _last_data: Dictionary = {}
 var _last_known_rows: Array = []
 var _footer_lbl: Label = null
@@ -586,7 +587,7 @@ func _build_main_split() -> void:
 
 	_btn_toggle_unknown = Button.new()
 	_btn_toggle_unknown.name = "BtnToggleUnknownPorts"
-	_btn_toggle_unknown.text = "展開未探明港口（0）"
+	_btn_toggle_unknown.text = "展開%s（0）" % _unknown_toggle_label_base
 	_btn_toggle_unknown.visible = false
 	_btn_toggle_unknown.custom_minimum_size = Vector2(192.0, 28.0)
 	_btn_toggle_unknown.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -1087,7 +1088,7 @@ func update_data(data: Dictionary) -> void:
 			_btn_toggle_unknown.visible = false
 		else:
 			_btn_toggle_unknown.visible = true
-			_btn_toggle_unknown.text = ("收合未探明港口（%d）" % unknown_rows.size()) if _show_unknown_ports else ("展開未探明港口（%d）" % unknown_rows.size())
+			_btn_toggle_unknown.text = ("收合%s（%d）" % [_unknown_toggle_label_base, unknown_rows.size()]) if _show_unknown_ports else ("展開%s（%d）" % [_unknown_toggle_label_base, unknown_rows.size()])
 
 	var m_scale: int = maxi(1, int(data.get("money_scale", 100)))
 	_empty_lbl.visible = shown_rows.is_empty()

@@ -2006,20 +2006,23 @@ func _refresh_intel_panel() -> void:
 		else:
 			_broker_sell_title_lbl.text = "已知高價宜售港（無實需）"
 			_broker_sell_title_lbl.add_theme_color_override("font_color", INK_SUB)
-	_update_rank_pool(_sell_rank_cards, b_sell, has_outer, true, sell_note_zh if not has_real_sell else "尚無外港商訊", "切忌運往無本地需求港" if not has_real_sell else "待船隊親訪或郵袋傳回")
+	var sell_empty_t: String = sell_note_zh if not has_real_sell else ("各已知外港暫無實需" if has_outer else "尚無外港商訊")
+	var sell_empty_s: String = "切忌運往無本地需求港" if not has_real_sell else ("可先派船探港或開展商訊" if has_outer else "待船隊親訪或郵袋傳回")
+	_update_rank_pool(_sell_rank_cards, b_sell, has_outer, true, sell_empty_t, sell_empty_s)
 	_update_rank_pool(_buy_rank_cards, b_buy, has_outer, false, "尚無外港商訊", "待船隊親訪或郵袋傳回")
 
 
 func _update_rank_pool(pool: Array, items: Array, has_outer: bool, is_sell: bool, empty_title: String = "尚無外港商訊", empty_sub: String = "待船隊親訪或郵袋傳回") -> void:
 	var sorted_items: Array = items.duplicate()
-	sorted_items.sort_custom(func(a_v: Variant, b_v: Variant) -> bool:
-		var a: Dictionary = a_v as Dictionary
-		var b: Dictionary = b_v as Dictionary
-		var ad: bool = bool(a.get("has_real_demand", false))
-		var bd: bool = bool(b.get("has_real_demand", false))
-		if ad != bd:
-			return ad
-		return false)
+	if is_sell:
+		sorted_items.sort_custom(func(a_v: Variant, b_v: Variant) -> bool:
+			var a: Dictionary = a_v as Dictionary
+			var b: Dictionary = b_v as Dictionary
+			var ad: bool = bool(a.get("has_real_demand", false))
+			var bd: bool = bool(b.get("has_real_demand", false))
+			if ad != bd:
+				return ad
+			return false)
 	var show_empty: bool = (not has_outer or sorted_items.is_empty())
 	for i in range(pool.size()):
 		var slot: Dictionary = pool[i] as Dictionary
@@ -2046,9 +2049,6 @@ func _update_rank_pool(pool: Array, items: Array, has_outer: bool, is_sell: bool
 			card.visible = false
 			continue
 		var it: Dictionary = sorted_items[i] as Dictionary
-		var has_dem: bool = bool(it.get("has_real_demand", false))
-		var dem_status: String = String(it.get("demand_status_zh", "無本地需求"))
-		var dem_units: int = int(it.get("est_daily_demand_units", 0))
 		card.visible = true
 		nl.text = String(it.get("name_zh", "—"))
 		var px_s: String = String(it.get("price_text", "—"))
@@ -2057,9 +2057,24 @@ func _update_rank_pool(pool: Array, items: Array, has_outer: bool, is_sell: bool
 			px_s = "%s 急" % String(it.get("urgent_price_text", px_s))
 		pl.text = px_s
 		al.text = String(it.get("age_text", ""))
+		if not is_sell:
+			# 買入推薦：宜購產地／低價港以現貨量為主，絕不可因無本地消費需求而塗灰或誤警告難脫手
+			var stock_u: int = int(it.get("stock_units", 0))
+			nl.add_theme_color_override("font_color", INK_DARK)
+			pl.add_theme_color_override("font_color", INK_BLUE)
+			al.add_theme_color_override("font_color", INK_SUB)
+			var stk_txt: String = ("港存現貨 %d 件" % stock_u) if stock_u > 0 else "低價宜購港"
+			if dl != null:
+				dl.text = stk_txt
+				dl.add_theme_color_override("font_color", INK_BLUE if stock_u > 0 else INK_SUB)
+			card.tooltip_text = "%s　%s　%s" % [nl.text, px_s, stk_txt]
+			continue
+		var has_dem: bool = bool(it.get("has_real_demand", false))
+		var dem_status: String = String(it.get("demand_status_zh", "無本地需求"))
+		var dem_units: int = int(it.get("est_daily_demand_units", 0))
 		if has_dem:
 			nl.add_theme_color_override("font_color", INK_DARK)
-			pl.add_theme_color_override("font_color", INK_PROFIT if is_sell else INK_BLUE)
+			pl.add_theme_color_override("font_color", INK_PROFIT)
 			al.add_theme_color_override("font_color", INK_SUB)
 			var dem_txt: String = ("%s（日耗 %d 件）" % [dem_status, dem_units]) if dem_units > 0 else dem_status
 			if dl != null:
@@ -2071,7 +2086,7 @@ func _update_rank_pool(pool: Array, items: Array, has_outer: bool, is_sell: bool
 			pl.add_theme_color_override("font_color", INK_SUB)
 			al.add_theme_color_override("font_color", INK_SUB)
 			if dl != null:
-				dl.text = "無本地需求　此港無本地需求，運去恐難脫手"
+				dl.text = "無本地需求（恐難脫手）"
 				dl.add_theme_color_override("font_color", INK_SUB)
 			card.tooltip_text = "此港無本地需求，運去恐難脫手"
 

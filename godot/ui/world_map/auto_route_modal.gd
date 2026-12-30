@@ -2322,10 +2322,14 @@ func _render_schedule_tab() -> void:
 	if _lbl_stop_title == null:
 		return
 	if _opt_other_good != null and not _opt_other_good.get_popup().visible:
+		var prev_sel_gid: String = ""
+		if _opt_other_good.selected >= 0 and _opt_other_good.selected < _opt_other_good.item_count:
+			prev_sel_gid = String(_opt_other_good.get_item_metadata(_opt_other_good.selected))
 		var g_opts: Array = _last_data.get("good_options", []) as Array
 		var used_set_top: Dictionary = _stop_existing_goods_set()
 		_opt_other_good.clear()
 		var first_avail_idx: int = -1
+		var restored_idx: int = -1
 		for i in range(g_opts.size()):
 			var g: Dictionary = g_opts[i] as Dictionary
 			var ggid: String = String(g["good_id"])
@@ -2333,9 +2337,14 @@ func _render_schedule_tab() -> void:
 			_opt_other_good.add_item(("%s（已加入）" % String(g["name_zh"])) if already_in else String(g["name_zh"]))
 			_opt_other_good.set_item_metadata(i, ggid)
 			_opt_other_good.set_item_disabled(i, already_in)
-			if not already_in and first_avail_idx < 0:
-				first_avail_idx = i
-		if first_avail_idx >= 0:
+			if not already_in:
+				if first_avail_idx < 0:
+					first_avail_idx = i
+				if not prev_sel_gid.is_empty() and ggid == prev_sel_gid:
+					restored_idx = i
+		if restored_idx >= 0:
+			_opt_other_good.select(restored_idx)
+		elif first_avail_idx >= 0:
 			_opt_other_good.select(first_avail_idx)
 
 	var s_key: String = _compute_schedule_render_key()
