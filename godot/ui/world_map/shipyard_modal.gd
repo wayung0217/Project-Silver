@@ -134,6 +134,8 @@ var _proj_card_caches: Dictionary = {}
 var _last_overview_data: Dictionary = {}
 var _last_ops_data: Dictionary = {}
 var _last_projects_data: Dictionary = {}
+var _status_banner_panel: PanelContainer = null
+var _status_banner_lbl: Label = null
 
 
 func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
@@ -255,6 +257,22 @@ func _build_ui() -> void:
 	var div := UIInkDivider.new()
 	div.setup(_assets, 8, 1)
 	_root_vbox.add_child(div)
+
+	_status_banner_panel = PanelContainer.new()
+	_status_banner_panel.name = "ShipyardStatusBanner"
+	_status_banner_panel.visible = false
+	_status_banner_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_banner_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(12, 6, CARD_BAMBOO_TINT))
+	_root_vbox.add_child(_status_banner_panel)
+
+	_status_banner_lbl = Label.new()
+	_status_banner_lbl.name = "ShipyardStatusLabel"
+	_status_banner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_banner_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_banner_lbl.add_theme_font_override("font", _tb.bold_font())
+	_status_banner_lbl.add_theme_font_size_override("font_size", 13)
+	_status_banner_lbl.add_theme_color_override("font_color", INK_DARK)
+	_status_banner_panel.add_child(_status_banner_lbl)
 
 	var body_stack := Control.new()
 	body_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -721,9 +739,19 @@ func open_modal(city_id: String, fleet_id: String = "", tab_idx: int = -1) -> vo
 	_pending_confirm_project_type = ""
 	if tab_idx >= TAB_BUILD and tab_idx <= TAB_PROJECTS:
 		_active_tab = tab_idx
+	_set_status_banner("", false)
 	visible = true
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 	refresh()
+
+
+func _set_status_banner(msg: String, is_error: bool) -> void:
+	if _status_banner_panel == null or _status_banner_lbl == null:
+		return
+	var trimmed: String = msg.strip_edges()
+	_status_banner_lbl.text = trimmed
+	_status_banner_lbl.add_theme_color_override("font_color", INK_LOSS if is_error else INK_PROFIT)
+	_status_banner_panel.visible = not trimmed.is_empty()
 
 
 func close_modal() -> void:
@@ -993,6 +1021,15 @@ func _render_page_build(ov: Dictionary) -> void:
 			_tb.apply_numeric_font(mat_lbl)
 			vb.add_child(mat_lbl)
 
+			var short_lbl := Label.new()
+			short_lbl.name = "ShipShortageWarn_%s" % stid
+			short_lbl.visible = false
+			short_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			short_lbl.add_theme_font_size_override("font_size", 12)
+			short_lbl.add_theme_color_override("font_color", INK_BRONZE)
+			_tb.apply_numeric_font(short_lbl)
+			vb.add_child(short_lbl)
+
 			var blk_lbl := Label.new()
 			blk_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			blk_lbl.add_theme_font_size_override("font_size", 12)
@@ -1012,6 +1049,7 @@ func _render_page_build(ov: Dictionary) -> void:
 				"sp_gun": sp_gun,
 				"sp_days": sp_days,
 				"mat_lbl": mat_lbl,
+				"short_lbl": short_lbl,
 				"blk_lbl": blk_lbl,
 				"px_lbl": px_lbl,
 				"btn_ord": btn_ord,
@@ -1043,6 +1081,13 @@ func _render_page_build(ov: Dictionary) -> void:
 		(cr["sp_days"] as Label).text = "%d 天" % int(r2.get("total_build_days", 0))
 		(cr["mat_lbl"] as Label).text = "需料：%s" % String(r2.get("materials_summary", ""))
 		var block_txt2: String = String(r2.get("block_reason", ""))
+		var short_lbl2: Label = cr.get("short_lbl", null) as Label
+		var short_txt2: String = String(r2.get("shortage_warning_text", ""))
+		var has_short2: bool = bool(r2.get("has_shortage", false)) and not short_txt2.is_empty()
+		if short_lbl2 != null:
+			short_lbl2.text = short_txt2
+			# 僅在可下單（無其他封鎖原因）時於卡面顯性預警，避免槽位滿載時雙重警語擠壓留白
+			short_lbl2.visible = has_short2 and block_txt2.is_empty()
 		var blk2: Label = cr["blk_lbl"]
 		blk2.visible = not block_txt2.is_empty()
 		blk2.text = block_txt2
@@ -1053,7 +1098,7 @@ func _render_page_build(ov: Dictionary) -> void:
 		px_lbl2.add_theme_color_override("font_color", INK_PROFIT if is_gd2 else INK_DARK)
 		px_lbl2.tooltip_text = "本號現任本港商首，享現金工料費折扣與船台優先插隊" if is_gd2 else ""
 		bo2.disabled = not can_ord2
-		bo2.tooltip_text = block_txt2 if not block_txt2.is_empty() else "預付訂金下單建造此船型"
+		bo2.tooltip_text = block_txt2 if not block_txt2.is_empty() else (short_txt2 if has_short2 else "預付訂金下單建造此船型")
 		UIMotion.sync_button_state(bo2)
 
 	var p_orders: Array = ov.get("player_orders", []) as Array
@@ -1811,6 +1856,7 @@ func _render_page_fleet_ops() -> void:
 	var r_spec: Dictionary = sel.get("repair_spec", {}) as Dictionary
 	_btn_ops_repair.text = String(r_spec.get("label", "船況完好"))
 	_btn_ops_repair.disabled = not bool(r_spec.get("enabled", false))
+	_btn_ops_repair.tooltip_text = String(r_spec.get("tooltip_text", ""))
 	_tb.apply_numeric_font(_btn_ops_repair)
 	if bool(r_spec.get("is_danger", false)):
 		_tb.style_danger_button(_btn_ops_repair, [12, 5], "regular")
@@ -2408,9 +2454,12 @@ func order_ship(ship_type_id: String) -> Dictionary:
 	if _session == null or _city_id.is_empty():
 		return {"ok": false, "error": "NotReady"}
 	var res: Dictionary = _session.execute_shipyard_order_ship(_city_id, ship_type_id)
-	AudioSvc.play_sfx_static("SFX_Stamp_Seal" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
+	var ok: bool = bool(res.get("ok", false))
+	var msg: String = String(res.get("message", res.get("error", "")))
+	AudioSvc.play_sfx_static("SFX_Stamp_Seal" if ok else "SFX_UI_BlockedWood")
+	_set_status_banner(msg, not ok)
 	refresh()
-	world_state_mutated.emit(String(res.get("message", res.get("error", ""))))
+	world_state_mutated.emit(msg)
 	return res
 
 
@@ -2703,7 +2752,11 @@ func claim_order(order_id: String, target_fleet_id: Variant = null) -> Dictionar
 	if _session == null:
 		return {"ok": false, "error": "NotReady"}
 	var res: Dictionary = _session.execute_shipyard_claim_order(order_id, target_fleet_id)
-	if bool(res.get("ok", false)):
+	var ok: bool = bool(res.get("ok", false))
+	var msg: String = String(res.get("message", res.get("error", "")))
+	if msg.is_empty() and not ok:
+		msg = "領取新船失敗，請確認目標船隊停泊於本港且未在維修中"
+	if ok:
 		AudioSvc.play_sfx_static("SFX_Ship_Launch")
 		var assigned_fid: String = String(res.get("fleet_id", ""))
 		if not assigned_fid.is_empty():
@@ -2711,8 +2764,9 @@ func claim_order(order_id: String, target_fleet_id: Variant = null) -> Dictionar
 			fleet_selection_sync_requested.emit(assigned_fid)
 	else:
 		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+	_set_status_banner(msg, not ok)
 	refresh()
-	world_state_mutated.emit(String(res.get("message", res.get("error", ""))))
+	world_state_mutated.emit(msg)
 	return res
 
 
@@ -2720,9 +2774,12 @@ func repair_selected_fleet() -> Dictionary:
 	if _session == null or _selected_fleet_id.is_empty():
 		return {"ok": false, "error": "NotReady"}
 	var res: Dictionary = _session.execute_shipyard_repair_fleet(_selected_fleet_id)
-	AudioSvc.play_sfx_static("SFX_Ship_Repair" if bool(res.get("ok", false)) else "SFX_UI_BlockedWood")
+	var ok: bool = bool(res.get("ok", false))
+	var msg: String = String(res.get("message", res.get("error", "")))
+	AudioSvc.play_sfx_static("SFX_Ship_Repair" if ok else "SFX_UI_BlockedWood")
+	_set_status_banner(msg, not ok)
 	refresh()
-	world_state_mutated.emit(String(res.get("message", res.get("error", ""))))
+	world_state_mutated.emit(msg)
 	return res
 
 

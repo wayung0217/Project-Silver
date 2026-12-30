@@ -32,6 +32,7 @@ const STANDING_SHORT_NAMES: Array[String] = ["無階", "一階", "二階", "三�
 const DEMO_COL_POOR: Color = Color("#806039")
 const DEMO_COL_MIDDLE: Color = Color("#688286")
 const DEMO_COL_RICH: Color = Color("#C7A366")
+const DEMO_COL_ELITE: Color = Color("#6B3B5E")
 const DEMO_COL_FRAME: Color = Color("#3A312B")
 const DEMO_COL_BG: Color = Color("#EAE2D3")
 const DEMO_COL_SEAM: Color = Color("#F7F2E7")
@@ -41,6 +42,7 @@ class PopRatioBar extends Control:
 	var _poor: int = 0
 	var _middle: int = 0
 	var _rich: int = 0
+	var _elite: int = 0
 	var _total: int = 0
 
 	func _init() -> void:
@@ -48,16 +50,17 @@ class PopRatioBar extends Control:
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_PASS
 
-	func set_counts(poor: int, middle: int, rich: int, total_override: int = -1) -> void:
+	func set_counts(poor: int, middle: int, rich: int, total_override: int = -1, elite: int = 0) -> void:
 		_poor = maxi(0, poor)
 		_middle = maxi(0, middle)
 		_rich = maxi(0, rich)
-		var sum_c: int = _poor + _middle + _rich
+		_elite = maxi(0, elite)
+		var sum_c: int = _poor + _middle + _rich + _elite
 		_total = total_override if total_override >= 0 else sum_c
 		queue_redraw()
 
 	func get_counts() -> Array[int]:
-		return [_poor, _middle, _rich]
+		return [_poor, _middle, _rich, _elite]
 
 	func get_total() -> int:
 		return _total
@@ -71,11 +74,11 @@ class PopRatioBar extends Control:
 		draw_rect(outer, DEMO_COL_FRAME, true)
 		var inner := Rect2(Vector2(1.0, 1.0), Vector2(maxf(0.0, w - 2.0), maxf(0.0, h - 2.0)))
 		draw_rect(inner, DEMO_COL_BG, true)
-		var denom: int = maxi(_total, _poor + _middle + _rich)
+		var denom: int = maxi(_total, _poor + _middle + _rich + _elite)
 		if denom <= 0 or inner.size.x <= 1.0:
 			return
-		var vals: Array[int] = [_poor, _middle, _rich]
-		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH]
+		var vals: Array[int] = [_poor, _middle, _rich, _elite]
+		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH, DEMO_COL_ELITE]
 		var non_zero: int = 0
 		for v in vals:
 			if v > 0:
@@ -85,7 +88,7 @@ class PopRatioBar extends Control:
 		var cur_x: float = inner.position.x
 		var drawn_segs: int = 0
 		var active_rem: int = non_zero
-		for i in range(3):
+		for i in range(4):
 			if vals[i] <= 0:
 				continue
 			if drawn_segs > 0:
@@ -750,8 +753,9 @@ func refresh() -> void:
 	var pop_elite: int = int(data.get("pop_elite", 0))
 	var pop_rich_only: int = int(data.get("pop_rich_only", maxi(0, pop_rich - pop_elite)))
 	var pop_poor_pct: int = int(data.get("pop_poor_pct", 0))
-	var pop_mid_pct: int = int(data.get("pop_middle_pct", 0))
-	var pop_rich_pct: int = int(data.get("pop_rich_pct", 0))
+	var pop_mid_pct: int = int(data.get("pop_mid_pct", data.get("pop_middle_pct", 0)))
+	var pop_rich_only_pct: int = int(data.get("pop_rich_only_pct", data.get("pop_rich_pct", 0)))
+	var pop_elite_pct: int = int(data.get("pop_elite_pct", 0))
 	var freshness_txt: String = String(data.get("freshness_text", "即時" if can_enter else "市舶舊錄"))
 	if intel_status_txt.is_empty():
 		intel_status_txt = freshness_txt
@@ -884,16 +888,22 @@ func refresh() -> void:
 	if _pop_lbl.get_parent() != null and _pop_lbl.get_parent().get_parent() is Control:
 		(_pop_lbl.get_parent().get_parent() as Control).tooltip_text = pop_tip
 	if _demo_bar != null:
-		_demo_bar.set_counts(pop_poor, pop_mid, pop_rich, pop_total)
+		_demo_bar.set_counts(pop_poor, pop_mid, pop_rich_only, pop_total, pop_elite)
 		_demo_bar.tooltip_text = pop_tip
 	if _demo_pct_lbl != null:
-		_demo_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%" % [pop_poor_pct, pop_mid_pct, pop_rich_pct]
-		_demo_pct_lbl.tooltip_text = "富含精英　%s" % pop_tip
+		_demo_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%　精 %d%%" % [pop_poor_pct, pop_mid_pct, pop_rich_only_pct, pop_elite_pct]
+		_demo_pct_lbl.tooltip_text = pop_tip
 	var cls4_vals: Dictionary = {
 		"poor": pop_poor,
 		"middle": pop_mid,
 		"rich": pop_rich_only,
 		"elite": pop_elite,
+	}
+	var cls4_pcts: Dictionary = {
+		"poor": pop_poor_pct,
+		"middle": pop_mid_pct,
+		"rich": pop_rich_only_pct,
+		"elite": pop_elite_pct,
 	}
 	for ck_v in ["poor", "middle", "rich", "elite"]:
 		var ck: String = String(ck_v)
@@ -904,7 +914,7 @@ func refresh() -> void:
 		var cnt_n: Label = sd["label"] as Label
 		var nm_zh: String = String(sd["name_zh"])
 		var cv: int = int(cls4_vals.get(ck, 0))
-		var cpct: int = int(roundf(100.0 * float(cv) / float(pop_total))) if pop_total > 0 else 0
+		var cpct: int = int(cls4_pcts.get(ck, 0))
 		cnt_n.text = _session.format_int_comma(cv)
 		pair_n.tooltip_text = "%s %s 人（佔 %d%%）\n%s" % [nm_zh, _session.format_int_comma(cv), cpct, pop_tip]
 	if _demo_sec != null:

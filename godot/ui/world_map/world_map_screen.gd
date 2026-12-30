@@ -128,6 +128,7 @@ var _saved_speed_before_sys_menu: int = -1
 var _last_autosave_day: int = 0
 var _last_auto_route_preview_sig: String = ""
 var _known_player_battle_ids: Dictionary = {}
+var _known_ready_ship_orders: Dictionary = {}
 const FoundingBookletPanel = preload("res://ui/world_map/founding_booklet_panel.gd")
 var _guide_bar: FoundingBookletPanel = null
 var _guide_step_lbls: Array = []
@@ -191,6 +192,7 @@ func _ready() -> void:
 	_build_scene_nodes()
 	_apply_loaded_view_state()
 	_sync_known_player_battles()
+	_sync_known_ready_ship_orders()
 	_last_autosave_day = maxi(0, _current_world_day())
 	var is_brand_new_game: bool = (
 		_session != null
@@ -3045,6 +3047,48 @@ func _check_new_player_battles() -> void:
 	show_toast(msg, OPENING_TOAST_DURATION_SEC)
 
 
+func _sync_known_ready_ship_orders() -> void:
+	_known_ready_ship_orders.clear()
+	if _session == null or not _session.is_ready():
+		return
+	for od_v in _session.ready_player_ship_orders():
+		var od: Dictionary = od_v as Dictionary
+		var oid: String = String(od.get("order_id", ""))
+		if not oid.is_empty():
+			_known_ready_ship_orders[oid] = true
+
+
+func _check_new_ready_ship_orders() -> void:
+	if _session == null or not _session.is_ready():
+		return
+	var next_known: Dictionary = {}
+	var newly_ready: Array = []
+	for od_v in _session.ready_player_ship_orders():
+		var od: Dictionary = od_v as Dictionary
+		var oid: String = String(od.get("order_id", ""))
+		if oid.is_empty():
+			continue
+		next_known[oid] = true
+		if not _known_ready_ship_orders.has(oid):
+			newly_ready.append(od)
+	_known_ready_ship_orders = next_known
+	if newly_ready.is_empty():
+		return
+	var first_od: Dictionary = newly_ready[0] as Dictionary
+	var msg: String = "新船竣工：%s的「%s」已完工，請前往船塢領船" % [
+		String(first_od.get("port_name_zh", "")),
+		String(first_od.get("ship_type_name_zh", "")),
+	]
+	if newly_ready.size() > 1:
+		msg = "新船竣工：%s的「%s」等 %d 艘已完工，請前往船塢領船" % [
+			String(first_od.get("port_name_zh", "")),
+			String(first_od.get("ship_type_name_zh", "")),
+			newly_ready.size(),
+		]
+	AudioSvc.play_sfx_static("SFX_Notice_Alert")
+	show_toast(msg, OPENING_TOAST_DURATION_SEC)
+
+
 func _on_in_game_load_completed(slot_id: String, res: Dictionary) -> void:
 	if _save_load_modal != null:
 		_save_load_modal.visible = false
@@ -3058,6 +3102,7 @@ func _on_in_game_load_completed(slot_id: String, res: Dictionary) -> void:
 	_last_autosave_day = maxi(0, _current_world_day())
 	_last_accounting_refresh_day = -1
 	_sync_known_player_battles()
+	_sync_known_ready_ship_orders()
 	refresh_ui()
 	_apply_loaded_view_state()
 	if _top_bar != null:
@@ -3121,6 +3166,7 @@ func _handle_tick_result(adv: Dictionary) -> void:
 	if bool(adv.get("advanced", false)):
 		refresh_ui()
 		_check_new_player_battles()
+		_check_new_ready_ship_orders()
 		_surface_last_tick_warnings()
 	if bool(adv.get("day_completed", false)):
 		var completed_day: int = int(adv.get("completed_day_index", -1))

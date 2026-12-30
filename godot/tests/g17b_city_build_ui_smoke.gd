@@ -140,8 +140,20 @@ func _test_preview_legal_and_illegal_cells() -> void:
 	gs.start_new_game(42)
 	var port_id: String = gs.player_home_port_id()
 	var w: World = gs.world()
+	# G42-P2：先驗證未達商引／未設商棧前，plan 與 place 門禁判定完全一致（禁止綠框誤導）
 	var g = w.city_grid_of(port_id)
 	var tpl: Dictionary = g.template
+	var pg_pre: RefCounted = w.polity_governance()
+	var wh_pre = w.get_player_warehouse(port_id, gs.player_id())
+	if wh_pre == null:
+		var est_pre: Dictionary = gs.execute_establish_player_warehouse(port_id)
+		_assert_true(bool(est_pre.get("ok", false)), "測試開棧應成功")
+	gs.execute_dev_grant_player_silver(500000)
+	if pg_pre != null and bool(pg_pre.call("enabled")):
+		var any_pt: Vector2i = _find_legal_cell(gs, port_id, "housing", "", false)
+		_assert_true(any_pt.x < 0, "未達二階商引前，民居 plan_city_building_placement 不應回傳綠框 ok=true")
+		var div_pre: int = maxi(1, int(pg_pre.call("divisor_raw")))
+		pg_pre.call("record_contribution", port_id, gs.player_account_ref(), 600 * div_pre, "trade_tax")
 
 	# 合法格（優先找會延伸免費道路者）
 	var legal_pt: Vector2i = _find_legal_cell(gs, port_id, "housing", "", true)
@@ -191,15 +203,15 @@ func _test_place_supply_and_complete_in_place() -> void:
 		wh = w.get_player_warehouse(port_id, gs.player_id())
 	gs.execute_dev_grant_player_silver(500000)
 
-	# 若啟用政權商引門檻，先驗證未達二階無法興建，再注入合規測試商稅貢獻以實測定點落位
-	var h_pt: Vector2i = _find_legal_cell(gs, port_id, "housing", "", true)
-	_assert_true(h_pt.x >= 0, "應有合法民居落位點")
+	# 若啟用政權商引門檻，先驗證未達二階 plan 與 place 皆拒絕（無綠框誤導），再注入合規測試商稅貢獻以實測定點落位
 	var pg_t: RefCounted = w.polity_governance()
 	if pg_t != null and bool(pg_t.call("enabled")):
-		var blk_h: Dictionary = gs.place_city_building_at(port_id, "housing", "", h_pt.x, h_pt.y)
-		_assert_true(not bool(blk_h.get("ok", true)), "未達二階商引前不應允許定點興建民居")
+		var blocked_pt: Vector2i = _find_legal_cell(gs, port_id, "housing", "", false)
+		_assert_true(blocked_pt.x < 0, "未達二階商引前不應有任何民居 plan 回傳綠框 ok=true")
 		var div_t: int = maxi(1, int(pg_t.call("divisor_raw")))
 		pg_t.call("record_contribution", port_id, gs.player_account_ref(), 600 * div_t, "trade_tax")
+	var h_pt: Vector2i = _find_legal_cell(gs, port_id, "housing", "", true)
+	_assert_true(h_pt.x >= 0, "應有合法民居落位點")
 
 	# 測試定點下單民居
 	var silver_before: int = gs.player_silver_raw()

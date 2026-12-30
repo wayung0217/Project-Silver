@@ -29,6 +29,7 @@ const INK_AMBER: Color = Color("#8C5D18")
 const DEMO_COL_POOR: Color = Color("#806039")
 const DEMO_COL_MIDDLE: Color = Color("#688286")
 const DEMO_COL_RICH: Color = Color("#C7A366")
+const DEMO_COL_ELITE: Color = Color("#6B3B5E")
 const DEMO_COL_FRAME: Color = Color("#3A312B")
 const DEMO_COL_BG: Color = Color("#EAE2D3")
 const DEMO_COL_SEAM: Color = Color("#F7F2E7")
@@ -38,6 +39,7 @@ class ThreeTierPopBar extends Control:
 	var _poor: int = 0
 	var _middle: int = 0
 	var _rich: int = 0
+	var _elite: int = 0
 	var _total: int = 0
 
 	func _init() -> void:
@@ -45,15 +47,16 @@ class ThreeTierPopBar extends Control:
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_PASS
 
-	func set_counts(poor: int, middle: int, rich: int, total_override: int = -1) -> void:
+	func set_counts(poor: int, middle: int, rich: int, total_override: int = -1, elite: int = 0) -> void:
 		_poor = maxi(0, poor)
 		_middle = maxi(0, middle)
 		_rich = maxi(0, rich)
-		_total = total_override if total_override >= 0 else (_poor + _middle + _rich)
+		_elite = maxi(0, elite)
+		_total = total_override if total_override >= 0 else (_poor + _middle + _rich + _elite)
 		queue_redraw()
 
 	func get_counts() -> Array[int]:
-		return [_poor, _middle, _rich]
+		return [_poor, _middle, _rich, _elite]
 
 	func _draw() -> void:
 		var w: float = size.x
@@ -63,11 +66,11 @@ class ThreeTierPopBar extends Control:
 		draw_rect(Rect2(Vector2.ZERO, Vector2(w, h)), DEMO_COL_FRAME, true)
 		var inner := Rect2(Vector2(1.0, 1.0), Vector2(maxf(0.0, w - 2.0), maxf(0.0, h - 2.0)))
 		draw_rect(inner, DEMO_COL_BG, true)
-		var denom: int = maxi(_total, _poor + _middle + _rich)
+		var denom: int = maxi(_total, _poor + _middle + _rich + _elite)
 		if denom <= 0 or inner.size.x <= 1.0:
 			return
-		var vals: Array[int] = [_poor, _middle, _rich]
-		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH]
+		var vals: Array[int] = [_poor, _middle, _rich, _elite]
+		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH, DEMO_COL_ELITE]
 		var nz: int = 0
 		for v in vals:
 			if v > 0:
@@ -76,7 +79,7 @@ class ThreeTierPopBar extends Control:
 		var cur_x: float = inner.position.x
 		var drawn: int = 0
 		var rem: int = nz
-		for i in range(3):
+		for i in range(4):
 			if vals[i] <= 0:
 				continue
 			if drawn > 0:
@@ -333,7 +336,7 @@ func _build_ui() -> void:
 	sw_row.add_theme_constant_override("separation", 3)
 	sw_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	demo_leg_row.add_child(sw_row)
-	for sw_c in [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH]:
+	for sw_c in [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH, DEMO_COL_ELITE]:
 		var sw := ColorRect.new()
 		sw.color = sw_c
 		sw.custom_minimum_size = Vector2(8.0, 8.0)
@@ -344,7 +347,7 @@ func _build_ui() -> void:
 
 	_demo_counts_lbl = Label.new()
 	_demo_counts_lbl.name = "CityInfoThreeTierCounts"
-	_demo_counts_lbl.text = "貧 0　中 0　富 0"
+	_demo_counts_lbl.text = "貧 0　中 0　富 0　精 0"
 	_demo_counts_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_demo_counts_lbl.add_theme_font_size_override("font_size", 12)
 	_demo_counts_lbl.add_theme_color_override("font_color", INK_DARK)
@@ -353,7 +356,7 @@ func _build_ui() -> void:
 
 	_demo_pct_lbl = Label.new()
 	_demo_pct_lbl.name = "CityInfoThreeTierPct"
-	_demo_pct_lbl.text = "貧 0%　中 0%　富 0%"
+	_demo_pct_lbl.text = "貧 0%　中 0%　富 0%　精 0%"
 	_demo_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_demo_pct_lbl.add_theme_font_size_override("font_size", 12)
 	_demo_pct_lbl.add_theme_color_override("font_color", INK_SUB)
@@ -729,10 +732,13 @@ func refresh() -> void:
 	var pop_poor_d: int = int(d.get("pop_poor", 0))
 	var pop_mid_d: int = int(d.get("pop_middle", 0))
 	var pop_rich_d: int = int(d.get("pop_rich", 0))
+	var pop_elite_d: int = int(d.get("pop_elite", 0))
+	var pop_rich_only_d: int = int(d.get("pop_rich_only", maxi(0, pop_rich_d - pop_elite_d)))
 	var pop_poor_pct_d: int = int(d.get("pop_poor_pct", 0))
-	var pop_mid_pct_d: int = int(d.get("pop_middle_pct", 0))
-	var pop_rich_pct_d: int = int(d.get("pop_rich_pct", 0))
-	var pop_short_d: String = _clean_text(String(d.get("pop_breakdown_short_zh", "貧 0　中 0　富 0")))
+	var pop_mid_pct_d: int = int(d.get("pop_mid_pct", d.get("pop_middle_pct", 0)))
+	var pop_rich_only_pct_d: int = int(d.get("pop_rich_only_pct", d.get("pop_rich_pct", 0)))
+	var pop_elite_pct_d: int = int(d.get("pop_elite_pct", 0))
+	var pop_short_d: String = _clean_text(String(d.get("pop_breakdown_short_zh", "貧 0　中 0　富 0　精 0")))
 
 	# 標題橫匾：城市名與「政權　商圈」（非即時加註快照時效）
 	_port_icon.texture = _assets.get_port_texture(tier)
@@ -788,12 +794,24 @@ func refresh() -> void:
 			else "全城空置 %s 床，可供新移民入住" % _session.format_int_comma(v_beds)
 		)
 
+	var demo_tip_d: String = "總人口 %s 人　貧民 %s（%d%%）　中產 %s（%d%%）　富戶 %s（%d%%）　精英 %s（%d%%）" % [
+		_session.format_int_comma(pop_total_d),
+		_session.format_int_comma(pop_poor_d), pop_poor_pct_d,
+		_session.format_int_comma(pop_mid_d), pop_mid_pct_d,
+		_session.format_int_comma(pop_rich_only_d), pop_rich_only_pct_d,
+		_session.format_int_comma(pop_elite_d), pop_elite_pct_d,
+	]
 	if _demo_bar != null:
-		_demo_bar.set_counts(pop_poor_d, pop_mid_d, pop_rich_d, pop_total_d)
+		_demo_bar.set_counts(pop_poor_d, pop_mid_d, pop_rich_only_d, pop_total_d, pop_elite_d)
+		_demo_bar.tooltip_text = demo_tip_d
 	if _demo_counts_lbl != null:
 		_demo_counts_lbl.text = pop_short_d
+		_demo_counts_lbl.tooltip_text = demo_tip_d
+		_demo_counts_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	if _demo_pct_lbl != null:
-		_demo_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%" % [pop_poor_pct_d, pop_mid_pct_d, pop_rich_pct_d]
+		_demo_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%　精 %d%%" % [pop_poor_pct_d, pop_mid_pct_d, pop_rich_only_pct_d, pop_elite_pct_d]
+		_demo_pct_lbl.tooltip_text = demo_tip_d
+		_demo_pct_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 
 	# 中段左欄：四階層人口結構（M7-3 物件池原地更新＋階層水彩圖標，零灰底套框、零斜線）
 	var liv_rows: Array = liv.get("class_rows", []) as Array

@@ -1512,6 +1512,7 @@ func _render_session_1_mgmt(detail: Dictionary) -> void:
 	if r_vis:
 		_btn_repair_inline.text = String(r_spec.get("label", "修滿"))
 		_btn_repair_inline.disabled = r_dis
+		_btn_repair_inline.tooltip_text = String(r_spec.get("tooltip_text", ""))
 		var r_sig: String = "D" if r_danger else ("S" if r_dis else "P")
 		if _last_repair_style_sig != r_sig:
 			_last_repair_style_sig = r_sig

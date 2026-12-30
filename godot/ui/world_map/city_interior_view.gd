@@ -191,9 +191,11 @@ static func _sanitize_ui_text(raw: String) -> String:
 
 static func _build_blocked_reason_zh(plan: Dictionary) -> String:
 	var code: String = String(plan.get("error", "")).strip_edges()
+	var raw_zh: String = _sanitize_ui_text(String(plan.get("error_zh", "")).strip_edges())
+	if code in ["PolityStandingError", "fog_locked", "insufficient_funds", "standing_locked", "no_warehouse", "already_exists"] and not raw_zh.is_empty():
+		return raw_zh
 	if BUILD_ERROR_SHORT_ZH.has(code):
 		return String(BUILD_ERROR_SHORT_ZH[code])
-	var raw_zh: String = _sanitize_ui_text(String(plan.get("error_zh", "")).strip_edges())
 	if raw_zh.is_empty():
 		return "不可落位"
 	if "水域" in raw_zh or "近海" in raw_zh:
@@ -2102,6 +2104,7 @@ class BuildingOverlayController extends RefCounted:
 const DEMO_COL_POOR: Color = Color("#806039")
 const DEMO_COL_MIDDLE: Color = Color("#688286")
 const DEMO_COL_RICH: Color = Color("#C7A366")
+const DEMO_COL_ELITE: Color = Color("#6B3B5E")
 const DEMO_COL_FRAME: Color = Color("#3A312B")
 const DEMO_COL_BG: Color = Color("#EAE2D3")
 const DEMO_COL_SEAM: Color = Color("#F7F2E7")
@@ -2113,6 +2116,7 @@ class CityDemographicsBar extends Control:
 	var _poor: int = 0
 	var _middle: int = 0
 	var _rich: int = 0
+	var _elite: int = 0
 	var _total: int = 0
 
 	func _init() -> void:
@@ -2120,16 +2124,17 @@ class CityDemographicsBar extends Control:
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_PASS
 
-	func set_counts(poor: int, middle: int, rich: int, total_override: int = -1) -> void:
+	func set_counts(poor: int, middle: int, rich: int, total_override: int = -1, elite: int = 0) -> void:
 		_poor = maxi(0, poor)
 		_middle = maxi(0, middle)
 		_rich = maxi(0, rich)
-		var sum_c: int = _poor + _middle + _rich
+		_elite = maxi(0, elite)
+		var sum_c: int = _poor + _middle + _rich + _elite
 		_total = total_override if total_override >= 0 else sum_c
 		queue_redraw()
 
 	func get_counts() -> Array[int]:
-		return [_poor, _middle, _rich]
+		return [_poor, _middle, _rich, _elite]
 
 	func get_total() -> int:
 		return _total
@@ -2142,11 +2147,11 @@ class CityDemographicsBar extends Control:
 		draw_rect(Rect2(Vector2.ZERO, Vector2(w, h)), DEMO_COL_FRAME, true)
 		var inner := Rect2(Vector2(1.0, 1.0), Vector2(maxf(0.0, w - 2.0), maxf(0.0, h - 2.0)))
 		draw_rect(inner, DEMO_COL_BG, true)
-		var denom: int = maxi(_total, _poor + _middle + _rich)
+		var denom: int = maxi(_total, _poor + _middle + _rich + _elite)
 		if denom <= 0 or inner.size.x <= 1.0:
 			return
-		var vals: Array[int] = [_poor, _middle, _rich]
-		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH]
+		var vals: Array[int] = [_poor, _middle, _rich, _elite]
+		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH, DEMO_COL_ELITE]
 		var nz: int = 0
 		for v in vals:
 			if v > 0:
@@ -2156,7 +2161,7 @@ class CityDemographicsBar extends Control:
 		var cur_x: float = inner.position.x
 		var drawn: int = 0
 		var rem: int = nz
-		for i in range(3):
+		for i in range(4):
 			if vals[i] <= 0:
 				continue
 			if drawn > 0:
@@ -2672,7 +2677,7 @@ func _build_ui() -> void:
 
 	_banner_pop_pct_lbl = Label.new()
 	_banner_pop_pct_lbl.name = "CityBannerPopPct"
-	_banner_pop_pct_lbl.text = "貧 0%　中 0%　富 0%"
+	_banner_pop_pct_lbl.text = "貧 0%　中 0%　富 0%　精 0%"
 	_banner_pop_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_banner_pop_pct_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	_banner_pop_pct_lbl.add_theme_font_size_override("font_size", 12)
@@ -3148,8 +3153,9 @@ func refresh() -> void:
 	var pop_elite_b: int = maxi(0, int(ci.get("pop_elite", 0)))
 	var pop_rich_only_b: int = maxi(0, int(ci.get("pop_rich_only", pop_rich_b - pop_elite_b)))
 	var pop_poor_pct_b: int = int(ci.get("pop_poor_pct", 0))
-	var pop_mid_pct_b: int = int(ci.get("pop_middle_pct", 0))
-	var pop_rich_pct_b: int = int(ci.get("pop_rich_pct", 0))
+	var pop_mid_pct_b: int = int(ci.get("pop_mid_pct", ci.get("pop_middle_pct", 0)))
+	var pop_rich_only_pct_b: int = int(ci.get("pop_rich_only_pct", ci.get("pop_rich_pct", 0)))
+	var pop_elite_pct_b: int = int(ci.get("pop_elite_pct", 0))
 	var t_bed_b: int = int(liv_b.get("total_beds", ci.get("total_beds", 0)))
 	var fresh_b: String = _sanitize_ui_text(String(ci.get("freshness_text", "即時" if is_live_b else "市舶舊錄")))
 
@@ -3190,7 +3196,7 @@ func refresh() -> void:
 		else:
 			_banner_pop_total_lbl.text = "常住 %s 人（%s）" % [_session.format_int_comma(pop_total_b), fresh_b]
 	if _banner_pop_pct_lbl != null:
-		_banner_pop_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%" % [pop_poor_pct_b, pop_mid_pct_b, pop_rich_pct_b]
+		_banner_pop_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%　精 %d%%" % [pop_poor_pct_b, pop_mid_pct_b, pop_rich_only_pct_b, pop_elite_pct_b]
 	var pop_detail_tip: String = "總人口 %s 人　貧民 %s　中產 %s　富戶 %s　精英 %s" % [
 		_session.format_int_comma(pop_total_b),
 		_session.format_int_comma(pop_poor_b),
@@ -3199,28 +3205,24 @@ func refresh() -> void:
 		_session.format_int_comma(pop_elite_b),
 	]
 	if _banner_pop_bar != null:
-		_banner_pop_bar.set_counts(pop_poor_b, pop_mid_b, pop_rich_b, pop_total_b)
+		_banner_pop_bar.set_counts(pop_poor_b, pop_mid_b, pop_rich_only_b, pop_total_b, pop_elite_b)
 		_banner_pop_bar.tooltip_text = pop_detail_tip
 	if _banner_poor_lbl != null:
 		_banner_poor_lbl.text = _session.format_int_comma(pop_poor_b)
 	if _banner_poor_pair != null:
-		var pp_p: int = int(roundf(100.0 * float(pop_poor_b) / float(pop_total_b))) if pop_total_b > 0 else 0
-		_banner_poor_pair.tooltip_text = "貧民 %s 人（佔 %d%%）\n%s" % [_session.format_int_comma(pop_poor_b), pp_p, pop_detail_tip]
+		_banner_poor_pair.tooltip_text = "貧民 %s 人（佔 %d%%）\n%s" % [_session.format_int_comma(pop_poor_b), pop_poor_pct_b, pop_detail_tip]
 	if _banner_mid_lbl != null:
 		_banner_mid_lbl.text = _session.format_int_comma(pop_mid_b)
 	if _banner_mid_pair != null:
-		var mp_p: int = int(roundf(100.0 * float(pop_mid_b) / float(pop_total_b))) if pop_total_b > 0 else 0
-		_banner_mid_pair.tooltip_text = "中產 %s 人（佔 %d%%）\n%s" % [_session.format_int_comma(pop_mid_b), mp_p, pop_detail_tip]
+		_banner_mid_pair.tooltip_text = "中產 %s 人（佔 %d%%）\n%s" % [_session.format_int_comma(pop_mid_b), pop_mid_pct_b, pop_detail_tip]
 	if _banner_rich_lbl != null:
 		_banner_rich_lbl.text = _session.format_int_comma(pop_rich_only_b)
 	if _banner_rich_pair != null:
-		var rp_p: int = int(roundf(100.0 * float(pop_rich_only_b) / float(pop_total_b))) if pop_total_b > 0 else 0
-		_banner_rich_pair.tooltip_text = "富戶 %s 人（佔 %d%%）\n%s" % [_session.format_int_comma(pop_rich_only_b), rp_p, pop_detail_tip]
+		_banner_rich_pair.tooltip_text = "富戶 %s 人（佔 %d%%）\n%s" % [_session.format_int_comma(pop_rich_only_b), pop_rich_only_pct_b, pop_detail_tip]
 	if _banner_elite_lbl != null:
 		_banner_elite_lbl.text = _session.format_int_comma(pop_elite_b)
 	if _banner_elite_pair != null:
-		var ep_p: int = int(roundf(100.0 * float(pop_elite_b) / float(pop_total_b))) if pop_total_b > 0 else 0
-		_banner_elite_pair.tooltip_text = "精英 %s 人（佔 %d%%）\n%s" % [_session.format_int_comma(pop_elite_b), ep_p, pop_detail_tip]
+		_banner_elite_pair.tooltip_text = "精英 %s 人（佔 %d%%）\n%s" % [_session.format_int_comma(pop_elite_b), pop_elite_pct_b, pop_detail_tip]
 	if _banner_panel != null:
 		_banner_panel.reset_size()
 
@@ -4355,8 +4357,20 @@ func _refresh_build_toolbar() -> void:
 
 	var wh: Dictionary = _last_build_catalog.get("warehouse", {}) as Dictionary
 	var has_wh: bool = bool(wh.get("already_exists", false))
-	_build_wh_sub_lbl.text = "已設棧，點擊定位" if has_wh else ("規費 %s" % String(wh.get("cash_cost_text", "—")))
-	_build_wh_card_btn.tooltip_text = String(wh.get("reason", "")) if not bool(wh.get("can_build", false)) else "選擇後點擊城內空地落位商棧"
+	var wh_can_build: bool = bool(wh.get("can_build", false))
+	var wh_reason_txt: String = _sanitize_ui_text(String(wh.get("reason", "")))
+	if has_wh:
+		_build_wh_sub_lbl.text = "已設棧，點擊定位"
+		_build_wh_card_btn.tooltip_text = "本港已設立本號商棧，點擊將視角移至商棧"
+		_build_wh_card_btn.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	elif wh_can_build:
+		_build_wh_sub_lbl.text = "規費 %s" % String(wh.get("cash_cost_text", "—"))
+		_build_wh_card_btn.tooltip_text = "選擇後點擊城內空地落位商棧"
+		_build_wh_card_btn.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	else:
+		_build_wh_sub_lbl.text = wh_reason_txt if not wh_reason_txt.is_empty() else "暫不可設棧"
+		_build_wh_card_btn.tooltip_text = wh_reason_txt if not wh_reason_txt.is_empty() else "目前尚未滿足設立商棧條件"
+		_build_wh_card_btn.modulate = Color(1.0, 1.0, 1.0, 0.65)
 
 	var hs: Dictionary = _last_build_catalog.get("housing", {}) as Dictionary
 	var st_tip: String = String(st_info.get("standing_formula_tooltip", ""))
@@ -4506,6 +4520,11 @@ func _on_warehouse_card_pressed() -> void:
 				_pan_center = _world_canvas.grid_to_world(float(int(b["gx"])) + 1.0, float(int(b["gy"])) + 1.0)
 				_apply_camera_transform()
 				return
+		return
+	if not bool(wh.get("can_build", false)):
+		var wh_rsn: String = _sanitize_ui_text(String(wh.get("reason", "目前尚未滿足設立商棧條件")))
+		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
+		world_state_mutated.emit(wh_rsn)
 		return
 	select_build_item("warehouse", "")
 
