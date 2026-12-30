@@ -3807,10 +3807,33 @@ func _auto_sell_unified(target_fleet: Variant, good_id: String, qty_raw: int, pr
 	if not rep.get("ok", false):
 		return rep
 	# sell_fleet_cargo_at_port 已完整消費普通市場與急單交貨之會計事件，此處固定回傳 [] 避免 auto_route 重複消費。
+	var total_tax_raw: int = 0
+	var total_gross_raw: int = 0
+	var total_cogs_raw: int = 0
+	for m_rcpt_v in (rep.get("market_receipts", []) as Array):
+		var m_rcpt: Dictionary = m_rcpt_v as Dictionary
+		var mq: Dictionary = m_rcpt.get("quote", {}) as Dictionary
+		total_gross_raw += int(mq.get("trade_amount_raw", 0))
+		total_tax_raw += int(mq.get("tax_amount_raw", int(mq.get("city_tax_raw", 0)) + int(mq.get("gov_tax_raw", 0))))
+		total_cogs_raw += int(m_rcpt.get("seller_accounting_cogs_raw", 0))
+	for bo_rcpt_v in (rep.get("buy_order_receipts", []) as Array):
+		var bo_rcpt: Dictionary = bo_rcpt_v as Dictionary
+		var boq: Dictionary = bo_rcpt.get("quote", {}) as Dictionary
+		total_gross_raw += int(boq.get("gross_amount_raw", 0))
+		total_tax_raw += int(boq.get("city_tax_raw", 0)) + int(boq.get("gov_tax_raw", 0))
+		var bo_cogs: int = int(bo_rcpt.get("seller_ex_tax_cogs_raw", bo_rcpt.get("seller_accounting_cogs_raw", 0)))
+		if bo_cogs == 0:
+			for ev_bo_v in (bo_rcpt.get("accounting_events", []) as Array):
+				if ev_bo_v is Dictionary and (ev_bo_v as Dictionary).has("seller_cogs_raw"):
+					bo_cogs += int((ev_bo_v as Dictionary)["seller_cogs_raw"])
+		total_cogs_raw += bo_cogs
+	var realized_pnl_raw: int = total_gross_raw - total_tax_raw - total_cogs_raw
 	return {
 		"ok": true,
 		"executed_qty_raw": int(rep["total_sold_qty_raw"]),
 		"net_cash_delta_raw": int(rep["total_net_cash_delta_raw"]),
+		"tax_raw": total_tax_raw,
+		"realized_pnl_raw": realized_pnl_raw,
 		"accounting_events": [],
 	}
 
@@ -4337,14 +4360,16 @@ func advance_tick() -> Dictionary:
 						return acc_auto
 					_sync_route_pnl(fl.fleet_id, true)
 					var recs: Array = auto_res.get("records", [])
+					var rec_meta: Dictionary = auto_res.get("record_meta", {}) as Dictionary
 					if not recs.is_empty():
 						auto_records.append({"fleet_id": fl.fleet_id, "records": recs})
-						for rec_v in recs:
-							var rec: Dictionary = rec_v as Dictionary
+						for r_i in range(recs.size()):
+							var rec: Dictionary = recs[r_i] as Dictionary
 							var rec_qty_raw: int = int(rec.get("executed_qty_raw", rec.get("qty_raw", 0)))
 							if rec_qty_raw > 0:
 								if _rival_tycoon_director != null and owner_type_str == trader_type:
 									(_rival_tycoon_director as Object).call("record_liner_action_qty_raw", fl.fleet_id, rec_qty_raw)
+								var rm_pair: Array = rec_meta.get(r_i, [0, 0]) as Array
 								route_ctrl.append_log_entry({
 									"day_index": day_index,
 									"tick_index": tick_idx,
@@ -4354,6 +4379,8 @@ func advance_tick() -> Dictionary:
 									"good_id": String(rec["good_id"]),
 									"qty_raw": rec_qty_raw,
 									"net_cash_delta_raw": int(rec["net_cash_delta_raw"]),
+									"tax_raw": int(rm_pair[0]),
+									"realized_pnl_raw": int(rm_pair[1]),
 								})
 					for ev_v in auto_events:
 						var ev: Dictionary = ev_v as Dictionary

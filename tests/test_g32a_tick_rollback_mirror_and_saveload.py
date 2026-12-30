@@ -89,8 +89,8 @@ def test_g32a_config_fields_parsed_and_valid() -> None:
         rival_difficulty_preset="relaxed",
     )
     assert (diff, tf, ind, pol) == ("relaxed", "relaxed", "maritime_only", "benevolent")
-    assert merged["port_dwell_min_ticks"] == 24
-    assert merged["port_dwell_max_ticks"] == 36
+    assert merged["port_dwell_min_ticks"] == 36
+    assert merged["port_dwell_max_ticks"] == 48
     assert merged["industrial_expansion_enabled"] is False
 
     cdiff, ctf, cind, cpol, cmerged = resolve_rival_3d_profile(
@@ -101,8 +101,8 @@ def test_g32a_config_fields_parsed_and_valid() -> None:
         rival_politics_profile="ruthless",
     )
     assert (cdiff, ctf, cind, cpol) == ("custom", "cutthroat", "maritime_only", "ruthless")
-    assert cmerged["port_dwell_min_ticks"] == 6
-    assert cmerged["port_dwell_max_ticks"] == 12
+    assert cmerged["port_dwell_min_ticks"] == 8
+    assert cmerged["port_dwell_max_ticks"] == 14
     assert cmerged["ai_governor_anti_rival_defense_enabled"] is True
 
 
@@ -314,9 +314,9 @@ def test_world_save_load_preserves_dwell_and_handles_old_saves() -> None:
 def test_real_director_profile_and_dwell_integration() -> None:
     bundle = load_world_data(DATA_DIR)
     for preset, expected_range in (
-        ("relaxed", (24, 36)),
-        ("standard", (12, 18)),
-        ("cutthroat", (6, 12)),
+        ("relaxed", (36, 48)),
+        ("standard", (58, 70)),
+        ("cutthroat", (8, 14)),
     ):
         built = build_world_from_data(
             bundle,
@@ -340,7 +340,7 @@ def test_real_director_profile_and_dwell_integration() -> None:
     )
     built_rel.world._assign_trader_arrival_dwell(rival_fl, arrival_tick=12)
     until = built_rel.world.get_fleet_dwell_until_tick(rival_fl.fleet_id)
-    assert 12 + 24 <= until <= 12 + 36
+    assert 12 + 36 <= until <= 12 + 48
 
     # 官漕船隊不受港口歇腳延遲影響
     official_fl = next(

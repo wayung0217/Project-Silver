@@ -235,8 +235,8 @@ def test_official_staple_g26b_water_levels_and_idle_turnaround() -> None:
     world = built.world
     svc = world.official_staple_service
     assert svc is not None
-    assert svc.config.emergency_stock_days == Fraction(6, 1)
-    assert svc.config.emergency_target_stock_days == Fraction(9, 1)
+    assert svc.config.emergency_stock_days == Fraction(8, 1)
+    assert svc.config.emergency_target_stock_days == Fraction(14, 1)
     assert svc.config.origin_min_reserve_days == Fraction(8, 1)
     assert svc.config.idle_recheck_ticks == 6
 
@@ -330,7 +330,7 @@ def test_rival_evolver_g26b_config_and_two_order_track_a_priority() -> None:
     from silver_sim.rival_fleet_evolver import compute_deterministic_initial_review_day
     r_min, r_max = ev_w.get_initial_fleet_review_day_range()
     stagger_day = compute_deterministic_initial_review_day(world_w.world_seed, tid, r_min, r_max)
-    assert 10 <= stagger_day <= 20
+    assert 25 <= stagger_day <= 35
     ev_w.on_day_end(world_w, day_index=stagger_day, tick_idx=stagger_day * 24)
     assert ev_w.config.max_concurrent_shipbuilding_orders_per_rival == 1
     assert ev_w.telemetry["track_a_orders"] + ev_w.telemetry["track_b_orders"] == 1

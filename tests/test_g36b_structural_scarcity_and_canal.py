@@ -280,11 +280,11 @@ def test_g36b_official_staple_emergency_canal_and_two_hop_hub_relay() -> None:
 
     # 21 線單沙船＋90,000 現金
     assert len(world.official_staple_trader_ids) == 21
-    assert set(cfg.staple_relay_hub_ports) == set(STAPLE_HUBS)
+    assert set(cfg.staple_relay_hub_ports) == set(STAPLE_HUBS) | {"dengzhou", "yuegang"}
     assert set(cfg.staple_relay_goods) == {"rice", "salt"}
     assert cfg.min_dispatch_units == 20
-    assert cfg.emergency_stock_days == Fraction(6, 1)
-    assert cfg.emergency_target_stock_days == Fraction(9, 1)
+    assert cfg.emergency_stock_days == Fraction(8, 1)
+    assert cfg.emergency_target_stock_days == Fraction(14, 1)
     assert cfg.origin_min_reserve_days == Fraction(8, 1)
     for oid in world.official_staple_trader_ids:
         acct = built.trader_accounts[oid]
@@ -294,10 +294,10 @@ def test_g36b_official_staple_emergency_canal_and_two_hop_hub_relay() -> None:
         assert len(fleets[0].ships) == 1
         assert fleets[0].ships[0].ship_type.ship_type_id == "shachuan"
 
-    # (1) 兩港所有 18 品皆 >= 6 天且樞紐米鹽 >= 9 天：即使差距 20 天（原 G33 排澇／中段接力）亦絕不搶貨
+    # (1) 兩港所有 18 品皆在安全水位（20 天 vs 10 天，未達洩洪門檻 25/33 天）亦絕不搶貨
     fl_hm = world.fleet_registry.get_fleet("official_staple_09_fleet")  # hoian <-> manila
     for gid in cfg.allowed_goods:
-        _set_city_stock_days(world, "hoian", gid, Fraction(40, 1))
+        _set_city_stock_days(world, "hoian", gid, Fraction(20, 1))
         _set_city_stock_days(world, "manila", gid, Fraction(10, 1))
     picks_idle, is_em_idle = svc._plan_loads(world, "hoian", "manila", fl_hm)  # noqa: SLF001
     assert picks_idle == []
@@ -310,11 +310,19 @@ def test_g36b_official_staple_emergency_canal_and_two_hop_hub_relay() -> None:
     assert svc.handle_docked_fleet(world, fl_hm, "hoian", 30) is True
     assert fl_hm.voyage is None
 
+    # (1b) G41-P3 回程洩洪消庫存：出發港 >= 40 天、目的港 10 天（差 >= 8 天）應平滑載運非緊急洩洪貨
+    for gid in cfg.allowed_goods:
+        _set_city_stock_days(world, "hoian", gid, Fraction(40, 1))
+        _set_city_stock_days(world, "manila", gid, Fraction(10, 1))
+    picks_glut, is_em_glut = svc._plan_loads(world, "hoian", "manila", fl_hm)  # noqa: SLF001
+    assert len(picks_glut) > 0
+    assert not is_em_glut
+
     # (2) 蚊子船攔截：非米鹽缺貨但需求量 < 20 件不出航
     for gid in cfg.allowed_goods:
         _set_city_stock_days(world, "hoian", gid, Fraction(15, 1))
         _set_city_stock_days(world, "manila", gid, Fraction(15, 1))
-    _set_city_stock_days(world, "hoian", "spices", Fraction(30, 1))
+    _set_city_stock_days(world, "hoian", "spices", Fraction(20, 1))
     _set_city_stock_days(world, "manila", "spices", Fraction(5, 1))
     # manila spices ref is small (~1..2/day), gap 4d => < 20 units
     sp_ref = world.get_city("manila").market.daily_consumption.consumption_of("spices")
@@ -364,12 +372,12 @@ def test_g36b_official_staple_emergency_canal_and_two_hop_hub_relay() -> None:
     picks_tea, _ = svc._plan_loads(world, "nagasaki", "naha", fl_nn)  # noqa: SLF001
     assert picks_tea == []
 
-    # 汶萊二跳接力測試：馬尼拉（樞紐）先由會安補米（dest_days=7 < 9, orig_days=15 > 11），再放糧給汶萊（dest_days=3, manila=7）
+    # 汶萊二跳接力測試：馬尼拉（樞紐）先由會安補米（dest_days=9 介於 8..10, orig_days=15 > 11），再放糧給汶萊（dest_days=3, manila=7）
     for gid in cfg.allowed_goods:
         _set_city_stock_days(world, "hoian", gid, Fraction(15, 1))
         _set_city_stock_days(world, "manila", gid, Fraction(15, 1))
     _set_city_stock_days(world, "hoian", "rice", Fraction(15, 1))
-    _set_city_stock_days(world, "manila", "rice", Fraction(7, 1))
+    _set_city_stock_days(world, "manila", "rice", Fraction(9, 1))
     picks_hub_restock, is_em_restock = svc._plan_loads(world, "hoian", "manila", fl_hm)  # noqa: SLF001
     assert is_em_restock is False
     assert any(g == "rice" and u > 0 for g, u in picks_hub_restock)

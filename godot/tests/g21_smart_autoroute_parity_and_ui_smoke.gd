@@ -111,9 +111,9 @@ func _test_rules_loaded() -> void:
 		return
 	var world: World = built["world"]
 	var ar: Dictionary = world.auto_route_rules()
-	_assert_eq_int(int(ar.get("smart_hold_max_reserve_pct", -1)), 35, "smart_hold_max_reserve_pct 應為 35")
-	_assert_eq_int(int(ar.get("sell_hold_for_better_port_min_gain_bps", -1)), 1500, "sell_hold_for_better_port_min_gain_bps 應為 1500")
-	_assert_eq_int(int(ar.get("sell_hold_lookahead_max_stops", -1)), 3, "sell_hold_lookahead_max_stops 應為 3")
+	_assert_eq_int(int(ar.get("smart_hold_max_reserve_pct", -1)), 20, "smart_hold_max_reserve_pct 應為 20")
+	_assert_eq_int(int(ar.get("sell_hold_for_better_port_min_gain_bps", -1)), 2500, "sell_hold_for_better_port_min_gain_bps 應為 2500")
+	_assert_eq_int(int(ar.get("sell_hold_lookahead_max_stops", -1)), 2, "sell_hold_lookahead_max_stops 應為 2")
 	_assert_eq_int(int(ar.get("buy_min_profit_margin_bps", -1)), 300, "buy_min_profit_margin_bps 應為 300")
 	print("[G21] Rules loaded OK")
 
@@ -155,11 +155,11 @@ func _test_12port_no_truncation_and_smart_hold() -> void:
 		cfg["per_good_cargo_spaces"], cfg["default_good_cargo_space"], world
 	)
 	var usable: int = int(plan_on["usable_slots"])
-	var max_res: int = (usable * 35) / 100
+	var max_res: int = (usable * 20) / 100
 	var eff_res: int = int(plan_on["effective_reserve_slots"])
 	var cap_on: int = int(plan_on["cur_stop_auto_slot_cap"])
-	_assert_true(eff_res <= max_res, "12 港智慧留艙上限應封頂 35%% (eff=%d, max=%d)" % [eff_res, max_res])
-	_assert_true(cap_on >= (usable * 65) / 100, "12 港當站可動用至少 65%% 可用餘艙 (cap=%d, usable=%d)" % [cap_on, usable])
+	_assert_true(eff_res <= max_res, "12 港智慧留艙上限應封頂 20%% (eff=%d, max=%d)" % [eff_res, max_res])
+	_assert_true(cap_on >= (usable * 80) / 100, "12 港當站可動用至少 80%% 可用餘艙 (cap=%d, usable=%d)" % [cap_on, usable])
 
 	# 驗證無視野截斷：即使所有中途港都有 BUY，仍能找到下游最高價賣出港
 	var saw_target: bool = false
@@ -298,7 +298,7 @@ func _test_cross_stop_sell_hold_and_fog() -> void:
 	var p0_auto: Dictionary = (plan_auto["action_plans"] as Array)[0] as Dictionary
 	_assert_eq_int(int(p0_auto["est_qty_raw"]), 0, "AUTO 賣出遇後方已知高價港 (>=+15%) 應惜售留艙")
 	_assert_eq_str(String(p0_auto["hold_for_port_id"]), "sakai", "hold_for_port_id 應指向 sakai")
-	_assert_true(int(p0_auto["hold_gain_pct"]) >= 15, "hold_gain_pct 應 >= 15")
+	_assert_true(int(p0_auto["hold_gain_pct"]) >= 25, "hold_gain_pct 應 >= 25")
 
 	# FULL 與 FIXED 模式嚴禁觸發惜售
 	for mode_chk in [AutoRoute.ACTION_MODE_FULL, AutoRoute.ACTION_MODE_FIXED]:
@@ -438,10 +438,10 @@ func _test_ui_modal_and_zero_jump() -> void:
 	var found_fill_pct: bool = false
 	for l_v in all_lbls:
 		var t: String = (l_v as Label).text
-		if t.contains("預估裝艙：") and t.contains("（滿載 ") and t.contains("%）"):
+		if t.contains("預估裝艙：") and t.contains("滿載 ") and t.contains("%）"):
 			found_fill_pct = true
 			_assert_true(not t.contains(".0"), "滿載率文字嚴禁 .0 小數 (%s)" % t)
-	_assert_true(found_fill_pct, "應顯示「預估裝艙：X / Y 格（滿載 Z%）」")
+	_assert_true(found_fill_pct, "應顯示「預估裝艙：X 格（總容 Y 格，滿載 Z%）」")
 
 	modal.queue_free()
 	print("[G21] UI modal & zero-jump OK")

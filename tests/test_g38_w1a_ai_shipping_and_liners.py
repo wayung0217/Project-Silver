@@ -113,21 +113,21 @@ def test_g38_w1a_config_defaults_and_mna_guard() -> None:
     assert rt_cfg.max_tramp_fleets == 2
     assert rt_cfg.liner_empty_loop_replan_threshold == 2
     assert rt_cfg.liner_review_interval_days == 15
-    assert rt_cfg.max_ships_per_fleet == 4
+    assert rt_cfg.max_ships_per_fleet == 3
     assert rt_cfg.max_fleets_general == 20
     assert rt_cfg.max_fleets_wealthy == 20
-    assert rt_cfg.max_warehouses_general == 4
-    assert rt_cfg.max_warehouses_wealthy == 7
+    assert rt_cfg.max_warehouses_general == 2
+    assert rt_cfg.max_warehouses_wealthy == 3
     assert rt_cfg.greenfield_max_workshops_per_city == 4
-    assert rt_cfg.max_industrial_liner_fleets_general == 5
-    assert rt_cfg.max_industrial_liner_fleets_wealthy == 9
+    assert rt_cfg.max_industrial_liner_fleets_general == 2
+    assert rt_cfg.max_industrial_liner_fleets_wealthy == 4
 
     os_cfg = w.official_staple_service.config
     assert set(os_cfg.emergency_goods) == {"rice", "salt"}
     assert os_cfg.commercial_emergency_stock_days == Fraction(2, 1)
     assert os_cfg.commercial_emergency_target_stock_days == Fraction(4, 1)
     assert os_cfg.commercial_origin_min_reserve_days == Fraction(12, 1)
-    assert os_cfg.commercial_route_cooldown_ticks == 168
+    assert os_cfg.commercial_route_cooldown_ticks == 72
 
 
 def test_g38_w1a_shipbuilding_stagger_cap_scoring_and_light_fallback() -> None:
@@ -272,11 +272,12 @@ def test_g38_w1a_official_staple_commercial_convergence_and_cooldown() -> None:
         assert any(gid == "rice" for gid, _q in loads_rice)
 
     # 3) 存讀檔保留冷卻狀態（舊存檔缺欄位安全預設 {}）
+    expected_cd_until = 100 + svc.config.commercial_route_cooldown_ticks
     snap = svc.snapshot_state()
-    assert snap["commercial_cooldown_until"][cd_key] == 268
+    assert snap["commercial_cooldown_until"][cd_key] == expected_cd_until
     svc2 = OfficialStapleService(svc.config, svc._trader_routes)  # noqa: SLF001
     svc2.restore_state(snap)
-    assert svc2._commercial_cooldown_until[cd_key] == 268  # noqa: SLF001
+    assert svc2._commercial_cooldown_until[cd_key] == expected_cd_until  # noqa: SLF001
     snap_legacy = dict(snap)
     snap_legacy.pop("commercial_cooldown_until", None)
     svc2.restore_state(snap_legacy)

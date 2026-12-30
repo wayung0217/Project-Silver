@@ -17,7 +17,7 @@
       "base_price": "16",
       "elasticity": "0.90",
       "cargo_space": "1",
-      "price_floor_override": "2.40",
+      "price_floor_override": "4.00",
       "price_ceiling_override": "48",
       "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
@@ -37,7 +37,7 @@
       "base_price": "16",
       "elasticity": "0.90",
       "cargo_space": "1",
-      "price_floor_override": "2.40",
+      "price_floor_override": "4.00",
       "price_ceiling_override": "48",
       "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
@@ -55,7 +55,7 @@
       "base_price": "20",
       "elasticity": "0.85",
       "cargo_space": "1",
-      "price_floor_override": "3.80",
+      "price_floor_override": "5.00",
       "price_ceiling_override": "55",
       "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
@@ -73,7 +73,7 @@
       "base_price": "20",
       "elasticity": "0.85",
       "cargo_space": "1",
-      "price_floor_override": "3.80",
+      "price_floor_override": "5.00",
       "price_ceiling_override": "55",
       "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
@@ -94,7 +94,7 @@
       "base_price": "14",
       "elasticity": "0.80",
       "cargo_space": "1",
-      "price_floor_override": "2.80",
+      "price_floor_override": "3.50",
       "price_ceiling_override": "40",
       "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
@@ -112,7 +112,7 @@
       "base_price": "18",
       "elasticity": "0.80",
       "cargo_space": "1",
-      "price_floor_override": "4.00",
+      "price_floor_override": "4.50",
       "price_ceiling_override": "50",
       "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
@@ -130,7 +130,7 @@
       "base_price": "16",
       "elasticity": "0.80",
       "cargo_space": "1",
-      "price_floor_override": "3.60",
+      "price_floor_override": "4.00",
       "price_ceiling_override": "45",
       "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
@@ -148,7 +148,7 @@
       "base_price": "16",
       "elasticity": "0.80",
       "cargo_space": "1",
-      "price_floor_override": "2.80",
+      "price_floor_override": "4.00",
       "price_ceiling_override": "45",
       "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },
@@ -166,7 +166,7 @@
       "base_price": "24",
       "elasticity": "0.80",
       "cargo_space": "1",
-      "price_floor_override": "3.80",
+      "price_floor_override": "6.00",
       "price_ceiling_override": null,
       "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
     },

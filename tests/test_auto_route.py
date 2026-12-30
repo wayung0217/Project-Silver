@@ -1135,9 +1135,9 @@ def test_g21_12port_no_truncation_and_smart_hold_35_cap():
     fl = world.fleet_registry.get_fleet("p_g21_f1")
     qs = world.config.qty_scale
     ar = world.auto_route_rules
-    assert ar["smart_hold_max_reserve_pct"] == 35
-    assert ar["sell_hold_for_better_port_min_gain_bps"] == 1500
-    assert ar["sell_hold_lookahead_max_stops"] == 3
+    assert ar["smart_hold_max_reserve_pct"] == 20
+    assert ar["sell_hold_for_better_port_min_gain_bps"] == 2500
+    assert ar["sell_hold_lookahead_max_stops"] == 2
     assert ar["buy_min_profit_margin_bps"] == 300
 
     ports_12 = [
@@ -1164,8 +1164,8 @@ def test_g21_12port_no_truncation_and_smart_hold_35_cap():
         default_good_cargo_space=world.config.default_good_cargo_space, world_ref=world,
     )
     usable = plan_on["usable_slots"]
-    assert plan_on["effective_reserve_slots"] <= (usable * 35) // 100
-    assert plan_on["cur_stop_auto_slot_cap"] >= (usable * 65) // 100
+    assert plan_on["effective_reserve_slots"] <= (usable * 20) // 100
+    assert plan_on["cur_stop_auto_slot_cap"] >= (usable * 80) // 100
     assert any(
         ap["action_type"] == AutoRouteActionType.BUY_FROM_MARKET.value and ap["target_port_id"] != ""
         for ap in plan_on["action_plans"]

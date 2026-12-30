@@ -400,14 +400,18 @@ const DEFAULT_AUTO_ROUTE_RULES: Dictionary = {
 	"workshop_keep_safety_days": 10,
 	"workshop_unload_target_days": 18,
 	"transit_warehouse_default_target_qty": 40,
-	"market_demand_horizon_pad_days": 3,
+	"market_demand_horizon_pad_days": 8,
 	"market_sell_max_consumption_days": 15,
 	"unexplored_port_fallback_demand_qty": 10,
-	"smart_hold_max_reserve_pct": 35,
-	"sell_hold_for_better_port_min_gain_bps": 1500,
-	"sell_hold_lookahead_max_stops": 3,
+	"smart_hold_max_reserve_pct": 20,
+	"sell_hold_for_better_port_min_gain_bps": 2500,
+	"sell_hold_lookahead_max_stops": 2,
 	"buy_min_profit_margin_bps": 300,
 }
+
+## G41-P3 低價抄底套利門檻：起點現價低於基準價 85% 且預估稅後淨利潤率 >= +15% 時允許補足至下游均衡水位。
+const BARGAIN_BUY_BASE_PRICE_BPS: int = 8500
+const BARGAIN_BUY_MIN_MARGIN_BPS: int = 1500
 
 const FALLBACK_EQ_DAYS_SPECIALTY: int = 28
 const FALLBACK_EQ_DAYS_NON_SPECIALTY: int = 10
@@ -1939,12 +1943,14 @@ static func _compute_downstream_auto_need(
 	var unit_bf: Array = BigFrac.from_int_frac(unit_sp) if not unit_sp.is_empty() else BigFrac.one()
 
 	var src_view: Dictionary = _query_known_market_view(world_ref, cur_port_id, src_pid, player_id, good_id, qty_scale, origin_market, owner_type_str)
+	var src_spot_bf: Variant = null
 	var src_buy_px_bf: Variant = null
 	var src_tax_bf: Array = BigFrac.zero()
 	if bool(src_view.get("known", false)):
 		src_tax_bf = src_view.get("tax_rate_bf", BigFrac.zero()) as Array
 		if src_view.get("spot_price_bf", null) != null:
-			src_buy_px_bf = BigFrac.mul(src_view["spot_price_bf"] as Array, BigFrac.add(BigFrac.one(), src_tax_bf))
+			src_spot_bf = src_view["spot_price_bf"] as Array
+			src_buy_px_bf = BigFrac.mul(src_spot_bf as Array, BigFrac.add(BigFrac.one(), src_tax_bf))
 
 	var explicit_dests: Array = []
 	for step in range(1, n):
@@ -1999,6 +2005,7 @@ static func _compute_downstream_auto_need(
 			acc["seen_delayed"] = true
 		if skip_if_specialty and bool(v.get("is_specialty", false)):
 			return
+		var is_bargain_arb: bool = false
 		if v.get("spot_price_bf", null) != null:
 			var d_tax_bf: Array = v.get("tax_rate_bf", BigFrac.zero()) as Array
 			var lt_bf: Array = _estimate_lighterage_unit_fee_bf(world_ref, fleet, dst_pid, good_id, per_good_spaces, default_good_cargo_space)
@@ -2021,11 +2028,21 @@ static func _compute_downstream_auto_need(
 			if src_buy_px_bf != null:
 				if BigFrac.cmp(BigFrac.mul(net_bf, bps_den_bf), BigFrac.mul(src_buy_px_bf as Array, bps_req_bf)) <= 0:
 					return
+				if (not is_wh_load) and src_spot_bf != null and origin_market != null and origin_market.price_model != null:
+					var base_if: PackedInt64Array = origin_market.price_model.base_price_of(good_id)
+					if not base_if.is_empty() and base_if[NUM] > 0:
+						var base_bf: Array = BigFrac.from_int_frac(base_if)
+						if BigFrac.cmp(BigFrac.mul(src_spot_bf as Array, bps_den_bf), BigFrac.mul(base_bf, BigFrac.from_int(BARGAIN_BUY_BASE_PRICE_BPS))) < 0:
+							var ceil_15_v: Variant = _auto_price_ceiling_for_buy(origin_market, good_id, net_bf, BARGAIN_BUY_MIN_MARGIN_BPS, src_tax_bf)
+							if ceil_15_v != null and BigFrac.cmp(src_spot_bf as Array, ceil_15_v as Array) <= 0:
+								is_bargain_arb = true
 		var v_days: int = _estimate_voyage_days(world_ref, fleet, src_pid, dst_pid)
 		var daily_bf: Array = v["daily_bf"] as Array
 		var horizon_raw: int = BigFrac.ceil_int(BigFrac.mul(daily_bf, BigFrac.from_int((v_days + pad_days) * qty_scale)))
 		var surplus_raw: int = maxi(0, int(v["stock_raw"]) - int(v["eq_stock_raw"]))
 		var gap_raw: int = maxi(0, horizon_raw - surplus_raw)
+		if is_bargain_arb:
+			gap_raw = maxi(gap_raw, horizon_raw)
 		acc["market_part_raw"] = int(acc["market_part_raw"]) + gap_raw
 		acc["total_need_raw"] = int(acc["total_need_raw"]) + gap_raw
 
@@ -2848,6 +2865,7 @@ static func execute_player_auto_route_at_port(
 		return {"ok": true, "records": [], "next_port_id": null, "accounting_events": all_events}
 
 	var records: Array = []
+	var record_meta: Dictionary = {}  # rec_idx(int) -> [tax_raw, realized_pnl_raw]
 	var sold_goods_this_call: Dictionary = {}
 	var err_box := PackedStringArray([""])
 	var qty_scale: int = fleet.cargo_hold.qty_scale
@@ -2939,7 +2957,9 @@ static func execute_player_auto_route_at_port(
 					return false
 				all_events.append_array(rcpt.get("accounting_events", []))
 				auto_route.record_loop_trade_qty(cap_raw)
-				records.append(_make_record(port_id, atype, gid, cap_raw, (rcpt["quote"] as Dictionary)["net_cash_delta_raw"]))
+				var bq_d: Dictionary = rcpt["quote"] as Dictionary
+				record_meta[records.size()] = [int(bq_d.get("tax_amount_raw", 0)), 0]
+				records.append(_make_record(port_id, atype, gid, cap_raw, int(bq_d["net_cash_delta_raw"])))
 			else:
 				records.append(_make_record(port_id, atype, gid, 0, 0))
 		elif atype == ACTION_SELL_TO_MARKET:
@@ -2997,7 +3017,8 @@ static func execute_player_auto_route_at_port(
 				if exec_q > 0:
 					sold_goods_this_call[gid] = true
 				auto_route.record_loop_trade_qty(exec_q)
-				records.append(_make_record(port_id, atype, gid, exec_q, sud["net_cash_delta_raw"]))
+				record_meta[records.size()] = [int(sud.get("tax_raw", 0)), int(sud.get("realized_pnl_raw", 0))]
+				records.append(_make_record(port_id, atype, gid, exec_q, int(sud["net_cash_delta_raw"])))
 			else:
 				if cap_s > 0 and eff_px != null:
 					cap_s = max_sell_qty_within_price_limit(market, gid, eff_px, cap_s)
@@ -3030,7 +3051,12 @@ static func execute_player_auto_route_at_port(
 					all_events.append_array(rcpt_s.get("accounting_events", []))
 					sold_goods_this_call[gid] = true
 					auto_route.record_loop_trade_qty(cap_s)
-					records.append(_make_record(port_id, atype, gid, cap_s, (rcpt_s["quote"] as Dictionary)["net_cash_delta_raw"]))
+					var sq_d: Dictionary = rcpt_s["quote"] as Dictionary
+					var s_tax: int = int(sq_d.get("tax_amount_raw", 0))
+					var s_gross: int = int(sq_d.get("trade_amount_raw", 0))
+					var s_cogs: int = int(rcpt_s.get("seller_accounting_cogs_raw", 0))
+					record_meta[records.size()] = [s_tax, s_gross - s_tax - s_cogs]
+					records.append(_make_record(port_id, atype, gid, cap_s, int(sq_d["net_cash_delta_raw"])))
 				else:
 					records.append(_make_record(port_id, atype, gid, 0, 0))
 		elif atype == ACTION_LOAD_FROM_WAREHOUSE:
@@ -3230,9 +3256,9 @@ static func execute_player_auto_route_at_port(
 			if is_loop_end and auto_route.last_loop_checked_arrived_tick() != arrived:
 				auto_route.mark_loop_checked_for_arrival(arrived)
 				if auto_route.complete_loop_check(port_id, current_tick, round_index):
-					return {"ok": true, "records": records, "next_port_id": null, "accounting_events": all_events}
+					return {"ok": true, "records": records, "record_meta": record_meta, "next_port_id": null, "accounting_events": all_events}
 			next_port = auto_route.advance_to_next_stop()
-	return {"ok": true, "records": records, "next_port_id": next_port, "accounting_events": all_events}
+	return {"ok": true, "records": records, "record_meta": record_meta, "next_port_id": next_port, "accounting_events": all_events}
 
 
 ## 商號通用自動循環航線別名（向後相容既有 RouteController 與 execute_player_auto_route_at_port）。

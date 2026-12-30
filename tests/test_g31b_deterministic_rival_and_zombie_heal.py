@@ -105,7 +105,7 @@ def test_zombie_heal_partial_transfer_when_combined_exceeds_max_ships() -> None:
     w = built.world
     d = w.rival_tycoon_director
     assert d is not None
-    assert d.config.max_ships_per_fleet == 4
+    assert d.config.max_ships_per_fleet == 3
     assert d.config.trade_fleet_profiles["cutthroat"].max_ships_per_fleet == 5
 
     tid = d.active_rival_ids[0]
@@ -115,18 +115,14 @@ def test_zombie_heal_partial_transfer_when_combined_exceeds_max_ships() -> None:
     base_fl = next(f for f in w.fleet_registry.list_fleets() if f.owner_account == acct)
     proto = base_fl.ships[0]
 
-    # 將既有船隊擴至 3 艘（s1, s2, s3），並另建同港空艙船隊共 3 艘（s4, s5, s6）
+    # 將既有船隊擴至 2 艘（s1, s2），並另建同港空艙船隊共 2 艘（s3, s4）；max_ships=3 → [3, 1]
     base_extra_1 = _clone_ship(proto, f"{tid}_z_a2")
-    base_extra_2 = _clone_ship(proto, f"{tid}_z_a3")
     w.fleet_registry.add_ship_to_fleet(base_fl.fleet_id, base_extra_1)
     w.fleet_registry.reserve_ship_id(base_extra_1.ship_id)
-    w.fleet_registry.add_ship_to_fleet(base_fl.fleet_id, base_extra_2)
-    w.fleet_registry.reserve_ship_id(base_extra_2.ship_id)
 
     donor_ships = (
         _clone_ship(proto, f"{tid}_z_b1"),
         _clone_ship(proto, f"{tid}_z_b2"),
-        _clone_ship(proto, f"{tid}_z_b3"),
     )
     donor_fl = w.fleet_registry.create_fleet(
         f"{tid}_test_idle_donor_3",
@@ -141,7 +137,7 @@ def test_zombie_heal_partial_transfer_when_combined_exceeds_max_ships() -> None:
         (f for f in w.fleet_registry.list_fleets() if f.owner_account == acct),
         key=lambda f: (-len(f.ships), f.fleet_id),
     )
-    assert [len(f.ships) for f in owner_fleets_before] == [3, 3]
+    assert [len(f.ships) for f in owner_fleets_before] == [2, 2]
     target_before, donor_before = owner_fleets_before[0], owner_fleets_before[1]
     all_ship_ids_before = {sh.ship_id for f in owner_fleets_before for sh in f.ships}
     expected_moved_ids = {sh.ship_id for sh in donor_before.ships[-1:]}
@@ -160,12 +156,12 @@ def test_zombie_heal_partial_transfer_when_combined_exceeds_max_ships() -> None:
     )
     assert len(remaining) == 2
     assert all(len(f.ships) > 0 for f in remaining)
-    assert [len(f.ships) for f in remaining] == [4, 2]
+    assert [len(f.ships) for f in remaining] == [3, 1]
 
     target_after = w.fleet_registry.get_fleet(target_before.fleet_id)
     donor_after = w.fleet_registry.get_fleet(donor_before.fleet_id)
-    assert len(target_after.ships) == 4
-    assert len(donor_after.ships) == 2
+    assert len(target_after.ships) == 3
+    assert len(donor_after.ships) == 1
     assert expected_moved_ids.issubset({sh.ship_id for sh in target_after.ships})
     assert {sh.ship_id for sh in donor_after.ships} == expected_kept_ids
 
@@ -184,7 +180,7 @@ def test_zombie_heal_full_merge_when_combined_within_max_ships() -> None:
     w = built.world
     d = w.rival_tycoon_director
     assert d is not None
-    assert d.config.max_ships_per_fleet == 4
+    assert d.config.max_ships_per_fleet == 3
     assert d.config.trade_fleet_profiles["cutthroat"].max_ships_per_fleet == 5
 
     tid = d.active_rival_ids[0]
@@ -200,7 +196,6 @@ def test_zombie_heal_full_merge_when_combined_within_max_ships() -> None:
 
     donor_ships = (
         _clone_ship(proto, f"{tid}_fm_b1"),
-        _clone_ship(proto, f"{tid}_fm_b2"),
     )
     donor_fl = w.fleet_registry.create_fleet(
         f"{tid}_test_idle_donor_2",
@@ -215,7 +210,7 @@ def test_zombie_heal_full_merge_when_combined_within_max_ships() -> None:
         (f for f in w.fleet_registry.list_fleets() if f.owner_account == acct),
         key=lambda f: (-len(f.ships), f.fleet_id),
     )
-    assert [len(f.ships) for f in owner_fleets_before] == [2, 2]
+    assert [len(f.ships) for f in owner_fleets_before] == [2, 1]
     target_before, donor_before = owner_fleets_before[0], owner_fleets_before[1]
     all_ship_ids_before = {sh.ship_id for f in owner_fleets_before for sh in f.ships}
 
@@ -229,7 +224,7 @@ def test_zombie_heal_full_merge_when_combined_within_max_ships() -> None:
     remaining = [f for f in w.fleet_registry.list_fleets() if f.owner_account == acct]
     assert len(remaining) == 1
     assert remaining[0].fleet_id == target_before.fleet_id
-    assert len(remaining[0].ships) == 4
+    assert len(remaining[0].ships) == 3
     assert not w.fleet_registry.has_fleet(donor_before.fleet_id)
     assert donor_before.fleet_id not in d._fleet_idle_days  # noqa: SLF001
     assert donor_before.fleet_id not in d._fleet_last_state  # noqa: SLF001

@@ -305,14 +305,18 @@ DEFAULT_AUTO_ROUTE_RULES: dict[str, int] = {
     "workshop_keep_safety_days": 10,
     "workshop_unload_target_days": 18,
     "transit_warehouse_default_target_qty": 40,
-    "market_demand_horizon_pad_days": 3,
+    "market_demand_horizon_pad_days": 8,
     "market_sell_max_consumption_days": 15,
     "unexplored_port_fallback_demand_qty": 10,
-    "smart_hold_max_reserve_pct": 35,
-    "sell_hold_for_better_port_min_gain_bps": 1500,
-    "sell_hold_lookahead_max_stops": 3,
+    "smart_hold_max_reserve_pct": 20,
+    "sell_hold_for_better_port_min_gain_bps": 2500,
+    "sell_hold_lookahead_max_stops": 2,
     "buy_min_profit_margin_bps": 300,
 }
+
+# G41-P3 低價抄底套利門檻：起點現價低於基準價 85% 且預估稅後淨利潤率 >= +15% 時允許補足至下游均衡水位。
+BARGAIN_BUY_BASE_PRICE_BPS = 8500
+BARGAIN_BUY_MIN_MARGIN_BPS = 1500
 
 # G15 均衡庫存日數備援（來源：broker_intel.py stale_*_target_days 規格已定）
 FALLBACK_EQ_DAYS_SPECIALTY = 28
@@ -1660,13 +1664,15 @@ def _compute_downstream_auto_need_raw(
         world_ref, cur_port_id, src_pid, player_id, good_id, qty_scale, origin_market,
         owner_account_type,
     )
+    src_spot: Fraction | None = None
     src_buy_px: Fraction | None = None
     src_tax = Fraction(0)
     if src_view.get("known", False):
         src_tax = Fraction(src_view.get("tax_rate", Fraction(0)))
         sp = src_view.get("spot_price", None)
         if sp is not None:
-            src_buy_px = Fraction(sp) * (Fraction(1) + src_tax)
+            src_spot = Fraction(sp)
+            src_buy_px = src_spot * (Fraction(1) + src_tax)
 
     explicit_dests: list[tuple[str, AutoRouteAction]] = []
     for step in range(1, n):
@@ -1721,6 +1727,7 @@ def _compute_downstream_auto_need_raw(
             seen_delayed = True
         if skip_if_specialty and bool(v.get("is_specialty", False)):
             return
+        is_bargain_arb = False
         dst_spot = v.get("spot_price", None)
         if dst_spot is not None:
             dst_tax = Fraction(v.get("tax_rate", Fraction(0)))
@@ -1737,11 +1744,24 @@ def _compute_downstream_auto_need_raw(
                 best_target_port_id = dst_pid
                 best_target_tier = tier
                 best_target_obs_tick = int(v.get("observed_tick", 0))
-            if src_buy_px is not None and (
-                net_sell * Fraction(BPS_DENOMINATOR, 1)
-                <= src_buy_px * Fraction(BPS_DENOMINATOR + margin_bps, 1)
-            ):
-                return
+            if src_buy_px is not None:
+                if (
+                    net_sell * Fraction(BPS_DENOMINATOR, 1)
+                    <= src_buy_px * Fraction(BPS_DENOMINATOR + margin_bps, 1)
+                ):
+                    return
+                if not is_wh_load and src_spot is not None and origin_market is not None:
+                    pm = origin_market._price_model  # noqa: SLF001
+                    profiles = getattr(pm, "_profiles", None)
+                    if isinstance(profiles, Mapping) and good_id in profiles:
+                        bp = getattr(profiles[good_id], "base_price", None)
+                        if bp is not None and Fraction(bp) > 0:
+                            if src_spot * Fraction(BPS_DENOMINATOR, 1) < Fraction(bp) * Fraction(BARGAIN_BUY_BASE_PRICE_BPS, 1):
+                                ceil_15 = _auto_price_ceiling_for_buy(
+                                    origin_market, good_id, net_sell, BARGAIN_BUY_MIN_MARGIN_BPS, src_tax
+                                )
+                                if ceil_15 is not None and src_spot <= ceil_15:
+                                    is_bargain_arb = True
         v_days = _estimate_voyage_days(world_ref, fleet, src_pid, dst_pid)
         daily_f = Fraction(v["daily_frac"])
         horizon_raw = _ceil_fraction_to_int(
@@ -1749,6 +1769,8 @@ def _compute_downstream_auto_need_raw(
         )
         surplus_raw = max(0, int(v["stock_raw"]) - int(v["eq_stock_raw"]))
         gap_raw = max(0, horizon_raw - surplus_raw)
+        if is_bargain_arb:
+            gap_raw = max(gap_raw, horizon_raw)
         market_part_raw += gap_raw
         total_need_raw += gap_raw
 

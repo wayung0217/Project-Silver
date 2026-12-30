@@ -895,7 +895,7 @@ func _emit_monthly_audits(world: Variant, ledger: Ledger, period_end_day: int, c
 func flush() -> void:
 	if not _enabled or _buffer.is_empty() or _log_path.is_empty():
 		return
-	if not _log_path.begins_with("user://") and not _log_path.begins_with("/"):
+	if not _log_path.begins_with("user://") and not _log_path.begins_with("/") and not _log_path.is_absolute_path():
 		return
 	var parent_dir: String = _log_path.get_base_dir()
 	if not parent_dir.is_empty():
@@ -1747,7 +1747,9 @@ func _drain_player_auto_route_logs(
 				if sn != null and sn.observed_tick > 0:
 					intel_age = int(maxi(0, cur_tick - sn.observed_tick) / tpd)
 			var day_i: int = maxi(1, int(entry.get("day_index", int(tk / tpd) + 1)))
-			record_player_trade(day_i, tk, port_id, good_id, act_s, "auto_route", qty_r, up_raw, total_s, 0, 0, intel_age, 0)
+			var tax_r: int = int(entry.get("tax_raw", 0))
+			var pnl_r: int = int(entry.get("realized_pnl_raw", 0))
+			record_player_trade(day_i, tk, port_id, good_id, act_s, "auto_route", qty_r, up_raw, total_s, tax_r, pnl_r, intel_age, 0)
 		_last_ar_log_tick[fl.fleet_id] = max_tick_seen
 		_last_ar_log_sigs[fl.fleet_id] = seen_sigs
 

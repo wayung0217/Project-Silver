@@ -9,11 +9,11 @@
       "top_level_key_count": 6
     },
     "economy_rules.json": {
-      "sha256": "f637e189cf27cde806a77d54c4cea0bc07b982d2a3261d87aadd788c4b122c31",
+      "sha256": "b6dd64f5b5a152bdd343f8a0238059392a275a6431b4f91ec005d63db274591b",
       "top_level_key_count": 38
     },
     "goods.json": {
-      "sha256": "0a2470d4fb242a66c649cc9b2c8fddaf2f94ea4a02a8f7dea67f504be512e664",
+      "sha256": "7c5fb1c3117d7ca37c7035b2e2922b0d0d61692400935de39b759abfc1b7ecb6",
       "top_level_key_count": 4
     },
     "recipes.json": {

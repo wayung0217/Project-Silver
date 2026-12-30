@@ -177,14 +177,14 @@ def test_g31a_hongkong_salt_floor_price_auto_stops_selling() -> None:
     )
     _add_workshop(city, ws)
 
-    # 將香港鹽庫存拉到極高，使市價跌停至地板價 2.40
+    # 將香港鹽庫存拉到極高，使市價跌停至地板價 4.00
     city.city_warehouse.deposit(
         "salt",
         Quantity.from_whole(50000, q_scale),
         city.market.price_model.profile_of("salt").base_price,
     )
     spot_px = city.market.current_price("salt")
-    assert spot_px == Fraction("2.40")
+    assert spot_px == Fraction("4.00")
 
     # 撥入 20 件鹽到玩家商棧（直接原料成本為 0，因鹽場無原料投入）
     city.city_warehouse.withdraw_with_accounting("salt", Quantity.from_whole(20, q_scale))

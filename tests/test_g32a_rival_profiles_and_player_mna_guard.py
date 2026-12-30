@@ -91,11 +91,11 @@ def test_g32a_difficulty_presets_and_custom_3d_combinations() -> None:
         "maritime_only",
         "benevolent",
     )
-    assert relaxed.trade_fleet.port_dwell_min_ticks == 24
-    assert relaxed.trade_fleet.port_dwell_max_ticks == 36
-    assert relaxed.trade_fleet.max_goods_per_dispatch == 2
-    assert relaxed.trade_fleet.initial_fleet_review_min_day_min == 80
-    assert relaxed.trade_fleet.initial_fleet_review_min_day_max == 120
+    assert relaxed.trade_fleet.port_dwell_min_ticks == 36
+    assert relaxed.trade_fleet.port_dwell_max_ticks == 48
+    assert relaxed.trade_fleet.max_goods_per_dispatch == 1
+    assert relaxed.trade_fleet.initial_fleet_review_min_day_min == 120
+    assert relaxed.trade_fleet.initial_fleet_review_min_day_max == 150
     assert relaxed.trade_fleet.max_fleets_general == 20
     assert relaxed.trade_fleet.max_fleets_wealthy == 20
     assert relaxed.trade_fleet.max_tramp_fleets == 1
@@ -110,16 +110,16 @@ def test_g32a_difficulty_presets_and_custom_3d_combinations() -> None:
         "steady",
         "pragmatic",
     )
-    assert standard.trade_fleet.port_dwell_min_ticks == 12
-    assert standard.trade_fleet.port_dwell_max_ticks == 18
-    assert standard.trade_fleet.max_goods_per_dispatch == 4
-    assert standard.trade_fleet.initial_fleet_review_min_day_min == 30
-    assert standard.trade_fleet.initial_fleet_review_min_day_max == 45
+    assert standard.trade_fleet.port_dwell_min_ticks == 58
+    assert standard.trade_fleet.port_dwell_max_ticks == 70
+    assert standard.trade_fleet.max_goods_per_dispatch == 2
+    assert standard.trade_fleet.initial_fleet_review_min_day_min == 75
+    assert standard.trade_fleet.initial_fleet_review_min_day_max == 95
     assert standard.trade_fleet.max_fleets_general == 20
     assert standard.trade_fleet.max_fleets_wealthy == 20
     assert standard.trade_fleet.max_tramp_fleets == 2
     assert standard.industry.industrial_expansion_enabled is True
-    assert standard.industry.max_warehouses_general == 4
+    assert standard.industry.max_warehouses_general == 2
     assert standard.politics.ai_governor_max_workshop_land_rent_mult == Fraction(5, 4)
 
     cutthroat = resolve_rival_profile(cfg, difficulty_preset="cutthroat")
@@ -128,11 +128,11 @@ def test_g32a_difficulty_presets_and_custom_3d_combinations() -> None:
         "tycoon",
         "ruthless",
     )
-    assert cutthroat.trade_fleet.port_dwell_min_ticks == 6
-    assert cutthroat.trade_fleet.port_dwell_max_ticks == 12
-    assert cutthroat.trade_fleet.max_goods_per_dispatch == 0
-    assert cutthroat.trade_fleet.initial_fleet_review_min_day_min == 10
-    assert cutthroat.trade_fleet.initial_fleet_review_min_day_max == 20
+    assert cutthroat.trade_fleet.port_dwell_min_ticks == 8
+    assert cutthroat.trade_fleet.port_dwell_max_ticks == 14
+    assert cutthroat.trade_fleet.max_goods_per_dispatch == 4
+    assert cutthroat.trade_fleet.initial_fleet_review_min_day_min == 25
+    assert cutthroat.trade_fleet.initial_fleet_review_min_day_max == 35
     assert cutthroat.trade_fleet.max_fleets_general == 20
     assert cutthroat.trade_fleet.max_fleets_wealthy == 20
     assert cutthroat.trade_fleet.max_tramp_fleets == 3
@@ -152,8 +152,8 @@ def test_g32a_difficulty_presets_and_custom_3d_combinations() -> None:
         "tycoon",
         "benevolent",
     )
-    assert custom.trade_fleet.max_ships_per_fleet == 3
-    assert custom.industry.max_warehouses_wealthy == 10
+    assert custom.trade_fleet.max_ships_per_fleet == 2
+    assert custom.industry.max_warehouses_wealthy == 8
     assert custom.politics.ai_governor_allow_tariff_hike is False
 
     # Save/load 往返 + 舊存檔缺欄位向後相容
@@ -165,7 +165,7 @@ def test_g32a_difficulty_presets_and_custom_3d_combinations() -> None:
         industry_profile="maritime_only",
         politics_profile="ruthless",
     )
-    assert d.get_port_dwell_range() == (6, 12)
+    assert d.get_port_dwell_range() == (8, 14)
     saved = d.to_save_dict()
     assert saved["trade_fleet_profile"] == "cutthroat"
     assert saved["industry_profile"] == "maritime_only"
@@ -193,7 +193,7 @@ def test_g32a_difficulty_presets_and_custom_3d_combinations() -> None:
         rival_home_ports={"t1": "ningbo"},
         difficulty_preset="relaxed",
     )
-    assert ev.get_port_dwell_range() == (24, 36)
+    assert ev.get_port_dwell_range() == (36, 48)
     ev_saved = ev.to_save_dict()
     assert ev_saved["trade_fleet_profile"] == "relaxed"
     ev2 = RivalFleetEvolver(

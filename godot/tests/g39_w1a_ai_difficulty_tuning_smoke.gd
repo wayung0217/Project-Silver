@@ -88,9 +88,9 @@ func _fund_trader(w: Variant, trader_id: String, silver: int) -> void:
 
 func _test_1_profiles_loaded() -> void:
 	var expected: Dictionary = {
-		"relaxed": [24, 36, 2, 80, 120, 20, 20, 1],
-		"standard": [12, 18, 4, 30, 45, 20, 20, 2],
-		"cutthroat": [6, 12, 0, 10, 20, 20, 20, 3],
+		"relaxed": [36, 48, 1, 120, 150, 20, 20, 1],
+		"standard": [58, 70, 2, 75, 95, 20, 20, 2],
+		"cutthroat": [8, 14, 4, 25, 35, 20, 20, 3],
 	}
 	for pid_v in expected:
 		var pid: String = String(pid_v)
@@ -137,7 +137,7 @@ func _test_2_fnv1a_initial_review_parity_vectors() -> void:
 
 
 func _test_3_tramp_cargo_goods_cap() -> void:
-	for pair in [["relaxed", 2], ["standard", 4]]:
+	for pair in [["relaxed", 1], ["standard", 2]]:
 		var preset: String = String(pair[0])
 		var cap: int = int(pair[1])
 		var built: Dictionary = _build_world(preset, 6, "wealthy")
@@ -202,12 +202,12 @@ func _test_4_and_5_initial_review_buffer_and_saveload() -> void:
 	var init_days: Dictionary = {}
 	for tid_v in rfe.call("active_rival_ids"):
 		var tid: String = String(tid_v)
-		var iday: int = RivalFleetEvolver.compute_deterministic_initial_review_day(w.world_seed(), tid, 30, 45)
-		_assert_true(iday >= 30 and iday <= 45, "standard init day in [30, 45]: %s -> %d" % [tid, iday])
+		var iday: int = RivalFleetEvolver.compute_deterministic_initial_review_day(w.world_seed(), tid, 75, 95)
+		_assert_true(iday >= 75 and iday <= 95, "standard init day in [75, 95]: %s -> %d" % [tid, iday])
 		init_days[iday] = true
-	_assert_true(init_days.size() > 1, "standard rivals should stagger across multiple days in 30..45")
+	_assert_true(init_days.size() > 1, "standard rivals should stagger across multiple days in 75..95")
 
-	for day in range(0, 30):
+	for day in range(0, 75):
 		rfe.call("on_day_end", w, day, day * 24)
 		var tel: Dictionary = rfe.call("telemetry") as Dictionary
 		_assert_eq(
@@ -233,7 +233,7 @@ func _test_4_and_5_initial_review_buffer_and_saveload() -> void:
 
 	var total_orders_1: int = 0
 	var total_orders_2: int = 0
-	for day in range(30, 46):
+	for day in range(75, 96):
 		rfe.call("on_day_end", w, day, day * 24)
 		rfe2.call("on_day_end", w2, day, day * 24)
 		var t1: Dictionary = rfe.call("telemetry") as Dictionary
@@ -242,7 +242,7 @@ func _test_4_and_5_initial_review_buffer_and_saveload() -> void:
 		total_orders_2 = int(t2.get("track_a_orders", 0)) + int(t2.get("track_b_orders", 0))
 		_assert_eq(total_orders_1, total_orders_2, "save/load order count parity at day %d" % day)
 
-	_assert_true(total_orders_1 > 0, "standard rivals should begin shipbuilding in days 30..45")
+	_assert_true(total_orders_1 > 0, "standard rivals should begin shipbuilding in days 75..95")
 	_assert_eq(rfe.call("to_save_dict"), rfe2.call("to_save_dict"), "save/load RivalFleetEvolver state identical")
 
 
