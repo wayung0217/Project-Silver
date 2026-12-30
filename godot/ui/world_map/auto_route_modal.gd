@@ -415,7 +415,8 @@ func _build_ui() -> void:
 		edit_ar_ren.grab_focus()
 		edit_ar_ren.select_all())
 	edit_ar_ren.text_submitted.connect(func(_t: String) -> void: commit_ar_ren.call())
-	edit_ar_ren.focus_exited.connect(func() -> void: commit_ar_ren.call())
+	# 延遲至點擊事件結算後才提交重排，避免點擊儲存／關閉等按鈕時被 focus_exited 吞掉首擊
+	edit_ar_ren.focus_exited.connect(func() -> void: commit_ar_ren.call_deferred())
 	edit_ar_ren.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventKey and (ev as InputEventKey).pressed:
 			var kc: Key = (ev as InputEventKey).keycode
@@ -662,6 +663,9 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_tb.apply_numeric_font(_edit_tpl_name)
 	t_save_row.add_child(_edit_tpl_name)
 	_btn_tpl_save = _make_btn("BtnSaveTemplate", "存為範本", 90.0, 28.0, false, _on_save_template_pressed)
+	# 防止在 LineEdit 聚焦狀態下單擊主按鈕時 focus_exited 搶先重排吞掉首擊
+	if _btn_tpl_save != null:
+		_btn_tpl_save.focus_mode = Control.FOCUS_NONE
 	t_save_row.add_child(_btn_tpl_save)
 	var t_app_row := HBoxContainer.new()
 	t_app_row.add_theme_constant_override("separation", 6)
@@ -3159,7 +3163,11 @@ func _on_apply_template_pressed() -> void:
 			# 套用範本覆蓋航線時歸零統計；若存檔失敗保留錯誤橫幅
 			var sr: Dictionary = save_draft(false, false)
 			if bool(sr.get("ok", false)):
-				_set_status("已套用航線範本「%s」並重置統計" % String(t.get("name", "")), false)
+				var tpl_nm: String = String(t.get("name", ""))
+				if _draft_enabled:
+					_set_status("已套用航線範本「%s」並重置統計（巡航運行中，新航線已生效）" % tpl_nm, false)
+				else:
+					_set_status("已套用航線範本「%s」（目前暫停中，請點啟用以發船）" % tpl_nm, false)
 			return
 
 

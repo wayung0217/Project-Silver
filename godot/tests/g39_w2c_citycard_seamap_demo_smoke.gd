@@ -146,13 +146,14 @@ func _run_all() -> void:
 		_assert_true(bar != null and bar.is_visible_in_tree(), "PortInfoPopup %s 應顯示比例條" % test_pid)
 		_assert_true(cls_row != null and cls_row.is_visible_in_tree(), "PortInfoPopup %s 應顯示四階層圖標列" % test_pid)
 		_assert_true(p_cnt_l != null and m_cnt_l != null and r_cnt_l != null and e_cnt_l != null, "PortInfoPopup %s 應顯示四階層純整數人數" % test_pid)
-		_assert_true(pct_lbl != null and "%" in pct_lbl.text, "PortInfoPopup %s 應顯示百分比" % test_pid)
+		_assert_true(pct_lbl != null and "%" in pct_lbl.text and "精 " in pct_lbl.text, "PortInfoPopup %s 應顯示含精英之四階層百分比" % test_pid)
 		if p_cnt_l != null and m_cnt_l != null and r_cnt_l != null and e_cnt_l != null:
 			var sum4: int = int(p_cnt_l.text.replace(",", "")) + int(m_cnt_l.text.replace(",", "")) + int(r_cnt_l.text.replace(",", "")) + int(e_cnt_l.text.replace(",", ""))
 			_assert_eq_int(sum4, int(pd.get("pop_total", -1)), "PortInfoPopup %s 四階層圖標人數總和守恆" % test_pid)
 		if bar != null:
 			var cnts: Array = bar.call("get_counts") as Array
-			_assert_eq_int(int(cnts[0]) + int(cnts[1]) + int(cnts[2]), int(pd.get("pop_total", -1)), "PortInfoPopup %s 比例條人口守恆" % test_pid)
+			var bar_sum: int = int(cnts[0]) + int(cnts[1]) + int(cnts[2]) + (int(cnts[3]) if cnts.size() >= 4 else 0)
+			_assert_eq_int(bar_sum, int(pd.get("pop_total", -1)), "PortInfoPopup %s 比例條人口守恆" % test_pid)
 		var lbl_cnt: int = _scan_node_labels_clean(pop, "PortInfoPopup." + test_pid)
 		_assert_true(lbl_cnt > 5, "PortInfoPopup %s 應有可見文字" % test_pid)
 		var expect_fresh: String = "即時" if test_pid == TEST_HOME_PORT else "市舶舊錄"
@@ -180,11 +181,14 @@ func _run_all() -> void:
 		var ci_d: Dictionary = session.build_city_info_data(ci_pid)
 		var ci_bar: Control = ci_modal.find_child("CityInfoThreeTierBar", true, false) as Control
 		var ci_cnt_lbl: Label = ci_modal.find_child("CityInfoThreeTierCounts", true, false) as Label
-		_assert_true(ci_bar != null and ci_bar.is_visible_in_tree(), "CityInfoModal %s 應顯示三階層比例條" % ci_pid)
-		_assert_true(ci_cnt_lbl != null and not ci_cnt_lbl.text.is_empty(), "CityInfoModal %s 應顯示三階層人數" % ci_pid)
+		var ci_pct_lbl: Label = ci_modal.find_child("CityInfoThreeTierPct", true, false) as Label
+		_assert_true(ci_bar != null and ci_bar.is_visible_in_tree(), "CityInfoModal %s 應顯示四階層比例條" % ci_pid)
+		_assert_true(ci_cnt_lbl != null and not ci_cnt_lbl.text.is_empty() and "精 " in ci_cnt_lbl.text, "CityInfoModal %s 應顯示含精英之四階層人數" % ci_pid)
+		_assert_true(ci_pct_lbl != null and "精 " in ci_pct_lbl.text, "CityInfoModal %s 應顯示含精英之四階層百分比" % ci_pid)
 		if ci_bar != null:
 			var c_arr: Array = ci_bar.call("get_counts") as Array
-			_assert_eq_int(int(c_arr[0]) + int(c_arr[1]) + int(c_arr[2]), int(ci_d.get("pop_total", -1)), "CityInfoModal %s 比例條人口守恆" % ci_pid)
+			var c_bar_sum: int = int(c_arr[0]) + int(c_arr[1]) + int(c_arr[2]) + (int(c_arr[3]) if c_arr.size() >= 4 else 0)
+			_assert_eq_int(c_bar_sum, int(ci_d.get("pop_total", -1)), "CityInfoModal %s 比例條人口守恆" % ci_pid)
 		_scan_node_labels_clean(ci_modal, "CityInfoModal." + ci_pid)
 		if ci_pid == "aceh":
 			var found_snap_cnt: bool = false
@@ -235,7 +239,10 @@ func _run_all() -> void:
 			if b_bar != null:
 				var ci_chk: Dictionary = session.build_city_info_data(c_pid)
 				var b_cnts: Array = b_bar.call("get_counts") as Array
-				_assert_eq_int(int(b_cnts[0]) + int(b_cnts[1]) + int(b_cnts[2]), int(ci_chk.get("pop_total", -1)), "%s %s 城市卡比例條人口守恆" % [str(vp_sz), c_pid])
+				var b_bar_sum: int = int(b_cnts[0]) + int(b_cnts[1]) + int(b_cnts[2]) + (int(b_cnts[3]) if b_cnts.size() >= 4 else 0)
+				_assert_eq_int(b_bar_sum, int(ci_chk.get("pop_total", -1)), "%s %s 城市卡比例條人口守恆" % [str(vp_sz), c_pid])
+				var b_pct_l: Label = civ.find_child("CityBannerPopPct", true, false) as Label
+				_assert_true(b_pct_l != null and "精 " in b_pct_l.text, "%s %s 城市卡比例文字應顯示精英百分比" % [str(vp_sz), c_pid])
 				if b_poor != null and b_mid != null and b_rich != null and b_elite != null:
 					var b_sum4: int = int(b_poor.text.replace(",", "")) + int(b_mid.text.replace(",", "")) + int(b_rich.text.replace(",", "")) + int(b_elite.text.replace(",", ""))
 					_assert_eq_int(b_sum4, int(ci_chk.get("pop_total", -1)), "%s %s 城市卡四階層圖標人數總和守恆" % [str(vp_sz), c_pid])

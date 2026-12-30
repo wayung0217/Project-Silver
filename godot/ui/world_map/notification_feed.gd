@@ -34,6 +34,8 @@ const DEFAULT_DRAWER_W_PX: int = 540
 const DEFAULT_DRAWER_H_PX: int = 460
 const DEFAULT_DRAWER_GAP_PX: int = 12
 const DEFAULT_AUTO_HIDE_MS: int = 6000
+const URGENT_AUTO_HIDE_MULT: float = 2.0
+const TOAST_FADE_OUT_SEC: float = 0.8
 const MSEC_PER_SEC: float = 1000.0
 const SCROLL_GUTTER_PX: int = 16
 const COMBAT_BTN_MIN_H_PX: int = 40
@@ -168,6 +170,7 @@ var _dying: Array = []
 var _active_toast_nid: int = -1
 var _toast_elapsed_sec: float = 0.0
 var _toast_hovered: bool = false
+var _active_toast_is_urgent: bool = false
 var _auto_hidden_nids: Dictionary = {}
 
 var _drawer_panel: PanelContainer = null
@@ -523,13 +526,28 @@ func _process(delta: float) -> void:
 			_urgent_ring.modulate.a = lerpf(URGENT_PULSE_MIN_ALPHA, URGENT_PULSE_MAX_ALPHA, wave)
 	if _drawer_open or UIMotion.is_instant() or _active_toast_nid < 0:
 		return
-	if not _banners.has(_active_toast_nid) or _toast_hovered:
+	tick_toast_fade(delta)
+
+
+## 推進單一氣泡自動淡出計時（一般 6 秒、急報 12 秒；末段 0.8 秒漸隱，收合後保留於總匣並維持急報紅環）。
+func tick_toast_fade(delta: float) -> void:
+	if _active_toast_nid < 0 or not _banners.has(_active_toast_nid) or _toast_hovered:
 		return
-	_toast_elapsed_sec += delta
-	if _toast_elapsed_sec >= _auto_hide_sec:
+	var bn: PanelContainer = _banners[_active_toast_nid] as PanelContainer
+	if bn == null or not is_instance_valid(bn):
+		return
+	_toast_elapsed_sec += maxf(0.0, delta)
+	var limit_sec: float = _auto_hide_sec * (URGENT_AUTO_HIDE_MULT if _active_toast_is_urgent else 1.0)
+	var fade_start: float = maxf(0.0, limit_sec - TOAST_FADE_OUT_SEC)
+	if _toast_elapsed_sec >= limit_sec:
 		_auto_hidden_nids[_active_toast_nid] = true
 		_close_active_toast()
 		_sync_layout_positions()
+	elif _toast_elapsed_sec >= fade_start:
+		var t_fade: float = clampf((_toast_elapsed_sec - fade_start) / TOAST_FADE_OUT_SEC, 0.0, 1.0)
+		bn.modulate.a = 1.0 - t_fade
+	else:
+		bn.modulate.a = 1.0
 
 
 func _close_active_toast() -> void:
@@ -539,6 +557,7 @@ func _close_active_toast() -> void:
 	_active_toast_nid = -1
 	_toast_elapsed_sec = 0.0
 	_toast_hovered = false
+	_active_toast_is_urgent = false
 	if _banners.has(nid):
 		var old: PanelContainer = _banners[nid]
 		_banners.erase(nid)
@@ -563,7 +582,9 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 	p.clip_contents = true
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	p.mouse_entered.connect(func() -> void: _toast_hovered = true)
+	p.mouse_entered.connect(func() -> void:
+		_toast_hovered = true
+		p.modulate.a = 1.0)
 	p.mouse_exited.connect(func() -> void: _toast_hovered = false)
 
 	var vb := VBoxContainer.new()
@@ -598,11 +619,12 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 
 	var btn_x := Button.new()
 	btn_x.name = "BtnCloseNotice_%d" % nid
-	btn_x.text = "關閉"
-	btn_x.custom_minimum_size = Vector2(54.0, 28.0)
+	btn_x.text = "×"
+	btn_x.tooltip_text = "關閉氣泡（紀錄仍保留於總匣）"
+	btn_x.custom_minimum_size = Vector2(32.0, 28.0)
 	btn_x.focus_mode = Control.FOCUS_NONE
-	btn_x.add_theme_font_size_override("font_size", 14)
-	_tb.style_compact_secondary_button(btn_x, [6, 2])
+	btn_x.add_theme_font_size_override("font_size", 16)
+	_tb.style_compact_secondary_button(btn_x, [4, 2])
 	Kit.attach_feedback(btn_x)
 	btn_x.pressed.connect(func() -> void: dismiss(nid))
 	top_hb.add_child(btn_x)
@@ -794,7 +816,7 @@ func refresh(force: bool = false) -> void:
 			var is_muted: bool = is_category_muted(_notice_category(n))
 			var is_auto_hidden: bool = (not UIMotion.is_instant() and _auto_hidden_nids.has(nid_c))
 			if is_red:
-				if chosen_urgent.is_empty():
+				if not is_auto_hidden and chosen_urgent.is_empty():
 					chosen_urgent = n
 					break
 			elif is_pin:
@@ -825,6 +847,8 @@ func refresh(force: bool = false) -> void:
 			_active_toast_nid = cid
 			_toast_elapsed_sec = 0.0
 			_toast_hovered = false
+			_active_toast_is_urgent = bool(chosen.get("urgent_red_ring", false))
+			bn.modulate.a = 1.0
 			UIMotion.open_drawer(bn, false, UIMotion.is_instant())
 			if not UIMotion.is_instant():
 				AudioSvc.play_sfx_static("SFX_Notice_Alert")

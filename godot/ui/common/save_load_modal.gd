@@ -788,6 +788,7 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 			btn_save.name = "BtnSave_%s" % sid
 			btn_save.text = "覆蓋儲存" if exists else "寫入此格"
 			btn_save.custom_minimum_size = Vector2(96.0, 34.0)
+			btn_save.focus_mode = Control.FOCUS_NONE
 			btn_save.add_theme_font_size_override("font_size", 14)
 			_tb.style_primary_button(btn_save, [10, 4], "regular")
 			UIMotion.attach_button_feedback(btn_save)
@@ -805,6 +806,7 @@ func _build_slot_row(row_idx: int, rec: Dictionary) -> void:
 		btn_load.name = "BtnLoad_%s" % sid
 		btn_load.text = "載入"
 		btn_load.custom_minimum_size = Vector2(82.0, 34.0)
+		btn_load.focus_mode = Control.FOCUS_NONE
 		btn_load.add_theme_font_size_override("font_size", 14)
 		btn_load.disabled = not (exists and compat and not corrupt)
 		_tb.style_primary_button(btn_load, [10, 4], "regular")

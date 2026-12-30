@@ -104,6 +104,7 @@ var _empty_container: VBoxContainer = null
 var _empty_plaque_lbl: Label = null
 var _btn_empty_go_grp: Button = null
 var _empty_stat_vals: Array[Label] = []
+var _empty_idle_hint_lbl: Label = null
 var _rx_day_tael: RegEx = null
 var _rx_unit_tael: RegEx = null
 var _rx_day_qty: RegEx = null
@@ -424,6 +425,7 @@ func _build_tab_single() -> void:
 	e_stats_row.add_theme_constant_override("separation", 24)
 	empty_wrap.add_child(e_stats_row)
 	_empty_stat_vals.clear()
+	_empty_idle_hint_lbl = null
 	for cap_s in ["全城各類工坊", "本港閒置人力", "本號商棧", "本港特產品項"]:
 		var svb := VBoxContainer.new()
 		svb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -442,6 +444,15 @@ func _build_tab_single() -> void:
 		vl.add_theme_color_override("font_color", INK_DARK)
 		_tb.apply_bold_numeric_font(vl)
 		svb.add_child(vl)
+		if cap_s == "本港閒置人力":
+			_empty_idle_hint_lbl = Label.new()
+			_empty_idle_hint_lbl.name = "WorkshopIdleLaborHintLabel"
+			_empty_idle_hint_lbl.visible = false
+			_empty_idle_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_empty_idle_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_empty_idle_hint_lbl.add_theme_font_size_override("font_size", 12)
+			_empty_idle_hint_lbl.add_theme_color_override("font_color", INK_BRONZE)
+			svb.add_child(_empty_idle_hint_lbl)
 		_empty_stat_vals.append(vl)
 		e_stats_row.add_child(svb)
 
@@ -2005,7 +2016,8 @@ func _compute_single_diagnostics(ws_row: Dictionary) -> Dictionary:
 		diag_msg = "封存停工中，每日照繳地租 %s 兩，復工前留意市價與備料" % _session.format_money_raw(lr_raw, dec)
 		diag_tone = "neutral"
 	elif act_w <= 0:
-		diag_msg = "尚無匠人到職，暫無產出，請留意%s勞力或增建民居" % _ws_class_label_zh(int(ws_row.get("worker_class", 0)), String(ws_row.get("worker_class_name_zh", "貧民")))
+		var cls_lbl_diag: String = _ws_class_label_zh(int(ws_row.get("worker_class", 0)), String(ws_row.get("worker_class_name_zh", "貧民")))
+		diag_msg = "無閒置%s人力：須營建民居並供應必需品以吸引人口" % cls_lbl_diag
 		diag_tone = "warn"
 	elif not missing_mat_name.is_empty():
 		diag_msg = "商棧缺%s原料，請採辦入棧或由外埠船隊轉運" % missing_mat_name
@@ -2018,7 +2030,7 @@ func _compute_single_diagnostics(ws_row: Dictionary) -> Dictionary:
 		diag_msg = "市價低於完全成本（每件虧 %s 兩），宜轉運外埠或降檔減虧" % loss_per_unit
 		diag_tone = "loss"
 	elif missing_w > 0:
-		diag_msg = "缺員 %d 名（在職 %d　目標 %d 人），補齊可攤薄地租" % [missing_w, act_w, eff_w]
+		diag_msg = "缺員 %d 名（在職 %d　目標 %d 人）：須營建民居並供應必需品以吸引人口" % [missing_w, act_w, eff_w]
 		diag_tone = "warn"
 	else:
 		diag_msg = "現價高於完全成本，產銷毛利為正"
@@ -2530,12 +2542,12 @@ func _render_buildable_workshops() -> void:
 		labor_lbl.visible = labor_short
 		if labor_short:
 			if prof_d.has("required_workers") and prof_d.has("idle_workers"):
-				labor_lbl.text = "本地閒置勞工不足（需 %d 人，閒置 %d 人）：可先前往酒樓招募或興建民居增人口" % [
+				labor_lbl.text = "無充足閒置人力（需 %d 人，閒置 %d 人）：須營建民居並供應必需品以吸引人口" % [
 					int(prof_d.get("required_workers", int(o2["max_workers"]))),
 					int(prof_d.get("idle_workers", 0)),
 				]
 			else:
-				labor_lbl.text = "本地閒置勞工不足：可先前往酒樓招募或興建民居增人口"
+				labor_lbl.text = "無閒置人力：須營建民居並供應必需品以吸引人口"
 
 		var btn2: Button = rec["btn"]
 		btn2.disabled = not can_b
@@ -2792,8 +2804,25 @@ func _render_empty_state() -> void:
 		var bc_d: Dictionary = city_info.get("building_counts", {}) as Dictionary
 		var ws_cnt_total: int = int(bc_d.get("workshop", 0))
 		var specs_arr: Array = city_info.get("specialties", city_info.get("specialty_rows", [])) as Array
+		var idle_w_cnt: int = int(d.get("idle_workers", 0))
 		_empty_stat_vals[0].text = "全城（%d）" % ws_cnt_total
-		_empty_stat_vals[1].text = "%s 人" % _session.format_int_comma(int(d.get("idle_workers", 0)))
+		_empty_stat_vals[1].text = "%s 人" % _session.format_int_comma(idle_w_cnt)
+		if idle_w_cnt <= 0:
+			var idle_tip: String = "無閒置人力：須營建民居並供應必需品以吸引人口"
+			_empty_stat_vals[1].add_theme_color_override("font_color", INK_LOSS)
+			_empty_stat_vals[1].tooltip_text = idle_tip
+			_empty_stat_vals[1].mouse_filter = Control.MOUSE_FILTER_PASS
+			if _empty_idle_hint_lbl != null:
+				_empty_idle_hint_lbl.text = idle_tip
+				_empty_idle_hint_lbl.tooltip_text = idle_tip
+				_empty_idle_hint_lbl.visible = true
+		else:
+			_empty_stat_vals[1].add_theme_color_override("font_color", INK_DARK)
+			_empty_stat_vals[1].tooltip_text = "本港可立即受僱於新工坊之閒置人力"
+			_empty_stat_vals[1].mouse_filter = Control.MOUSE_FILTER_PASS
+			if _empty_idle_hint_lbl != null:
+				_empty_idle_hint_lbl.text = ""
+				_empty_idle_hint_lbl.visible = false
 		_empty_stat_vals[2].text = "已設商棧" if bool(d.get("has_warehouse", false)) else "尚未設棧"
 		_empty_stat_vals[3].text = "特產（%d）" % specs_arr.size()
 	if _empty_stat_vals.size() >= 7:

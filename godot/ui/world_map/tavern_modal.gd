@@ -396,13 +396,15 @@ func refresh() -> void:
 		_sync_rumors([])
 		return
 	var in_combat: bool = bool(cur["in_combat"])
+	var ar_running: bool = bool(cur.get("auto_route_running", false))
 	var combat_tip: String = "交戰中無法操作"
+	var ar_tip: String = "自動貿易運行中，請先暫停後手動整補"
 	var pool_n: int = int(v["pool_available"])
 	var gap: int = maxi(0, int(cur["max_crew"]) - int(cur["cur_crew"]))
 	_crew_lbl.text = "本隊水手 %d 人（滿編 %d 人，最低 %d 人）" % [int(cur["cur_crew"]), int(cur["max_crew"]), int(cur["min_crew"])]
 	_btn_recruit_n.text = "招募水手（%d）" % GameSession.TAVERN_RECRUIT_STEP_DEFAULT
-	var recruit_tip: String = combat_tip if in_combat else ("船員已滿編" if gap <= 0 else "酒館已無閒散水手")
-	var can_recruit: bool = not in_combat and gap > 0 and pool_n > 0
+	var recruit_tip: String = combat_tip if in_combat else (ar_tip if ar_running else ("船員已滿編" if gap <= 0 else "酒館已無閒散水手"))
+	var can_recruit: bool = not in_combat and not ar_running and gap > 0 and pool_n > 0
 	Kit.set_btn_enabled(_btn_recruit_n, can_recruit, recruit_tip)
 	Kit.set_btn_enabled(_btn_recruit_fill, can_recruit, recruit_tip)
 	for code_v in _auto_btns.keys():

@@ -2910,6 +2910,16 @@ func _economy_hull_rules() -> Dictionary:
 	return rules.get("hull_wear_repair", {})
 
 
+func is_fleet_auto_route_running(fleet_id: String) -> bool:
+	if _world == null or fleet_id.is_empty():
+		return false
+	var ar_v: Variant = _world.get_player_auto_route(fleet_id)
+	if ar_v == null:
+		return false
+	var ctrl: AutoRoute.RouteController = ar_v as AutoRoute.RouteController
+	return ctrl != null and ctrl.enabled()
+
+
 func fleet_repair_action_spec(fl: Fleet.FleetInstance) -> Dictionary:
 	if _world == null or fl == null or fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null:
 		return {
@@ -2921,6 +2931,8 @@ func fleet_repair_action_spec(fl: Fleet.FleetInstance) -> Dictionary:
 			"cost_raw": 0,
 			"remaining_ticks": 0,
 			"target_ratio": null,
+			"auto_route_running": false,
+			"tooltip_text": "",
 		}
 	var cur_tick: int = _world.current_tick()
 	if fl.is_repairing(cur_tick):
@@ -2934,6 +2946,21 @@ func fleet_repair_action_spec(fl: Fleet.FleetInstance) -> Dictionary:
 			"cost_raw": 0,
 			"remaining_ticks": rem_ticks,
 			"target_ratio": null,
+			"auto_route_running": false,
+			"tooltip_text": "船隊正在船塢維修中，尚餘 %d 小時" % rem_ticks,
+		}
+	if is_fleet_auto_route_running(fl.fleet_id):
+		return {
+			"mode": "auto_route_running",
+			"visible": true,
+			"enabled": false,
+			"is_danger": false,
+			"label": "巡航中",
+			"cost_raw": 0,
+			"remaining_ticks": 0,
+			"target_ratio": null,
+			"auto_route_running": true,
+			"tooltip_text": "自動貿易運行中，請先暫停後手動整補",
 		}
 
 	var rq: Dictionary = _world.quote_fleet_repair(fl.fleet_id)
@@ -3031,6 +3058,8 @@ func execute_fleet_sidebar_repair(fleet_id: String) -> Dictionary:
 		return _world.player_repair_fleet(fleet_id, spec.get("target_ratio", null))
 	if mode == "emergency":
 		return _world.player_emergency_repair_fleet(fleet_id)
+	if mode == "auto_route_running":
+		return {"ok": false, "error": "自動貿易運行中，請先暫停後手動整補", "message": "自動貿易運行中，請先暫停後手動整補"}
 	return {"ok": false, "error": String(spec.get("label", "目前不可修船"))}
 
 
@@ -4208,8 +4237,11 @@ func build_port_demographics_snapshot(city_id: String, observer_port_id: String 
 		"pop_classes": [0, 0, 0, 0],
 		"pop_poor_pct": 0,
 		"pop_middle_pct": 0,
+		"pop_mid_pct": 0,
 		"pop_rich_pct": 0,
-		"pop_breakdown_short_zh": "貧 0　中 0　富 0",
+		"pop_rich_only_pct": 0,
+		"pop_elite_pct": 0,
+		"pop_breakdown_short_zh": "貧 0　中 0　富 0　精 0",
 		"is_live": false,
 		"is_baseline": true,
 		"freshness_text": "市舶舊錄",
@@ -4258,7 +4290,26 @@ func build_port_demographics_snapshot(city_id: String, observer_port_id: String 
 	var p_elite: int = int(cls4[2])
 	var p_rich_only: int = int(cls4[3])
 	var p_rich: int = p_elite + p_rich_only
-	var pcts: Array = _largest_remainder_scale([p_poor, p_mid, p_rich], 100) if pop_total > 0 else [0, 0, 0]
+	var pcts4: Array = _largest_remainder_scale([p_poor, p_mid, p_rich_only, p_elite], 100) if pop_total > 0 else [0, 0, 0, 0]
+	var pp_pct: int = int(pcts4[0])
+	var pm_pct: int = int(pcts4[1])
+	var pro_pct: int = int(pcts4[2])
+	var pe_pct: int = int(pcts4[3])
+	# 若精英人口 > 0 但四捨五入為 0%，自最大階層（>= 2%）借 1% 呈現真實存在，四階總和仍嚴守 100%
+	if p_elite > 0 and pe_pct == 0:
+		var donor_idx: int = -1
+		var donor_val: int = 1
+		var tmp4: Array[int] = [pp_pct, pm_pct, pro_pct, pe_pct]
+		for di in range(3):
+			if tmp4[di] > donor_val:
+				donor_val = tmp4[di]
+				donor_idx = di
+		if donor_idx >= 0:
+			tmp4[donor_idx] -= 1
+			pp_pct = tmp4[0]
+			pm_pct = tmp4[1]
+			pro_pct = tmp4[2]
+			pe_pct = 1
 	return {
 		"city_id": city_id,
 		"pop_total": pop_total,
@@ -4268,10 +4319,13 @@ func build_port_demographics_snapshot(city_id: String, observer_port_id: String 
 		"pop_rich": p_rich,
 		"pop_rich_only": p_rich_only,
 		"pop_classes": [p_poor, p_mid, p_elite, p_rich_only],
-		"pop_poor_pct": int(pcts[0]),
-		"pop_middle_pct": int(pcts[1]),
-		"pop_rich_pct": int(pcts[2]),
-		"pop_breakdown_short_zh": "貧 %s　中 %s　富 %s" % [format_int_comma(p_poor), format_int_comma(p_mid), format_int_comma(p_rich)],
+		"pop_poor_pct": pp_pct,
+		"pop_middle_pct": pm_pct,
+		"pop_mid_pct": pm_pct,
+		"pop_rich_pct": pro_pct + pe_pct,
+		"pop_rich_only_pct": pro_pct,
+		"pop_elite_pct": pe_pct,
+		"pop_breakdown_short_zh": "貧 %s　中 %s　富 %s　精 %s" % [format_int_comma(p_poor), format_int_comma(p_mid), format_int_comma(p_rich_only), format_int_comma(p_elite)],
 		"is_live": is_live,
 		"is_baseline": bool(intel.get("is_baseline", false)),
 		"freshness_text": String(intel.get("freshness_text", "市舶舊錄")),
@@ -4314,9 +4368,13 @@ func build_sea_map_port_hover_data(city_id: String) -> Dictionary:
 		"pop_middle": int(demo["pop_middle"]),
 		"pop_elite": int(demo["pop_elite"]),
 		"pop_rich": int(demo["pop_rich"]),
+		"pop_rich_only": int(demo["pop_rich_only"]),
 		"pop_poor_pct": int(demo["pop_poor_pct"]),
 		"pop_middle_pct": int(demo["pop_middle_pct"]),
+		"pop_mid_pct": int(demo["pop_mid_pct"]),
 		"pop_rich_pct": int(demo["pop_rich_pct"]),
+		"pop_rich_only_pct": int(demo["pop_rich_only_pct"]),
+		"pop_elite_pct": int(demo["pop_elite_pct"]),
 		"pop_breakdown_short_zh": String(demo["pop_breakdown_short_zh"]),
 	}
 
@@ -4825,7 +4883,10 @@ func build_port_info_popup_data(city_id: String) -> Dictionary:
 		"pop_rich_only": int(demo["pop_rich_only"]),
 		"pop_poor_pct": int(demo["pop_poor_pct"]),
 		"pop_middle_pct": int(demo["pop_middle_pct"]),
+		"pop_mid_pct": int(demo["pop_mid_pct"]),
 		"pop_rich_pct": int(demo["pop_rich_pct"]),
+		"pop_rich_only_pct": int(demo["pop_rich_only_pct"]),
+		"pop_elite_pct": int(demo["pop_elite_pct"]),
 		"pop_breakdown_short_zh": String(demo["pop_breakdown_short_zh"]),
 		"population_text": pop_text,
 		"urgent_orders": urgent,
@@ -5999,7 +6060,11 @@ func build_city_info_data(city_id: String) -> Dictionary:
 	liv["pop_rich"] = int(demo["pop_rich"])
 	liv["pop_poor_pct"] = int(demo["pop_poor_pct"])
 	liv["pop_middle_pct"] = int(demo["pop_middle_pct"])
+	liv["pop_mid_pct"] = int(demo["pop_mid_pct"])
 	liv["pop_rich_pct"] = int(demo["pop_rich_pct"])
+	liv["pop_rich_only_pct"] = int(demo["pop_rich_only_pct"])
+	liv["pop_elite_pct"] = int(demo["pop_elite_pct"])
+	liv["pop_rich_only"] = int(demo["pop_rich_only"])
 	liv["pop_breakdown_short_zh"] = String(demo["pop_breakdown_short_zh"])
 	var growth_guide: Dictionary = LivelihoodUIHelper.build_city_growth_action_guide(
 		self, sim, _bundle, liv, city_id, qty_scale(), owner_snaps_all, _world.current_tick(), tpd_info
@@ -6068,7 +6133,10 @@ func build_city_info_data(city_id: String) -> Dictionary:
 		"pop_rich_only": int(demo["pop_rich_only"]),
 		"pop_poor_pct": int(demo["pop_poor_pct"]),
 		"pop_middle_pct": int(demo["pop_middle_pct"]),
+		"pop_mid_pct": int(demo["pop_mid_pct"]),
 		"pop_rich_pct": int(demo["pop_rich_pct"]),
+		"pop_rich_only_pct": int(demo["pop_rich_only_pct"]),
+		"pop_elite_pct": int(demo["pop_elite_pct"]),
 		"pop_breakdown_short_zh": String(demo["pop_breakdown_short_zh"]),
 		"total_population_text": "%s 人" % format_int_comma(eff_pop),
 		"total_beds": eff_beds,
@@ -8400,6 +8468,16 @@ func _translate_shipyard_err(err_code: String, fallback: String) -> String:
 			return "目標船隊未停泊於本港"
 		Shipbuilding.ERR_OWNERSHIP:
 			return "非本號所屬訂單或船隊"
+		Fleet.ERR_CARGO_CAPACITY:
+			return "目標船隊貨艙容量不足"
+		"ValueError":
+			return "訂單狀態不符或編組參數無效，請重新整理船塢"
+		"KeyError":
+			return "找不到對應訂單、船隊或商號帳冊"
+		"RuntimeError":
+			return "船塢系統尚未就緒，請稍後再試"
+		"PermissionError":
+			return "無權執行此項船塢操作"
 		_:
 			return fallback if not fallback.is_empty() else err_code
 
@@ -8463,6 +8541,7 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 		if is_p_gov_sy:
 			var sy_mult_bf: Array = sy_terms.get("cash_fee_multiplier", BigFrac.one()) as Array
 			gov_sy_disc_pct = BigFrac.floor_int(BigFrac.mul(sy_mult_bf, BigFrac.from_int(100)))
+	var mkt_pre: Market = sim.market()
 	var catalog_rows: Array = []
 	for st_v in (_bundle.get("ship_types", []) as Array):
 		var st: Dictionary = st_v
@@ -8501,19 +8580,32 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 
 		var mat_list: Array = []
 		var mat_parts: PackedStringArray = PackedStringArray()
+		var shortage_parts: PackedStringArray = PackedStringArray()
+		var local_wh_pre: Warehouse = _world.get_player_warehouse(city_id, _player_id)
 		for mp_v in (q.get("physical_materials", []) as Array):
 			var mp: Array = mp_v
 			var gid: String = String(mp[0])
 			var q_raw: int = int(mp[1])
 			var gname: String = good_name_zh(gid)
 			var qtxt: String = format_qty_raw(q_raw, 0)
+			var mkt_stock_raw: int = mkt_pre.max_buyable_quantity(gid) if mkt_pre != null else 0
+			var wh_stock_raw: int = local_wh_pre.quantity_of(gid) if local_wh_pre != null else 0
+			var short_raw: int = maxi(0, q_raw - mkt_stock_raw)
 			mat_list.append({
 				"good_id": gid,
 				"name_zh": gname,
 				"qty_raw": q_raw,
 				"qty_text": qtxt,
+				"market_stock_raw": mkt_stock_raw,
+				"warehouse_stock_raw": wh_stock_raw,
+				"shortage_raw": short_raw,
+				"shortage_text": format_qty_raw(short_raw, 0),
 			})
 			mat_parts.append("%s（%s）" % [gname, qtxt])
+			if short_raw > 0:
+				shortage_parts.append("%s缺 %s 件" % [gname, format_qty_raw(short_raw, 0)])
+		var has_shortage: bool = not shortage_parts.is_empty()
+		var shortage_warn_txt: String = ("本港缺料：%s，下單後將先待料" % "、".join(shortage_parts)) if has_shortage else ""
 		var ordnance_raw: int = int(q.get("estimated_ordnance_outsource_cost_raw", 0))
 		if ordnance_raw > 0:
 			mat_parts.append("軍械外包 %s 兩" % format_money_raw(ordnance_raw, HUD_SILVER_DECIMALS))
@@ -8550,6 +8642,8 @@ func build_shipyard_overview_data(city_id: String) -> Dictionary:
 			"block_reason": block_reason,
 			"materials": mat_list,
 			"materials_summary": "、".join(mat_parts) if not mat_parts.is_empty() else "無實體建材",
+			"has_shortage": has_shortage,
+			"shortage_warning_text": shortage_warn_txt,
 		})
 
 	var mkt: Market = sim.market()
@@ -8771,8 +8865,11 @@ func execute_shipyard_claim_order(order_id: String, target_fleet_id: Variant = n
 		return {"ok": false, "error": "RuntimeError", "message": "世界尚未初始化"}
 	var use_target: Variant = null
 	var use_new_fid: Variant = null
-	if target_fleet_id != null and not String(target_fleet_id).is_empty():
-		use_target = String(target_fleet_id)
+	if target_fleet_id != null:
+		var tfid_s: String = String(target_fleet_id).strip_edges()
+		if tfid_s.is_empty():
+			return {"ok": false, "error": "NoTargetFleet", "message": "目前無停泊本港且非維修中的船隊可供併入"}
+		use_target = tfid_s
 	else:
 		use_new_fid = _next_player_fleet_id()
 	var res: Dictionary = _world.player_claim_shipbuilding_order(
@@ -8780,7 +8877,7 @@ func execute_shipyard_claim_order(order_id: String, target_fleet_id: Variant = n
 	)
 	if not bool(res.get("ok", false)):
 		var err_c: String = String(res.get("error", ""))
-		res["message"] = String(res.get("message", _translate_shipyard_err(err_c, "領取新船失敗")))
+		res["message"] = String(res.get("message", _translate_shipyard_err(err_c, "領取新船失敗（請確認船隊停泊本港且未在維修中）")))
 		return res
 	var rcpt: Dictionary = res.get("receipt", {}) as Dictionary
 	var assigned_fid: String = String(rcpt.get("fleet_id", ""))
@@ -13184,9 +13281,13 @@ func build_broker_guild_ui_data(
 			"pop_middle": int(demo["pop_middle"]),
 			"pop_elite": int(demo["pop_elite"]),
 			"pop_rich": int(demo["pop_rich"]),
+			"pop_rich_only": int(demo["pop_rich_only"]),
 			"pop_poor_pct": int(demo["pop_poor_pct"]),
 			"pop_middle_pct": int(demo["pop_middle_pct"]),
+			"pop_mid_pct": int(demo["pop_mid_pct"]),
 			"pop_rich_pct": int(demo["pop_rich_pct"]),
+			"pop_rich_only_pct": int(demo["pop_rich_only_pct"]),
+			"pop_elite_pct": int(demo["pop_elite_pct"]),
 			"pop_breakdown_short_zh": String(demo["pop_breakdown_short_zh"]),
 			"population_text": pop_txt,
 			"warehouse_status_label": wh_lbl,
@@ -13729,6 +13830,7 @@ func tavern_view(port_id: String) -> Dictionary:
 			"armory_price_cap_raw": cap_raw,
 			"armory_price_cap_text": "%s 兩" % format_money_raw(cap_raw, 2),
 			"in_combat": fl.in_combat,
+			"auto_route_running": is_fleet_auto_route_running(fl.fleet_id),
 		})
 	var rumors: Array = []
 	var rumor_src: Array = tv.pirate_rumors_for_port(_world, port_id) if not fleets.is_empty() else []
@@ -13764,6 +13866,8 @@ func tavern_recruit(fleet_id: String, count: int) -> Dictionary:
 		return {"ok": false, "message": "找不到本號船隊"}
 	if fl.status != Fleet.STATUS_DOCKED or fl.current_port_id == null or not has_docked_player_fleet_at(String(fl.current_port_id)):
 		return {"ok": false, "message": "船隊須停泊於港口才能招募"}
+	if is_fleet_auto_route_running(fleet_id):
+		return {"ok": false, "message": "自動貿易運行中，請先暫停後手動整補"}
 	return _world.tavern_manager().recruit_sailors(_world, fleet_id, count, "", _world.current_tick())
 
 
@@ -14362,6 +14466,27 @@ func _poll_daily_steward_notices(completed_day_index: int, daily_settlement: Var
 		)
 
 
+func ready_player_ship_orders() -> Array:
+	var out: Array = []
+	if _world == null:
+		return out
+	for od_v in _world.list_shipbuilding_orders(null, _player_account_ref, Shipbuilding.STATUS_READY_FOR_PICKUP):
+		var od: Dictionary = od_v as Dictionary
+		var oid: String = String(od.get("order_id", ""))
+		if oid.is_empty():
+			continue
+		var pid: String = String(od.get("port_id", ""))
+		var stid: String = String(od.get("ship_type_id", ""))
+		out.append({
+			"order_id": oid,
+			"port_id": pid,
+			"port_name_zh": node_name_zh(pid),
+			"ship_type_id": stid,
+			"ship_type_name_zh": ship_name_zh(stid),
+		})
+	return out
+
+
 ## 每刻輪詢：海戰起訖、官府急單（同港同刻合併播報）、首次受封特許商、新船竣工待領、造船與工地開工、航線暫停與連空預警。僅推送訊息，不強制彈窗。
 func _poll_notices() -> int:
 	if _world == null:
@@ -14391,8 +14516,39 @@ func _poll_notices() -> int:
 				continue
 			var oc: String = String(rep.get("outcome", ""))
 			if oc == "defeat":
+				var loc_lbl: String = String(rep.get("location_label", "未知海域"))
+				var p_nm: String = String(rep.get("pirate_name_zh", "海寇"))
+				var sunk_cnt: int = (rep.get("merchant_ships_sunk", []) as Array).size()
+				var der_cnt: int = (rep.get("merchant_ships_lost_derelict", []) as Array).size()
+				var crew_lost: int = int(rep.get("merchant_crew_lost", 0))
+				var loss_cost_raw: int = int(rep.get("cargo_lost_cost_raw", 0))
+				var detail_parts: PackedStringArray = PackedStringArray()
+				detail_parts.append("死因：與%s交戰耐久耗盡" % p_nm)
+				detail_parts.append("地點：%s" % loc_lbl)
+				var loss_parts: PackedStringArray = PackedStringArray()
+				if sunk_cnt > 0:
+					loss_parts.append("沉沒 %d 艘" % sunk_cnt)
+				if der_cnt > 0:
+					loss_parts.append("失控遺失 %d 艘" % der_cnt)
+				if crew_lost > 0:
+					loss_parts.append("折損水手 %d 人" % crew_lost)
+				var lost_map: Dictionary = rep.get("cargo_lost_raw_by_good", {}) as Dictionary
+				if not lost_map.is_empty():
+					var g_keys: Array = lost_map.keys()
+					g_keys.sort()
+					var g_sum: PackedStringArray = PackedStringArray()
+					for gi in range(mini(2, g_keys.size())):
+						var ggid: String = String(g_keys[gi])
+						g_sum.append("%s %s 件" % [good_name_zh(ggid), format_qty_raw(int(lost_map[ggid]), 0)])
+					if g_keys.size() > 2:
+						g_sum.append("等 %d 種貨物" % g_keys.size())
+					loss_parts.append("失貨 " + "、".join(g_sum))
+				if loss_cost_raw > 0:
+					loss_parts.append("貨損約 %s 兩" % format_money_raw(loss_cost_raw, HUD_SILVER_DECIMALS))
+				if not loss_parts.is_empty():
+					detail_parts.append("損失：" + "、".join(loss_parts))
 				_push_notice(NOTICE_KIND_FLEET_SUNK, "船隊覆沒",
-					"%s：%s（請立即查閱戰報）" % [String(rep.get("location_label", "")), String(BATTLE_OUTCOME_LABELS.get(oc, oc))],
+					"%s（請立即查閱戰報）" % "，".join(detail_parts),
 					"battle_report", rid, true, true)
 			else:
 				_push_notice(NOTICE_KIND_BATTLE_END, "海戰戰報",
@@ -14508,9 +14664,10 @@ func _poll_notices() -> int:
 			continue
 		_notice_seen_ship_ready[sid] = true
 		if not seed_only:
+			var sr_pid: String = String(od.get("port_id", ""))
 			_push_notice(NOTICE_KIND_SHIP_READY, "新船竣工",
-				"%s 已竣工，請至船塢領船。" % ship_name_zh(String(od.get("ship_type_id", ""))),
-				"shipyard", String(od.get("port_id", "")))
+				"%s的「%s」已竣工，請至船塢領船。" % [node_name_zh(sr_pid), ship_name_zh(String(od.get("ship_type_id", "")))],
+				"shipyard", sr_pid)
 	var warn_empty_thr: int = empty_loop_warn_threshold()
 	for pf_v in all_player_fleets():
 		var pf: Fleet.FleetInstance = pf_v
@@ -15822,9 +15979,13 @@ func build_broker_guild_v2_port_detail(city_id: String, observer_port_id: String
 		"pop_middle": int(demo["pop_middle"]),
 		"pop_elite": int(demo["pop_elite"]),
 		"pop_rich": int(demo["pop_rich"]),
+		"pop_rich_only": int(demo["pop_rich_only"]),
 		"pop_poor_pct": int(demo["pop_poor_pct"]),
 		"pop_middle_pct": int(demo["pop_middle_pct"]),
+		"pop_mid_pct": int(demo["pop_mid_pct"]),
 		"pop_rich_pct": int(demo["pop_rich_pct"]),
+		"pop_rich_only_pct": int(demo["pop_rich_only_pct"]),
+		"pop_elite_pct": int(demo["pop_elite_pct"]),
 		"pop_breakdown_short_zh": String(demo["pop_breakdown_short_zh"]),
 		"known": known,
 		"is_known": known,
@@ -16403,6 +16564,11 @@ func city_build_catalog_for_port(city_id: String) -> Dictionary:
 	var wh_reason: String = String(wh_q.get("reason", ""))
 	if has_wh:
 		wh_reason = "已設棧，點擊定位"
+	else:
+		var wh_gate: Dictionary = _check_city_building_placement_gate(city_id, "warehouse", "")
+		if not bool(wh_gate.get("ok", false)):
+			wh_can = false
+			wh_reason = String(wh_gate.get("message", wh_reason))
 
 	var h_q: Dictionary = _world.quote_player_housing_construction(player_account_ref(), city_id)
 	var h_fee_raw: int = int(h_q.get("cash_cost_raw", 0))
@@ -16461,6 +16627,78 @@ func city_build_catalog_for_port(city_id: String) -> Dictionary:
 	}
 
 
+func _check_city_building_placement_gate(city_id: String, kind: String, sub_id: String = "") -> Dictionary:
+	if _world == null or city_id.is_empty():
+		return {"ok": false, "error": "world_not_ready", "message": city_grid_error_zh("world_not_ready")}
+	if not has_live_port_access(city_id):
+		return {"ok": false, "error": "fog_locked", "message": "須有本號船隊停泊或已設商棧，方可於本港營建"}
+	var cur_cash_raw: int = player_silver_raw()
+	if kind == "warehouse":
+		var wq: Dictionary = _world.quote_establish_player_warehouse(player_account_ref(), city_id)
+		if bool(wq.get("already_exists", false)) or (_world.get_player_warehouse(city_id, _player_id) != null):
+			return {"ok": false, "error": "already_exists", "message": city_grid_error_zh("already_exists")}
+		if is_polity_governance_active():
+			var pg_wh: RefCounted = _world.polity_governance()
+			var has_dk: bool = not docked_player_fleets_at(city_id).is_empty()
+			var gate_wh: Dictionary = pg_wh.call("can_establish_warehouse", city_id, player_account_ref(), has_dk) as Dictionary
+			if not bool(gate_wh.get("ok", false)):
+				var req_t_wh: int = int((pg_wh.call("config") as Dictionary).get("min_tier_for_warehouse", 1))
+				var req_lbl_wh: String = STANDING_TIER_NAMES_ZH[clampi(req_t_wh, 0, STANDING_TIER_NAMES_ZH.size() - 1)]
+				var circle_nm_wh: String = city_trade_circle_name_zh(city_id)
+				var wh_msg: String = "須於「%s」達%s以上並有船隊停泊，方可設立商棧" % [circle_nm_wh, req_lbl_wh]
+				if not has_dk:
+					wh_msg = "須有本號船隊停泊本港，方可設立商棧"
+				return {
+					"ok": false,
+					"error": "PolityStandingError",
+					"message": wh_msg,
+				}
+		var wh_fee_raw: int = int(wq.get("establish_fee_raw", 0))
+		if wh_fee_raw > 0 and cur_cash_raw < wh_fee_raw:
+			return {
+				"ok": false,
+				"error": "insufficient_funds",
+				"message": "庫銀不足，設立本號商棧須規費 %s 兩" % format_money_raw(wh_fee_raw, HUD_SILVER_DECIMALS),
+			}
+		return {"ok": true, "error": "", "message": ""}
+	if kind == "housing" or kind == "workshop":
+		if is_polity_governance_active():
+			var pg_p: RefCounted = _world.polity_governance()
+			var has_wh_p: bool = _world.get_player_warehouse(city_id, _player_id) != null
+			var gate_p: Dictionary = pg_p.call("can_build_property", city_id, player_account_ref(), has_wh_p) as Dictionary
+			if not bool(gate_p.get("ok", false)):
+				var req_t_p: int = int((pg_p.call("config") as Dictionary).get("min_tier_for_property", 2))
+				return {
+					"ok": false,
+					"error": "PolityStandingError",
+					"message": "須先於本港設立商棧" if not has_wh_p else ("須於「%s」達%s以上方可興建產業" % [city_trade_circle_name_zh(city_id), STANDING_TIER_NAMES_ZH[clampi(req_t_p, 0, STANDING_TIER_NAMES_ZH.size() - 1)]]),
+				}
+		if kind == "workshop":
+			var sim_w = _world.get_city(city_id)
+			var is_spec: bool = sim_w != null and sim_w.specialty_goods().has(sub_id)
+			if not is_spec:
+				return {"ok": false, "error": "not_specialty", "message": city_grid_error_zh("not_specialty")}
+			var wsq_g: Dictionary = _world.quote_player_workshop_construction(player_account_ref(), city_id, sub_id)
+			var ws_fee_raw: int = int(wsq_g.get("cash_cost_raw", 0))
+			if bool(wsq_g.get("ok", false)) and ws_fee_raw > 0 and cur_cash_raw < ws_fee_raw:
+				return {
+					"ok": false,
+					"error": "insufficient_funds",
+					"message": "庫銀不足，興建%s工坊須規費 %s 兩" % [good_name_zh(sub_id), format_money_raw(ws_fee_raw, HUD_SILVER_DECIMALS)],
+				}
+		else:
+			var hq_g: Dictionary = _world.quote_player_housing_construction(player_account_ref(), city_id)
+			var h_fee_raw: int = int(hq_g.get("cash_cost_raw", 0))
+			if h_fee_raw > 0 and cur_cash_raw < h_fee_raw:
+				return {
+					"ok": false,
+					"error": "insufficient_funds",
+					"message": "庫銀不足，興建本號民居須規費 %s 兩" % format_money_raw(h_fee_raw, HUD_SILVER_DECIMALS),
+				}
+		return {"ok": true, "error": "", "message": ""}
+	return {"ok": false, "error": "ValueError", "message": "不支援的營建類別"}
+
+
 func plan_city_building_placement(
 		city_id: String,
 		kind: String,
@@ -16480,6 +16718,7 @@ func plan_city_building_placement(
 	var lscore: int = int(plan.get("location_score", 40))
 	var zone_s: String = String(plan.get("zone", "zone_c"))
 	var err_s: String = String(plan.get("error", ""))
+	var err_zh_override: String = ""
 	var cash_raw: int = 0
 	var mat_rows: Array = []
 	var b_name: String = "建築"
@@ -16488,9 +16727,6 @@ func plan_city_building_placement(
 		b_name = "本號商棧"
 		var wq: Dictionary = _world.quote_establish_player_warehouse(player_account_ref(), city_id)
 		cash_raw = int(wq.get("establish_fee_raw", 0))
-		if bool(plan.get("ok", false)) and bool(wq.get("already_exists", false)):
-			plan["ok"] = false
-			err_s = "already_exists"
 	elif kind == "housing":
 		b_name = "內城大院" if lscore >= 100 else ("外城商宅" if lscore >= 60 else "鄉郊瓦舍")
 		var hq: Dictionary = _world.quote_player_housing_construction(player_account_ref(), city_id)
@@ -16498,19 +16734,21 @@ func plan_city_building_placement(
 		mat_rows = _format_material_rows_for_preview(hq.get("required_materials_raw", {}) as Dictionary)
 	elif kind == "workshop":
 		b_name = "%s工坊" % good_name_zh(eff_good)
-		var sim_w = _world.get_city(city_id)
-		var is_spec: bool = sim_w != null and sim_w.specialty_goods().has(eff_good)
-		if bool(plan.get("ok", false)) and not is_spec:
-			plan["ok"] = false
-			err_s = "not_specialty"
 		var wsq: Dictionary = _world.quote_player_workshop_construction(player_account_ref(), city_id, eff_good)
 		if bool(wsq.get("ok", false)):
 			cash_raw = int(wsq.get("cash_cost_raw", 0))
 			mat_rows = _format_material_rows_for_preview(wsq.get("required_materials_raw", {}) as Dictionary)
 
+	if bool(plan.get("ok", false)):
+		var gate: Dictionary = _check_city_building_placement_gate(city_id, kind, eff_good)
+		if not bool(gate.get("ok", false)):
+			plan["ok"] = false
+			err_s = String(gate.get("error", ""))
+			err_zh_override = String(gate.get("message", ""))
+
 	var roads_arr: Array = plan.get("auto_road_cells", []) as Array
 	plan["error"] = err_s
-	plan["error_zh"] = city_grid_error_zh(err_s) if not err_s.is_empty() else ""
+	plan["error_zh"] = err_zh_override if not err_zh_override.is_empty() else (city_grid_error_zh(err_s) if not err_s.is_empty() else "")
 	plan["zone_label_zh"] = city_zone_label_zh(zone_s)
 	plan["building_name_zh"] = b_name
 	plan["asset_key"] = _preview_asset_key_for(g, kind, eff_good, lscore)
@@ -16528,25 +16766,11 @@ func place_city_building_at(
 		gx: int,
 		gy: int,
 		facing: String = "") -> Dictionary:
-	if _world == null or city_id.is_empty():
-		return {"ok": false, "error": "world_not_ready", "message": city_grid_error_zh("world_not_ready")}
-	if not has_live_port_access(city_id):
-		return {"ok": false, "error": "fog_locked", "message": "須有本號船隊停泊或已設商棧，方可於本港營建"}
+	var eff_sub: String = sub_id
+	var gate: Dictionary = _check_city_building_placement_gate(city_id, kind, eff_sub)
+	if not bool(gate.get("ok", false)):
+		return {"ok": false, "error": String(gate.get("error", "")), "message": String(gate.get("message", ""))}
 	if kind == "warehouse":
-		if is_polity_governance_active():
-			var pg_wh: RefCounted = _world.polity_governance()
-			var has_dk: bool = not docked_player_fleets_at(city_id).is_empty()
-			var gate_wh: Dictionary = pg_wh.call("can_establish_warehouse", city_id, player_account_ref(), has_dk) as Dictionary
-			if not bool(gate_wh.get("ok", false)):
-				var req_t_wh: int = int((pg_wh.call("config") as Dictionary).get("min_tier_for_warehouse", 1))
-				return {
-					"ok": false,
-					"error": "PolityStandingError",
-					"message": "須於「%s」達%s以上並有船隊停泊，方可設立商棧" % [
-						city_trade_circle_name_zh(city_id),
-						STANDING_TIER_NAMES_ZH[clampi(req_t_wh, 0, STANDING_TIER_NAMES_ZH.size() - 1)],
-					],
-				}
 		var res_wh: Dictionary = _world.place_city_building_at(player_account_ref(), city_id, "warehouse", sub_id, gx, gy, facing)
 		if not bool(res_wh.get("ok", false)):
 			var err_w: String = String(res_wh.get("error", ""))
@@ -16563,17 +16787,6 @@ func place_city_building_at(
 		return res_wh
 
 	if kind == "housing" or kind == "workshop":
-		if is_polity_governance_active():
-			var pg_p: RefCounted = _world.polity_governance()
-			var has_wh_p: bool = _world.get_player_warehouse(city_id, _player_id) != null
-			var gate_p: Dictionary = pg_p.call("can_build_property", city_id, player_account_ref(), has_wh_p) as Dictionary
-			if not bool(gate_p.get("ok", false)):
-				var req_t_p: int = int((pg_p.call("config") as Dictionary).get("min_tier_for_property", 2))
-				return {
-					"ok": false,
-					"error": "PolityStandingError",
-					"message": "須先於本港設立商棧" if not has_wh_p else ("須於「%s」達%s以上方可興建產業" % [city_trade_circle_name_zh(city_id), STANDING_TIER_NAMES_ZH[clampi(req_t_p, 0, STANDING_TIER_NAMES_ZH.size() - 1)]]),
-				}
 		var res_p: Dictionary = _world.place_city_building_at(player_account_ref(), city_id, kind, sub_id, gx, gy, facing)
 		if not bool(res_p.get("ok", false)):
 			var err_p: String = String(res_p.get("error", ""))

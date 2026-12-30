@@ -39,6 +39,10 @@ var _cruise_vx: float = CRUISE_SPEED_X_FALLBACK
 var _cruise_vy: float = CRUISE_SPEED_Y_FALLBACK
 
 var _buttons: Dictionary = {}
+var _menu_card: PanelContainer = null
+var _menu_vbox: VBoxContainer = null
+var _hero_plaque: TextureRect = null
+var _menu_btn_box: VBoxContainer = null
 var _status_label: Label = null
 var _continue_summary_lbl: Label = null
 var _setup_modal: NewGameSetupModal = null
@@ -61,7 +65,30 @@ func _ready() -> void:
 	_load_cruise_params()
 	_build_ui(pre_stats)
 	refresh_continue_state()
+	if not resized.is_connected(_apply_viewport_fit):
+		resized.connect(_apply_viewport_fit)
+	_apply_viewport_fit()
 	AudioSvc.enter_main_menu_static()
+
+
+func _apply_viewport_fit() -> void:
+	if _menu_card == null:
+		return
+	var vh: float = size.y if size.y > 1.0 else (get_viewport_rect().size.y if is_inside_tree() else 1080.0)
+	var compact: bool = (vh < 780.0)
+	if _hero_plaque != null:
+		_hero_plaque.custom_minimum_size = Vector2(360.0, 136.0) if compact else Vector2(456.0, 173.0)
+	if _menu_vbox != null:
+		_menu_vbox.add_theme_constant_override("separation", 8 if compact else 12)
+	if _menu_btn_box != null:
+		_menu_btn_box.add_theme_constant_override("separation", 7 if compact else 10)
+	var btn_h: float = 46.0 if compact else BUTTON_HEIGHT
+	for bid_v in _buttons.keys():
+		var b: Button = _buttons[bid_v] as Button
+		if b != null:
+			b.custom_minimum_size = Vector2(BUTTON_WIDTH, btn_h)
+	_menu_card.custom_minimum_size = Vector2(480.0 if compact else MENU_CARD_MIN_WIDTH, 0.0)
+	_menu_card.reset_size()
 
 
 func _load_cruise_params() -> void:
@@ -127,6 +154,7 @@ func _build_ui(_pre_stats: Dictionary) -> void:
 	card.custom_minimum_size = Vector2(MENU_CARD_MIN_WIDTH, 0.0)
 	card.add_theme_stylebox_override("panel", _assets.build_configured_stylebox("UI_Panel_Drawer_Main", [42, 42, 38, 38]))
 	center.add_child(card)
+	_menu_card = card
 
 	card.item_rect_changed.connect(func() -> void:
 		if is_instance_valid(menu_shadow) and is_instance_valid(card) and card.size.x > 4.0:
@@ -137,6 +165,7 @@ func _build_ui(_pre_stats: Dictionary) -> void:
 	vbox.name = "MenuCardVBox"
 	vbox.add_theme_constant_override("separation", 12)
 	card.add_child(vbox)
+	_menu_vbox = vbox
 
 	var hero_plaque := TextureRect.new()
 	hero_plaque.name = "HeroTitlePlaque"
@@ -147,6 +176,7 @@ func _build_ui(_pre_stats: Dictionary) -> void:
 	hero_plaque.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	hero_plaque.add_to_group("ui_decorative")
 	vbox.add_child(hero_plaque)
+	_hero_plaque = hero_plaque
 
 	var top_div := UIInkDivider.new()
 	top_div.setup(_assets, 10, 4)
@@ -156,6 +186,7 @@ func _build_ui(_pre_stats: Dictionary) -> void:
 	btn_box.name = "MenuButtons"
 	btn_box.add_theme_constant_override("separation", 10)
 	vbox.add_child(btn_box)
+	_menu_btn_box = btn_box
 
 	var specs: Array = [
 		{"id": "new_game", "text": "開始新遊戲", "enabled": true, "primary": true, "tip": "建立新商號並開啟東亞海貿旅程"},
