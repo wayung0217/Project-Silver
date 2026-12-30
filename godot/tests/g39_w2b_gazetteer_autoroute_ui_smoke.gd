@@ -201,19 +201,42 @@ func _test_autoroute_specialties_ui(session: GameSession, assets, themes) -> voi
 	for i in range(mini(4, spec_ports.size())):
 		var spd: Dictionary = spec_ports[i] as Dictionary
 		var cid: String = String(spd["city_id"])
-		var expected_spec: String = String(spd["specialty_text_zh"])
-		_assert_clean_text(expected_spec, "AutoRoute port %s specialty" % cid)
+		var expected_goods: Array = spd.get("specialty_goods", []) as Array
+		var expected_names: PackedStringArray = PackedStringArray()
+		for eg_v in expected_goods:
+			expected_names.append(String((eg_v as Dictionary).get("name_zh", "")))
+		_assert_clean_text(String(spd.get("specialty_text_zh", "")), "AutoRoute port %s specialty" % cid)
 		modal.add_stop(cid)
 		await process_frame
-		var spec_lbl: Label = modal.find_child("LblStopSpecialty_%d" % i, true, false) as Label
-		_assert_true(spec_lbl != null and spec_lbl.visible, "停靠站卡 LblStopSpecialty_%d 應可見" % i)
-		if spec_lbl != null:
-			_assert_true(spec_lbl.text.contains(expected_spec), "停靠站卡應顯示特產 %s（實際：%s）" % [expected_spec, spec_lbl.text])
-			_assert_clean_text(spec_lbl.text, "LblStopSpecialty_%d" % i)
+		var spec_row: HBoxContainer = modal.find_child("SpecIconsRow_%d" % i, true, false) as HBoxContainer
+		_assert_true(spec_row != null and spec_row.visible, "停靠站卡 SpecIconsRow_%d 應可見" % i)
+		if spec_row != null:
+			var card_tips: PackedStringArray = PackedStringArray()
+			for ch_v in spec_row.get_children():
+				if ch_v is TextureRect and (ch_v as TextureRect).visible:
+					var tr: TextureRect = ch_v as TextureRect
+					_assert_true(tr.texture != null, "停靠站特產圖標應載入非空貼圖 (%s)" % tr.tooltip_text)
+					card_tips.append(tr.tooltip_text)
+					_assert_clean_text(tr.tooltip_text, "SpecIconsRow_%d.tooltip" % i)
+			for en in expected_names:
+				if not en.is_empty():
+					_assert_true(card_tips.has(en), "停靠站卡應以圖標＋tooltip呈現特產 %s（實際：%s）" % [en, str(card_tips)])
 		var sel_bar: Label = modal.find_child("LblMapSelectedStop", true, false) as Label
-		_assert_true(sel_bar != null and sel_bar.text.contains(expected_spec), "海圖底部選中列應顯示特產 %s（實際：%s）" % [expected_spec, sel_bar.text if sel_bar != null else ""])
+		_assert_true(sel_bar != null and sel_bar.visible, "海圖底部選中列應可見")
 		if sel_bar != null:
 			_assert_clean_text(sel_bar.text, "LblMapSelectedStop")
+		var sel_spec_row: HBoxContainer = modal.find_child("MapSelectedSpecIconsRow", true, false) as HBoxContainer
+		_assert_true(sel_spec_row != null and sel_spec_row.visible, "海圖底部選中列特產圖標列應可見")
+		if sel_spec_row != null:
+			var sel_tips: PackedStringArray = PackedStringArray()
+			for sch_v in sel_spec_row.get_children():
+				if sch_v is TextureRect and (sch_v as TextureRect).visible:
+					var str_ic: TextureRect = sch_v as TextureRect
+					_assert_true(str_ic.texture != null, "海圖選中列特產圖標應載入非空貼圖 (%s)" % str_ic.tooltip_text)
+					sel_tips.append(str_ic.tooltip_text)
+			for en2 in expected_names:
+				if not en2.is_empty():
+					_assert_true(sel_tips.has(en2), "海圖底部選中列應以圖標＋tooltip呈現特產 %s（實際：%s）" % [en2, str(sel_tips)])
 		checked_spec_ports += 1
 	_assert_true(checked_spec_ports > 0, "至少應驗證 1 個含特產港口")
 

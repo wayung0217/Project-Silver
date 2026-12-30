@@ -67,8 +67,8 @@ def test_g39_w1a_three_profiles_exact_values_and_no_json_floats() -> None:
     assert cfg.max_fleets_wealthy == 20
 
     expected = {
-        "relaxed": (72, 84, 1, 120, 150, 20, 20, 1),
-        "standard": (58, 70, 2, 75, 95, 20, 20, 2),
+        "relaxed": (54, 66, 1, 120, 150, 20, 20, 1),
+        "standard": (24, 34, 2, 60, 80, 20, 20, 2),
         "cutthroat": (8, 14, 4, 25, 35, 20, 20, 3),
     }
     for pid, (dmin, dmax, mg, irmin, irmax, fg, fw, tramp) in expected.items():
@@ -319,14 +319,14 @@ def test_g39_w1a_standard_initial_review_buffer_and_saveload_determinism() -> No
         _fund_account(w, AccountId(AccountType.TRADER, tid), 300000, day_index=1)
 
     expected_init_days = {
-        tid: compute_deterministic_initial_review_day(w.world_seed, tid, 75, 95)
+        tid: compute_deterministic_initial_review_day(w.world_seed, tid, 60, 80)
         for tid in ev.active_rival_ids
     }
-    assert all(75 <= d <= 95 for d in expected_init_days.values())
+    assert all(60 <= d <= 80 for d in expected_init_days.values())
     assert len(set(expected_init_days.values())) > 1
 
-    # Days 0..74: zero orders placed by rival fleet evolver
-    for day in range(0, 75):
+    # Days 0..59: zero orders placed by rival fleet evolver
+    for day in range(0, 60):
         ev.on_day_end(w, day_index=day, tick_idx=day * 24)
         assert ev.telemetry["track_a_orders"] + ev.telemetry["track_b_orders"] == 0, (
             f"unexpected order placed on day {day}"
@@ -352,7 +352,7 @@ def test_g39_w1a_standard_initial_review_buffer_and_saveload_determinism() -> No
     placed_on_days_fork: dict[str, int] = {}
     prev_orig = 0
     prev_fork = 0
-    for day in range(75, 96):
+    for day in range(60, 81):
         ev.on_day_end(w, day_index=day, tick_idx=day * 24)
         ev_fork.on_day_end(w_fork, day_index=day, tick_idx=day * 24)
         cur_orig = ev.telemetry["track_a_orders"] + ev.telemetry["track_b_orders"]
@@ -367,6 +367,6 @@ def test_g39_w1a_standard_initial_review_buffer_and_saveload_determinism() -> No
         prev_orig = cur_orig
         prev_fork = cur_fork
 
-    assert prev_orig > 0, "expected standard rivals to start placing orders in days 75..95"
+    assert prev_orig > 0, "expected standard rivals to start placing orders in days 60..80"
     assert placed_on_days_orig == placed_on_days_fork
     assert ev.snapshot_state() == ev_fork.snapshot_state()

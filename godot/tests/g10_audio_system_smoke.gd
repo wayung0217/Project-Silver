@@ -94,6 +94,7 @@ func _initialize() -> void:
 	# 進入大海圖巡航歌單
 	am.enter_world_playlist()
 	_assert(am.get_bgm_state() == AudioSvc.STATE_WORLD_PLAYLIST, "進入 WORLD_PLAYLIST 狀態")
+	_assert(not am.is_menu_player_playing(), "切入世界巡航後主選單 _menu_player 已停止（無殘留重播）")
 	var first_world: String = am.get_world_track_id()
 	_assert(first_world.begins_with("BGM_World_"), "巡航曲目合法：%s" % first_world)
 

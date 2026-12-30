@@ -448,6 +448,8 @@ func _build_ui() -> void:
 	_body_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body_split.add_theme_constant_override("separation", 16)
 	_body_scroll_wrap = _tb.wrap_scroll_content(_body_scroll, _body_split, BODY_SCROLL_GUTTER_PX)
+	if _body_scroll_wrap != null:
+		_body_scroll_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	_build_left_counter_pane(_body_split)
 	_build_right_intel_pane(_body_split)
@@ -527,8 +529,8 @@ func _build_left_counter_pane(parent: Control) -> void:
 	_rows_scroll = ScrollContainer.new()
 	_rows_scroll.name = "MarketRowsScroll"
 	_rows_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_rows_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_rows_scroll.custom_minimum_size = Vector2(0.0, float(7 * ROW_PITCH_PX - ROW_SEP_PX))
+	_rows_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_rows_scroll.custom_minimum_size = Vector2(0.0, float(4 * ROW_PITCH_PX - ROW_SEP_PX))
 	_rows_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
 	_rows_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_rows_scroll.gui_input.connect(_on_rows_scroll_gui_input)
@@ -539,11 +541,6 @@ func _build_left_counter_pane(parent: Control) -> void:
 	_rows_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rows_vbox.add_theme_constant_override("separation", ROW_SEP_PX)
 	_tb.wrap_scroll_content(_rows_scroll, _rows_vbox, 14)
-
-	var flex_gap := Control.new()
-	flex_gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	flex_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb.add_child(flex_gap)
 
 	var foot_div := UIInkDivider.new()
 	foot_div.setup(_assets, 6, 1)
@@ -920,14 +917,14 @@ func _build_right_intel_pane(parent: Control) -> void:
 		var r_key: String = String(rd[0])
 		var r_box := HBoxContainer.new()
 		r_box.name = "IntelRoleBadge_%s" % r_key
-		r_box.add_theme_constant_override("separation", 3)
+		r_box.add_theme_constant_override("separation", 4)
 		r_box.mouse_filter = Control.MOUSE_FILTER_PASS
 		r_box.visible = false
 		_intel_role_row.add_child(r_box)
 
 		var r_ic := TextureRect.new()
-		r_ic.texture = _assets.get_scaled_icon_texture(String(rd[1]), 22)
-		r_ic.custom_minimum_size = Vector2(22.0, 22.0)
+		r_ic.texture = _assets.get_scaled_icon_texture(String(rd[1]), 16)
+		r_ic.custom_minimum_size = Vector2(16.0, 16.0)
 		r_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		r_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		r_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1757,12 +1754,10 @@ func _snap_market_scroll_height() -> void:
 		extra_hint_h += 38.0
 	if _urgent_wh_hint_lbl != null and _urgent_wh_hint_lbl.visible:
 		extra_hint_h += 26.0
-	# 扣除外框 padding(72)+plaque(62)+toolbars(86)+div(12)+左卡chrome(154)+footer(34) ≈ 420px
+	# 保守設定最小高度（確保 1280×720 不破底），實際顯示高度交由 SIZE_EXPAND_FILL 吃滿左欄至頁尾
 	var avail_rows_h: float = maxf(float(4 * ROW_PITCH_PX - ROW_SEP_PX), frame_h - 420.0 - extra_hint_h)
-	var whole_rows: int = clampi(int((avail_rows_h + float(ROW_SEP_PX)) / float(ROW_PITCH_PX)), 4, DEFAULT_SCROLL_VISIBLE_ROWS)
-	# 預留保守安全行數避免不同解析度字體度量造成末列半裁切
-	whole_rows = mini(whole_rows, 7 if frame_h < 980.0 else 8)
-	_rows_scroll.custom_minimum_size.y = float(whole_rows * ROW_PITCH_PX - ROW_SEP_PX)
+	var min_rows: int = clampi(int((avail_rows_h + float(ROW_SEP_PX)) / float(ROW_PITCH_PX)), 4, MIN_SCROLL_VISIBLE_ROWS)
+	_rows_scroll.custom_minimum_size.y = float(min_rows * ROW_PITCH_PX - ROW_SEP_PX)
 
 
 func _refresh_capacity_gauge(fl: Fleet.FleetInstance) -> void:

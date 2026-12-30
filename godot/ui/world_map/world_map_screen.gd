@@ -127,6 +127,7 @@ var _last_accounting_refresh_day: int = -1
 var _saved_speed_before_sys_menu: int = -1
 var _last_autosave_day: int = 0
 var _last_auto_route_preview_sig: String = ""
+var _known_player_battle_ids: Dictionary = {}
 const FoundingBookletPanel = preload("res://ui/world_map/founding_booklet_panel.gd")
 var _guide_bar: FoundingBookletPanel = null
 var _guide_step_lbls: Array = []
@@ -189,6 +190,7 @@ func _ready() -> void:
 
 	_build_scene_nodes()
 	_apply_loaded_view_state()
+	_sync_known_player_battles()
 	_last_autosave_day = maxi(0, _current_world_day())
 	var is_brand_new_game: bool = (
 		_session != null
@@ -622,7 +624,7 @@ func _build_city_view_slot(hud_root: Control, top_h: float, sb_w: float) -> void
 	_city_view_slot.anchor_top = 0.0
 	_city_view_slot.anchor_bottom = 1.0
 	_city_view_slot.offset_left = 0.0
-	_city_view_slot.offset_right = -sb_w
+	_city_view_slot.offset_right = 0.0
 	_city_view_slot.offset_top = top_h
 	_city_view_slot.offset_bottom = 0.0
 	_city_view_slot.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -632,6 +634,7 @@ func _build_city_view_slot(hud_root: Control, top_h: float, sb_w: float) -> void
 	_city_interior.name = "CityInteriorView"
 	_city_view_slot.add_child(_city_interior)
 	_city_interior.setup(_session, _assets, _tb)
+	_city_interior.set_right_hud_inset(sb_w)
 	_city_interior.building_route_requested.connect(_on_city_building_route_requested)
 	_city_interior.docked_fleet_clicked.connect(_on_city_docked_fleet_clicked)
 	_city_interior.world_state_mutated.connect(_on_drawer_world_mutated)
@@ -1227,13 +1230,10 @@ func _unhandled_input(event: InputEvent) -> void:
 									var hit: String = _map_canvas.find_node_at_pos(wp_up)
 									handle_map_left_click(hit, false)
 						elif mb.button_index == MOUSE_BUTTON_RIGHT:
-							var r_hit: String = _map_canvas.find_node_at_pos(wp_up)
-							if r_hit.is_empty():
-								var r_badge: Dictionary = _map_canvas.find_badge_at_pos(wp_up)
-								if not r_badge.is_empty():
-									r_hit = String(r_badge.get("node_id", ""))
+							var r_hit: String = _map_canvas.find_node_strict_at_pos(wp_up)
 							if not r_hit.is_empty():
 								handle_map_right_click(r_hit)
+								get_viewport().set_input_as_handled()
 					_pointer_down = false
 					_dragging_node_id = ""
 
@@ -1424,7 +1424,7 @@ func enter_city_view(city_id: String) -> void:
 	if _city_view_slot != null:
 		_city_view_slot.visible = true
 	if _city_sidebar_backdrop != null:
-		_city_sidebar_backdrop.visible = true
+		_city_sidebar_backdrop.visible = false
 	if _city_interior != null:
 		_city_interior.open_city(city_id)
 	if _top_bar != null:
@@ -2738,6 +2738,7 @@ func confirm_pending_departure() -> Dictionary:
 		if _departure_confirm_popup != null:
 			_departure_confirm_popup.close_popup(false)
 		_pending_reroute_waypoints.clear()
+		_resume_normal_speed_if_paused()
 		refresh_ui()
 		var q_ok_msg: String = "%s 已預約前往%s，將於作業完成後自動啟航" % [_session.fleet_display_name(fl), _session.node_name_zh(dest_id)]
 		show_toast(q_ok_msg)
@@ -2767,6 +2768,7 @@ func confirm_pending_departure() -> Dictionary:
 		if _map_canvas != null and not rr_np.is_empty():
 			_map_canvas.set_highlighted_route(rr_np, true)
 		_last_player_fleet_statuses[fl.fleet_id] = Fleet.STATUS_SAILING
+		_resume_normal_speed_if_paused()
 		refresh_ui()
 		var rr_msg: String = "%s 已改道前往%s" % [_session.fleet_display_name(fl), _session.node_name_zh(dest_id)]
 		show_toast(rr_msg)
@@ -2821,6 +2823,7 @@ func confirm_pending_departure() -> Dictionary:
 		_guide_departed_once = true
 	_last_player_fleet_statuses[fl.fleet_id] = Fleet.STATUS_SAILING
 	_last_player_fleet_queued_dests[fl.fleet_id] = ""
+	_resume_normal_speed_if_paused()
 	refresh_ui()
 	_refresh_first_voyage_guide()
 	var voy_ticks: int = int(pv.get("voyage_ticks", 0))
@@ -2995,6 +2998,53 @@ func _on_in_game_save_completed(slot_id: String, res: Dictionary) -> void:
 		show_toast("已儲存進度至%s" % slot_zh)
 
 
+func _resume_normal_speed_if_paused() -> void:
+	if _session != null and _session.is_ready() and _session.sim_speed() == 0:
+		_session.set_sim_speed(1)
+		if _top_bar != null:
+			_top_bar.refresh(_session)
+
+
+func _sync_known_player_battles() -> void:
+	_known_player_battle_ids.clear()
+	if _session == null or not _session.is_ready():
+		return
+	for bid_v in _session.player_active_battle_ids():
+		_known_player_battle_ids[String(bid_v)] = true
+
+
+func _check_new_player_battles() -> void:
+	if _session == null or not _session.is_ready():
+		return
+	var cur_ids: Array = _session.player_active_battle_ids()
+	var new_bid: String = ""
+	var next_known: Dictionary = {}
+	for bid_v in cur_ids:
+		var bid: String = String(bid_v)
+		next_known[bid] = true
+		if new_bid.is_empty() and not _known_player_battle_ids.has(bid):
+			new_bid = bid
+	_known_player_battle_ids = next_known
+	if new_bid.is_empty():
+		return
+	# 船隊遇襲瞬間自動暫停時間，同步頂欄流速按鈕，並鳴笛通知玩家指揮
+	if _session.sim_speed() > 0:
+		_session.set_sim_speed(0)
+	if _top_bar != null:
+		_top_bar.refresh(_session)
+	AudioSvc.play_sfx_static("SFX_Notice_Alert")
+	_sync_steward_combat_tag()
+	if _notice_feed != null:
+		_notice_feed.refresh()
+	var v: Dictionary = _session.naval_combat_view(new_bid)
+	var msg: String = "我方船隊遭遇海寇襲擊，已自動暫停時間，請點擊左下戰況籤指揮應戰"
+	if bool(v.get("ok", false)):
+		var fleet_nm: String = String(v.get("fleet_name", "我方船隊"))
+		var pirate_nm: String = String(v.get("pirate_name", "海寇"))
+		msg = "緊急軍報：%s 遭遇%s襲擊，已自動暫停時間，請立即指揮應戰" % [fleet_nm, pirate_nm]
+	show_toast(msg, OPENING_TOAST_DURATION_SEC)
+
+
 func _on_in_game_load_completed(slot_id: String, res: Dictionary) -> void:
 	if _save_load_modal != null:
 		_save_load_modal.visible = false
@@ -3007,6 +3057,7 @@ func _on_in_game_load_completed(slot_id: String, res: Dictionary) -> void:
 		return_to_seamap()
 	_last_autosave_day = maxi(0, _current_world_day())
 	_last_accounting_refresh_day = -1
+	_sync_known_player_battles()
 	refresh_ui()
 	_apply_loaded_view_state()
 	if _top_bar != null:
@@ -3069,6 +3120,7 @@ func _surface_last_tick_warnings() -> void:
 func _handle_tick_result(adv: Dictionary) -> void:
 	if bool(adv.get("advanced", false)):
 		refresh_ui()
+		_check_new_player_battles()
 		_surface_last_tick_warnings()
 	if bool(adv.get("day_completed", false)):
 		var completed_day: int = int(adv.get("completed_day_index", -1))
