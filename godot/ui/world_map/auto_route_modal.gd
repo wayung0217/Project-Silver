@@ -1867,7 +1867,7 @@ func _build_spec_icon_row(row_name: String, none_name: String) -> Dictionary:
 	row.add_theme_constant_override("separation", 4)
 	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.mouse_filter = Control.MOUSE_FILTER_PASS
-	var pfx := _make_label("特產", 12, INK_BRONZE)
+	var pfx := _make_label("特產", 12, INK_DARK)
 	pfx.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(pfx)
 	var icons: Array = []
@@ -1883,7 +1883,7 @@ func _build_spec_icon_row(row_name: String, none_name: String) -> Dictionary:
 		tr.add_to_group("ui_decorative")
 		row.add_child(tr)
 		icons.append(tr)
-	var none_lbl := _make_label("無", 12, INK_SUB)
+	var none_lbl := _make_label("無", 12, INK_DARK)
 	none_lbl.name = none_name
 	none_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	none_lbl.visible = false

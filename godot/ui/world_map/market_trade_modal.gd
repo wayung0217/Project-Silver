@@ -448,6 +448,8 @@ func _build_ui() -> void:
 	_body_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body_split.add_theme_constant_override("separation", 16)
 	_body_scroll_wrap = _tb.wrap_scroll_content(_body_scroll, _body_split, BODY_SCROLL_GUTTER_PX)
+	if _body_scroll_wrap != null:
+		_body_scroll_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	_build_left_counter_pane(_body_split)
 	_build_right_intel_pane(_body_split)
