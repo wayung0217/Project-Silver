@@ -23,12 +23,36 @@ const SingleCitySimulation = preload("res://core/economy/simulation.gd")
 const StrictJson = preload("res://core/io/strict_json.gd")
 const NpcNamePool = preload("res://core/world/npc_name_pool.gd")
 
+const Settlement = preload("res://core/economy/settlement.gd")
+const BigFrac = preload("res://core/num/big_frac.gd")
+const BigInt = preload("res://core/num/big_int.gd")
+const IntFrac = preload("res://core/num/int_frac.gd")
+const World = preload("res://core/world/world.gd")
+const AutoRoute = preload("res://core/shipping/auto_route.gd")
+
 const DEFAULT_SETTINGS_PATH: String = "user://settings.json"
 const SETTING_KEY_ENABLED: String = "dev_ai_audit_logger_enabled"
 const LOG_DIR: String = "user://ai_audit_logs"
-const SCHEMA_VERSION: int = 2
+const SCHEMA_VERSION: int = 3
 const FLUSH_BATCH_SIZE: int = 500
 const AUDIT_PERIOD_DAYS: int = 30
+const ECONOMY_SNAPSHOT_PERIOD_DAYS: int = 5
+const CAPACITY_AUDIT_PERIOD_DAYS: int = 10
+const PERIOD_BENCHMARK_DAYS: int = 10
+const BPS_DENOM: int = 10000
+const INFINITE_DOS_DAYS: int = 9999
+const GROUP_RIVAL_TOTAL: String = "rival_total"
+const GROUP_PLAYER_MANUAL: String = "player_manual"
+const GROUP_PLAYER_AUTO: String = "player_auto"
+const SCHEMA_COLUMNS: Array = [
+	"stock_raw",
+	"daily_prod_raw",
+	"daily_res_cons_raw",
+	"daily_ws_cons_raw",
+	"dos_days",
+	"price_bps_of_base",
+	"ws_idle_input_count",
+]
 const MEMO_WAREHOUSE_ESTABLISH_PREFIX: String = "warehouse_establish:"
 const MEMO_BUY_ORDER_TAX_PREFIX: String = "buy_order_"
 const MEMO_BUY_PREFIX: String = "buy"
@@ -43,13 +67,31 @@ var _ledger_cursor_seq: int = 0
 var _tracked_accounts: Dictionary = {} # acct_idx(int) -> Dictionary
 var _acct_idx_by_entity: Dictionary = {} # entity_id(String) -> acct_idx(int)
 var _trader_entities: Dictionary = {} # trader_id(String) -> true
+var _official_staple_ids: Dictionary = {} # trader_id(String) -> true
 var _city_entity_by_idx: Dictionary = {} # city_acct_idx(int) -> city_id(String)
 var _known_city_ids: Dictionary = {} # city_id(String) -> true
+var _goods_order: PackedStringArray = PackedStringArray()
+var _good_idx_by_id: Dictionary = {} # good_id(String) -> int
+var _cities_order: PackedStringArray = PackedStringArray()
+var _player_id: String = "player"
+var _qty_scale: int = 1000
 var _world_ref: WeakRef = null
 var _period_start_day: int = 1
 var _last_audit_day: int = 0
+var _last_snapshot_day: int = 0
+var _last_capacity_audit_day: int = 0
+var _last_benchmark_day: int = 0
+var _last_famine_day: int = 0
 var _flushed_line_count: int = 0
 var _session_init_written: bool = false
+var _world_baseline_written: bool = false
+var _city_famine_days: Dictionary = {} # city_id(String) -> int cumulative
+var _cap_groups: Dictionary = {} # group_id(String) -> Dictionary of period counters
+var _goods_moved_raw: PackedInt64Array = PackedInt64Array()
+var _fleet_was_sailing: Dictionary = {} # fleet_id(String) -> bool
+var _acct_cum_stats: Dictionary = {} # account_id(String) -> Dictionary
+var _last_ar_log_tick: Dictionary = {} # fleet_id(String) -> int
+var _last_ar_log_sigs: Dictionary = {} # fleet_id(String) -> Dictionary (sigs at last tick)
 
 
 static func load_enabled_setting(path: String = DEFAULT_SETTINGS_PATH) -> bool:
@@ -174,9 +216,25 @@ func attach_session(
 	_tracked_accounts.clear()
 	_acct_idx_by_entity.clear()
 	_trader_entities.clear()
+	_official_staple_ids.clear()
 	_city_entity_by_idx.clear()
 	_known_city_ids.clear()
+	_goods_order = PackedStringArray()
+	_good_idx_by_id.clear()
+	_cities_order = PackedStringArray()
+	_city_famine_days.clear()
+	_cap_groups.clear()
+	_goods_moved_raw = PackedInt64Array()
+	_fleet_was_sailing.clear()
+	_acct_cum_stats.clear()
+	_last_ar_log_tick.clear()
+	_last_ar_log_sigs.clear()
 	_session_init_written = false
+	_world_baseline_written = false
+	_last_snapshot_day = 0
+	_last_capacity_audit_day = 0
+	_last_benchmark_day = 0
+	_last_famine_day = 0
 	_flushed_line_count = 0
 	_initialized = false
 	_enabled = enabled
@@ -244,6 +302,8 @@ func _setup_tracking(
 			_known_city_ids[String(cid_v)] = true
 
 	var player_id: String = String(meta.get("player_id", "player"))
+	_player_id = player_id
+	_qty_scale = maxi(1, int(meta.get("qty_scale", 1000)))
 	var rival_meta_map: Dictionary = meta.get("rival_meta_by_id", {}) as Dictionary
 	var accts: Array = ledger.list_accounts()
 
@@ -383,6 +443,12 @@ func _setup_tracking(
 		}
 		_append_json_line(init_ev)
 		_session_init_written = true
+
+	_official_staple_ids = official_staple_ids.duplicate()
+	_init_v3_orders_and_counters(world)
+	if not _world_baseline_written:
+		_emit_world_baseline(world, cur_day_0, cur_tick)
+		_world_baseline_written = true
 
 
 static func _is_valid_firm_name(candidate: String, trader_id: String) -> bool:
@@ -582,6 +648,9 @@ func _emit_structured_trade(
 
 	var cash_after_raw: int = int(ev["cash_after_raw"]) if ev.has("cash_after_raw") else _wallet_balance_for_entity(ledger, acct_id)
 
+	var grp_id: String = acct_id if _official_staple_ids.has(acct_id) else GROUP_RIVAL_TOTAL
+	_record_trade_counters(grp_id, acct_id, action, good_id, qty_raw, total_silver_raw, realized_pnl_raw)
+
 	_append_json_line({
 		"ev": "ai_trade" if ev_type.is_empty() else ev_type,
 		"day": int(ev_day),
@@ -719,12 +788,27 @@ func on_day_finished(
 		completed_day_index: int,
 		cur_tick: int,
 		ticks_per_day: int,
-		qty_scale: int) -> void:
+		qty_scale: int,
+		daily_settlement: Variant = null) -> void:
 	if not _enabled:
 		return
 	if not _initialized or ledger == null:
 		return
 	drain_ledger(world, ledger, broker_intel, completed_day_index, cur_tick, ticks_per_day, qty_scale)
+	_drain_player_auto_route_logs(world, broker_intel, cur_tick, ticks_per_day)
+	if completed_day_index > 0 and completed_day_index != _last_famine_day:
+		_last_famine_day = completed_day_index
+		_update_city_famine_days(world, daily_settlement)
+		_sample_fleets_daily(world, ticks_per_day)
+	if completed_day_index > 0 and completed_day_index % ECONOMY_SNAPSHOT_PERIOD_DAYS == 0 and completed_day_index != _last_snapshot_day:
+		_last_snapshot_day = completed_day_index
+		_emit_city_economy_snapshot(world, ledger, completed_day_index, cur_tick, daily_settlement)
+	if completed_day_index > 0 and completed_day_index % CAPACITY_AUDIT_PERIOD_DAYS == 0 and completed_day_index != _last_capacity_audit_day:
+		_last_capacity_audit_day = completed_day_index
+		_emit_shipping_capacity_audit(completed_day_index, cur_tick)
+	if completed_day_index > 0 and completed_day_index % PERIOD_BENCHMARK_DAYS == 0 and completed_day_index != _last_benchmark_day:
+		_last_benchmark_day = completed_day_index
+		_emit_period_benchmark(world, ledger, completed_day_index, cur_tick)
 	if completed_day_index > 0 and completed_day_index % AUDIT_PERIOD_DAYS == 0 and completed_day_index != _last_audit_day:
 		_last_audit_day = completed_day_index
 		_emit_monthly_audits(world, ledger, completed_day_index, cur_tick)
@@ -985,3 +1069,741 @@ func _count_account_assets(world: Variant, acct_id: String, is_player: bool) -> 
 		"workshop_count": ws_cnt,
 		"housing_count": hs_cnt,
 	}
+
+
+# ================================================================ Schema v3 平衡記錄儀擴充
+
+func _new_cap_group_bucket() -> Dictionary:
+	return {
+		"qty_moved_raw": 0,
+		"trade_count": 0,
+		"buy_silver_raw": 0,
+		"sell_silver_raw": 0,
+		"realized_pnl_raw": 0,
+		"load_factor_sum_bps": 0,
+		"load_factor_samples": 0,
+		"empty_leg_count": 0,
+		"sailing_ticks": 0,
+		"docked_ticks": 0,
+	}
+
+
+func _ensure_cap_group(group_id: String) -> Dictionary:
+	if not _cap_groups.has(group_id):
+		_cap_groups[group_id] = _new_cap_group_bucket()
+	return _cap_groups[group_id] as Dictionary
+
+
+func _init_v3_orders_and_counters(world: Variant) -> void:
+	var cids: Array = []
+	for cid_v in _known_city_ids:
+		cids.append(String(cid_v))
+	cids.sort()
+	_cities_order = PackedStringArray()
+	_city_famine_days.clear()
+	for cid in cids:
+		_cities_order.append(cid)
+		_city_famine_days[cid] = 0
+
+	var gset: Dictionary = {}
+	if world != null and world is Object and (world as Object).has_method("get_city"):
+		for cid in _cities_order:
+			var sim: SingleCitySimulation = (world as Object).call("get_city", cid)
+			if sim == null:
+				continue
+			for gv in sim.tracked_goods():
+				gset[String(gv)] = true
+			if not gset.is_empty():
+				break
+	var gids: Array = gset.keys()
+	gids.sort()
+	_goods_order = PackedStringArray()
+	_good_idx_by_id.clear()
+	for i in range(gids.size()):
+		var gid: String = String(gids[i])
+		_goods_order.append(gid)
+		_good_idx_by_id[gid] = i
+
+	_goods_moved_raw = PackedInt64Array()
+	_goods_moved_raw.resize(_goods_order.size())
+	_goods_moved_raw.fill(0)
+
+	_cap_groups.clear()
+	for oid_v in _official_staple_ids:
+		_ensure_cap_group(String(oid_v))
+	_ensure_cap_group(GROUP_RIVAL_TOTAL)
+	_ensure_cap_group(GROUP_PLAYER_MANUAL)
+	_ensure_cap_group(GROUP_PLAYER_AUTO)
+
+	_acct_cum_stats.clear()
+	_acct_cum_stats[_player_id] = {"cum_realized_pnl_raw": 0, "sells_count": 0, "loss_sells_count": 0}
+	for tid_v in _trader_entities:
+		var tid: String = String(tid_v)
+		if not _official_staple_ids.has(tid):
+			_acct_cum_stats[tid] = {"cum_realized_pnl_raw": 0, "sells_count": 0, "loss_sells_count": 0}
+
+	_fleet_was_sailing.clear()
+	if world != null and world is Object and (world as Object).has_method("fleet_registry"):
+		var freg: Variant = (world as Object).call("fleet_registry")
+		if freg != null and freg is Object and (freg as Object).has_method("list_fleets"):
+			for fl_v in (freg as Object).call("list_fleets"):
+				var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+				if fl != null:
+					_fleet_was_sailing[fl.fleet_id] = (fl.status == Fleet.STATUS_SAILING)
+
+
+func _record_trade_counters(
+		group_id: String,
+		acct_id: String,
+		action: String,
+		good_id: String,
+		qty_raw: int,
+		total_silver_raw: int,
+		realized_pnl_raw: int) -> void:
+	var b: Dictionary = _ensure_cap_group(group_id)
+	b["trade_count"] = int(b["trade_count"]) + 1
+	if action == "buy":
+		b["buy_silver_raw"] = int(b["buy_silver_raw"]) + total_silver_raw
+	else:
+		b["sell_silver_raw"] = int(b["sell_silver_raw"]) + total_silver_raw
+		b["realized_pnl_raw"] = int(b["realized_pnl_raw"]) + realized_pnl_raw
+		b["qty_moved_raw"] = int(b["qty_moved_raw"]) + qty_raw
+		if _good_idx_by_id.has(good_id):
+			var gi: int = int(_good_idx_by_id[good_id])
+			_goods_moved_raw[gi] = _goods_moved_raw[gi] + qty_raw
+		if _acct_cum_stats.has(acct_id):
+			var st: Dictionary = _acct_cum_stats[acct_id]
+			st["cum_realized_pnl_raw"] = int(st["cum_realized_pnl_raw"]) + realized_pnl_raw
+			st["sells_count"] = int(st["sells_count"]) + 1
+			if realized_pnl_raw < 0:
+				st["loss_sells_count"] = int(st["loss_sells_count"]) + 1
+
+
+func _fleet_cargo_cap_raw(fl: Fleet.FleetInstance) -> int:
+	if fl == null:
+		return 0
+	var cap_if: PackedInt64Array = fl.total_cargo_capacity
+	if not IntFrac.is_valid(cap_if) or IntFrac.sign(cap_if) <= 0:
+		return 0
+	var cap_bf: Array = BigFrac.mul(BigFrac.from_int_frac(cap_if), BigFrac.from_int(_qty_scale))
+	return maxi(0, BigFrac.round_half_to_even_int(cap_bf))
+
+
+func _fleet_load_factor_bps(fl: Fleet.FleetInstance, world: Variant) -> int:
+	if fl == null:
+		return 0
+	if fl.cargo_hold == null or fl.cargo_hold.list_goods().is_empty():
+		return 0
+	var cap_if: PackedInt64Array = fl.total_cargo_capacity
+	if not IntFrac.is_valid(cap_if) or IntFrac.sign(cap_if) <= 0:
+		return 0
+	var per_good: Variant = null
+	var def_space: Variant = [1, 1]
+	if world != null and world is Object and (world as Object).has_method("config"):
+		var wcfg: Dictionary = (world as Object).call("config") as Dictionary
+		per_good = wcfg.get("per_good_cargo_spaces", null)
+		if wcfg.has("default_good_cargo_space"):
+			def_space = wcfg["default_good_cargo_space"]
+	var used_bf: Array = fl.cargo_hold.used_cargo_space_big(per_good, def_space)
+	if used_bf.is_empty() or BigFrac.sign_of(used_bf) <= 0:
+		return 0
+	var ratio_bf: Array = BigFrac.div(used_bf, BigFrac.from_int_frac(cap_if))
+	var bps_bf: Array = BigFrac.mul(ratio_bf, BigFrac.from_int(BPS_DENOM))
+	return clampi(BigFrac.round_half_to_even_int(bps_bf), 0, BPS_DENOM)
+
+
+func _price_bps_of_base_int(cur_if: PackedInt64Array, base_if: PackedInt64Array) -> int:
+	if not IntFrac.is_valid(cur_if) or not IntFrac.is_valid(base_if):
+		return 0
+	if IntFrac.sign(base_if) <= 0:
+		return 0
+	var cur_bf: Array = BigFrac.from_int_frac(cur_if)
+	var base_bf: Array = BigFrac.from_int_frac(base_if)
+	var bps_bf: Array = BigFrac.mul(BigFrac.div(cur_bf, base_bf), BigFrac.from_int(BPS_DENOM))
+	return maxi(0, BigFrac.round_half_to_even_int(bps_bf))
+
+
+func _emit_world_baseline(world: Variant, cur_day_0: int, cur_tick: int) -> void:
+	if world == null or not (world is Object):
+		return
+	var cities_dict: Dictionary = {}
+	for cid in _cities_order:
+		var sim: SingleCitySimulation = (world as Object).call("get_city", cid) if (world as Object).has_method("get_city") else null
+		if sim == null:
+			continue
+		var pops: Dictionary = sim.populations()
+		var pop_poor: int = int(pops.get(Settlement.ResidentClass.POOR, pops.get("poor", 0)))
+		var pop_middle: int = int(pops.get(Settlement.ResidentClass.MIDDLE, pops.get("middle", 0)))
+		var pop_elite: int = int(pops.get(Settlement.ResidentClass.ELITE, pops.get("elite", 0)))
+		var pop_rich: int = int(pops.get(Settlement.ResidentClass.RICH, pops.get("rich", 0)))
+		var specs_arr: Array = []
+		for sg_v in sim.specialty_goods().keys():
+			specs_arr.append(String(sg_v))
+		specs_arr.sort()
+		var ws_agg: Dictionary = {}
+		for ws_v in sim.workshops():
+			if ws_v == null:
+				continue
+			var out_g: String = String(ws_v.output_good_id)
+			var tier_i: int = int(ws_v.tier)
+			var wk: String = "%s|%d" % [out_g, tier_i]
+			if not ws_agg.has(wk):
+				ws_agg[wk] = {"good_id": out_g, "count": 0, "tier": tier_i}
+			ws_agg[wk]["count"] = int(ws_agg[wk]["count"]) + 1
+		var ws_keys: Array = ws_agg.keys()
+		ws_keys.sort()
+		var ws_list: Array = []
+		for wk in ws_keys:
+			ws_list.append(ws_agg[wk])
+		cities_dict[cid] = {
+			"pop_poor": pop_poor,
+			"pop_middle": pop_middle,
+			"pop_elite": pop_elite,
+			"pop_rich": pop_rich,
+			"total_beds": int(sim.total_beds()),
+			"specialties": specs_arr,
+			"workshops": ws_list,
+		}
+
+	var official_svc: Variant = (world as Object).call("official_staple_service") if (world as Object).has_method("official_staple_service") else null
+	var allowed_goods_arr: Array = []
+	if official_svc != null and official_svc is Object:
+		var ag_v: Variant = (official_svc as Object).get("_allowed_goods")
+		if ag_v is Array:
+			for g_v in (ag_v as Array):
+				allowed_goods_arr.append(String(g_v))
+
+	var cap_by_trader: Dictionary = {}
+	var fl_cnt_by_trader: Dictionary = {}
+	var sh_cnt_by_trader: Dictionary = {}
+	var player_cap_raw: int = 0
+	var player_fl_cnt: int = 0
+	var player_sh_cnt: int = 0
+	var trader_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var player_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var freg: Variant = (world as Object).call("fleet_registry") if (world as Object).has_method("fleet_registry") else null
+	if freg != null and freg is Object and (freg as Object).has_method("list_fleets"):
+		for fl_v in (freg as Object).call("list_fleets"):
+			var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+			if fl == null or fl.owner_account_ref.size() < 2:
+				continue
+			var otype: String = String(fl.owner_account_ref[0])
+			var oid: String = String(fl.owner_account_ref[1])
+			var cap_r: int = _fleet_cargo_cap_raw(fl)
+			if otype == trader_type_str:
+				cap_by_trader[oid] = int(cap_by_trader.get(oid, 0)) + cap_r
+				fl_cnt_by_trader[oid] = int(fl_cnt_by_trader.get(oid, 0)) + 1
+				sh_cnt_by_trader[oid] = int(sh_cnt_by_trader.get(oid, 0)) + fl.ships.size()
+			elif otype == player_type_str and oid == _player_id:
+				player_cap_raw += cap_r
+				player_fl_cnt += 1
+				player_sh_cnt += fl.ships.size()
+
+	var off_ids: Array = _official_staple_ids.keys()
+	off_ids.sort()
+	var official_fleets: Array = []
+	for oid_v in off_ids:
+		var oid: String = String(oid_v)
+		var origin_p: String = ""
+		var dest_p: String = ""
+		if official_svc != null and official_svc is Object and (official_svc as Object).has_method("route_ports_of"):
+			var rp_v: Variant = (official_svc as Object).call("route_ports_of", oid)
+			if rp_v is Array and (rp_v as Array).size() >= 2:
+				origin_p = String((rp_v as Array)[0])
+				dest_p = String((rp_v as Array)[1])
+		official_fleets.append({
+			"account_id": oid,
+			"origin_port": origin_p,
+			"dest_port": dest_p,
+			"total_cargo_cap_raw": int(cap_by_trader.get(oid, 0)),
+			"allowed_goods": allowed_goods_arr.duplicate(),
+		})
+
+	var rival_ids: Array = []
+	for tid_v in _trader_entities:
+		var tid: String = String(tid_v)
+		if not _official_staple_ids.has(tid):
+			rival_ids.append(tid)
+	rival_ids.sort()
+	var rival_fleets: Array = []
+	for tid in rival_ids:
+		rival_fleets.append({
+			"account_id": tid,
+			"total_cargo_cap_raw": int(cap_by_trader.get(tid, 0)),
+			"fleet_count": int(fl_cnt_by_trader.get(tid, 0)),
+			"ship_count": int(sh_cnt_by_trader.get(tid, 0)),
+		})
+
+	var goods_arr: Array = []
+	for g in _goods_order:
+		goods_arr.append(g)
+	var cities_arr: Array = []
+	for c in _cities_order:
+		cities_arr.append(c)
+
+	_append_json_line({
+		"ev": "world_baseline",
+		"day": int(cur_day_0 + 1),
+		"tick": int(cur_tick),
+		"schema_columns": SCHEMA_COLUMNS.duplicate(),
+		"goods_order": goods_arr,
+		"cities_order": cities_arr,
+		"cities": cities_dict,
+		"fleets": {
+			"official_staple": official_fleets,
+			"rivals": rival_fleets,
+			"player": {
+				"account_id": _player_id,
+				"total_cargo_cap_raw": player_cap_raw,
+				"fleet_count": player_fl_cnt,
+				"ship_count": player_sh_cnt,
+			},
+		},
+	})
+
+
+func _extract_city_reports_map(daily_settlement: Variant) -> Dictionary:
+	var out: Dictionary = {}
+	if not (daily_settlement is Dictionary):
+		return out
+	var raw_cr: Variant = (daily_settlement as Dictionary).get("city_reports", null)
+	if raw_cr is Dictionary:
+		for k_v in (raw_cr as Dictionary):
+			var v: Variant = (raw_cr as Dictionary)[k_v]
+			if v is Dictionary:
+				out[String(k_v)] = v
+	elif raw_cr is Array:
+		for item_v in (raw_cr as Array):
+			if not (item_v is Dictionary):
+				continue
+			var item: Dictionary = item_v as Dictionary
+			var cid: String = String(item.get("city_id", ""))
+			var rep_v: Variant = item.get("report", item)
+			if not cid.is_empty() and rep_v is Dictionary:
+				var rep_d: Dictionary = rep_v as Dictionary
+				if rep_d.has("settlement") and rep_d["settlement"] is Dictionary:
+					rep_d = rep_d["settlement"] as Dictionary
+				out[cid] = rep_d
+	return out
+
+
+func _update_city_famine_days(world: Variant, daily_settlement: Variant) -> void:
+	if world == null or not (world is Object):
+		return
+	var city_reports: Dictionary = _extract_city_reports_map(daily_settlement)
+	for cid in _cities_order:
+		var has_famine: bool = false
+		if city_reports.has(cid) and city_reports[cid] is Dictionary:
+			var r_recs: Array = (city_reports[cid] as Dictionary).get("resident_records", []) as Array
+			for rr_v in r_recs:
+				if not (rr_v is Dictionary):
+					continue
+				var rr: Dictionary = rr_v as Dictionary
+				var g: String = String(rr.get("good_id", ""))
+				if (g == "rice" or g == "salt") and not bool(rr.get("satisfied", true)):
+					has_famine = true
+					break
+		elif (world as Object).has_method("get_city"):
+			var sim: SingleCitySimulation = (world as Object).call("get_city", cid)
+			if sim != null:
+				var sat_map: Dictionary = sim.last_resident_consumption_satisfied()
+				for cls_k in sat_map:
+					var gm: Variant = sat_map[cls_k]
+					if gm is Dictionary:
+						if not bool((gm as Dictionary).get("rice", true)) or not bool((gm as Dictionary).get("salt", true)):
+							has_famine = true
+							break
+		if has_famine:
+			_city_famine_days[cid] = int(_city_famine_days.get(cid, 0)) + 1
+
+
+func _sample_fleets_daily(world: Variant, ticks_per_day: int) -> void:
+	if world == null or not (world is Object) or not (world as Object).has_method("fleet_registry"):
+		return
+	var freg: Variant = (world as Object).call("fleet_registry")
+	if freg == null or not (freg is Object) or not (freg as Object).has_method("list_fleets"):
+		return
+	var tpd: int = maxi(1, ticks_per_day)
+	var trader_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var player_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var has_ar_fn: bool = (world as Object).has_method("has_active_auto_route")
+	for fl_v in (freg as Object).call("list_fleets"):
+		var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+		if fl == null or fl.owner_account_ref.size() < 2:
+			continue
+		var otype: String = String(fl.owner_account_ref[0])
+		var oid: String = String(fl.owner_account_ref[1])
+		var grp: String = ""
+		if otype == trader_type_str:
+			grp = oid if _official_staple_ids.has(oid) else GROUP_RIVAL_TOTAL
+		elif otype == player_type_str and oid == _player_id:
+			var is_auto: bool = has_ar_fn and bool((world as Object).call("has_active_auto_route", fl))
+			grp = GROUP_PLAYER_AUTO if is_auto else GROUP_PLAYER_MANUAL
+		else:
+			continue
+		var b: Dictionary = _ensure_cap_group(grp)
+		var is_sailing: bool = (fl.status == Fleet.STATUS_SAILING)
+		var was_sailing: bool = bool(_fleet_was_sailing.get(fl.fleet_id, false))
+		if is_sailing:
+			b["sailing_ticks"] = int(b["sailing_ticks"]) + tpd
+			if not was_sailing:
+				var lf_bps: int = _fleet_load_factor_bps(fl, world)
+				b["load_factor_sum_bps"] = int(b["load_factor_sum_bps"]) + lf_bps
+				b["load_factor_samples"] = int(b["load_factor_samples"]) + 1
+				if lf_bps == 0:
+					b["empty_leg_count"] = int(b["empty_leg_count"]) + 1
+		else:
+			b["docked_ticks"] = int(b["docked_ticks"]) + tpd
+		_fleet_was_sailing[fl.fleet_id] = is_sailing
+
+
+func _emit_city_economy_snapshot(
+		world: Variant,
+		ledger: Ledger,
+		completed_day_index: int,
+		cur_tick: int,
+		daily_settlement: Variant) -> void:
+	if world == null or not (world is Object) or not (world as Object).has_method("get_city"):
+		return
+	var city_reports: Dictionary = _extract_city_reports_map(daily_settlement)
+	var goods_matrix: Array = []
+	var city_macro: Array = []
+
+	for cid in _cities_order:
+		var sim: SingleCitySimulation = (world as Object).call("get_city", cid)
+		if sim == null:
+			var empty_row: Array = []
+			for _gi in range(_goods_order.size()):
+				empty_row.append([0, 0, 0, 0, INFINITE_DOS_DAYS, 0, 0])
+			goods_matrix.append(empty_row)
+			city_macro.append([0, 0, 0, 0, 0, int(_city_famine_days.get(cid, 0))])
+			continue
+
+		var cwh: Variant = sim.city_warehouse()
+		var mkt: Market = sim.market()
+		var pmodel: Variant = mkt.price_model if mkt != null else null
+		var prod_by_good: Dictionary = {}
+		var res_by_good: Dictionary = {}
+		var ws_cons_by_good: Dictionary = {}
+		var ws_idle_by_good: Dictionary = {}
+
+		if city_reports.has(cid) and city_reports[cid] is Dictionary:
+			var crep: Dictionary = city_reports[cid] as Dictionary
+			for wr_v in crep.get("workshop_records", []):
+				if not (wr_v is Dictionary):
+					continue
+				var wr: Dictionary = wr_v as Dictionary
+				var og: String = String(wr.get("output_good_id", ""))
+				var oq: int = int(wr.get("output_quantity", 0))
+				if oq > 0:
+					prod_by_good[og] = int(prod_by_good.get(og, 0)) + oq
+				elif not bool(wr.get("is_mothballed", false)) and int(wr.get("locked_workers", 0)) > 0:
+					ws_idle_by_good[og] = int(ws_idle_by_good.get(og, 0)) + 1
+			for rr_v in crep.get("resident_records", []):
+				if not (rr_v is Dictionary):
+					continue
+				var rr: Dictionary = rr_v as Dictionary
+				var rg: String = String(rr.get("good_id", ""))
+				res_by_good[rg] = int(res_by_good.get(rg, 0)) + int(rr.get("demanded", 0))
+		else:
+			var active_p: Dictionary = sim.active_daily_production_by_good()
+			for pg_v in active_p:
+				var pg: String = String(pg_v)
+				var pv: Variant = active_p[pg_v]
+				if pv is Array:
+					prod_by_good[pg] = maxi(0, BigFrac.round_half_to_even_int(BigFrac.mul(pv as Array, BigFrac.from_int(_qty_scale))))
+				else:
+					prod_by_good[pg] = maxi(0, int(pv))
+			var class_dem: Dictionary = sim._get_resident_class_demands()
+			for ck in class_dem:
+				var cd_d: Variant = class_dem[ck]
+				if cd_d is Dictionary:
+					for dg_v in (cd_d as Dictionary):
+						var dg: String = String(dg_v)
+						var dv: Variant = (cd_d as Dictionary)[dg_v]
+						if dv is Array:
+							res_by_good[dg] = int(res_by_good.get(dg, 0)) + maxi(0, BigFrac.round_half_to_even_int(BigFrac.mul(dv as Array, BigFrac.from_int(_qty_scale))))
+						else:
+							res_by_good[dg] = int(res_by_good.get(dg, 0)) + maxi(0, int(dv))
+
+		for ws_v in sim.workshops():
+			if ws_v == null or ws_v.is_mothballed or ws_v.active_workers <= 0 or ws_v.max_workers <= 0:
+				continue
+			for inp_v in ws_v.full_input_demands:
+				var inp: Array = inp_v as Array
+				if inp.size() < 2:
+					continue
+				var ig: String = String(inp[0])
+				var req_raw: int = int((int(inp[1]) * ws_v.active_workers + int(ws_v.max_workers / 2)) / ws_v.max_workers)
+				ws_cons_by_good[ig] = int(ws_cons_by_good.get(ig, 0)) + req_raw
+
+		var city_row: Array = []
+		for gid in _goods_order:
+			var stock_raw: int = int(cwh.quantity_of(gid)) if cwh != null else 0
+			var d_prod: int = int(prod_by_good.get(gid, 0))
+			var d_res: int = int(res_by_good.get(gid, 0))
+			var d_ws: int = int(ws_cons_by_good.get(gid, 0))
+			var tot_dem: int = d_res + d_ws
+			var dos_days: int = INFINITE_DOS_DAYS if tot_dem <= 0 else mini(INFINITE_DOS_DAYS, int(stock_raw / tot_dem))
+			var px_bps: int = 0
+			if mkt != null and pmodel != null:
+				px_bps = _price_bps_of_base_int(mkt.current_price(gid), pmodel.base_price_of(gid))
+			var ws_idle: int = int(ws_idle_by_good.get(gid, 0))
+			city_row.append([stock_raw, d_prod, d_res, d_ws, dos_days, px_bps, ws_idle])
+		goods_matrix.append(city_row)
+
+		var pops: Dictionary = sim.populations()
+		var t_acct: Array = sim.municipal_treasury_account()
+		var treas_raw: int = 0
+		if t_acct.size() >= 2:
+			var t_type: int = Ledger.ACCOUNT_TYPE_VALUES.find(String(t_acct[0]))
+			if t_type >= 0:
+				var t_idx: int = ledger.find_account(t_type, String(t_acct[1]))
+				if t_idx >= 0:
+					treas_raw = int(ledger.balance_of(t_idx))
+		city_macro.append([
+			int(pops.get(Settlement.ResidentClass.POOR, pops.get("poor", 0))),
+			int(pops.get(Settlement.ResidentClass.MIDDLE, pops.get("middle", 0))),
+			int(pops.get(Settlement.ResidentClass.ELITE, pops.get("elite", 0))),
+			int(pops.get(Settlement.ResidentClass.RICH, pops.get("rich", 0))),
+			treas_raw,
+			int(_city_famine_days.get(cid, 0)),
+		])
+
+	_append_json_line({
+		"ev": "city_economy_snapshot",
+		"day": int(completed_day_index),
+		"tick": int(cur_tick),
+		"goods_matrix": goods_matrix,
+		"city_macro": city_macro,
+	})
+
+
+func _emit_shipping_capacity_audit(completed_day_index: int, cur_tick: int) -> void:
+	var g_keys: Array = _cap_groups.keys()
+	g_keys.sort()
+	var groups_out: Dictionary = {}
+	for gk_v in g_keys:
+		var gk: String = String(gk_v)
+		var b: Dictionary = _cap_groups[gk] as Dictionary
+		var samples: int = int(b["load_factor_samples"])
+		var avg_lf: int = 0 if samples <= 0 else int((int(b["load_factor_sum_bps"]) + int(samples / 2)) / samples)
+		groups_out[gk] = {
+			"qty_moved_raw": int(b["qty_moved_raw"]),
+			"trade_count": int(b["trade_count"]),
+			"buy_silver_raw": int(b["buy_silver_raw"]),
+			"sell_silver_raw": int(b["sell_silver_raw"]),
+			"realized_pnl_raw": int(b["realized_pnl_raw"]),
+			"avg_load_factor_bps": avg_lf,
+			"empty_leg_count": int(b["empty_leg_count"]),
+			"sailing_ticks": int(b["sailing_ticks"]),
+			"docked_ticks": int(b["docked_ticks"]),
+		}
+		_cap_groups[gk] = _new_cap_group_bucket()
+
+	var gm_out: Array = []
+	for i in range(_goods_moved_raw.size()):
+		gm_out.append(int(_goods_moved_raw[i]))
+		_goods_moved_raw[i] = 0
+
+	_append_json_line({
+		"ev": "shipping_capacity_audit",
+		"day": int(completed_day_index),
+		"tick": int(cur_tick),
+		"groups": groups_out,
+		"goods_moved_raw": gm_out,
+	})
+
+
+func _emit_period_benchmark(world: Variant, ledger: Ledger, completed_day_index: int, cur_tick: int) -> void:
+	if world == null or not (world is Object) or ledger == null:
+		return
+	var acct_eng: Variant = (world as Object).call("accounting_engine") if (world as Object).has_method("accounting_engine") else null
+	var pg: Variant = (world as Object).call("polity_governance") if (world as Object).has_method("polity_governance") else null
+	var circle_list: Array = []
+	if pg != null and pg is Object and (pg as Object).has_method("circle_ids"):
+		circle_list = (pg as Object).call("circle_ids") as Array
+
+	var cap_by_acct: Dictionary = {}
+	var trader_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var player_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var freg: Variant = (world as Object).call("fleet_registry") if (world as Object).has_method("fleet_registry") else null
+	if freg != null and freg is Object and (freg as Object).has_method("list_fleets"):
+		for fl_v in (freg as Object).call("list_fleets"):
+			var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+			if fl == null or fl.owner_account_ref.size() < 2:
+				continue
+			var ck: String = "%s:%s" % [String(fl.owner_account_ref[0]), String(fl.owner_account_ref[1])]
+			cap_by_acct[ck] = int(cap_by_acct.get(ck, 0)) + _fleet_cargo_cap_raw(fl)
+
+	var entries: Array = []
+	# Player first, then sorted non-official rivals
+	var targets: Array = [[true, _player_id]]
+	var rival_ids: Array = []
+	for tid_v in _trader_entities:
+		var tid: String = String(tid_v)
+		if not _official_staple_ids.has(tid):
+			rival_ids.append(tid)
+	rival_ids.sort()
+	for tid in rival_ids:
+		targets.append([false, tid])
+
+	for pair_v in targets:
+		var pair: Array = pair_v as Array
+		var is_pl: bool = bool(pair[0])
+		var aid: String = String(pair[1])
+		var atype_str: String = player_type_str if is_pl else trader_type_str
+		var cash_raw: int = _wallet_balance_for_entity(ledger, aid)
+		var nw_raw: int = cash_raw
+		if acct_eng != null and acct_eng is Object and (acct_eng as Object).has_method("compute_account_net_worth_snapshot"):
+			var nw_snap: Variant = (acct_eng as Object).call("compute_account_net_worth_snapshot", world, [atype_str, aid])
+			if nw_snap is Dictionary and (nw_snap as Dictionary).has("total_net_worth_raw"):
+				nw_raw = int((nw_snap as Dictionary)["total_net_worth_raw"])
+		var stand_pts: int = 0
+		if pg != null and pg is Object and (pg as Object).has_method("standing_points"):
+			for cid_v in circle_list:
+				stand_pts += int((pg as Object).call("standing_points", [atype_str, aid], String(cid_v)))
+		var st: Dictionary = _acct_cum_stats.get(aid, {"cum_realized_pnl_raw": 0, "sells_count": 0, "loss_sells_count": 0}) as Dictionary
+		entries.append({
+			"account_id": aid,
+			"actor_tier": "player" if is_pl else "rival",
+			"cash_raw": cash_raw,
+			"net_worth_raw": nw_raw,
+			"total_cargo_cap_raw": int(cap_by_acct.get("%s:%s" % [atype_str, aid], 0)),
+			"cum_realized_pnl_raw": int(st["cum_realized_pnl_raw"]),
+			"total_standing_pts": stand_pts,
+			"sells_count": int(st["sells_count"]),
+			"loss_sells_count": int(st["loss_sells_count"]),
+		})
+
+	_append_json_line({
+		"ev": "period_benchmark",
+		"day": int(completed_day_index),
+		"tick": int(cur_tick),
+		"accounts": entries,
+	})
+
+
+func _drain_player_auto_route_logs(
+		world: Variant,
+		broker_intel: Variant,
+		cur_tick: int,
+		ticks_per_day: int) -> void:
+	if world == null or not (world is Object):
+		return
+	if not (world as Object).has_method("fleet_registry") or not (world as Object).has_method("inspect_player_auto_route"):
+		return
+	var freg: Variant = (world as Object).call("fleet_registry")
+	if freg == null or not (freg is Object) or not (freg as Object).has_method("list_fleets"):
+		return
+	var player_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var tpd: int = maxi(1, ticks_per_day)
+	for fl_v in (freg as Object).call("list_fleets"):
+		var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+		if fl == null or fl.owner_account_ref.size() < 2:
+			continue
+		if String(fl.owner_account_ref[0]) != player_type_str or String(fl.owner_account_ref[1]) != _player_id:
+			continue
+		var insp: Dictionary = (world as Object).call("inspect_player_auto_route", fl.fleet_id) as Dictionary
+		if not bool(insp.get("ok", false)) or not bool(insp.get("has_route", false)):
+			continue
+		var ar_d: Dictionary = insp.get("auto_route", {}) as Dictionary
+		var logs: Array = ar_d.get("recent_logs", []) as Array
+		if logs.is_empty():
+			continue
+		var last_tick: int = int(_last_ar_log_tick.get(fl.fleet_id, -1))
+		var seen_sigs: Dictionary = _last_ar_log_sigs.get(fl.fleet_id, {}) as Dictionary
+		var max_tick_seen: int = last_tick
+		for entry_v in logs:
+			if not (entry_v is Dictionary):
+				continue
+			var entry: Dictionary = entry_v as Dictionary
+			if String(entry.get("event", "")) != World.AUTO_ROUTE_LOG_ACTION:
+				continue
+			var tk: int = int(entry.get("tick_index", 0))
+			if tk < last_tick:
+				continue
+			var atype: String = String(entry.get("action_type", ""))
+			if atype != AutoRoute.ACTION_BUY_FROM_MARKET and atype != AutoRoute.ACTION_SELL_TO_MARKET:
+				continue
+			var port_id: String = String(entry.get("port_id", ""))
+			var good_id: String = String(entry.get("good_id", ""))
+			var qty_r: int = int(entry.get("qty_raw", entry.get("executed_qty_raw", 0)))
+			var net_d: int = int(entry.get("net_cash_delta_raw", 0))
+			var sig: String = "%d|%s|%s|%s|%d|%d" % [tk, port_id, good_id, atype, qty_r, net_d]
+			if tk == last_tick and seen_sigs.has(sig):
+				continue
+			if tk > max_tick_seen:
+				max_tick_seen = tk
+				seen_sigs = {}
+			seen_sigs[sig] = true
+			var act_s: String = "buy" if atype == AutoRoute.ACTION_BUY_FROM_MARKET else "sell"
+			var total_s: int = absi(net_d)
+			var up_raw: int = int((total_s * _qty_scale + int(qty_r / 2)) / qty_r) if qty_r > 0 else 0
+			var intel_age: int = 0
+			if broker_intel != null and broker_intel is BrokerIntel:
+				var snaps: Dictionary = (broker_intel as BrokerIntel).owner_ledger_snapshot([player_type_str, _player_id])
+				var sn: TraderIntel.CityMarketIntel = snaps.get(port_id, null) as TraderIntel.CityMarketIntel
+				if sn != null and sn.observed_tick > 0:
+					intel_age = int(maxi(0, cur_tick - sn.observed_tick) / tpd)
+			var day_i: int = maxi(1, int(entry.get("day_index", int(tk / tpd) + 1)))
+			record_player_trade(day_i, tk, port_id, good_id, act_s, "auto_route", qty_r, up_raw, total_s, 0, 0, intel_age, 0)
+		_last_ar_log_tick[fl.fleet_id] = max_tick_seen
+		_last_ar_log_sigs[fl.fleet_id] = seen_sigs
+
+
+func record_player_trade(
+		day: int,
+		tick: int,
+		port_id: String,
+		good_id: String,
+		action: String,
+		channel: String,
+		qty_raw: int,
+		unit_price_raw: int,
+		total_silver_raw: int,
+		tax_raw: int,
+		realized_pnl_raw: int,
+		intel_age_days: int,
+		standing_delta_pts: int) -> void:
+	if not _enabled:
+		return
+	var grp: String = GROUP_PLAYER_AUTO if channel == "auto_route" else GROUP_PLAYER_MANUAL
+	_record_trade_counters(grp, _player_id, action, good_id, qty_raw, total_silver_raw, realized_pnl_raw)
+	_append_json_line({
+		"ev": "player_trade",
+		"day": int(day),
+		"tick": int(tick),
+		"port_id": port_id,
+		"good_id": good_id,
+		"action": action,
+		"channel": channel,
+		"qty_raw": int(qty_raw),
+		"unit_price_raw": int(unit_price_raw),
+		"total_silver_raw": int(total_silver_raw),
+		"tax_raw": int(tax_raw),
+		"realized_pnl_raw": int(realized_pnl_raw),
+		"intel_age_days": int(maxi(0, intel_age_days)),
+		"standing_delta_pts": int(standing_delta_pts),
+	})
+
+
+func record_player_action(
+		day: int,
+		tick: int,
+		action_type: String,
+		port_id: String,
+		target_id: String,
+		silver_cost_raw: int) -> void:
+	if not _enabled:
+		return
+	_append_json_line({
+		"ev": "player_action",
+		"day": int(day),
+		"tick": int(tick),
+		"action_type": action_type,
+		"port_id": port_id,
+		"target_id": target_id,
+		"silver_cost_raw": int(silver_cost_raw),
+	})
+

@@ -969,13 +969,119 @@ func flush_ai_audit_logger() -> void:
 	_ai_audit_logger.flush()
 
 
+func _player_standing_pts_for_city(city_id: String) -> int:
+	if not _ai_audit_logger.is_enabled() or _world == null:
+		return 0
+	var pg: Variant = _world.polity_governance() if _world.has_method("polity_governance") else null
+	if pg == null or not (pg is Object) or not (pg as Object).has_method("circle_of_city"):
+		return 0
+	var circle_id: String = String((pg as Object).call("circle_of_city", city_id))
+	if circle_id.is_empty():
+		return 0
+	return int((pg as Object).call("standing_points", player_account_ref(), circle_id))
+
+
+func _log_player_trade_from_market_rcpt(
+		city_id: String,
+		good_id: String,
+		action: String,
+		channel: String,
+		rcpt: Dictionary,
+		standing_before_pts: int) -> void:
+	if not _ai_audit_logger.is_enabled() or _world == null:
+		return
+	var q: Dictionary = rcpt.get("quote", {}) as Dictionary
+	var qty_r: int = int(q.get("qty_raw", 0))
+	var tot_s: int = int(q.get("trade_amount_raw", 0))
+	var c_tax: int = int(q.get("city_tax_raw", 0))
+	var g_tax: int = int(q.get("gov_tax_raw", 0))
+	var tax_r: int = c_tax + g_tax
+	var qs: int = maxi(1, qty_scale())
+	var up_r: int = int((tot_s * qs + int(qty_r / 2)) / qty_r) if qty_r > 0 else 0
+	var seller_cogs: int = int(rcpt.get("seller_accounting_cogs_raw", 0))
+	var pnl_r: int = 0 if action == "buy" else (tot_s - tax_r - seller_cogs)
+	var age_d: int = maxi(0, port_intel_age_days(city_id))
+	var s_delta: int = _player_standing_pts_for_city(city_id) - standing_before_pts
+	_ai_audit_logger.record_player_trade(
+		int(_world.current_day()) + 1,
+		int(_world.current_tick()),
+		city_id,
+		good_id,
+		action,
+		channel,
+		qty_r,
+		up_r,
+		tot_s,
+		tax_r,
+		pnl_r,
+		age_d,
+		s_delta
+	)
+
+
+func _log_player_trade_from_bo_res(
+		city_id: String,
+		good_id: String,
+		channel: String,
+		bo_res: Dictionary,
+		standing_before_pts: int) -> void:
+	if not _ai_audit_logger.is_enabled() or _world == null:
+		return
+	var q: Dictionary = bo_res.get("quote", {}) as Dictionary
+	var qty_r: int = int(q.get("qty_raw", 0))
+	var tot_s: int = int(q.get("gross_amount_raw", 0))
+	var tax_r: int = int(q.get("city_tax_raw", 0)) + int(q.get("gov_tax_raw", 0))
+	var qs: int = maxi(1, qty_scale())
+	var up_r: int = int((tot_s * qs + int(qty_r / 2)) / qty_r) if qty_r > 0 else 0
+	var seller_cogs: int = int(bo_res.get("seller_ex_tax_cogs_raw", bo_res.get("seller_accounting_cogs_raw", 0)))
+	if seller_cogs == 0:
+		for ev_v in (bo_res.get("accounting_events", []) as Array):
+			if ev_v is Dictionary and (ev_v as Dictionary).has("seller_cogs_raw"):
+				seller_cogs += int((ev_v as Dictionary)["seller_cogs_raw"])
+	var pnl_r: int = tot_s - tax_r - seller_cogs
+	var age_d: int = maxi(0, port_intel_age_days(city_id))
+	var s_delta: int = _player_standing_pts_for_city(city_id) - standing_before_pts
+	_ai_audit_logger.record_player_trade(
+		int(_world.current_day()) + 1,
+		int(_world.current_tick()),
+		city_id,
+		good_id,
+		"sell",
+		channel,
+		qty_r,
+		up_r,
+		tot_s,
+		tax_r,
+		pnl_r,
+		age_d,
+		s_delta
+	)
+
+
+func _log_player_action(
+		action_type: String,
+		port_id: String,
+		target_id: String,
+		silver_cost_raw: int) -> void:
+	if not _ai_audit_logger.is_enabled() or _world == null:
+		return
+	_ai_audit_logger.record_player_action(
+		int(_world.current_day()) + 1,
+		int(_world.current_tick()),
+		action_type,
+		port_id,
+		target_id,
+		silver_cost_raw
+	)
+
+
 func _on_day_finished(completed_day_index: int, daily_settlement: Variant = null) -> void:
 	_refresh_port_tiers()
 	_record_merchant_ring_and_port_pops()
 	record_daily_price_snapshot()
 	_poll_daily_steward_notices(completed_day_index, daily_settlement)
 	if _ai_audit_logger.is_enabled():
-		_ai_audit_logger.on_day_finished(_world, _ledger, _built.get("broker_intel", null), completed_day_index, _world.current_tick(), ticks_per_day(), qty_scale())
+		_ai_audit_logger.on_day_finished(_world, _ledger, _built.get("broker_intel", null), completed_day_index, _world.current_tick(), ticks_per_day(), qty_scale(), daily_settlement)
 	var retain_days: int = int(_defaults.get("ledger_retain_days", 30))
 	if _bundle != null and _bundle.get("rules", null) is Dictionary:
 		var sr_v: Variant = (_bundle["rules"] as Dictionary).get("save_retention", null)
@@ -4944,6 +5050,7 @@ func execute_warehouse_buy(city_id: String, good_id: String, units: int) -> Dict
 	var sim: SingleCitySimulation = _world.get_city(city_id)
 	if sim == null:
 		return {"ok": false, "error": "找不到指定港口"}
+	var st_before_wb: int = _player_standing_pts_for_city(city_id)
 	Int128Math.clear_error()
 	var rcpt: Dictionary = sim.market().buy_from_city(
 		_world.active_round_index(),
@@ -4959,6 +5066,7 @@ func execute_warehouse_buy(city_id: String, good_id: String, units: int) -> Dict
 	var acc_r: Dictionary = _world.accounting_engine().consume_events(rcpt.get("accounting_events", []))
 	if not bool(acc_r.get("ok", false)):
 		return acc_r
+	_log_player_trade_from_market_rcpt(city_id, good_id, "buy", "warehouse", rcpt, st_before_wb)
 	return {"ok": true, "receipt": rcpt}
 
 
@@ -4975,6 +5083,7 @@ func execute_warehouse_sell(city_id: String, good_id: String, units: int) -> Dic
 	if wh.quantity_of(good_id) < qty_raw_v:
 		return {"ok": false, "error": "商棧存貨不足"}
 	var gp_before: int = _player_port_gross_profit_raw(city_id)
+	var st_before_ws: int = _player_standing_pts_for_city(city_id)
 	Int128Math.clear_error()
 	var rcpt: Dictionary = sim.market().sell_to_city(
 		_world.active_round_index(),
@@ -4991,6 +5100,7 @@ func execute_warehouse_sell(city_id: String, good_id: String, units: int) -> Dic
 	if not bool(acc_r.get("ok", false)):
 		return acc_r
 	_record_foreign_sell_profit_check(city_id, gp_before)
+	_log_player_trade_from_market_rcpt(city_id, good_id, "sell", "warehouse", rcpt, st_before_ws)
 	return {"ok": true, "receipt": rcpt}
 
 
@@ -5235,8 +5345,11 @@ func execute_market_channel_action(
 
 	if channel == CHANNEL_MARKET_SHIP:
 		if is_left_action:
+			var st_before_sb: int = _player_standing_pts_for_city(city_id)
 			res = _world.player_buy_for_fleet(fleet_id, good_id, eff_units * qs)
 			if bool(res.get("ok", false)):
+				if _ai_audit_logger.is_enabled() and res.get("receipt", null) is Dictionary:
+					_log_player_trade_from_market_rcpt(city_id, good_id, "buy", "ship", res["receipt"] as Dictionary, st_before_sb)
 				var paid_s: String = format_money_raw(cash_before - player_silver_raw(), HUD_SILVER_DECIMALS)
 				if is_partial:
 					partial_reason = _partial_fill_reason(city_id, fl, channel, good_id, true)
@@ -5245,9 +5358,24 @@ func execute_market_channel_action(
 					res["message"] = "已買入 %s（%d 件）上船（實付 %s 兩）" % [g_zh, eff_units, paid_s]
 		else:
 			var gp_before_fs: int = _player_port_gross_profit_raw(city_id)
+			var st_before_ss: int = _player_standing_pts_for_city(city_id)
 			res = _world.sell_fleet_cargo_at_port(fleet_id, good_id, eff_units * qs)
 			if bool(res.get("ok", false)):
 				_record_foreign_sell_profit_check(city_id, gp_before_fs)
+				if _ai_audit_logger.is_enabled():
+					var s_delta_cur: int = _player_standing_pts_for_city(city_id) - st_before_ss
+					var m_rcpts: Array = res.get("market_receipts", []) as Array
+					var b_rcpts: Array = res.get("buy_order_receipts", []) as Array
+					var total_legs: int = m_rcpts.size() + b_rcpts.size()
+					var leg_idx: int = 0
+					for mr_v in m_rcpts:
+						if mr_v is Dictionary:
+							leg_idx += 1
+							_log_player_trade_from_market_rcpt(city_id, good_id, "sell", "ship", mr_v as Dictionary, st_before_ss + (0 if leg_idx == total_legs else s_delta_cur))
+					for br_v in b_rcpts:
+						if br_v is Dictionary:
+							leg_idx += 1
+							_log_player_trade_from_bo_res(city_id, good_id, "urgent_order", br_v as Dictionary, st_before_ss + (0 if leg_idx == total_legs else s_delta_cur))
 				var recv_s: String = format_money_raw(player_silver_raw() - cash_before, HUD_SILVER_DECIMALS)
 				if is_partial:
 					partial_reason = _partial_fill_reason(city_id, fl, channel, good_id, false)
@@ -7133,6 +7261,7 @@ func execute_establish_player_warehouse(city_id: String) -> Dictionary:
 	_refresh_visited_ports()
 	refresh_port_tiers()
 	var fee_raw: int = int(res.get("establish_fee_raw", 0))
+	_log_player_action("establish_warehouse", city_id, city_id, fee_raw)
 	res["message"] = "已於%s設立本號商棧分號（開辦規費 %s 兩）" % [
 		node_name_zh(city_id),
 		format_money_raw(fee_raw, HUD_SILVER_DECIMALS),
@@ -7224,6 +7353,7 @@ func execute_build_player_housing(city_id: String) -> Dictionary:
 	var proj: Dictionary = res.get("project", {}) as Dictionary
 	var q: Dictionary = res.get("quote", {}) as Dictionary
 	res["project_id"] = String(proj.get("project_id", ""))
+	_log_player_action("build_housing", city_id, String(res["project_id"]), int(q.get("cash_cost_raw", 0)))
 	res["message"] = "已於%s立項興建住宅（預付規費 %s 兩，可自商棧或船艙直投建材）" % [
 		node_name_zh(city_id),
 		format_money_raw(int(q.get("cash_cost_raw", 0)), HUD_SILVER_DECIMALS),
@@ -7254,6 +7384,7 @@ func execute_build_player_workshop(city_id: String, good_id: String) -> Dictiona
 	var proj: Dictionary = res.get("project", {}) as Dictionary
 	var q: Dictionary = res.get("quote", {}) as Dictionary
 	res["project_id"] = String(proj.get("project_id", ""))
+	_log_player_action("build_workshop", city_id, good_id, int(q.get("cash_cost_raw", 0)))
 	res["message"] = "已於%s立項興建「%s工坊」（預付規費 %s 兩，可直投建材）" % [
 		node_name_zh(city_id),
 		good_name_zh(good_id),
@@ -8597,6 +8728,7 @@ func execute_shipyard_order_ship(city_id: String, ship_type_id: String) -> Dicti
 		return res
 	var oid: String = String((res.get("order", {}) as Dictionary).get("order_id", ""))
 	res["order_id"] = oid
+	_log_player_action("order_ship", city_id, ship_type_id, pre_cost)
 	res["message"] = "已於%s下單訂造「%s」（預付 %s 兩）" % [
 		node_name_zh(city_id),
 		ship_name_zh(ship_type_id),
@@ -8741,11 +8873,13 @@ func execute_shipyard_supply_order_materials(city_id: String, order_id: String) 
 			var send_q: int = mini(left_raw, avail_fl)
 			if send_q <= 0:
 				continue
+			var st_before_bo: int = _player_standing_pts_for_city(city_id)
 			Int128Math.clear_error()
 			var d_res: Dictionary = sim.deliver_fleet_to_buy_order(fl2, bo_id, send_q, round_idx)
 			if not bool(d_res.get("ok", false)):
 				Int128Math.take_error()
 				continue
+			_log_player_trade_from_bo_res(city_id, gid, "urgent_order", d_res, st_before_bo)
 			var q_d: Dictionary = d_res.get("quote", {}) as Dictionary
 			var actual_q: int = int(q_d.get("qty_raw", send_q))
 			var gross_r: int = int(q_d.get("gross_amount_raw", 0))
@@ -11295,6 +11429,8 @@ func execute_save_player_auto_route(fleet_id: String, ui_spec: Dictionary) -> Di
 			"ok": false,
 			"error": "航線設定失敗：%s" % String(cfg_res.get("error", "參數驗證未通過")),
 		}
+	var start_port_s: String = String((core_stops[start_idx] as Dictionary).get("port_id", "")) if (not core_stops.is_empty() and start_idx >= 0 and start_idx < core_stops.size()) else ""
+	_log_player_action("set_auto_route", start_port_s, fl.fleet_id, 0)
 	return {
 		"ok": true,
 		"fleet_id": fl.fleet_id,
@@ -11462,9 +11598,24 @@ func execute_sell_non_route_cargo_at_port(fleet_id: String, port_id: String = ""
 		if q_raw <= 0:
 			continue
 		var gp_before_nr: int = _player_port_gross_profit_raw(cid)
+		var st_before_nr: int = _player_standing_pts_for_city(cid)
 		var res_s: Dictionary = _world.sell_fleet_cargo_at_port(fl.fleet_id, gs, q_raw, null)
 		if bool(res_s.get("ok", false)):
 			_record_foreign_sell_profit_check(cid, gp_before_nr)
+			if _ai_audit_logger.is_enabled():
+				var s_delta_nr: int = _player_standing_pts_for_city(cid) - st_before_nr
+				var m_nr: Array = res_s.get("market_receipts", []) as Array
+				var b_nr: Array = res_s.get("buy_order_receipts", []) as Array
+				var tot_nr: int = m_nr.size() + b_nr.size()
+				var idx_nr: int = 0
+				for mr_nr in m_nr:
+					if mr_nr is Dictionary:
+						idx_nr += 1
+						_log_player_trade_from_market_rcpt(cid, gs, "sell", "ship", mr_nr as Dictionary, st_before_nr + (0 if idx_nr == tot_nr else s_delta_nr))
+				for br_nr in b_nr:
+					if br_nr is Dictionary:
+						idx_nr += 1
+						_log_player_trade_from_bo_res(cid, gs, "urgent_order", br_nr as Dictionary, st_before_nr + (0 if idx_nr == tot_nr else s_delta_nr))
 			var exec_q: int = int(res_s.get("total_sold_qty_raw", 0))
 			var net_c: int = int(res_s.get("total_net_cash_delta_raw", 0))
 			if exec_q > 0:
