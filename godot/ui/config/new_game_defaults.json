@@ -147,7 +147,7 @@
     }
   ],
   "founding_booklet_rules": {
-    "net_worth_target_taels": 35000,
+    "net_worth_growth_target_taels": 15000,
     "ship_count_target": 2,
     "auto_route_count_target": 1,
     "foreign_warehouse_target": 1,

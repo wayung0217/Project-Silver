@@ -16,13 +16,13 @@ const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
 const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
 
-const PANEL_WIDTH_PX: float = 420.0
+const PANEL_WIDTH_PX: float = 446.0
 const COLLAPSED_MIN_W_PX: float = 178.0
 const COLLAPSED_H_PX: float = 38.0
 const INK_DARK := Color("#2B2623")
 const INK_SUB := Color("#5C4938")
 const INK_VERMILION := Color("#8E261E")
-const INK_MUTED := Color("#7E6F5E")
+const INK_MUTED := Color("#5C4938")
 
 var _assets: AssetProvider = null
 var _tb: ThemeBuilder = null
@@ -135,7 +135,7 @@ func setup(assets: AssetProvider, tb: ThemeBuilder) -> void:
 	_btn_collapse.custom_minimum_size = Vector2(64.0, 28.0)
 	_btn_collapse.focus_mode = Control.FOCUS_NONE
 	_btn_collapse.tooltip_text = "將《商號立業手帖》收合為右下角書卷鈕"
-	_btn_collapse.add_theme_font_size_override("font_size", 13)
+	_btn_collapse.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(_btn_collapse, [8, 2], "compact")
 	UIMotion.attach_button_feedback(_btn_collapse)
 	_btn_collapse.pressed.connect(func() -> void:
@@ -154,8 +154,8 @@ func setup(assets: AssetProvider, tb: ThemeBuilder) -> void:
 	_btn_vol1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_vol1.custom_minimum_size = Vector2(0.0, 30.0)
 	_btn_vol1.focus_mode = Control.FOCUS_NONE
-	_btn_vol1.add_theme_font_size_override("font_size", 13)
-	_tb.style_secondary_button(_btn_vol1, [8, 2], "compact")
+	_btn_vol1.add_theme_font_size_override("font_size", 14)
+	_tb.style_primary_button(_btn_vol1, [8, 2], "compact")
 	UIMotion.attach_button_feedback(_btn_vol1)
 	_btn_vol1.pressed.connect(func() -> void:
 		volume_changed.emit(1)
@@ -164,11 +164,11 @@ func setup(assets: AssetProvider, tb: ThemeBuilder) -> void:
 
 	_btn_vol2 = Button.new()
 	_btn_vol2.name = "BtnBookletVol2"
-	_btn_vol2.text = "下冊・待上冊印滿啟封"
+	_btn_vol2.text = "待上冊印滿啟封"
 	_btn_vol2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_vol2.custom_minimum_size = Vector2(0.0, 30.0)
+	_btn_vol2.custom_minimum_size = Vector2(0.0, 32.0)
 	_btn_vol2.focus_mode = Control.FOCUS_NONE
-	_btn_vol2.add_theme_font_size_override("font_size", 13)
+	_btn_vol2.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(_btn_vol2, [8, 2], "compact")
 	UIMotion.attach_button_feedback(_btn_vol2)
 	_btn_vol2.pressed.connect(func() -> void:
@@ -276,7 +276,7 @@ func setup(assets: AssetProvider, tb: ThemeBuilder) -> void:
 	_btn_stow.text = "收入書匣（收合）"
 	_btn_stow.custom_minimum_size = Vector2(138.0, 30.0)
 	_btn_stow.focus_mode = Control.FOCUS_NONE
-	_btn_stow.add_theme_font_size_override("font_size", 12)
+	_btn_stow.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(_btn_stow, [8, 2], "compact")
 	UIMotion.attach_button_feedback(_btn_stow)
 	_btn_stow.pressed.connect(func() -> void:
@@ -309,24 +309,25 @@ func apply_data(data: Dictionary) -> void:
 		_btn_vol1.disabled = false
 		_btn_vol1.modulate = Color(1.0, 1.0, 1.0, 1.0)
 		if active_vol == 1:
-			_tb.style_compact_active_subtab(_btn_vol1, [8, 2])
+			_tb.style_primary_button(_btn_vol1, [8, 2], "compact")
 		else:
-			_tb.style_compact_inactive_subtab(_btn_vol1, [8, 2])
+			_tb.style_secondary_button(_btn_vol1, [8, 2], "compact")
 	if _btn_vol2 != null:
 		if v2_unlocked:
 			_btn_vol2.text = "下冊・貨殖興業（%d 之 %d）" % [v2_done, v2_total]
 			_btn_vol2.disabled = false
 			_btn_vol2.modulate = Color(1.0, 1.0, 1.0, 1.0)
 			if active_vol == 2:
-				_tb.style_compact_active_subtab(_btn_vol2, [8, 2])
+				_tb.style_primary_button(_btn_vol2, [8, 2], "compact")
 			else:
-				_tb.style_compact_inactive_subtab(_btn_vol2, [8, 2])
+				_tb.style_secondary_button(_btn_vol2, [8, 2], "compact")
 			_btn_vol2.tooltip_text = "檢視下冊《貨殖興業》中後期商戰里程碑"
 		else:
 			_btn_vol2.text = "待上冊印滿啟封"
 			_btn_vol2.disabled = true
-			_btn_vol2.modulate = Color(1.0, 1.0, 1.0, 0.55)
-			_tb.style_compact_inactive_subtab(_btn_vol2, [8, 2])
+			_btn_vol2.modulate = Color(1.0, 1.0, 1.0, 1.0)
+			_tb.style_secondary_button(_btn_vol2, [8, 2], "compact")
+			_btn_vol2.add_theme_color_override("font_disabled_color", Color("#DFD3BD"))
 			_btn_vol2.tooltip_text = "上冊四印全數蓋滿後自動翻頁解鎖"
 
 	var rows: Array = (data.get("vol2_rows", []) if active_vol == 2 else data.get("vol1_rows", [])) as Array

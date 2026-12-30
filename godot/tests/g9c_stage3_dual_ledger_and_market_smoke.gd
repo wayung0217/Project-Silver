@@ -154,7 +154,7 @@ func _run_all() -> void:
 	bg_modal.set_active_tab(BrokerGuildModal.TAB_CIRCLES)
 	await process_frame
 	var rumors: Array = bg_modal.get_last_data().get("chokepoint_rumors", []) as Array
-	var circles: Array = bg_modal.get_last_data().get("trade_circles", []) as Array
+	var circles: Array = session.build_broker_guild_trade_circles()
 	_assert_eq_int(rumors.size(), 13, "十三要衝海寇風聞錄應有 13 筆")
 	_assert_eq_int(circles.size(), 5, "五大通商圈總覽應有 5 圈")
 	_assert_no_readonly_or_pipes(bg_modal, "BrokerGuildModal_TabCircles")

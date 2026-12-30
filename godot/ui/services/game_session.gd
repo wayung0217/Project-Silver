@@ -18084,7 +18084,7 @@ func _founding_booklet_rules() -> Dictionary:
 	if r is Dictionary:
 		return r as Dictionary
 	return {
-		"net_worth_target_taels": 35000,
+		"net_worth_growth_target_taels": 15000,
 		"ship_count_target": 2,
 		"auto_route_count_target": 1,
 		"foreign_warehouse_target": 1,
@@ -18112,10 +18112,12 @@ func _init_founding_booklet_state(saved_v: Variant) -> void:
 		recs[mid] = _empty_booklet_record()
 	for mid in BOOKLET_VOL2_IDS:
 		recs[mid] = _empty_booklet_record()
+	var init_nw_raw: int = _current_player_net_worth_raw()
 	_founding_booklet_state = {
 		"collapsed": false,
 		"active_volume": 1,
 		"volume2_unlocked": false,
+		"initial_net_worth_raw": init_nw_raw,
 		"records": recs,
 	}
 	if not (saved_v is Dictionary):
@@ -18123,6 +18125,8 @@ func _init_founding_booklet_state(saved_v: Variant) -> void:
 	var sd: Dictionary = saved_v as Dictionary
 	_founding_booklet_state["collapsed"] = bool(sd.get("collapsed", false))
 	_founding_booklet_state["volume2_unlocked"] = bool(sd.get("volume2_unlocked", false))
+	if sd.has("initial_net_worth_raw"):
+		_founding_booklet_state["initial_net_worth_raw"] = int(sd.get("initial_net_worth_raw", init_nw_raw))
 	var av: int = int(sd.get("active_volume", 1))
 	_founding_booklet_state["active_volume"] = 2 if (av == 2 and bool(_founding_booklet_state["volume2_unlocked"])) else 1
 	_booklet_first_foreign_profit_flag = bool(sd.get("first_foreign_profit_flag", false))
@@ -18210,8 +18214,17 @@ func _booklet_has_foreign_profit() -> bool:
 	return false
 
 
-func _booklet_milestone_catalog(rules: Dictionary) -> Dictionary:
-	var nw_target: int = int(rules.get("net_worth_target_taels", 35000))
+func _current_player_net_worth_raw() -> int:
+	if _world == null or _world.accounting_engine() == null:
+		return 0
+	var nw_snap: Dictionary = _world.accounting_engine().compute_account_net_worth_snapshot(_world, player_account_ref())
+	return int(nw_snap.get("total_net_worth_raw", 0))
+
+
+func _booklet_milestone_catalog(rules: Dictionary, nw_target_raw: int = -1) -> Dictionary:
+	var growth_taels: int = int(rules.get("net_worth_growth_target_taels", 15000))
+	var m_scale: int = maxi(1, money_scale())
+	var eff_target_raw: int = nw_target_raw if nw_target_raw >= 0 else growth_taels * m_scale
 	var ship_target: int = int(rules.get("ship_count_target", 2))
 	var fleet_target: int = int(rules.get("fleet_count_target", 3))
 	var rank_target: int = int(rules.get("merchant_rank_target", 3))
@@ -18224,7 +18237,10 @@ func _booklet_milestone_catalog(rules: Dictionary) -> Dictionary:
 		"net_worth_35k": {
 			"volume": 1,
 			"title": "初積本錢",
-			"desc": "商號淨資產達 %s.00 兩" % format_int_comma(nw_target),
+			"desc": "商號淨資產達 %s 兩（較開局成長 %s.00 兩）" % [
+				format_money_raw(eff_target_raw, HUD_SILVER_DECIMALS),
+				format_int_comma(growth_taels),
+			],
 		},
 		"second_ship_or_route": {
 			"volume": 1,
@@ -18263,13 +18279,18 @@ func evaluate_founding_booklet(silent_backfill: bool = false) -> Dictionary:
 	if _founding_booklet_state.is_empty():
 		_init_founding_booklet_state(null)
 	var rules: Dictionary = _founding_booklet_rules()
-	var catalog: Dictionary = _booklet_milestone_catalog(rules)
 	var recs: Dictionary = _founding_booklet_state["records"] as Dictionary
 	var newly_achieved: Array[String] = []
 	var vol2_just_unlocked: bool = false
 
 	var m_scale: int = maxi(1, money_scale())
-	var nw_target_raw: int = int(rules.get("net_worth_target_taels", 35000)) * m_scale
+	var growth_target_raw: int = int(rules.get("net_worth_growth_target_taels", 15000)) * m_scale
+	var init_nw_raw: int = int(_founding_booklet_state.get("initial_net_worth_raw", 0))
+	if init_nw_raw <= 0 and _world != null and is_ready():
+		init_nw_raw = _current_player_net_worth_raw()
+		_founding_booklet_state["initial_net_worth_raw"] = init_nw_raw
+	var nw_target_raw: int = init_nw_raw + growth_target_raw
+	var catalog: Dictionary = _booklet_milestone_catalog(rules, nw_target_raw)
 	var ship_target: int = int(rules.get("ship_count_target", 2))
 	var route_target: int = int(rules.get("auto_route_count_target", 1))
 	var wh_target: int = int(rules.get("foreign_warehouse_target", 1))
@@ -18278,6 +18299,7 @@ func evaluate_founding_booklet(silent_backfill: bool = false) -> Dictionary:
 	var rank_target: int = int(rules.get("merchant_rank_target", 3))
 
 	var cur_nw_raw: int = 0
+	var total_rev_raw: int = 0
 	var ship_cnt: int = 0
 	var fleet_cnt: int = 0
 	var ws_cnt: int = 0
@@ -18296,6 +18318,9 @@ func evaluate_founding_booklet(silent_backfill: bool = false) -> Dictionary:
 			ship_cnt = int(nw_snap.get("ship_count", 0))
 			fleet_cnt = int(nw_snap.get("fleet_count", 0))
 			ws_cnt = int(nw_snap.get("workshop_count", 0))
+			var pb: Accounting.PnLBucket = acc.account_bucket_of(player_account_ref())
+			if pb != null:
+				total_rev_raw = pb.total_revenue_raw()
 		for fl_v in all_player_fleets():
 			var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
 			if fl != null and _world.get_player_auto_route(fl.fleet_id) != null:
@@ -18314,6 +18339,13 @@ func evaluate_founding_booklet(silent_backfill: bool = false) -> Dictionary:
 		var rank_d: Dictionary = build_merchant_ranking_data(MERCHANT_PERIOD_YEAR, MERCHANT_SORT_WEALTH)
 		player_rank = int(rank_d.get("player_rank", 0))
 
+	var cur_day: int = int(_world.current_day()) if _world != null else 0
+	var cur_tick: int = int(_world.current_tick()) if _world != null else 0
+	var cur_era: String = format_era_date_short() if _world != null else ""
+	var nw_gap_raw: int = maxi(0, nw_target_raw - cur_nw_raw)
+	var v2_unlocked_now: bool = bool(_founding_booklet_state.get("volume2_unlocked", false))
+	var top3_eligible: bool = v2_unlocked_now and cur_day >= 1 and total_rev_raw > 0
+
 	var met_map: Dictionary = {
 		"first_foreign_profit": has_foreign_profit,
 		"net_worth_35k": cur_nw_raw >= nw_target_raw,
@@ -18322,22 +18354,28 @@ func evaluate_founding_booklet(silent_backfill: bool = false) -> Dictionary:
 		"first_workshop": ws_cnt >= ws_target,
 		"three_fleets": fleet_cnt >= fleet_target,
 		"first_monopoly_title": has_title,
-		"top3_merchant": (player_rank >= 1 and player_rank <= rank_target),
+		"top3_merchant": top3_eligible and (player_rank >= 1 and player_rank <= rank_target),
 	}
 	var prog_map: Dictionary = {
 		"first_foreign_profit": "已完成首筆異港獲利" if has_foreign_profit else "尚未完成異港獲利賣出",
-		"net_worth_35k": "目前淨資產 %s 兩" % format_money_raw(cur_nw_raw, HUD_SILVER_DECIMALS),
+		"net_worth_35k": (
+			"目前淨資產 %s 兩" % format_money_raw(cur_nw_raw, HUD_SILVER_DECIMALS)
+			if cur_nw_raw >= nw_target_raw
+			else "目前淨資產 %s 兩（尚差 %s 兩）" % [
+				format_money_raw(cur_nw_raw, HUD_SILVER_DECIMALS),
+				format_money_raw(nw_gap_raw, HUD_SILVER_DECIMALS),
+			]
+		),
 		"second_ship_or_route": "目前船隻（%d）　航線（%d）" % [ship_cnt, auto_route_cnt],
 		"foreign_warehouse": "外港商棧（%d）" % foreign_wh_cnt,
 		"first_workshop": "已落成工坊（%d）" % ws_cnt,
 		"three_fleets": "現役船隊（%d）" % fleet_cnt,
 		"first_monopoly_title": title_text if has_title else "尚無貨殖尊號",
-		"top3_merchant": ("目前名次：第 %d 名" % player_rank) if player_rank > 0 else "尚未登榜",
+		"top3_merchant": (
+			("目前名次：第 %d 名" % player_rank) if (player_rank > 0 and top3_eligible)
+			else ("目前名次：第 %d 名（須先啟封下冊並有貿易營收）" % player_rank if player_rank > 0 else "尚未登榜")
+		),
 	}
-
-	var cur_day: int = int(_world.current_day()) if _world != null else 0
-	var cur_tick: int = int(_world.current_tick()) if _world != null else 0
-	var cur_era: String = format_era_date_short() if _world != null else ""
 
 	var all_ids: Array[String] = []
 	for id1 in BOOKLET_VOL1_IDS:

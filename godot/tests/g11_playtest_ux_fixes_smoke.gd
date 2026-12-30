@@ -165,7 +165,13 @@ func _run() -> void:
 	_assert_true(not bool(s_act.get("protect_cost_basis", true)), "新增賣出預設應不開啟強制保本保護")
 	var warns: PackedStringArray = ar_modal.call("_collect_draft_warnings") as PackedStringArray
 	_assert_true(warns.size() >= 1, "買入米但無賣出/卸棧動作時應產生提醒")
-	_assert_true(not btn_tog.disabled, "具備 >=2 站與動作後應可啟用")
+	# G38 防護欄要求每一站皆至少 1 項動作；補齊第 1 站動作後應可啟用
+	if ar_modal.has_method("select_stop"):
+		ar_modal.call("select_stop", 0)
+	else:
+		ar_modal.set("_selected_stop_idx", 0)
+	ar_modal.call("_quick_sell_goods", ["rice"])
+	_assert_true(not btn_tog.disabled, "各站皆具動作且 >=2 站後應可啟用")
 	ar_modal.close_modal()
 	await process_frame
 
@@ -185,10 +191,10 @@ func _run() -> void:
 	var btn_unk: Button = mtv_c["btn_toggle_unknown"] as Button
 	var unknown_cnt: int = int(macro_d.get("total_ports", 0)) - int(macro_d.get("reconcile_known_ports", 0))
 	if unknown_cnt > 0:
-		_assert_true(btn_unk.visible and "展開舊錄港口" in btn_unk.text, "預設應折疊舊錄港口並顯示展開鈕")
+		_assert_true(btn_unk.visible and ("展開其餘海港" in btn_unk.text or "展開舊錄港口" in btn_unk.text), "預設應折疊未即港並顯示展開鈕（got='%s'）" % btn_unk.text)
 		btn_unk.pressed.emit()
 		await process_frame
-		_assert_true("收合舊錄港口" in btn_unk.text, "點擊後應切換為收合舊錄港口")
+		_assert_true("收合其餘海港" in btn_unk.text or "收合舊錄港口" in btn_unk.text, "點擊後應切換為收合鈕（got='%s'）" % btn_unk.text)
 	bg_modal.close_modal()
 	await process_frame
 

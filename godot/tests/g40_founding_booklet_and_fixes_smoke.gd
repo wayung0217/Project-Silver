@@ -119,7 +119,7 @@ func _run() -> void:
 	_assert_true(not panel.is_collapsed(), "預設應展開")
 	panel.queue_free()
 
-	# 推進條件：啟動一局 50,000 兩穩健開局（自動觸發靜默補印「初積本錢」但不洗版賀電）
+	# 推進條件：啟動一局 50,000 兩穩健開局（G40-P2 相對開局淨資產 +15,000 兩，Day 0 必為 0 之 4，且名震海疆不得偷蓋印）
 	var sess_steady := GameSession.new()
 	var ok_st: Dictionary = sess_steady.start_new_game(TEST_SEED, {
 		"home_port_id": "hongkong",
@@ -129,9 +129,16 @@ func _run() -> void:
 	})
 	_assert_true(bool(ok_st.get("ok", false)), "穩健開局應成功")
 	var fb_st0: Dictionary = sess_steady.evaluate_founding_booklet(true)
-	_assert_true(int(fb_st0["vol1_done"]) == 1, "50,000 兩穩健開局應自動靜默補蓋「初積本錢」1 印（實際 %d）" % int(fb_st0["vol1_done"]))
+	_assert_true(int(fb_st0["vol1_done"]) == 0, "G40-P2 穩健開局 Day 0 上冊應為 0 之 4（實際 %d）" % int(fb_st0["vol1_done"]))
+	_assert_true(int(fb_st0["vol2_done"]) == 0, "G40-P2 穩健開局 Day 0 下冊應為 0 之 4（實際 %d）" % int(fb_st0["vol2_done"]))
+	var v1_nw: Dictionary = (fb_st0["vol1_rows"] as Array)[1] as Dictionary
+	_assert_true("79,500.00" in String(v1_nw.get("desc", "")), "穩健開局(64,500)初積本錢目標應顯示 79,500.00（實際 %s）" % String(v1_nw.get("desc", "")))
+	var v2_top3: Dictionary = (fb_st0["vol2_rows"] as Array)[3] as Dictionary
+	_assert_true(not bool(v2_top3.get("achieved", true)), "G40-P2 Day 0 並列第一嚴禁偷蓋名震海疆")
 
-	# 推進其餘上冊條件（異港獲利旗標 + 商棧/船數）-> 確認零贈銀並保留印記
+	# 模擬淨資產成長達 +15,000 兩（調低開局基準值，不贈送任何免費白銀）＋異港獲利旗標
+	var st_ref: Dictionary = sess_steady.get("_founding_booklet_state") as Dictionary
+	st_ref["initial_net_worth_raw"] = int(st_ref.get("initial_net_worth_raw", 0)) - 16000 * sess_steady.money_scale()
 	sess_steady.set("_booklet_first_foreign_profit_flag", true)
 	var cash_before_eval: int = sess_steady.player_silver_raw()
 	var fb_mid: Dictionary = sess_steady.evaluate_founding_booklet(false)

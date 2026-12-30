@@ -857,7 +857,7 @@ func refresh() -> void:
 	if _tax_lbl.get_parent() != null and _tax_lbl.get_parent().get_parent() is Control:
 		(_tax_lbl.get_parent().get_parent() as Control).tooltip_text = tax_tip
 	_pop_lbl.text = pop_txt
-	var pop_tip: String = "總人口 %s 人　貧民 %s　中產 %s　富戶 %s（含士紳 %s）　時效 %s" % [
+	var pop_tip: String = "總人口 %s 人　貧民 %s　中產 %s　富戶（含精英與富人）%s（精英 %s）　時效 %s" % [
 		_session.format_int_comma(pop_total),
 		_session.format_int_comma(pop_poor),
 		_session.format_int_comma(pop_mid),

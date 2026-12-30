@@ -2752,6 +2752,7 @@ func _build_page_gazette(parent: Control) -> void:
 	body.add_child(_make_pad(TABLE_CARD_PAD_TOP_PX))
 
 	var gz_tips: Dictionary = {
+		"富戶": "富戶（含精英與富人）",
 		"情報時效": "有駐船或設棧之港顯示即時；曾造訪或郵袋傳回者顯示距今日數；其餘港口顯示市舶舊錄",
 		"距母港": "最短海路格數；點右側定位或港名可回大海圖居中查看",
 	}
@@ -2948,7 +2949,9 @@ func _render_gazette_page() -> void:
 		var tax_lbl: Label = cells[GAZETTE_TAX_COL] as Label
 		tax_lbl.text = tax_txt
 		tax_lbl.add_theme_color_override("font_color", INK_DARK)
-		tax_lbl.tooltip_text = "實質貿易港稅：%s" % tax_txt
+		var tax_sum: Dictionary = _session.format_port_tax_summary(cid)
+		var tax_tip_s: String = String(tax_sum.get("tooltip_text", ""))
+		tax_lbl.tooltip_text = tax_tip_s if not tax_tip_s.is_empty() else ("實質貿易港稅：%s" % tax_txt)
 
 		# 7..10: 人口拆分（總人口、貧民、中產、富戶）
 		var pop_tot: int = int(rd.get("pop_total", 0))
@@ -2983,7 +2986,7 @@ func _render_gazette_page() -> void:
 		var pop_rich_lbl: Label = cells[GAZETTE_POP_RICH_COL] as Label
 		pop_rich_lbl.text = _session.format_int_comma(pop_rich)
 		pop_rich_lbl.add_theme_color_override("font_color", INK_BRONZE if pop_rich > 0 else INK_SUB)
-		pop_rich_lbl.tooltip_text = "富戶：%s 人（佔 %d%%）" % [_session.format_int_comma(pop_rich), rich_pct]
+		pop_rich_lbl.tooltip_text = "富戶（含精英與富人）：%s 人（佔 %d%%）" % [_session.format_int_comma(pop_rich), rich_pct]
 
 		# 11: 本號據點
 		var br_lbl: Label = cells[GAZETTE_BRANCH_COL] as Label

@@ -85,13 +85,13 @@ func _test_templates_plaza_single_road_and_zero_shear_masks() -> void:
 			for rv in (tpl.get("initial_roads", []) as Array):
 				var rd: Dictionary = rv
 				rset[(int(rd["gy"]) << 16) | (int(rd["gx"]) & 0xFFFF)] = true
-			_assert_true(rset.has((46 << 16) | 20), "%s 東西主大街 gy=46 應存在" % tid)
+			_assert_true(rset.has((46 << 16) | 35) and rset.has((46 << 16) | 50), "%s 東西主大街（G38 v3）應存在" % tid)
 			_assert_true(not rset.has((47 << 16) | 20), "%s 東西主大街雙列 gy=47 應已移除" % tid)
-			_assert_true(rset.has((25 << 16) | 42), "%s 南北主大道北段 gx=42 應存在" % tid)
+			_assert_true(rset.has((36 << 16) | 42), "%s 南北主大道北緣 gy=36 應存在" % tid)
 			_assert_true(not rset.has((25 << 16) | 43), "%s 南北主大道雙列 gx=43 應已移除" % tid)
-			_assert_true(rset.has((52 << 16) | 42), "%s 南北主大道南段 gx=42 應存在" % tid)
-			_assert_true(rset.has((38 << 16) | 40) and rset.has((38 << 16) | 44), "%s 衙門北緣橫街應接通" % tid)
-			_assert_true(rset.has((40 << 16) | 40) and rset.has((40 << 16) | 44), "%s 衙門東西夾道應接通" % tid)
+			_assert_true(rset.has((50 << 16) | 42), "%s 南北主大道南段 gx=42 應存在" % tid)
+			_assert_true(rset.has((36 << 16) | 40) and rset.has((36 << 16) | 45), "%s 衙門北緣橫街（gy=36）應接通" % tid)
+			_assert_true(rset.has((40 << 16) | 40) and rset.has((40 << 16) | 45), "%s 衙門東西夾道（gx=40/45）應接通" % tid)
 
 	for style in ["bluestone", "suburb"]:
 		var prefix: String = "road_bluestone_" if style == "bluestone" else "road_dirt_"
@@ -186,8 +186,8 @@ func _test_449_housing_intel_saveload_and_four_panels() -> void:
 		if not yamen_info.is_empty():
 			_assert_true(float(yamen_info["pixel_err_y"]) <= 0.001, "衙門螢幕實際繪製座標偏移應 <= 0.001 px（實測 %.5f）" % float(yamen_info["pixel_err_y"]))
 		var front_sy: float = life.get_cell_sort_y(42, 42)
-		var back_sy: float = life.get_cell_sort_y(42, 38)
-		_assert_true(not is_nan(front_sy) and not is_nan(back_sy), "衙門前庭與北緣步行格應存在 sort_y")
+		var back_sy: float = life.get_cell_sort_y(42, 36)
+		_assert_true(not is_nan(front_sy) and not is_nan(back_sy), "衙門前庭與北緣步行格（G38 v3 gy=36）應存在 sort_y")
 		if not yamen_info.is_empty() and not is_nan(front_sy) and not is_nan(back_sy):
 			_assert_true(front_sy > float(yamen_info["sort_y"]), "衙門門前廣場格 sort_y 必須嚴格大於衙門")
 			_assert_true(back_sy < float(yamen_info["sort_y"]), "衙門北側後巷格 sort_y 必須嚴格小於衙門")

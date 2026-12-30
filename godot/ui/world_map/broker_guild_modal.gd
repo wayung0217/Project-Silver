@@ -277,6 +277,10 @@ func _make_table_header(parent: Control, cols: Array) -> void:
 			INK_DARK
 		)
 		l.add_theme_font_override("font", _tb.bold_font())
+		var tip_s: String = String(c.get("tooltip", ""))
+		if not tip_s.is_empty():
+			l.mouse_filter = Control.MOUSE_FILTER_PASS
+			l.tooltip_text = tip_s
 		hb.add_child(l)
 
 	var bot_d := UIInkDivider.new()
@@ -423,7 +427,7 @@ func _build_sub_by_good(host: Control) -> void:
 		{"title": "來源", "ratio": 0.85, "align": HORIZONTAL_ALIGNMENT_CENTER},
 		{"title": "需求", "ratio": 0.90, "align": HORIZONTAL_ALIGNMENT_CENTER},
 		{"title": "參考市價", "ratio": 1.05, "align": HORIZONTAL_ALIGNMENT_RIGHT},
-		{"title": "港存現貨", "ratio": 0.88, "align": HORIZONTAL_ALIGNMENT_RIGHT},
+		{"title": "港存現貨", "ratio": 0.88, "align": HORIZONTAL_ALIGNMENT_RIGHT, "tooltip": "在場顯示實際可購量，舊錄顯示市舶總庫存"},
 		{"title": "鮮度", "ratio": 0.80, "align": HORIZONTAL_ALIGNMENT_RIGHT},
 	])
 
@@ -526,7 +530,7 @@ func _build_sub_by_port(host: Control) -> void:
 		{"title": "特產", "ratio": 0.65, "align": HORIZONTAL_ALIGNMENT_CENTER},
 		{"title": "基準價", "ratio": 1.0, "align": HORIZONTAL_ALIGNMENT_RIGHT},
 		{"title": "參考市價", "ratio": 1.15, "align": HORIZONTAL_ALIGNMENT_RIGHT},
-		{"title": "港存現貨", "ratio": 0.95, "align": HORIZONTAL_ALIGNMENT_RIGHT},
+		{"title": "港存現貨", "ratio": 0.95, "align": HORIZONTAL_ALIGNMENT_RIGHT, "tooltip": "在場顯示實際可購量，舊錄顯示市舶總庫存"},
 		{"title": "鮮度", "ratio": 0.9, "align": HORIZONTAL_ALIGNMENT_RIGHT},
 	])
 

@@ -203,7 +203,7 @@ func _run() -> void:
 
 	# ---- 9. 帳房：天下商號榜 ----
 	var acc: AccountingModal = screen.find_child("AccountingModal", true, false) as AccountingModal
-	_assert_eq_int(AccountingModal.TAB_LABELS.size(), 4, "帳房應有 4 個主分頁")
+	_assert_eq_int(AccountingModal.TAB_LABELS.size(), 5, "帳房應有 5 個主分頁")
 	for _d in range(2):
 		session.step_day()
 	var rk: Dictionary = session.build_merchant_ranking_data(GameSession.MERCHANT_PERIOD_YEAR, GameSession.MERCHANT_SORT_WEALTH)
