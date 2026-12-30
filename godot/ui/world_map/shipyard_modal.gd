@@ -1080,12 +1080,14 @@ func _render_page_build(ov: Dictionary) -> void:
 		(cr["sp_gun"] as Label).text = "%d 門" % int(r2.get("cannons", 0))
 		(cr["sp_days"] as Label).text = "%d 天" % int(r2.get("total_build_days", 0))
 		(cr["mat_lbl"] as Label).text = "需料：%s" % String(r2.get("materials_summary", ""))
+		var block_txt2: String = String(r2.get("block_reason", ""))
 		var short_lbl2: Label = cr.get("short_lbl", null) as Label
 		var short_txt2: String = String(r2.get("shortage_warning_text", ""))
+		var has_short2: bool = bool(r2.get("has_shortage", false)) and not short_txt2.is_empty()
 		if short_lbl2 != null:
 			short_lbl2.text = short_txt2
-			short_lbl2.visible = bool(r2.get("has_shortage", false)) and not short_txt2.is_empty()
-		var block_txt2: String = String(r2.get("block_reason", ""))
+			# 僅在可下單（無其他封鎖原因）時於卡面顯性預警，避免槽位滿載時雙重警語擠壓留白
+			short_lbl2.visible = has_short2 and block_txt2.is_empty()
 		var blk2: Label = cr["blk_lbl"]
 		blk2.visible = not block_txt2.is_empty()
 		blk2.text = block_txt2
@@ -1096,7 +1098,7 @@ func _render_page_build(ov: Dictionary) -> void:
 		px_lbl2.add_theme_color_override("font_color", INK_PROFIT if is_gd2 else INK_DARK)
 		px_lbl2.tooltip_text = "本號現任本港商首，享現金工料費折扣與船台優先插隊" if is_gd2 else ""
 		bo2.disabled = not can_ord2
-		bo2.tooltip_text = block_txt2 if not block_txt2.is_empty() else "預付訂金下單建造此船型"
+		bo2.tooltip_text = block_txt2 if not block_txt2.is_empty() else (short_txt2 if has_short2 else "預付訂金下單建造此船型")
 		UIMotion.sync_button_state(bo2)
 
 	var p_orders: Array = ov.get("player_orders", []) as Array

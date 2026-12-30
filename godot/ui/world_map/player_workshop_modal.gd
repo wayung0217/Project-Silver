@@ -380,7 +380,7 @@ func _build_tab_single() -> void:
 	e_icon.texture = _assets.get_texture("UI_Empty_Vignette_DeedBox")
 	e_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	e_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	e_icon.custom_minimum_size = Vector2(192.0, 192.0)
+	e_icon.custom_minimum_size = Vector2(156.0, 156.0)
 	e_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	e_icon.add_to_group("ui_decorative")
 	e_icon_hb.add_child(e_icon)
@@ -444,17 +444,18 @@ func _build_tab_single() -> void:
 		vl.add_theme_color_override("font_color", INK_DARK)
 		_tb.apply_bold_numeric_font(vl)
 		svb.add_child(vl)
-		if cap_s == "本港閒置人力":
-			_empty_idle_hint_lbl = Label.new()
-			_empty_idle_hint_lbl.name = "WorkshopIdleLaborHintLabel"
-			_empty_idle_hint_lbl.visible = false
-			_empty_idle_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			_empty_idle_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			_empty_idle_hint_lbl.add_theme_font_size_override("font_size", 12)
-			_empty_idle_hint_lbl.add_theme_color_override("font_color", INK_BRONZE)
-			svb.add_child(_empty_idle_hint_lbl)
 		_empty_stat_vals.append(vl)
 		e_stats_row.add_child(svb)
+
+	_empty_idle_hint_lbl = Label.new()
+	_empty_idle_hint_lbl.name = "WorkshopIdleLaborHintLabel"
+	_empty_idle_hint_lbl.visible = false
+	_empty_idle_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# 單行全寬提示禁開自動換行，避免首幀寬度未定前逐字折行撐爆彈窗高度（m6_ui_smoke_runner 960px 斷言）
+	_empty_idle_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_empty_idle_hint_lbl.add_theme_font_size_override("font_size", 13)
+	_empty_idle_hint_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	empty_wrap.add_child(_empty_idle_hint_lbl)
 
 	var e_div_bot := UIInkDivider.new()
 	e_div_bot.setup(_assets, 12, 2)
