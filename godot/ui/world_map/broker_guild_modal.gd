@@ -752,7 +752,7 @@ func _build_tab_circles(host: Control) -> void:
 	hdr_hb.add_child(r_hint)
 
 	var r_sub := Label.new()
-	r_sub.text = "依三級迷霧更新，僅載親歷戰報與酒館風聞"
+	r_sub.text = "依三級迷霧動態更新：親歷戰報與酒館打探者始載海寇風聞，無傳聞者維持平靜記錄"
 	r_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	r_sub.add_theme_font_size_override("font_size", 14)
 	r_sub.add_theme_color_override("font_color", INK_DARK)
@@ -816,6 +816,17 @@ func _build_tab_circles(host: Control) -> void:
 		_tb.apply_bold_numeric_font(vl)
 		cvb.add_child(vl)
 		cp_stat_row.add_child(cvb)
+
+	var cp_end_div2 := UIInkDivider.new()
+	cp_end_div2.setup(_assets, 10, 2)
+	cp_list_vb.add_child(cp_end_div2)
+
+	var cp_foot_lbl := Label.new()
+	cp_foot_lbl.text = "海疆十三要衝皆按三級迷霧更新，未親歷或無酒館傳聞者不予妄斷，可赴各港酒館打探"
+	cp_foot_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cp_foot_lbl.add_theme_font_size_override("font_size", 14)
+	cp_foot_lbl.add_theme_color_override("font_color", INK_SUB)
+	cp_list_vb.add_child(cp_foot_lbl)
 
 	# 商圈商引總覽已獨立移至頂欄「舶圈商引總覽」彈窗，保留相容空陣列鍵
 	_circle_cards.clear()
