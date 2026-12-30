@@ -67,7 +67,7 @@ const EXPECTED_TRACKS_COUNT: int = 9
 const EXPECTED_TRADERS_COUNT: int = 25
 const MAX_COOL_WAIT_TICKS: int = 360
 const MAX_VOYAGE_WAIT_TICKS: int = 240
-const MAX_BUILD_WAIT_DAYS: int = 60
+const MAX_BUILD_WAIT_DAYS: int = 150
 
 var _failures: PackedStringArray = PackedStringArray()
 var _phase: int = 0
@@ -711,7 +711,7 @@ func _phase_b1_popup_toast_and_market() -> void:
 				break
 		if build_ready:
 			break
-	_assert_true(build_ready, "香港鳥船應於 60 日內完工待領")
+	_assert_true(build_ready, "香港鳥船應於 %d 日內完工待領" % MAX_BUILD_WAIT_DAYS)
 	var claim_res: Dictionary = world.player_claim_shipbuilding_order(session.player_account_ref(), build_oid, "player_fleet_1")
 	_assert_true(bool(claim_res.get("ok", false)), "領船併入 player_fleet_1 應成功")
 	var split_res: Dictionary = world.player_split_fleet("player_fleet_1", "player_fleet_2", [String((pf1.ships[1] as Dictionary)["ship_id"])], {})

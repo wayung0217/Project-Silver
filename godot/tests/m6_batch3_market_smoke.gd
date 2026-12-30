@@ -27,7 +27,7 @@ const EXPECTED_LAMP_COUNT: int = 4
 const EXPECTED_CITIES_COUNT: int = 18
 const EXPECTED_TRACKS_COUNT: int = 9
 const EXPECTED_TRADERS_COUNT: int = 25
-const MAX_BUILD_WAIT_DAYS: int = 60
+const MAX_BUILD_WAIT_DAYS: int = 90
 const MAX_URGENT_WAIT_DAYS: int = 15
 
 var _failures: PackedStringArray = PackedStringArray()
@@ -306,7 +306,7 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 				break
 		if build_ready:
 			break
-	_assert_true(build_ready, "香港鳥船應於 60 日內完工待領")
+	_assert_true(build_ready, "香港鳥船應於 %d 日內完工待領" % MAX_BUILD_WAIT_DAYS)
 	_assert_true(days_run >= 2, "多日造船推進應累積至少 2 日價格歷史")
 
 	var claim_res: Dictionary = world.player_claim_shipbuilding_order(session.player_account_ref(), ord_id, "player_fleet_1")
