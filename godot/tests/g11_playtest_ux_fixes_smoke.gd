@@ -185,10 +185,10 @@ func _run() -> void:
 	var btn_unk: Button = mtv_c["btn_toggle_unknown"] as Button
 	var unknown_cnt: int = int(macro_d.get("total_ports", 0)) - int(macro_d.get("reconcile_known_ports", 0))
 	if unknown_cnt > 0:
-		_assert_true(btn_unk.visible and "展開未探明港口" in btn_unk.text, "預設應折疊未探明港口並顯示展開鈕")
+		_assert_true(btn_unk.visible and "展開舊錄港口" in btn_unk.text, "預設應折疊舊錄港口並顯示展開鈕")
 		btn_unk.pressed.emit()
 		await process_frame
-		_assert_true("收合未探明港口" in btn_unk.text, "點擊後應切換為收合未探明港口")
+		_assert_true("收合舊錄港口" in btn_unk.text, "點擊後應切換為收合舊錄港口")
 	bg_modal.close_modal()
 	await process_frame
 

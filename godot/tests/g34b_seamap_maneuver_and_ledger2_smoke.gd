@@ -148,16 +148,16 @@ func _run_all() -> void:
 	# ── 2. REQ-06 港口小卡三級人口快照 ──
 	var unknown_port := "aceh"
 	var u_data: Dictionary = session.build_port_info_popup_data(unknown_port)
-	_assert_true("開局快照" in String(u_data.get("population_text", "")) and not ("未探明" in String(u_data.get("population_text", ""))), "G39-W1B: REQ-06 基準快照港 population_text 應含開局快照 (got=%s)" % String(u_data.get("population_text", "")))
+	_assert_true("市舶舊錄" in String(u_data.get("population_text", "")) and not ("未探明" in String(u_data.get("population_text", ""))), "G40-P1: REQ-06 基準商情港 population_text 應含市舶舊錄 (got=%s)" % String(u_data.get("population_text", "")))
 	port_pop.open_for_port(unknown_port)
 	await process_frame
 	var pop_lbl: Label = port_pop.find_child("PortPopValue", true, false) as Label
 	if pop_lbl == null:
 		for lbl in port_pop.find_children("*", "Label", true, false):
-			if "開局快照" in (lbl as Label).text:
+			if "市舶舊錄" in (lbl as Label).text or "舊錄" in (lbl as Label).text:
 				pop_lbl = lbl as Label
 				break
-	_assert_true(pop_lbl != null, "G39-W1B: REQ-06 基準快照港小卡應顯示 開局快照")
+	_assert_true(pop_lbl != null, "G40-P1: REQ-06 基準商情港小卡應顯示 市舶舊錄")
 
 	# 模擬已探明但非在場（先寫入人口快照並把該城視為已親訪）
 	var known_port := "ningbo"

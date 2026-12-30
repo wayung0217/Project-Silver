@@ -4,7 +4,7 @@ extends RefCounted
 ## 職責：
 ## 1. 動態讀取經濟規則與消耗設定（嚴禁硬寫假常數，如 base_cap 必取自設定檔真實值）。
 ## 2. 產生當日居民民生滿足狀態（優先讀日結快照，第 0 日或舊檔缺紀錄時唯讀試算，絕不改動倉庫）。
-## 3. 依 Tier 1（即時在場）／Tier 2（歷史探明）／Tier 3（未探明）組裝城內橫匾、城情民心卡、市場拆帳與住宅短評。
+## 3. 依 Tier 1（即時在場）／Tier 2（歷史情報）／Tier 3（市舶舊錄）組裝城內橫匾、城情民心卡、市場拆帳與住宅短評。
 
 const BigFrac = preload("res://core/num/big_frac.gd")
 const IntFrac = preload("res://core/num/int_frac.gd")
@@ -268,7 +268,7 @@ static func build_class_livelihood_rows(
 		var snap_age_label: String = "暫無資料"
 		if fog_tier == 2:
 			if is_baseline_snap:
-				snap_age_label = "開局快照" if age_days <= 0 else ("開局快照（%d 日前）" % maxi(0, age_days))
+				snap_age_label = "市舶舊錄" if age_days <= 0 else ("舊錄（%d 日前）" % maxi(0, age_days))
 			else:
 				snap_age_label = "當日" if age_days <= 0 else ("%d 日前" % maxi(0, age_days))
 
@@ -364,7 +364,7 @@ static func build_class_livelihood_rows(
 			housing_mig_note = "民心不足 %d · 暫停遷入" % mig_th
 	elif fog_tier == 2:
 		if is_baseline_snap:
-			banner_state_text = "開局快照" if age_days <= 0 else ("開局快照（%d 日前）" % maxi(0, age_days))
+			banner_state_text = "市舶舊錄" if age_days <= 0 else ("舊錄（%d 日前）" % maxi(0, age_days))
 		else:
 			banner_state_text = "當日" if age_days <= 0 else ("%d 日前" % maxi(0, age_days))
 		banner_state_tone = "muted"
@@ -712,7 +712,7 @@ static func build_city_growth_action_guide(
 					var px_fmt: String = String(session.call("format_frac_decimal", best_px_bf, 2)) if session.has_method("format_frac_decimal") else ""
 					var age_lbl: String = ""
 					if best_obs_tick == 0:
-						age_lbl = "開局快照" if best_age <= 0 else ("開局快照（%d日前）" % best_age)
+						age_lbl = "舊錄" if best_age <= 0 else ("舊錄（%d日前）" % best_age)
 					else:
 						age_lbl = "當日" if best_age <= 0 else ("%d日前" % best_age)
 					best_intel_txt = "　已知低價：%s %s 兩（%s）" % [best_nm, px_fmt, age_lbl]

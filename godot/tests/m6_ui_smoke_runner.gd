@@ -1344,10 +1344,10 @@ func _phase_e6_g7c_guild_check() -> void:
 				hk_live = is_live_p and fresh_lbl == "即時"
 			elif not is_live_p:
 				has_non_live_outer = true
-				if fresh_lbl == "即時" or (src_lbl != "開局快照" and src_lbl != "私簿郵袋" and src_lbl != "本所公簿"):
+				if fresh_lbl == "即時" or (src_lbl != "市舶舊錄" and src_lbl != "私簿郵袋" and src_lbl != "本所公簿"):
 					leaked_live_outer = true
 		_assert_true(hk_live, "G7C-CI: 母港香港應標示即時情報")
-		_assert_true(has_non_live_outer and not leaked_live_outer, "G39-W1B: 非駐留外港應維持開局快照或延遲郵袋快照，絕不可標示即時")
+		_assert_true(has_non_live_outer and not leaked_live_outer, "G40-P1: 非駐留外港應維持市舶舊錄或延遲郵袋情報，絕不可標示即時")
 		_assert_true(g_d.has("buy_order_rows"), "G7C-CI: 急單佈告欄資料結構應就緒")
 		_assert_eq_int((g_d.get("chokepoint_rumors", []) as Array).size(), 13, "G9C-CI: 十三要衝海寇風聞錄應為 13 筆")
 		_assert_eq_int(session.build_broker_guild_trade_circles().size(), 5, "G9C-CI: 五大通商圈商引總覽應為 5 圈（已移至獨立 TradeCirclePermitModal）")

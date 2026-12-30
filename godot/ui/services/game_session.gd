@@ -213,6 +213,9 @@ var _visited_port_ids: Dictionary = {}
 
 var _sim_speed: int = 1
 var _accum_ms: int = 0
+var _founding_booklet_state: Dictionary = {}
+var _booklet_first_foreign_profit_flag: bool = false
+var _booklet_last_new_achieved_ids: Array[String] = []
 var _ai_audit_logger: AIAuditLogger = AIAuditLogger.new()
 var _ai_audit_enabled_override: int = -1 # -1: 依 user://settings.json，0: 強制關，1: 強制開
 var _last_error: String = ""
@@ -715,6 +718,8 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 	_refresh_visited_ports()
 	_seed_initial_port_pop_records()
 	_notice_restore_state(null)
+	_init_founding_booklet_state(null)
+	evaluate_founding_booklet(true)
 	_warmup_initial_30day_price_history()
 	record_daily_price_snapshot()
 	_ai_audit_logger.attach_session(_resolve_ai_audit_enabled(), _world, _ledger, _build_ai_audit_meta(), 0)
@@ -1039,14 +1044,14 @@ func _format_snapshot_freshness_label(is_live: bool, obs_tick: int, cur_tick: in
 	if obs_tick == 0:
 		var base_age: int = maxi(0, cur_tick) / eff_tpd
 		if base_age >= 1:
-			return "開局快照（%d 日前）" % base_age
-		return "開局快照"
+			return "舊錄（%d 日前）" % base_age
+		return "市舶舊錄"
 	if obs_tick > 0:
 		var age_days: int = maxi(0, cur_tick - obs_tick) / eff_tpd
 		if age_days <= 0:
 			return "當日"
 		return "%d 日前" % age_days
-	return "開局快照"
+	return "市舶舊錄"
 
 
 func _get_best_broker_intel_snapshot(city_id: String, observer_port_id: String = "") -> Dictionary:
@@ -1078,22 +1083,22 @@ func _get_best_broker_intel_snapshot(city_id: String, observer_port_id: String =
 			p_snap = ps_map.get(city_id, null) as TraderIntel.CityMarketIntel
 	var chosen: TraderIntel.CityMarketIntel = null
 	var src: String = "none"
-	var src_lbl: String = "開局快照"
+	var src_lbl: String = "市舶舊錄"
 	if o_snap != null and (p_snap == null or o_snap.observed_tick >= p_snap.observed_tick):
 		chosen = o_snap
 		src = "owner_ledger"
-		src_lbl = "開局快照" if o_snap.observed_tick == 0 else "私簿郵袋"
+		src_lbl = "市舶舊錄" if o_snap.observed_tick == 0 else "私簿郵袋"
 	elif p_snap != null:
 		chosen = p_snap
 		src = "port_ledger"
-		src_lbl = "開局快照" if p_snap.observed_tick == 0 else "本所公簿"
+		src_lbl = "市舶舊錄" if p_snap.observed_tick == 0 else "本所公簿"
 	if chosen == null:
 		return {
 			"has_snap": false,
 			"snap": null,
 			"obs_tick": -1,
 			"source": "none",
-			"source_label": "開局快照",
+			"source_label": "市舶舊錄",
 			"is_live": false,
 			"is_baseline": true,
 			"age_days": maxi(0, cur_tick) / tpd,
@@ -3249,7 +3254,7 @@ func _format_standing_weight_text(raw_v: Variant, fallback: String) -> String:
 		bf = BigFrac.from_int(int(raw_v))
 	if bf.is_empty():
 		return fallback
-	return format_frac_decimal(bf, 1)
+	return _format_trimmed_big_frac(bf, 1)
 
 
 func player_circle_standing_info(city_id: String) -> Dictionary:
@@ -3328,8 +3333,8 @@ func player_circle_standing_info(city_id: String) -> Dictionary:
 		taels_per_pt = BigFrac.round_half_to_even_int(BigFrac.div(div_bf, base_tax_bf))
 	var cw_cfg: Dictionary = cfg.get("contribution_weights", {}) as Dictionary
 	var w_cs_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_city_or_ship", null), "1.5")
-	var w_or_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_routine", null), "2.0")
-	var w_oe_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_emergency", null), "4.0")
+	var w_or_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_routine", null), "2")
+	var w_oe_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_emergency", null), "4")
 	var short_tier_names: Array[String] = ["無階", "一階", "二階", "三階"]
 	var t_idx: int = clampi(tier, 0, STANDING_TIER_NAMES_ZH.size() - 1)
 	var short_tier_zh: String = short_tier_names[t_idx]
@@ -3817,8 +3822,8 @@ func port_active_buy_orders_summary(city_id: String) -> Array:
 		var pg_cfg: Dictionary = _world.polity_governance().call("config") as Dictionary
 		cw_cfg = pg_cfg.get("contribution_weights", {}) as Dictionary
 	var w_cs_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_city_or_ship", null), "1.5")
-	var w_or_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_routine", null), "2.0")
-	var w_oe_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_emergency", null), "4.0")
+	var w_or_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_routine", null), "2")
+	var w_oe_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_emergency", null), "4")
 	var mkt: Market = sim.market()
 	var agg_by_good: Dictionary = {}
 	var ordered_gids: Array = []
@@ -3906,8 +3911,8 @@ func port_urgent_hover_card_data(city_id: String) -> Dictionary:
 		var pg_cfg: Dictionary = _world.polity_governance().call("config") as Dictionary
 		cw_cfg = pg_cfg.get("contribution_weights", {}) as Dictionary
 	var w_cs_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_city_or_ship", null), "1.5")
-	var w_or_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_routine", null), "2.0")
-	var w_oe_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_emergency", null), "4.0")
+	var w_or_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_routine", null), "2")
+	var w_oe_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_emergency", null), "4")
 	var rows: Array = []
 	Int128Math.clear_error()
 	for o_v in bo_book.list_active_orders():
@@ -3956,7 +3961,7 @@ const GAZETTE_SORT_RICH: String = "rich"
 const GAZETTE_SORT_TAX: String = "tax"
 const GAZETTE_SORT_TAX_ASC: String = "tax_asc"
 const GAZETTE_SORT_NAME: String = "name"
-const UNKNOWN_PORT_LABEL: String = "開局快照"
+const UNKNOWN_PORT_LABEL: String = "市舶舊錄"
 const NO_VALUE_DASH: String = "—"
 
 var _merchant_ring: Array = []
@@ -3999,6 +4004,19 @@ func _port_class_pops(sim: SingleCitySimulation) -> Array:
 	return out
 
 
+func _read_initial_pop_classes(ip: Dictionary) -> Array[int]:
+	var str_keys: PackedStringArray = ["poor", "middle", "elite", "rich"]
+	var out: Array[int] = [0, 0, 0, 0]
+	for i in range(4):
+		var enum_k: int = RESIDENT_CLASS_DISPLAY_ORDER[i]
+		var str_k: String = str_keys[i]
+		if ip.has(enum_k):
+			out[i] = maxi(0, int(ip[enum_k]))
+		elif ip.has(str_k):
+			out[i] = maxi(0, int(ip[str_k]))
+	return out
+
+
 func _seed_initial_port_pop_records() -> void:
 	if _world == null:
 		return
@@ -4023,10 +4041,11 @@ func _seed_initial_port_pop_records() -> void:
 			continue
 		var ip: Dictionary = init_by_cid.get(cid, {}) as Dictionary
 		if not ip.is_empty():
-			var p_poor: int = maxi(0, int(ip.get("poor", 0)))
-			var p_mid: int = maxi(0, int(ip.get("middle", 0)))
-			var p_elite: int = maxi(0, int(ip.get("elite", 0)))
-			var p_rich: int = maxi(0, int(ip.get("rich", 0)))
+			var cls_arr: Array[int] = _read_initial_pop_classes(ip)
+			var p_poor: int = cls_arr[0]
+			var p_mid: int = cls_arr[1]
+			var p_elite: int = cls_arr[2]
+			var p_rich: int = cls_arr[3]
 			_port_pop_records[cid] = {
 				"day": cur_day,
 				"is_baseline": true,
@@ -4070,7 +4089,7 @@ static func _largest_remainder_scale(weights: Array, target_total: int) -> Array
 	return out
 
 
-## G39-W1B 契約 4：統一港口階層人口快照（在場取即時，非在場取 broker_intel／已記錄或開局快照，絕不洩漏非在場港即時人口變化）。
+## G39-W1B 契約 4：統一港口階層人口快照（在場取即時，非在場取 broker_intel／已記錄或市舶舊錄，絕不洩漏非在場港即時人口變化）。
 func build_port_demographics_snapshot(city_id: String, observer_port_id: String = "") -> Dictionary:
 	var empty_out: Dictionary = {
 		"city_id": city_id,
@@ -4087,7 +4106,7 @@ func build_port_demographics_snapshot(city_id: String, observer_port_id: String 
 		"pop_breakdown_short_zh": "貧 0　中 0　富 0",
 		"is_live": false,
 		"is_baseline": true,
-		"freshness_text": "開局快照",
+		"freshness_text": "市舶舊錄",
 	}
 	if _world == null or city_id.is_empty():
 		return empty_out
@@ -4113,12 +4132,8 @@ func build_port_demographics_snapshot(city_id: String, observer_port_id: String 
 			for c_v in (wm.get("cities", []) as Array):
 				if c_v is Dictionary and String((c_v as Dictionary).get("city_id", "")) == city_id:
 					var ip: Dictionary = (c_v as Dictionary).get("initial_populations", {}) as Dictionary
-					cls4 = [
-						maxi(0, int(ip.get("poor", 0))),
-						maxi(0, int(ip.get("middle", 0))),
-						maxi(0, int(ip.get("elite", 0))),
-						maxi(0, int(ip.get("rich", 0))),
-					]
+					var cls_fb: Array[int] = _read_initial_pop_classes(ip)
+					cls4 = [cls_fb[0], cls_fb[1], cls_fb[2], cls_fb[3]]
 					break
 		var snap_obj: TraderIntel.CityMarketIntel = intel.get("snap", null) as TraderIntel.CityMarketIntel
 		var cls_sum: int = int(cls4[0]) + int(cls4[1]) + int(cls4[2]) + int(cls4[3])
@@ -4153,7 +4168,7 @@ func build_port_demographics_snapshot(city_id: String, observer_port_id: String 
 		"pop_breakdown_short_zh": "貧 %s　中 %s　富 %s" % [format_int_comma(p_poor), format_int_comma(p_mid), format_int_comma(p_rich)],
 		"is_live": is_live,
 		"is_baseline": bool(intel.get("is_baseline", false)),
-		"freshness_text": String(intel.get("freshness_text", "開局快照")),
+		"freshness_text": String(intel.get("freshness_text", "市舶舊錄")),
 	}
 
 
@@ -4182,7 +4197,7 @@ func build_sea_map_port_hover_data(city_id: String) -> Dictionary:
 		"known": true,
 		"is_known": true,
 		"is_live": bool(intel.get("is_live", false)),
-		"freshness_text": String(intel.get("freshness_text", "開局快照")),
+		"freshness_text": String(intel.get("freshness_text", "市舶舊錄")),
 		"base_tax_text": base_tax_txt,
 		"effective_tax_text": eff_tax_txt,
 		"tax_text": "稅 %s" % eff_tax_txt,
@@ -4543,7 +4558,7 @@ func build_port_gazetteer_data(sort_key: String = GAZETTE_SORT_POP) -> Dictionar
 		var demo: Dictionary = build_port_demographics_snapshot(cid)
 		var tax_bps: int = _snapshot_effective_trade_tax_bps(cid)
 		var tax_txt: String = city_effective_trade_tax_text(cid)
-		var age_txt: String = String(intel.get("freshness_text", "開局快照"))
+		var age_txt: String = String(intel.get("freshness_text", "市舶舊錄"))
 		var row: Dictionary = {
 			"city_id": cid,
 			"name_zh": node_name_zh(cid),
@@ -4635,7 +4650,7 @@ func build_port_info_popup_data(city_id: String) -> Dictionary:
 	var tier: int = VISIBILITY_TIER_LIVE if is_live else VISIBILITY_TIER_KNOWN
 	var can_enter: bool = is_live
 	var age_days: int = int(intel.get("age_days", 0))
-	var freshness_txt: String = String(intel.get("freshness_text", "開局快照"))
+	var freshness_txt: String = String(intel.get("freshness_text", "市舶舊錄"))
 	var intel_status_text: String = "" if is_live else freshness_txt
 
 	var demo: Dictionary = build_port_demographics_snapshot(city_id)
@@ -4959,6 +4974,7 @@ func execute_warehouse_sell(city_id: String, good_id: String, units: int) -> Dic
 	var qty_raw_v: int = units * qty_scale()
 	if wh.quantity_of(good_id) < qty_raw_v:
 		return {"ok": false, "error": "商棧存貨不足"}
+	var gp_before: int = _player_port_gross_profit_raw(city_id)
 	Int128Math.clear_error()
 	var rcpt: Dictionary = sim.market().sell_to_city(
 		_world.active_round_index(),
@@ -4974,6 +4990,7 @@ func execute_warehouse_sell(city_id: String, good_id: String, units: int) -> Dic
 	var acc_r: Dictionary = _world.accounting_engine().consume_events(rcpt.get("accounting_events", []))
 	if not bool(acc_r.get("ok", false)):
 		return acc_r
+	_record_foreign_sell_profit_check(city_id, gp_before)
 	return {"ok": true, "receipt": rcpt}
 
 
@@ -5227,8 +5244,10 @@ func execute_market_channel_action(
 				else:
 					res["message"] = "已買入 %s（%d 件）上船（實付 %s 兩）" % [g_zh, eff_units, paid_s]
 		else:
+			var gp_before_fs: int = _player_port_gross_profit_raw(city_id)
 			res = _world.sell_fleet_cargo_at_port(fleet_id, good_id, eff_units * qs)
 			if bool(res.get("ok", false)):
+				_record_foreign_sell_profit_check(city_id, gp_before_fs)
 				var recv_s: String = format_money_raw(player_silver_raw() - cash_before, HUD_SILVER_DECIMALS)
 				if is_partial:
 					partial_reason = _partial_fill_reason(city_id, fl, channel, good_id, false)
@@ -5512,7 +5531,7 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 		var e_dem_bf: Array = BigFrac.zero()
 		var e_stock_raw: int = 0
 		var e_age_days: int = int(intel_e.get("age_days", 0))
-		var e_age_text: String = String(intel_e.get("freshness_text", "開局快照"))
+		var e_age_text: String = String(intel_e.get("freshness_text", "市舶舊錄"))
 		if is_live_e:
 			var e_sim: SingleCitySimulation = _world.get_city(cid)
 			if e_sim != null:
@@ -5553,7 +5572,7 @@ func build_market_good_intel(port_id: String, good_id: String) -> Dictionary:
 			"known": true,
 			"is_known": true,
 			"is_baseline": is_base_e,
-			"source_label": String(intel_e.get("source_label", "開局快照")),
+			"source_label": String(intel_e.get("source_label", "市舶舊錄")),
 			"price_bf": e_px_bf,
 			"price_text": "%s 兩" % format_frac_decimal(e_px_bf, HUD_SILVER_DECIMALS),
 			"eff_sell_bf": eff_sell_bf,
@@ -5776,21 +5795,40 @@ func _is_player_owner_acct(acct: Array) -> bool:
 	return String(acct[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER] and String(acct[1]) == _player_id
 
 
-func _city_active_specialties_snapshot(city_id: String, mkt: Market) -> Array:
+func _city_active_specialties_snapshot(city_id: String, mkt: Market, is_live: bool = true, intel_snap: TraderIntel.CityMarketIntel = null, freshness_text: String = "市舶舊錄") -> Array:
 	var out: Array = []
 	for g_v in _active_goods_list:
 		var g: Dictionary = g_v
 		var gid: String = String(g["good_id"])
-		if not mkt.is_specialty(gid):
-			continue
-		var band: int = clampi(mkt.current_band(gid), 0, BAND_DISPLAY_LABELS.size() - 1)
-		var spot_bf: Array = BigFrac.from_int_frac(mkt.current_price(gid))
+		var is_sp: bool = false
+		var band: int = 2
+		var band_lbl: String = BAND_DISPLAY_LABELS[2]
+		var spot_bf: Array = []
+		if is_live:
+			is_sp = mkt.is_specialty(gid)
+			if not is_sp:
+				continue
+			band = clampi(mkt.current_band(gid), 0, BAND_DISPLAY_LABELS.size() - 1)
+			band_lbl = BAND_DISPLAY_LABELS[band]
+			spot_bf = BigFrac.from_int_frac(mkt.current_price(gid))
+		else:
+			if intel_snap != null:
+				is_sp = intel_snap.is_specialty(gid)
+				if not is_sp:
+					continue
+				spot_bf = intel_snap.current_price_big(gid)
+			else:
+				is_sp = mkt.is_specialty(gid)
+				if not is_sp:
+					continue
+				spot_bf = good_base_price_bf(gid)
+			band_lbl = freshness_text
 		out.append({
 			"good_id": gid,
 			"name_zh": String(g.get("name_zh_tw", gid)),
 			"spot_price_text": "%s 兩" % format_frac_decimal(spot_bf, HUD_SILVER_DECIMALS),
 			"band": band,
-			"band_label": BAND_DISPLAY_LABELS[band],
+			"band_label": band_lbl,
 			"city_id": city_id,
 		})
 	return out
@@ -5885,7 +5923,7 @@ func build_city_info_data(city_id: String) -> Dictionary:
 		"fog_tier": fog_tier,
 		"is_live": is_live,
 		"is_baseline": bool(intel.get("is_baseline", false)),
-		"freshness_text": String(intel.get("freshness_text", "開局快照")),
+		"freshness_text": String(intel.get("freshness_text", "市舶舊錄")),
 		"age_days": age_days,
 		"total_population": eff_pop,
 		"pop_total": eff_pop,
@@ -5904,7 +5942,7 @@ func build_city_info_data(city_id: String) -> Dictionary:
 		"livelihood": liv,
 		"growth_guide": growth_guide,
 		"class_rows": class_rows,
-		"specialties": _city_active_specialties_snapshot(city_id, mkt),
+		"specialties": _city_active_specialties_snapshot(city_id, mkt, is_live, intel_snap, String(intel.get("freshness_text", "市舶舊錄"))),
 		"building_counts": {
 			"housing": sim.housing_buildings().size(),
 			"workshop": sim.workshops().size(),
@@ -7630,6 +7668,52 @@ func player_representative_monopoly_title() -> Dictionary:
 	}
 
 
+func _build_readonly_market_share_snapshot() -> Dictionary:
+	var rules: Dictionary = _bundle.get("rules", {}) as Dictionary
+	var ms_cfg_v: Variant = rules.get("market_share_titles", null)
+	if not (ms_cfg_v is Dictionary):
+		return {}
+	var ms_good_tiers: Dictionary = {}
+	var ms_good_names: Dictionary = {}
+	for g_v in _active_goods_list:
+		var gd: Dictionary = g_v as Dictionary
+		var g_id: String = String(gd["good_id"])
+		ms_good_tiers[g_id] = int(gd.get("tier", 1))
+		ms_good_names[g_id] = String(gd.get("name_zh_tw", g_id))
+	var wm: Dictionary = _bundle.get("world_map", {}) as Dictionary
+	var ms_circle_ports: Dictionary = {}
+	var ms_city_names: Dictionary = {}
+	for c_ms_v in (wm.get("cities", []) as Array):
+		if not (c_ms_v is Dictionary):
+			continue
+		var cd_ms: Dictionary = c_ms_v as Dictionary
+		var c_id: String = String(cd_ms.get("city_id", ""))
+		ms_city_names[c_id] = String(cd_ms.get("name_zh_tw", c_id))
+		var cir_id: String = city_trade_circle_id(c_id)
+		if not cir_id.is_empty():
+			if not ms_circle_ports.has(cir_id):
+				ms_circle_ports[cir_id] = []
+			(ms_circle_ports[cir_id] as Array).append(c_id)
+	var ms_circle_names: Dictionary = {}
+	for g_ms_v in (wm.get("governments", []) as Array):
+		if g_ms_v is Dictionary:
+			var gv_ms: Dictionary = g_ms_v as Dictionary
+			ms_circle_names[String(gv_ms.get("gov_id", ""))] = String(gv_ms.get("name_zh_tw", ""))
+	var off_routes: Dictionary = _built.get("official_routes", {}) as Dictionary
+	var tmp_eng: MarketShare = MarketShare.new(
+		ms_cfg_v as Dictionary,
+		ms_good_tiers,
+		ms_good_names,
+		_city_trade_circle_id,
+		ms_circle_ports,
+		ms_circle_names,
+		ms_city_names,
+		off_routes.keys()
+	)
+	tmp_eng.recompute(_world, int(_world.current_day()))
+	return tmp_eng.snapshot()
+
+
 func build_market_share_ui_data() -> Dictionary:
 	var owner_key: String = MarketShare.canonical_owner_key(player_account_ref())
 	if _world == null:
@@ -7645,16 +7729,21 @@ func build_market_share_ui_data() -> Dictionary:
 			"has_any_player_production": false,
 		}
 	var snap: Dictionary = _world.get_market_share_snapshot()
+	if int(snap.get("last_computed_day", -1)) < 0:
+		var day0_snap: Dictionary = _build_readonly_market_share_snapshot()
+		if not day0_snap.is_empty():
+			snap = day0_snap
 	var eng: Variant = _world.market_share_engine()
 	var all_city_ids: Array = []
 	for cid_v in _world.list_city_ids():
 		all_city_ids.append(String(cid_v))
 	all_city_ids.sort()
-	var explored_ports: Array = _explored_port_ids_list()
+	# G40-P1: 開局即公開全圖產能基準市佔與領跑者，不再以「海圖未明」遮蔽。
+	var explored_ports: Array = all_city_ids
 	var explored_set: Dictionary = {}
 	for ep_v in explored_ports:
 		explored_set[String(ep_v)] = true
-	var world_rev: bool = false
+	var world_rev: bool = true
 	if eng != null and eng is Object and (eng as Object).has_method("is_world_revealed"):
 		world_rev = bool((eng as Object).call("is_world_revealed", explored_ports))
 
@@ -7673,12 +7762,12 @@ func build_market_share_ui_data() -> Dictionary:
 	circle_ids_sorted.sort()
 	var circle_revealed_map: Dictionary = {}
 	for cir_id in circle_ids_sorted:
-		var cir_rev: bool = false
+		var cir_rev: bool = true
 		if eng != null and eng is Object and (eng as Object).has_method("is_circle_revealed"):
 			cir_rev = bool((eng as Object).call("is_circle_revealed", explored_ports, cir_id))
 		circle_revealed_map[cir_id] = cir_rev
 
-	# 統計玩家目前在各城／各圈／各貨之實際在產工坊（用於判斷空態與未揭露圈關聯）
+	# 統計玩家目前在各城／各圈／各貨之實際在產工坊
 	var player_ws_by_good: Dictionary = {}
 	var player_ws_good_circles: Dictionary = {}
 	var has_any_prod: bool = false
@@ -7695,7 +7784,7 @@ func build_market_share_ui_data() -> Dictionary:
 			has_any_prod = true
 			var wg: String = String(ws.output_good_id)
 			player_ws_by_good[wg] = true
-			if explored_set.has(cid_s) and not cir_of_city.is_empty():
+			if not cir_of_city.is_empty():
 				if not player_ws_good_circles.has(wg):
 					player_ws_good_circles[wg] = {}
 				(player_ws_good_circles[wg] as Dictionary)[cir_of_city] = true
@@ -7708,14 +7797,6 @@ func build_market_share_ui_data() -> Dictionary:
 		var td: Dictionary = t_v as Dictionary
 		var t_gid: String = String(td.get("good_id", ""))
 		var t_lvl: String = String(td.get("tier", ""))
-		var t_scope: String = String(td.get("scope_id", ""))
-		# 嚴格迷霧：未揭露之圈或天下稱號不得透過 goods_rows 劇透
-		if t_lvl == "world" and not world_rev:
-			continue
-		if t_lvl == "circle" and not bool(circle_revealed_map.get(t_scope, false)):
-			continue
-		if t_lvl == "city" and not explored_set.has(t_scope):
-			continue
 		var prev_rank: int = _monopoly_tier_rank(String((best_title_by_good.get(t_gid, {}) as Dictionary).get("tier", "")))
 		if _monopoly_tier_rank(t_lvl) > prev_rank:
 			best_title_by_good[t_gid] = td
@@ -7912,6 +7993,7 @@ func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
 		"fleet_custom_names": _export_active_fleet_custom_names(),
 		"visited_port_ids": _visited_port_ids.keys(),
 		"stage2_notice_state": _notice_save_state(),
+		"founding_booklet_state": _founding_booklet_save_state(),
 	}
 
 
@@ -8040,6 +8122,8 @@ func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -
 	_port_pop_records.clear()
 	_seed_initial_port_pop_records()
 	_notice_restore_state(ui_st.get("stage2_notice_state", null))
+	_init_founding_booklet_state(ui_st.get("founding_booklet_state", null))
+	evaluate_founding_booklet(true)
 
 	_port_tier_ratchet = (ui_st.get("port_tier_ratchet", {}) as Dictionary).duplicate(true)
 	_refresh_port_tiers()
@@ -9887,7 +9971,7 @@ func auto_route_quote_reference(port_id: String, good_id: String) -> Dictionary:
 					var old_txt: String = format_money_raw(old_raw, HUD_SILVER_DECIMALS)
 					var lbl_txt: String = ""
 					if is_base:
-						lbl_txt = ("開局快照 %s 兩（基準 %s）" % [old_txt, base_txt]) if age_days <= 0 else ("開局快照 %s 兩（%d 日前 · 基準 %s）" % [old_txt, age_days, base_txt])
+						lbl_txt = ("市舶舊錄 %s 兩（基準 %s）" % [old_txt, base_txt]) if age_days <= 0 else ("舊錄 %s 兩（%d 日前　基準 %s）" % [old_txt, age_days, base_txt])
 					else:
 						lbl_txt = ("舊情 %s 兩（當日 · 基準 %s）" % [old_txt, base_txt]) if age_days <= 0 else ("舊情 %s 兩（%d 日前 · 基準 %s）" % [old_txt, age_days, base_txt])
 					return {
@@ -10142,7 +10226,7 @@ func known_port_daily_consumption_bf(port_id: String, good_id: String) -> Dictio
 	return {"known": false, "tier": "fog", "daily_bf": BigFrac.zero(), "age_days": -1, "is_baseline": false}
 
 
-## G13／G39-W1B：買入「智能配額」純整數計算（依即時或牙行／開局快照日耗與往返天數計算，無本地需求者提示保守試探）。
+## G13／G39-W1B：買入「智能配額」純整數計算（依即時或牙行／市舶舊錄日耗與往返天數計算，無本地需求者提示保守試探）。
 func suggest_auto_route_smart_buy_qty(fleet_id: String, stops: Array, stop_idx: int, good_id: String) -> Dictionary:
 	var fl: Fleet.FleetInstance = _resolve_player_fleet_for_autoroute(fleet_id)
 	if fl == null or good_id.is_empty():
@@ -10212,7 +10296,7 @@ func suggest_auto_route_smart_buy_qty(fleet_id: String, stops: Array, stop_idx: 
 		var age_d: int = int(target_info.get("age_days", 0))
 		var tier_zh: String = "即時"
 		if tier_s == "baseline":
-			tier_zh = "開局快照" if age_d <= 0 else ("開局快照（%d 日前）" % age_d)
+			tier_zh = "市舶舊錄" if age_d <= 0 else ("舊錄（%d 日前）" % age_d)
 		elif tier_s != "live":
 			tier_zh = "當日快照" if age_d <= 0 else ("%d 日前舊情" % age_d)
 		return {
@@ -10904,7 +10988,7 @@ func estimate_auto_route_stop_plan(fleet_id: String, draft_spec: Dictionary, sto
 				var intel_zh: String = _format_snapshot_freshness_label(fog_t == "live", tgt_obs, cur_tick_i, tpd_i)
 				tip = "每格預估淨利 %s 兩，預計運往【%s】出售（情報：%s）" % [usp_txt, tgt_name, intel_zh]
 			elif fog_t == "fog":
-				tip = "下游暫以開局快照與保守試探量裝船，親訪或收牙行情報後自動更新"
+				tip = "下游暫以市舶舊錄與保守試探量裝船，親訪或收牙行情報後自動更新"
 		elif mode_p == AutoRoute.ACTION_MODE_AUTO and at_p == AutoRoute.ACTION_SELL_TO_MARKET:
 			if not hold_name.is_empty():
 				tip = "本港暫緩出售，留待【%s】高價變現（預估多賺 %d%%）" % [hold_name, hold_pct]
@@ -11377,8 +11461,10 @@ func execute_sell_non_route_cargo_at_port(fleet_id: String, port_id: String = ""
 		var q_raw: int = int(fl.cargo_hold.quantity_of(gs))
 		if q_raw <= 0:
 			continue
+		var gp_before_nr: int = _player_port_gross_profit_raw(cid)
 		var res_s: Dictionary = _world.sell_fleet_cargo_at_port(fl.fleet_id, gs, q_raw, null)
 		if bool(res_s.get("ok", false)):
+			_record_foreign_sell_profit_check(cid, gp_before_nr)
 			var exec_q: int = int(res_s.get("total_sold_qty_raw", 0))
 			var net_c: int = int(res_s.get("total_net_cash_delta_raw", 0))
 			if exec_q > 0:
@@ -12455,8 +12541,8 @@ func _guild_intel_freshness_label(vis_tier: int, age_days: int, is_baseline: boo
 		return "即時"
 	if is_baseline:
 		if age_days >= 1:
-			return "開局快照（%d 日前）" % age_days
-		return "開局快照"
+			return "舊錄（%d 日前）" % age_days
+		return "市舶舊錄"
 	if age_days <= 0:
 		return "當日"
 	return "%d 日前" % age_days
@@ -12931,7 +13017,7 @@ func build_broker_guild_ui_data(
 			"depth_label": "深水" if is_deep else "淺水",
 			"is_deep": is_deep,
 			"shipyard_tier_label": String(SHIPYARD_TIER_SHORT_LABELS.get(sy_tier, "小型船塢")),
-			"tax_rate_text": city_trade_tax_text(cid),
+			"tax_rate_text": city_effective_trade_tax_text(cid),
 			"tax_rate_bps": _snapshot_effective_trade_tax_bps(cid),
 			"specialties_text": spec_txt,
 			"population": pop,
@@ -14317,6 +14403,8 @@ func _poll_notices() -> int:
 					body_s = "%s於%s船體損壞過重待修，已自動暫停。" % [fleet_display_name(pf), port_zh]
 				_push_notice("auto_route_pause", title_s, body_s, "auto_route", pf.fleet_id)
 	_notice_seeded = true
+	if not seed_only:
+		evaluate_founding_booklet(false)
 	return _notice_seq - before
 
 
@@ -15433,7 +15521,7 @@ func build_broker_guild_v2_prices_by_good(good_id: String, observer_port_id: Str
 		var is_live: bool = bool(intel.get("is_live", false))
 		var is_baseline: bool = bool(intel.get("is_baseline", false))
 		var age_days: int = int(intel.get("age_days", 0))
-		var src_lbl: String = String(intel.get("source_label", "開局快照"))
+		var src_lbl: String = String(intel.get("source_label", "市舶舊錄"))
 		var fresh_txt: String = String(intel.get("freshness_text", _format_snapshot_freshness_label(is_live, 0, cur_tick, tpd)))
 		var depth_zh: String = "深水" if city_harbor_depth(cid) == "deep" else "淺水"
 		var is_spec: bool = sim.market().is_specialty(good_id)
@@ -15521,11 +15609,11 @@ func build_broker_guild_v2_port_detail(city_id: String, observer_port_id: String
 	var is_live: bool = bool(intel.get("is_live", false))
 	var chosen_snap: TraderIntel.CityMarketIntel = intel.get("snap", null) as TraderIntel.CityMarketIntel
 	var known: bool = is_live or (chosen_snap != null)
-	var src_lbl: String = String(intel.get("source_label", "開局快照"))
+	var src_lbl: String = String(intel.get("source_label", "市舶舊錄"))
 	if is_live:
 		src_lbl = "即時市況"
 	var age_days: int = int(intel.get("age_days", 0))
-	var fresh_hdr: String = String(intel.get("freshness_text", "開局快照"))
+	var fresh_hdr: String = String(intel.get("freshness_text", "市舶舊錄"))
 	var demo: Dictionary = build_port_demographics_snapshot(city_id, observer_port_id)
 
 	var m_scale_bf: Array = BigFrac.from_int(money_scale())
@@ -15913,8 +16001,8 @@ func build_trade_circle_rules_summary() -> Dictionary:
 	var div_txt: String = _format_trimmed_big_frac(div_bf, 2) if not div_bf.is_empty() else "300"
 	var cw_cfg: Dictionary = cfg.get("contribution_weights", {}) as Dictionary
 	var w_cs_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_city_or_ship", null), "1.5")
-	var w_or_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_routine", null), "2.0")
-	var w_oe_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_emergency", null), "4.0")
+	var w_or_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_routine", null), "2")
+	var w_oe_txt: String = _format_standing_weight_text(cw_cfg.get("buy_order_official_emergency", null), "4")
 	var min_wh: int = int(cfg.get("min_tier_for_warehouse", 1))
 	var min_prop: int = int(cfg.get("min_tier_for_property", 2))
 	var min_gov: int = int(cfg.get("min_tier_for_governor", 3))
@@ -16758,7 +16846,7 @@ func _format_acq_quote_dict(
 	var beds: int = 0
 	var good_id: String = ""
 	var tier: int = 1
-	var earn_lbl: String = "近30日年化營業利益（1.0 年）" if property_kind == "workshop" else "近30日年化淨房租（3.0 年）"
+	var earn_lbl: String = "近30日年化營業利益（1 年）" if property_kind == "workshop" else "近30日年化淨房租（3 年）"
 
 	if property_kind == "workshop":
 		for ws_v in (sim.call("workshops") as Array):
@@ -17233,10 +17321,10 @@ func get_shipyard_order_missing_materials(city_id: String, order_id: String) -> 
 
 func get_workshop_cross_port_preview(city_id: String, good_id: String) -> Dictionary:
 	if _world == null or not is_ready() or city_id.is_empty() or good_id.is_empty():
-		return {"ok": false, "reason_zh": "待探明外港市價"}
+		return {"ok": false, "reason_zh": "暫無外港報價"}
 	var sim: SingleCitySimulation = _world.get_city(city_id)
 	if sim == null:
-		return {"ok": false, "reason_zh": "待探明外港市價"}
+		return {"ok": false, "reason_zh": "暫無外港報價"}
 	var res_opts: Dictionary = _world.list_player_buildable_workshops(player_account_ref(), city_id)
 	var opt: Dictionary = {}
 	if bool(res_opts.get("ok", false)):
@@ -17971,4 +18059,400 @@ func build_filtered_private_intel_view(good_id: String, selected_port_ids: Array
 		"series": bms.query_filtered_player_series(good_id, eff_ports, period_id),
 		"summary": summary,
 	}
+
+
+# =============================================================================
+# G40-P1 《商號立業手帖》兩冊八印里程碑狀態機（純整數／零白銀獎勵／自動回溯補印）
+# =============================================================================
+
+const BOOKLET_VOL1_IDS: PackedStringArray = [
+	"first_foreign_profit",
+	"net_worth_35k",
+	"second_ship_or_route",
+	"foreign_warehouse",
+]
+const BOOKLET_VOL2_IDS: PackedStringArray = [
+	"first_workshop",
+	"three_fleets",
+	"first_monopoly_title",
+	"top3_merchant",
+]
+
+
+func _founding_booklet_rules() -> Dictionary:
+	var r: Variant = _defaults.get("founding_booklet_rules", null)
+	if r is Dictionary:
+		return r as Dictionary
+	return {
+		"net_worth_target_taels": 35000,
+		"ship_count_target": 2,
+		"auto_route_count_target": 1,
+		"foreign_warehouse_target": 1,
+		"workshop_count_target": 1,
+		"fleet_count_target": 3,
+		"market_share_title_target": 1,
+		"merchant_rank_target": 3,
+	}
+
+
+func _empty_booklet_record() -> Dictionary:
+	return {
+		"achieved": false,
+		"achieved_day": -1,
+		"achieved_tick": -1,
+		"achieved_era_date": "",
+	}
+
+
+func _init_founding_booklet_state(saved_v: Variant) -> void:
+	_booklet_first_foreign_profit_flag = false
+	_booklet_last_new_achieved_ids.clear()
+	var recs: Dictionary = {}
+	for mid in BOOKLET_VOL1_IDS:
+		recs[mid] = _empty_booklet_record()
+	for mid in BOOKLET_VOL2_IDS:
+		recs[mid] = _empty_booklet_record()
+	_founding_booklet_state = {
+		"collapsed": false,
+		"active_volume": 1,
+		"volume2_unlocked": false,
+		"records": recs,
+	}
+	if not (saved_v is Dictionary):
+		return
+	var sd: Dictionary = saved_v as Dictionary
+	_founding_booklet_state["collapsed"] = bool(sd.get("collapsed", false))
+	_founding_booklet_state["volume2_unlocked"] = bool(sd.get("volume2_unlocked", false))
+	var av: int = int(sd.get("active_volume", 1))
+	_founding_booklet_state["active_volume"] = 2 if (av == 2 and bool(_founding_booklet_state["volume2_unlocked"])) else 1
+	_booklet_first_foreign_profit_flag = bool(sd.get("first_foreign_profit_flag", false))
+	var s_recs_v: Variant = sd.get("records", null)
+	if s_recs_v is Dictionary:
+		var s_recs: Dictionary = s_recs_v as Dictionary
+		for mid_k in recs.keys():
+			var item_v: Variant = s_recs.get(mid_k, null)
+			if item_v is Dictionary:
+				var it: Dictionary = item_v as Dictionary
+				recs[mid_k] = {
+					"achieved": bool(it.get("achieved", false)),
+					"achieved_day": int(it.get("achieved_day", -1)),
+					"achieved_tick": int(it.get("achieved_tick", -1)),
+					"achieved_era_date": String(it.get("achieved_era_date", "")),
+				}
+
+
+func _founding_booklet_save_state() -> Dictionary:
+	if _founding_booklet_state.is_empty():
+		_init_founding_booklet_state(null)
+	var out: Dictionary = _founding_booklet_state.duplicate(true)
+	out["first_foreign_profit_flag"] = _booklet_first_foreign_profit_flag
+	return out
+
+
+func set_founding_booklet_collapsed(val: bool) -> void:
+	if _founding_booklet_state.is_empty():
+		_init_founding_booklet_state(null)
+	_founding_booklet_state["collapsed"] = val
+
+
+func set_founding_booklet_active_volume(vol: int) -> bool:
+	if _founding_booklet_state.is_empty():
+		_init_founding_booklet_state(null)
+	if vol == 2 and not bool(_founding_booklet_state.get("volume2_unlocked", false)):
+		return false
+	_founding_booklet_state["active_volume"] = 2 if vol == 2 else 1
+	return true
+
+
+func get_founding_booklet_state_summary() -> Dictionary:
+	if _founding_booklet_state.is_empty():
+		_init_founding_booklet_state(null)
+	return _founding_booklet_state.duplicate(true)
+
+
+func _player_port_gross_profit_raw(city_id: String) -> int:
+	if _world == null or city_id.is_empty():
+		return 0
+	var acc: Accounting = _world.accounting_engine()
+	if acc == null:
+		return 0
+	var reg: Dictionary = acc.query_player_regional_pnl(Accounting.PERIOD_ALL_TIME)
+	var ports: Dictionary = reg.get("ports", {}) as Dictionary if (reg.get("ports", null) is Dictionary) else {}
+	var pb_v: Variant = ports.get(city_id, null)
+	if pb_v is Dictionary:
+		return int((pb_v as Dictionary).get("gross_profit_raw", 0))
+	return 0
+
+
+func _record_foreign_sell_profit_check(city_id: String, gp_before_raw: int) -> void:
+	if city_id.is_empty() or city_id == _player_home_port_id:
+		return
+	var gp_after: int = _player_port_gross_profit_raw(city_id)
+	if gp_after > gp_before_raw:
+		_booklet_first_foreign_profit_flag = true
+
+
+func _booklet_has_foreign_profit() -> bool:
+	if _booklet_first_foreign_profit_flag:
+		return true
+	if _world == null or _world.accounting_engine() == null:
+		return false
+	var reg: Dictionary = _world.accounting_engine().query_player_regional_pnl(Accounting.PERIOD_ALL_TIME)
+	var ports: Dictionary = reg.get("ports", {}) as Dictionary if (reg.get("ports", null) is Dictionary) else {}
+	for cid_v in ports.keys():
+		var cid: String = String(cid_v)
+		if cid == _player_home_port_id:
+			continue
+		var pb: Dictionary = ports[cid_v] as Dictionary
+		if int(pb.get("sales_revenue_raw", 0)) > 0 and int(pb.get("gross_profit_raw", 0)) > 0:
+			_booklet_first_foreign_profit_flag = true
+			return true
+	return false
+
+
+func _booklet_milestone_catalog(rules: Dictionary) -> Dictionary:
+	var nw_target: int = int(rules.get("net_worth_target_taels", 35000))
+	var ship_target: int = int(rules.get("ship_count_target", 2))
+	var fleet_target: int = int(rules.get("fleet_count_target", 3))
+	var rank_target: int = int(rules.get("merchant_rank_target", 3))
+	return {
+		"first_foreign_profit": {
+			"volume": 1,
+			"title": "首開利市",
+			"desc": "於非母港完成首筆獲利成交",
+		},
+		"net_worth_35k": {
+			"volume": 1,
+			"title": "初積本錢",
+			"desc": "商號淨資產達 %s.00 兩" % format_int_comma(nw_target),
+		},
+		"second_ship_or_route": {
+			"volume": 1,
+			"title": "舟楫成行",
+			"desc": "擁有第 %d 艘船或建立首條自動航線" % ship_target,
+		},
+		"foreign_warehouse": {
+			"volume": 1,
+			"title": "異港立棧",
+			"desc": "於母港以外港口開設首座自有商棧",
+		},
+		"first_workshop": {
+			"volume": 2,
+			"title": "開坊置產",
+			"desc": "落成首座自有工坊",
+		},
+		"three_fleets": {
+			"volume": 2,
+			"title": "商隊成軍",
+			"desc": "同時營運 %d 支以上船隊" % fleet_target,
+		},
+		"first_monopoly_title": {
+			"volume": 2,
+			"title": "初登貨殖",
+			"desc": "奪得首枚貨殖尊號（單城、商圈或天下任一）",
+		},
+		"top3_merchant": {
+			"volume": 2,
+			"title": "名震海疆",
+			"desc": "躋身天下商號榜前 %d 名" % rank_target,
+		},
+	}
+
+
+func evaluate_founding_booklet(silent_backfill: bool = false) -> Dictionary:
+	if _founding_booklet_state.is_empty():
+		_init_founding_booklet_state(null)
+	var rules: Dictionary = _founding_booklet_rules()
+	var catalog: Dictionary = _booklet_milestone_catalog(rules)
+	var recs: Dictionary = _founding_booklet_state["records"] as Dictionary
+	var newly_achieved: Array[String] = []
+	var vol2_just_unlocked: bool = false
+
+	var m_scale: int = maxi(1, money_scale())
+	var nw_target_raw: int = int(rules.get("net_worth_target_taels", 35000)) * m_scale
+	var ship_target: int = int(rules.get("ship_count_target", 2))
+	var route_target: int = int(rules.get("auto_route_count_target", 1))
+	var wh_target: int = int(rules.get("foreign_warehouse_target", 1))
+	var ws_target: int = int(rules.get("workshop_count_target", 1))
+	var fleet_target: int = int(rules.get("fleet_count_target", 3))
+	var rank_target: int = int(rules.get("merchant_rank_target", 3))
+
+	var cur_nw_raw: int = 0
+	var ship_cnt: int = 0
+	var fleet_cnt: int = 0
+	var ws_cnt: int = 0
+	var auto_route_cnt: int = 0
+	var foreign_wh_cnt: int = 0
+	var has_title: bool = false
+	var title_text: String = "暫無尊號"
+	var player_rank: int = 0
+	var has_foreign_profit: bool = false
+
+	if _world != null and is_ready():
+		var acc: Accounting = _world.accounting_engine()
+		if acc != null:
+			var nw_snap: Dictionary = acc.compute_account_net_worth_snapshot(_world, player_account_ref())
+			cur_nw_raw = int(nw_snap.get("total_net_worth_raw", 0))
+			ship_cnt = int(nw_snap.get("ship_count", 0))
+			fleet_cnt = int(nw_snap.get("fleet_count", 0))
+			ws_cnt = int(nw_snap.get("workshop_count", 0))
+		for fl_v in all_player_fleets():
+			var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+			if fl != null and _world.get_player_auto_route(fl.fleet_id) != null:
+				auto_route_cnt += 1
+		for cid_v in _world.list_city_ids():
+			var cid: String = String(cid_v)
+			if cid != _player_home_port_id and player_has_warehouse_at(cid):
+				foreign_wh_cnt += 1
+		has_foreign_profit = _booklet_has_foreign_profit()
+		var owner_key: String = MarketShare.canonical_owner_key(player_account_ref())
+		var t_summ: Dictionary = _world.get_merchant_title_summary(owner_key)
+		var h_tier: String = String(t_summ.get("highest_tier", "none"))
+		if h_tier in ["city", "circle", "world"]:
+			has_title = true
+			title_text = _sanitize_no_slash_pipe(String(t_summ.get("display_title", "已獲尊號")))
+		var rank_d: Dictionary = build_merchant_ranking_data(MERCHANT_PERIOD_YEAR, MERCHANT_SORT_WEALTH)
+		player_rank = int(rank_d.get("player_rank", 0))
+
+	var met_map: Dictionary = {
+		"first_foreign_profit": has_foreign_profit,
+		"net_worth_35k": cur_nw_raw >= nw_target_raw,
+		"second_ship_or_route": (ship_cnt >= ship_target) or (auto_route_cnt >= route_target),
+		"foreign_warehouse": foreign_wh_cnt >= wh_target,
+		"first_workshop": ws_cnt >= ws_target,
+		"three_fleets": fleet_cnt >= fleet_target,
+		"first_monopoly_title": has_title,
+		"top3_merchant": (player_rank >= 1 and player_rank <= rank_target),
+	}
+	var prog_map: Dictionary = {
+		"first_foreign_profit": "已完成首筆異港獲利" if has_foreign_profit else "尚未完成異港獲利賣出",
+		"net_worth_35k": "目前淨資產 %s 兩" % format_money_raw(cur_nw_raw, HUD_SILVER_DECIMALS),
+		"second_ship_or_route": "目前船隻（%d）　航線（%d）" % [ship_cnt, auto_route_cnt],
+		"foreign_warehouse": "外港商棧（%d）" % foreign_wh_cnt,
+		"first_workshop": "已落成工坊（%d）" % ws_cnt,
+		"three_fleets": "現役船隊（%d）" % fleet_cnt,
+		"first_monopoly_title": title_text if has_title else "尚無貨殖尊號",
+		"top3_merchant": ("目前名次：第 %d 名" % player_rank) if player_rank > 0 else "尚未登榜",
+	}
+
+	var cur_day: int = int(_world.current_day()) if _world != null else 0
+	var cur_tick: int = int(_world.current_tick()) if _world != null else 0
+	var cur_era: String = format_era_date_short() if _world != null else ""
+
+	var all_ids: Array[String] = []
+	for id1 in BOOKLET_VOL1_IDS:
+		all_ids.append(id1)
+	for id2 in BOOKLET_VOL2_IDS:
+		all_ids.append(id2)
+
+	for mid in all_ids:
+		var rec: Dictionary = recs.get(mid, _empty_booklet_record()) as Dictionary
+		if not bool(rec.get("achieved", false)) and bool(met_map.get(mid, false)):
+			rec["achieved"] = true
+			rec["achieved_day"] = cur_day
+			rec["achieved_tick"] = cur_tick
+			rec["achieved_era_date"] = cur_era
+			recs[mid] = rec
+			newly_achieved.append(mid)
+			if not silent_backfill:
+				var meta: Dictionary = catalog[mid] as Dictionary
+				_push_notice(
+					"civic",
+					"立業新印・%s" % String(meta["title"]),
+					"商號達成「%s」：%s（已落朱印留痕）。" % [String(meta["title"]), String(meta["desc"])],
+					"founding_booklet",
+					mid,
+					true,
+					false
+				)
+
+	var v1_done: int = 0
+	for id1 in BOOKLET_VOL1_IDS:
+		if bool((recs.get(id1, {}) as Dictionary).get("achieved", false)):
+			v1_done += 1
+	var v2_done: int = 0
+	for id2 in BOOKLET_VOL2_IDS:
+		if bool((recs.get(id2, {}) as Dictionary).get("achieved", false)):
+			v2_done += 1
+
+	var was_v2_unlocked: bool = bool(_founding_booklet_state.get("volume2_unlocked", false))
+	if v1_done >= BOOKLET_VOL1_IDS.size() and not was_v2_unlocked:
+		_founding_booklet_state["volume2_unlocked"] = true
+		_founding_booklet_state["active_volume"] = 2
+		vol2_just_unlocked = true
+		if not silent_backfill:
+			_push_notice(
+				"civic",
+				"立業手帖・下冊啟封",
+				"上冊《開張立業》四印齊全，下冊《貨殖興業》已自動啟封翻頁。",
+				"founding_booklet",
+				"volume_2",
+				true,
+				false
+			)
+
+	_booklet_last_new_achieved_ids = newly_achieved.duplicate()
+
+	var vol1_rows: Array = []
+	for id1 in BOOKLET_VOL1_IDS:
+		var rec1: Dictionary = recs.get(id1, _empty_booklet_record()) as Dictionary
+		var m1: Dictionary = catalog[id1] as Dictionary
+		vol1_rows.append({
+			"id": id1,
+			"title": String(m1["title"]),
+			"desc": String(m1["desc"]),
+			"achieved": bool(rec1.get("achieved", false)),
+			"achieved_day": int(rec1.get("achieved_day", -1)),
+			"achieved_era_date": String(rec1.get("achieved_era_date", "")),
+			"progress_text": String(prog_map.get(id1, "")),
+			"is_new": (not silent_backfill) and newly_achieved.has(id1),
+		})
+	var vol2_rows: Array = []
+	for id2 in BOOKLET_VOL2_IDS:
+		var rec2: Dictionary = recs.get(id2, _empty_booklet_record()) as Dictionary
+		var m2: Dictionary = catalog[id2] as Dictionary
+		vol2_rows.append({
+			"id": id2,
+			"title": String(m2["title"]),
+			"desc": String(m2["desc"]),
+			"achieved": bool(rec2.get("achieved", false)),
+			"achieved_day": int(rec2.get("achieved_day", -1)),
+			"achieved_era_date": String(rec2.get("achieved_era_date", "")),
+			"progress_text": String(prog_map.get(id2, "")),
+			"is_new": (not silent_backfill) and newly_achieved.has(id2),
+		})
+
+	var all_done: bool = (v1_done >= BOOKLET_VOL1_IDS.size()) and (v2_done >= BOOKLET_VOL2_IDS.size())
+	var v2_unlocked: bool = bool(_founding_booklet_state.get("volume2_unlocked", false))
+	var active_vol: int = 2 if (int(_founding_booklet_state.get("active_volume", 1)) == 2 and v2_unlocked) else 1
+	return {
+		"collapsed": bool(_founding_booklet_state.get("collapsed", false)),
+		"active_volume": active_vol,
+		"volume2_unlocked": v2_unlocked,
+		"volume2_just_unlocked": vol2_just_unlocked,
+		"vol1_done": v1_done,
+		"vol1_total": BOOKLET_VOL1_IDS.size(),
+		"vol2_done": v2_done,
+		"vol2_total": BOOKLET_VOL2_IDS.size(),
+		"total_done": v1_done + v2_done,
+		"total_count": BOOKLET_VOL1_IDS.size() + BOOKLET_VOL2_IDS.size(),
+		"all_done": all_done,
+		"vol1_rows": vol1_rows,
+		"vol2_rows": vol2_rows,
+		"newly_achieved_ids": newly_achieved,
+		"summary_badge_text": (
+			"立業手帖（大業初成）"
+			if all_done
+			else (
+				"貨殖手帖（%d 之 %d）" % [v2_done, BOOKLET_VOL2_IDS.size()]
+				if active_vol == 2
+				else "立業手帖（%d 之 %d）" % [v1_done, BOOKLET_VOL1_IDS.size()]
+			)
+		),
+	}
+
+
+func build_founding_booklet_ui_data() -> Dictionary:
+	return evaluate_founding_booklet(true)
+
 

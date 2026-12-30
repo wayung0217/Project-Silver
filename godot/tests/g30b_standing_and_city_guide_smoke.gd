@@ -81,7 +81,7 @@ func _run() -> void:
 	_assert_true("一階（" in prog_txt and "晉階 350" in prog_txt, "progress_text 應呈無斜線晉階格式: %s" % prog_txt)
 	var st_tip: String = String(st_hk.get("standing_formula_tooltip", ""))
 	_assert_true("350" in st_tip and "700" in st_tip and "300" in st_tip, "商引 Tooltip 應含門檻與換算: %s" % st_tip)
-	_assert_true("1.5 倍" in st_tip and "2.0 倍" in st_tip and "4.0 倍" in st_tip, "商引 Tooltip 應含動態急單倍率: %s" % st_tip)
+	_assert_true("1.5 倍" in st_tip and "2 倍" in st_tip and "4 倍" in st_tip, "商引 Tooltip 應含動態急單倍率: %s" % st_tip)
 	_assert_true(not ("×" in st_tip), "商引 Tooltip 嚴禁使用乘號 ×（防黑名單）: %s" % st_tip)
 
 	# 3a. PortInfoPopup
@@ -93,8 +93,8 @@ func _run() -> void:
 		var st_lbl: Label = popup.find_child("StandingLabel", true, false) as Label
 		_assert_true(st_lbl != null, "PortInfoPopup 應含 StandingLabel")
 		if st_lbl != null:
-			_assert_true("晉階 350" in st_lbl.text and not ("／" in st_lbl.text) and not ("/" in st_lbl.text), "PortInfoPopup 商引格應顯示無斜線進度: %s" % st_lbl.text)
-			_assert_true("300" in st_lbl.tooltip_text and "4.0 倍" in st_lbl.tooltip_text, "PortInfoPopup 商引 Tooltip 應含動態換算與救荒倍率")
+			_assert_true(("晉階 350" in st_lbl.text or "距二階尚差" in st_lbl.text) and not ("／" in st_lbl.text) and not ("/" in st_lbl.text), "PortInfoPopup 商引格應顯示無斜線進度: %s" % st_lbl.text)
+			_assert_true("300" in st_lbl.tooltip_text and "4 倍" in st_lbl.tooltip_text, "PortInfoPopup 商引 Tooltip 應含動態換算與救荒倍率")
 		popup.close_popup()
 
 	# 3b. YamenTreasuryModal
@@ -106,7 +106,7 @@ func _run() -> void:
 		var found_guide_txt: bool = false
 		for ch in yamen.find_children("*", "Label", true, false):
 			var l: Label = ch as Label
-			if "300" in l.text and "1.5 倍" in l.text and "4.0 倍" in l.text:
+			if "300" in l.text and "1.5 倍" in l.text and "4 倍" in l.text:
 				found_guide_txt = true
 				break
 		_assert_true(found_guide_txt, "YamenTreasuryModal 應動態顯示商引換算與急單倍率說明")
@@ -219,31 +219,17 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	var g_st0: Dictionary = scr2.first_voyage_guide_state()
-	_assert_true(bool(g_st0.get("visible", false)), "新局進場應顯示初航四步微引導條")
+	_assert_true(bool(g_st0.get("visible", false)), "新局進場應顯示《商號立業手帖》")
+	var step1_lbl: Label = scr2.find_child("FirstVoyageStep_1", true, false) as Label
 	var step4_lbl: Label = scr2.find_child("FirstVoyageStep_4", true, false) as Label
-	_assert_true(step4_lbl != null and "350" in step4_lbl.text, "第 4 步應動態顯示二階門檻 350")
-	# 模擬買入貨物（Step 1）、出航外港（Step 2）、設自動航線（Step 3）、達二階商引（Step 4）
-	var fid_g: String = s2.player_initial_fleet_id()
-	var fl_g = s2.world().fleet_registry().get_fleet(fid_g)
-	fl_g.cargo_hold.deposit_with_total_cost("salt", 2 * s2.qty_scale(), 20 * s2.money_scale())
-	scr2._refresh_first_voyage_guide()
-	_assert_true(bool((scr2.first_voyage_guide_state()["steps_done"] as Array)[0]), "艙內有貨後應自動勾選第 1 步")
-	scr2._guide_departed_once = true
-	scr2._refresh_first_voyage_guide()
-	_assert_true(bool((scr2.first_voyage_guide_state()["steps_done"] as Array)[1]), "派船出航後應自動勾選第 2 步")
-	var pg_g = s2.world().polity_governance()
-	pg_g.call("record_contribution", "hongkong", s2.player_account_ref(), 4000 * s2.money_scale(), "market_trade")
-	scr2._refresh_first_voyage_guide()
-	var g_st_all: Dictionary = scr2.first_voyage_guide_state()
-	_assert_true(bool((g_st_all["steps_done"] as Array)[2]), "商引增加後應自動勾選第 3 步")
-	_assert_true(bool((g_st_all["steps_done"] as Array)[3]), "達二階商引後應自動勾選第 4 步")
-	_assert_true(not bool(g_st_all.get("visible", true)), "4 步全滿後應自動收起微引導條")
-
-	# 另測手動關閉按鈕
-	scr2._activate_first_voyage_guide()
-	_assert_true(bool(scr2.first_voyage_guide_state().get("visible", false)), "重啟微引導條應可見")
+	_assert_true(step1_lbl != null and "首開利市" in step1_lbl.text, "上冊第 1 印應為首開利市")
+	_assert_true(step4_lbl != null and "異港立棧" in step4_lbl.text, "上冊第 4 印應為異港立棧")
+	# 收合與展開
 	scr2.dismiss_first_voyage_guide()
-	_assert_true(not bool(scr2.first_voyage_guide_state().get("visible", true)), "手動關閉後應隱藏微引導條")
+	_assert_true(bool(scr2.first_voyage_guide_state().get("collapsed", false)), "手動收合後 collapsed 應為 true")
+	_assert_true(bool(scr2.first_voyage_guide_state().get("visible", false)), "收合後右下角書卷收合鈕應仍可見")
+	scr2.toggle_founding_booklet(false)
+	_assert_true(not bool(scr2.first_voyage_guide_state().get("collapsed", true)), "展開後 collapsed 應為 false")
 
 	# ── 彙總 ──
 	if _fails.is_empty():

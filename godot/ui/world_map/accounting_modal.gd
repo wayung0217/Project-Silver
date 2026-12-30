@@ -203,7 +203,6 @@ const GAZETTE_POP_RICH_COL: int = 10
 const GAZETTE_BRANCH_COL: int = 11
 const GAZETTE_AGE_COL: int = 12
 const GAZETTE_DIST_ACTION_COL: int = 13
-const GAZETTE_POP_CLASS_NAMES: PackedStringArray = ["貧民", "中產", "精英", "富人"]
 
 var _session: GameSession = null
 var _assets: AssetProvider = null
@@ -2753,7 +2752,7 @@ func _build_page_gazette(parent: Control) -> void:
 	body.add_child(_make_pad(TABLE_CARD_PAD_TOP_PX))
 
 	var gz_tips: Dictionary = {
-		"情報時效": "有駐船或設棧之港顯示即時；曾造訪或郵袋傳回者顯示距今日數；其餘港口顯示開局快照",
+		"情報時效": "有駐船或設棧之港顯示即時；曾造訪或郵袋傳回者顯示距今日數；其餘港口顯示市舶舊錄",
 		"距母港": "最短海路格數；點右側定位或港名可回大海圖居中查看",
 	}
 	var g_hdr_d: Dictionary = _make_flat_row_wrap(_header_cells(GAZETTE_COLUMNS, gz_tips), 30.0, 4, 2, 0.72)
@@ -2906,9 +2905,9 @@ func _render_gazette_page() -> void:
 		var polity_zh: String = _session.city_local_polity_label(cid)
 		var spec_txt: String = String(rd.get("specialty_text", GameSession.NO_VALUE_DASH))
 		var tax_txt: String = String(rd.get("tax_text", GameSession.NO_VALUE_DASH))
-		var age_txt: String = String(rd.get("freshness_text", rd.get("age_text", "開局快照")))
+		var age_txt: String = String(rd.get("freshness_text", rd.get("age_text", "市舶舊錄")))
 		if age_txt.is_empty():
-			age_txt = "開局快照"
+			age_txt = "市舶舊錄"
 
 		# 0: 港口
 		var nm: Button = cells[GAZETTE_NAME_COL] as Button
@@ -3005,7 +3004,7 @@ func _render_gazette_page() -> void:
 			br_lbl.add_theme_color_override("font_color", INK_PROFIT if bool(rd["has_warehouse"]) else INK_DARK)
 			br_lbl.tooltip_text = "本號已設：%s" % m_str
 
-		# 12: 情報時效（僅顯示 即時、開局快照、N 日前）
+		# 12: 情報時效（僅顯示 即時、市舶舊錄、N 日前）
 		var age_lbl: Label = cells[GAZETTE_AGE_COL] as Label
 		age_lbl.text = age_txt
 		age_lbl.add_theme_color_override("font_color", INK_PROFIT if age_txt == "即時" else INK_BRONZE)
@@ -3200,11 +3199,11 @@ func _build_page_market_share(parent: Control) -> void:
 	body.add_child(_ms_empty_div)
 
 	var ms_tips: Dictionary = {
-		"本號天下市佔": "須探明足額港口以揭露天下海圖，否則隱蔽顯示為海圖未明",
-		"單城最高": "取已探明港口中本號單城產能佔比最高者，懸停可查看港名",
-		"商圈最高": "取已揭露商圈中本號產能佔比最高者，懸停可查看商圈名",
+		"本號天下市佔": "本號於全圖各港已落成啟用工坊之額定日產能總佔比",
+		"單城最高": "取全圖港口中本號單城產能佔比最高者，懸停可查看港名",
+		"商圈最高": "取五大商圈中本號產能佔比最高者，懸停可查看商圈名",
 		"最高尊號": "依單城獨佔、商圈霸主與天下大戶三階頒發專屬印章與尊號",
-		"主要領跑者": "僅於天下海圖揭露後顯示；並列第一或公營居首時尊號從缺",
+		"主要領跑者": "依全圖各港啟用工坊之額定日產能結算；並列第一或公營居首時尊號從缺",
 	}
 	var ms_hdr_cells: Array = _header_cells(MS_COLUMNS, ms_tips)
 	var hdr_gap := Control.new()
@@ -3493,9 +3492,9 @@ func _render_market_share_page() -> void:
 	var explored_cnt: int = int(data.get("explored_port_count", 0))
 	var total_cnt: int = int(data.get("total_port_count", 18))
 	var world_rev: bool = bool(data.get("world_revealed", false))
-	_ms_explored_lbl.text = "已探港口（%d）" % explored_cnt
-	_ms_explored_lbl.tooltip_text = "全圖共 %d 座港口，已探明 %d 座" % [total_cnt, explored_cnt]
-	_ms_world_state_lbl.text = "天下海圖：已揭露" if world_rev else "天下海圖：未揭露（待探明更多海港）"
+	_ms_explored_lbl.text = "全圖港口（%d）" % total_cnt
+	_ms_explored_lbl.tooltip_text = "全圖共 %d 座港口均已納入市佔統計" % total_cnt
+	_ms_world_state_lbl.text = "天下海圖：全圖已錄"
 
 	var has_prod: bool = bool(data.get("has_any_player_production", false))
 	_ms_empty_box.visible = not has_prod
@@ -3525,11 +3524,7 @@ func _render_market_share_page() -> void:
 		g_lbl.text = String(rd.get("good_name_zh", String(rd.get("good_id", ""))))
 
 		var pw_bps: int = int(rd.get("player_world_share_bps", 0))
-		if not row_rev:
-			w_lbl.text = "海圖未明"
-			w_lbl.add_theme_color_override("font_color", INK_SUB)
-			w_lbl.tooltip_text = "天下海圖尚未揭露，暫隱天下產能市佔"
-		elif pw_bps > 0:
+		if pw_bps > 0:
 			w_lbl.text = _fmt_bps_pct(pw_bps)
 			w_lbl.add_theme_color_override("font_color", INK_PROFIT)
 			w_lbl.tooltip_text = "本號天下產能市佔：%s" % _fmt_bps_pct(pw_bps)
@@ -3583,11 +3578,7 @@ func _render_market_share_page() -> void:
 		var panel: PanelContainer = rw["panel"] as PanelContainer
 		panel.add_theme_stylebox_override("panel", _row_sb_player if has_row_title else _row_sb_empty)
 
-		if not row_rev:
-			l_lbl.text = "海圖未明"
-			l_lbl.add_theme_color_override("font_color", INK_SUB)
-			l_lbl.tooltip_text = "天下海圖尚未揭露，暫隱天下領跑商號"
-		elif bool(rd.get("is_tied_top", false)):
+		if bool(rd.get("is_tied_top", false)):
 			l_lbl.text = "從缺（並列）"
 			l_lbl.add_theme_color_override("font_color", INK_SUB)
 			l_lbl.tooltip_text = "產能並列第一，依制尊號從缺"

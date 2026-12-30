@@ -2,7 +2,7 @@ extends Control
 ## G9C Stage 3「牙行商會總館三分頁彈窗」（x=40, y=80, w=1480, h=960）：
 ## 1. 分頁一「天下供需與價位統計」：掛載共用 MacroStatsTableView（公簿 / 私簿 / 公私差）；
 ## 2. 分頁二「四海貨價與急單明細」：三子視圖（按貨品比價 / 按海港查閱 / 已知海港急單榜），
-##    開局直出全 18 港基準快照（時效顯示 即時 / 開局快照 / N 日前），十三要衝風聞錄維持目擊傳聞制，零 OptionButton、零 UIBeadGauge；
+##    開局直出全 18 港基準商情（時效顯示 即時 / 市舶舊錄 / N 日前），十三要衝風聞錄維持目擊傳聞制，零 OptionButton、零 UIBeadGauge；
 ## 3. 分頁三「海疆海寇風聞」：【十三要衝海寇風聞錄】（嚴格非全知，獨立寬裕呈現）；
 ## 4. 全動態列與切換鈕採 M7-3 物件池原地更新，跨 Tick 絕不拆毀重建，全捲軸預留 16px 安全軌道。
 
@@ -1223,7 +1223,7 @@ func _refresh_sub_by_good() -> void:
 		port_lbl.add_theme_color_override("font_color", INK_DARK if has_dem else INK_SUB)
 		(w["dep"] as Label).text = String(r.get("depth_label", "—"))
 		(w["spec"] as Label).text = "特產" if bool(r.get("is_specialty", false)) else ""
-		(w["src"] as Label).text = String(r.get("source_label", "開局快照"))
+		(w["src"] as Label).text = String(r.get("source_label", "市舶舊錄"))
 		var deml: Label = w.get("dem", null) as Label
 		if deml != null:
 			var dem_units: int = int(r.get("est_daily_demand_units", 0))
@@ -1244,7 +1244,7 @@ func _refresh_sub_by_good() -> void:
 		stkl.text = String(r.get("stock_text", "暫無報價"))
 		stkl.add_theme_color_override("font_color", INK_DARK if bool(r.get("known", false)) else INK_SUB)
 		var frl: Label = w["fresh"] as Label
-		frl.text = String(r.get("freshness_text", "開局快照"))
+		frl.text = String(r.get("freshness_text", "市舶舊錄"))
 		frl.add_theme_color_override("font_color", fcol)
 		rp.tooltip_text = "" if has_dem else "此港無本地需求，運去恐難脫手"
 
@@ -1260,7 +1260,7 @@ func _refresh_sub_by_port() -> void:
 	_port_hdr_depth_lbl.text = String(d.get("depth_text", "—"))
 	_port_hdr_tax_lbl.text = String(d.get("tax_text", "—"))
 	_port_hdr_spec_lbl.text = String(d.get("specialties_text", "—"))
-	_port_hdr_src_lbl.text = "市情來源：%s" % String(d.get("source_label", "開局快照"))
+	_port_hdr_src_lbl.text = "市情來源：%s" % String(d.get("source_label", "市舶舊錄"))
 	var rows: Array = d.get("rows", []) as Array
 	for i in range(_by_port_rows.size()):
 		var w: Dictionary = _by_port_rows[i]
@@ -1283,7 +1283,7 @@ func _refresh_sub_by_port() -> void:
 		stkl.text = stk_txt
 		stkl.add_theme_color_override("font_color", INK_DARK if stk_txt != "暫無報價" else INK_SUB)
 		var frl: Label = w["fresh"] as Label
-		frl.text = String(r.get("freshness_text", "開局快照"))
+		frl.text = String(r.get("freshness_text", "市舶舊錄"))
 		frl.add_theme_color_override("font_color", fcol)
 
 

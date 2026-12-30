@@ -136,27 +136,17 @@ func _test_market_share_and_titles(sess: GameSession, assets: AssetProvider) -> 
 	_assert_true(not String(rep0.get("title_zh", "")).is_empty(), "無稱號應回傳基礎稱謂")
 	_assert_no_slash_pipe(String(rep0.get("title_zh", "")), "rep0.title_zh")
 
-	# 1. 未揭露狀態（僅母港 1 港已探索）：零劇透
+	# 1. G40-P1: 開局即全圖揭露《貨殖市佔》（無「海圖未明」遮蔽），且含 20 種啟用貨物
 	var ms0: Dictionary = sess.build_market_share_ui_data()
 	_assert_eq(bool(ms0.get("ok", false)), true, "build_market_share_ui_data() 應成功")
-	_assert_eq(bool(ms0.get("world_revealed", true)), false, "僅探索 1 港時 world_revealed 應為 false")
+	_assert_eq(bool(ms0.get("world_revealed", false)), true, "G40-P1 開局 world_revealed 應為 true")
 	var rows0: Array = ms0.get("goods_rows", []) as Array
 	_assert_eq(rows0.size(), TEST_EXPECTED_GOODS_COUNT, "goods_rows 必須精確含 20 種啟用貨物")
 	for rv in rows0:
 		var rd: Dictionary = rv as Dictionary
-		_assert_eq(bool(rd.get("world_revealed", true)), false, "未揭露天下時列 world_revealed 應為 false")
-		_assert_eq(int(rd.get("player_world_share_bps", -1)), 0, "未揭露天下時不得洩漏天下市佔")
-		_assert_eq(String(rd.get("leader_name_zh", "x")), "", "未揭露天下時不得洩漏領先對手名稱")
-		_assert_eq(int(rd.get("leader_share_bps", -1)), 0, "未揭露天下時不得洩漏領先對手市佔")
+		_assert_eq(bool(rd.get("world_revealed", false)), true, "G40-P1 列 world_revealed 應為 true")
 		_assert_no_slash_pipe(String(rd.get("good_name_zh", "")), "good_name_zh")
 		_assert_no_slash_pipe(String(rd.get("highest_title_zh", "")), "highest_title_zh")
-		for cs_v in (rd.get("player_circle_shares", []) as Array):
-			var csd: Dictionary = cs_v as Dictionary
-			if not bool(csd.get("revealed", false)):
-				_assert_eq(int(csd.get("share_bps", -1)), 0, "未揭露貿易圈不得洩漏市佔")
-				_assert_eq(String(csd.get("leader_name_zh", "x")), "", "未揭露貿易圈不得洩漏領先者")
-				_assert_eq(int(csd.get("leader_share_bps", -1)), 0, "未揭露貿易圈不得洩漏領先者市佔")
-				_assert_eq(String(csd.get("title_zh", "x")), "", "未揭露貿易圈不得洩漏稱號")
 
 	# 2. 在多座港口注入玩家超大產能工坊並重算市佔，先測「僅 1 港揭露」防劇透
 	var w: World = sess.world()
@@ -186,33 +176,27 @@ func _test_market_share_and_titles(sess: GameSession, assets: AssetProvider) -> 
 
 	eng.recompute(w, 1)
 
-	# 玩家僅探索 1 港：天下未揭露、所在圈未揭露（3 港才揭露圈）
+	# G40-P1: 全圖已揭露，玩家注入 6 港壓倒性產能後可直接見天下市佔與 world 尊號
 	var first_port: String = String(injected_ports[0])
 	var visited_dict: Dictionary = sess.get("_visited_port_ids") as Dictionary
 	var prev_visited: Dictionary = visited_dict.duplicate()
 	visited_dict.clear()
 	visited_dict[first_port] = true
 	var ms_fog: Dictionary = sess.build_market_share_ui_data()
-	_assert_eq(bool(ms_fog.get("world_revealed", true)), false, "僅探索 1 港時 world_revealed 必須為 false")
+	_assert_eq(bool(ms_fog.get("world_revealed", false)), true, "G40-P1 world_revealed 應為 true")
 	var fog_row: Dictionary = {}
 	for rv in (ms_fog.get("goods_rows", []) as Array):
 		if String((rv as Dictionary)["good_id"]) == target_gid:
 			fog_row = rv as Dictionary
 			break
 	_assert_true(not fog_row.is_empty(), "goods_rows 應含測試貨物 %s" % target_gid)
-	_assert_eq(int(fog_row.get("player_world_share_bps", -1)), 0, "未揭露天下時測試貨物天下市佔須遮蔽為 0")
-	_assert_eq(String(fog_row.get("leader_name_zh", "x")), "", "未揭露天下時不得劇透天下領先者")
-	_assert_true(String(fog_row.get("highest_tier", "")) != "world", "未揭露天下時 highest_tier 不得劇透 world")
+	_assert_true(int(fog_row.get("player_world_share_bps", 0)) > 0, "G40-P1 注入產能後天下市佔應 > 0")
 	_assert_true(bool(ms_fog.get("has_any_player_production", false)), "有在產工坊時 has_any_player_production 應為 true")
 
-	# 已探索單城層級仍可見玩家單城獨佔
-	_assert_true(not (fog_row.get("player_city_shares", []) as Array).is_empty(), "已探索港口應可見玩家單城份額")
+	_assert_true(not (fog_row.get("player_city_shares", []) as Array).is_empty(), "應可見玩家單城份額")
 	var c0: Dictionary = (fog_row["player_city_shares"] as Array)[0] as Dictionary
-	_assert_eq(String(c0.get("city_id", "")), first_port, "已探索單城份額應僅含 first_port")
-	_assert_eq(bool(c0.get("revealed", false)), true, "已探索單城應 revealed=true")
+	_assert_eq(bool(c0.get("revealed", false)), true, "單城應 revealed=true")
 	_assert_eq(bool(c0.get("is_winner", false)), true, "壓倒性產能單城應 is_winner=true")
-	_assert_eq(String(fog_row.get("highest_tier", "")), "city", "僅揭露單城時 highest_tier 應停在 city")
-	_assert_eq(String(fog_row.get("seal_asset_key", "")), "UI_Seal_Monopoly_City", "僅揭露單城時印章應為 UI_Seal_Monopoly_City")
 
 	# 3. 揭露全部港口後：驗證 world_revealed、正資料對齊、代表稱號與 UI_Seal_Monopoly_World
 	for cid in all_cids:

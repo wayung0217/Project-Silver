@@ -1532,8 +1532,8 @@ func _render_page_election(yd: Dictionary, is_polity: bool = false) -> void:
 		var taels_per_pt: int = int(st_info.get("trade_taels_per_point_int", 0))
 		var cw_txt_d: Dictionary = st_info.get("contribution_weights_text", {}) as Dictionary
 		var w_cs_t: String = String(cw_txt_d.get("buy_order_city_or_ship", "1.5"))
-		var w_or_t: String = String(cw_txt_d.get("buy_order_official_routine", "2.0"))
-		var w_oe_t: String = String(cw_txt_d.get("buy_order_official_emergency", "4.0"))
+		var w_or_t: String = String(cw_txt_d.get("buy_order_official_routine", "2"))
+		var w_oe_t: String = String(cw_txt_d.get("buy_order_official_emergency", "4"))
 		_prestige_summary_lbl.text = "本號商引階級：%s%s\n減稅優惠：%s　本港實質港稅：%s\n現任商首港口：%s" % [
 			st_prog,
 			st_need_suffix,

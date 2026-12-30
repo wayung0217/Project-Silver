@@ -2355,9 +2355,9 @@ func _render_buildable_workshops() -> void:
 			cp_vb.add_child(cp_cap)
 			var cp_val := Label.new()
 			cp_val.name = "CrossPortProfitVal_%s" % gid
-			cp_val.text = "待探明外港市價"
+			cp_val.text = "暫無跨港估價"
 			cp_val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			cp_val.tooltip_text = "親訪外港或設商棧獲取市價後，自動試算跨港銷地與自供原料參考日毛利"
+			cp_val.tooltip_text = "取得外港報價或市舶舊錄後，自動試算跨港銷地與自供原料參考日毛利"
 			cp_val.add_theme_font_size_override("font_size", 14)
 			cp_val.add_theme_color_override("font_color", INK_SUB)
 			_tb.apply_bold_numeric_font(cp_val)
@@ -2453,7 +2453,7 @@ func _render_buildable_workshops() -> void:
 		var be_lbl2: Label = rec["be_lbl"] as Label
 		var be_alert2: Label = rec["be_alert_lbl"] as Label
 		if not bool(be_info.get("revealed", false)):
-			be_lbl2.text = "本港市價未探明，暫不試算保本單價"
+			be_lbl2.text = "暫缺本港市價，暫不試算保本單價"
 			be_lbl2.add_theme_color_override("font_color", INK_SUB)
 			be_alert2.visible = false
 		elif bool(be_info.get("ok", false)):
@@ -2492,7 +2492,7 @@ func _render_buildable_workshops() -> void:
 			lp_lbl.text = _clean_unit_text(local_txt)
 			lp_lbl.add_theme_color_override("font_color", INK_PROFIT if local_raw > 0 else (INK_LOSS if local_raw < 0 else INK_DARK))
 		else:
-			lp_lbl.text = "市價未探明" if not is_port_live else "暫無估價"
+			lp_lbl.text = "暫無估價"
 			lp_lbl.add_theme_color_override("font_color", INK_SUB)
 
 		var cross_d: Dictionary = {}
@@ -2518,7 +2518,7 @@ func _render_buildable_workshops() -> void:
 			cp_lbl.add_theme_color_override("font_color", INK_PROFIT if is_pos_cp else (INK_LOSS if is_neg_cp else INK_DARK))
 		else:
 			var cp_fb: String = _clean_unit_text(String(cross_d.get("reason_zh", "")))
-			cp_lbl.text = cp_fb if not cp_fb.is_empty() else "待探明外港市價"
+			cp_lbl.text = cp_fb if not cp_fb.is_empty() else "暫無跨港估價"
 			cp_lbl.add_theme_color_override("font_color", INK_SUB)
 
 		var labor_short: bool = bool(o2.get("labor_shortage", false))

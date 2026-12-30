@@ -727,7 +727,7 @@ func refresh() -> void:
 	var tax_base: String = String(tax_info.get("base_pct_text", tax_eff))
 	var tax_txt: String = ("%s（基 %s）" % [tax_eff, tax_base]) if tax_eff != tax_base else ("%s（原稅）" % tax_base)
 	var tax_tip: String = String(tax_info.get("tooltip_text", ""))
-	var pop_txt: String = String(data.get("population_text", "開局快照")).replace("/", "　").replace("／", "　").replace("|", "　").replace("｜", "　")
+	var pop_txt: String = String(data.get("population_text", "市舶舊錄")).replace("/", "　").replace("／", "　").replace("|", "　").replace("｜", "　")
 	var pop_total: int = int(data.get("pop_total", data.get("population", 0)))
 	var pop_poor: int = int(data.get("pop_poor", 0))
 	var pop_mid: int = int(data.get("pop_middle", 0))
@@ -738,7 +738,7 @@ func refresh() -> void:
 	var pop_rich_pct: int = int(data.get("pop_rich_pct", 0))
 	var pop_short_raw: String = String(data.get("pop_breakdown_short_zh", "貧 0　中 0　富 0"))
 	var pop_short: String = pop_short_raw.replace("/", "　").replace("／", "　").replace("|", "　").replace("｜", "　").replace("・", "　")
-	var freshness_txt: String = String(data.get("freshness_text", "即時" if can_enter else "開局快照"))
+	var freshness_txt: String = String(data.get("freshness_text", "即時" if can_enter else "市舶舊錄"))
 	if intel_status_txt.is_empty():
 		intel_status_txt = freshness_txt
 	var sy_txt: String = String(data.get("shipyard_tier_zh", "小型船塢"))
@@ -971,7 +971,7 @@ func _format_standing_display(st_info: Dictionary, fallback_tax_eff: String) -> 
 	var txt: String = ""
 	if next_pts >= 0 and tier < STANDING_SHORT_NAMES.size() - 1:
 		var next_tier_zh: String = STANDING_SHORT_NAMES[tier + 1]
-		txt = "商引%s（%s，距%s尚差 %s）" % [
+		txt = "商引%s（%s）\n距%s尚差 %s 點" % [
 			short_tier_zh,
 			_session.format_int_comma(pts),
 			next_tier_zh,

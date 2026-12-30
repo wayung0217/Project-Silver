@@ -429,24 +429,24 @@ func _test_world_map_suite(save_mgr: SaveSlotManager) -> void:
 		sy_m.call("close_modal")
 		await _wait_frames(1)
 
-	# 3.5: 初航引導條手動關閉與持久化（含讀檔重開世界地圖不復活）
+	# 3.5: 《商號立業手帖》收合與持久化（讀檔重開世界地圖保持收合狀態）
 	var gb: Control = ws.call("get_first_voyage_guide_bar") as Control
 	ws.call("_activate_first_voyage_guide")
 	await _wait_frames(1)
-	_assert_true(gb != null and gb.visible, "3.5 初航引導條應先可見")
+	_assert_true(gb != null and gb.visible and not bool(gb.call("is_collapsed")), "3.5 商號立業手帖應先展開可見")
 	var close_gb: Button = ws.find_child("BtnCloseFirstVoyageGuide", true, false) as Button
-	_assert_true(close_gb != null and close_gb.visible, "3.5 初航引導條關閉鈕應顯眼可見")
+	_assert_true(close_gb != null and close_gb.visible, "3.5 商號立業手帖收合鈕應顯眼可見")
 	if close_gb != null:
 		close_gb.pressed.emit()
 		await _wait_frames(1)
-	_assert_true(not gb.visible and sess.get_guide_dismissed(), "3.5 手動關閉應隱藏並持久化至 session")
-	save_mgr.save_to_slot(sess, "slot_02", "引導關閉", {"view_mode": "seamap"})
+	_assert_true(bool(gb.call("is_collapsed")) and bool(sess.get_founding_booklet_state_summary().get("collapsed", false)), "3.5 手動收合應切換為收合態並持久化至 session")
+	save_mgr.save_to_slot(sess, "slot_02", "手帖收合", {"view_mode": "seamap"})
 	ws.queue_free()
 	await _wait_frames(2)
 
 	var sess2 := GameSession.new()
 	var ld2: Dictionary = save_mgr.load_from_slot(sess2, "slot_02")
-	_assert_true(bool(ld2.get("ok", false)), "3.5 引導讀檔應成功")
+	_assert_true(bool(ld2.get("ok", false)), "3.5 手帖讀檔應成功")
 	sess2.set_sim_speed(0)
 	UiRegistry.set_session(sess2)
 	var ws2: Control = scn.instantiate() as Control
@@ -455,6 +455,6 @@ func _test_world_map_suite(save_mgr: SaveSlotManager) -> void:
 	var gb2: Control = ws2.call("get_first_voyage_guide_bar") as Control
 	ws2.call("_activate_first_voyage_guide")
 	await _wait_frames(1)
-	_assert_true(gb2 != null and not gb2.visible, "3.5 讀檔重開後已關閉之初航引導條不得復活")
+	_assert_true(gb2 != null and bool(gb2.call("is_collapsed")), "3.5 讀檔重開後已收合之商號立業手帖應保持收合")
 	ws2.queue_free()
 	await _wait_frames(2)

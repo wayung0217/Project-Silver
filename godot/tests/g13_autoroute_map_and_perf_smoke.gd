@@ -122,7 +122,7 @@ func _run() -> void:
 	var fog_q: Dictionary = session.suggest_auto_route_smart_buy_qty(fid, fog_stops, 0, "rice")
 	_assert_true(bool(fog_q.get("ok", false)) and String(fog_q.get("tier", "")) == "baseline", "G39-W1B: 目標港長崎開局應走 baseline 基準快照配額分支")
 	_assert_true(int(fog_q.get("qty_units", 0)) >= 5, "基準快照配額應 >= 5 件")
-	_assert_true(String(fog_q.get("message", "")).contains("開局快照"), "基準快照配額應提示開局快照")
+	_assert_true(String(fog_q.get("message", "")).contains("市舶舊錄") or String(fog_q.get("message", "")).contains("舊錄"), "基準商情配額應提示市舶舊錄")
 
 	# 已探明目標港驗證（改以香港自身作為已停泊 live 目標港驗證智能配額分支）
 	var live_stops: Array = [

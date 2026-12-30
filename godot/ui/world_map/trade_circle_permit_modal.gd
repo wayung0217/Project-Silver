@@ -3,7 +3,7 @@ extends Control
 ## 1. 單張素底朱絲宣紙框（UIPaperGridFrame 預設無內格線模式），零套娃灰框；
 ## 2. 上段三欄精簡商引制度導覽（聲望累積、商引晉階、五圈分治，動態讀自 GameSession）；
 ## 3. 下段五大通商圈商引總覽（右側預留 16px 獨立捲軸軌道，固定 5 槽位 M7-3 池化原地更新）；
-## 4. 嚴守三級戰爭迷霧（已駐留／設棧港顯示執政狀況，未探明港僅顯示港名與未探明提示）。
+## 4. 顯示全五大通商圈 18 港概況（已駐留／設棧港顯示執政狀況，非在場港顯示市舶舊錄提示）。
 
 signal modal_closed()
 signal focus_port_requested(city_id: String)
@@ -466,14 +466,14 @@ func refresh() -> void:
 			var port_id: String = String(m.get("city_id", ""))
 			var port_nm: String = String(m.get("name_zh", port_id))
 			var is_live: bool = bool(m.get("is_live", false))
-			var head_txt: String = String(m.get("head_text", "未探明"))
+			var head_txt: String = String(m.get("head_text", "市舶舊錄"))
 			port_targets[j] = port_id
 			if is_live:
 				pbtn.text = "%s（%s）" % [port_nm, head_txt]
 				pbtn.tooltip_text = "%s　%s　點擊定位至海港" % [port_nm, head_txt]
 			else:
 				pbtn.text = port_nm
-				pbtn.tooltip_text = "%s　未探明　點擊定位至海港" % port_nm
+				pbtn.tooltip_text = "%s　未駐船　點擊定位至海港" % port_nm
 
 
 func _refresh_rules_summary() -> void:
@@ -486,8 +486,8 @@ func _refresh_rules_summary() -> void:
 
 	var div_txt: String = String(rules.get("divisor_taels_text", "300"))
 	var w_cs_txt: String = String(rules.get("w_city_ship_text", "1.5"))
-	var w_or_txt: String = String(rules.get("w_official_routine_text", "2.0"))
-	var w_oe_txt: String = String(rules.get("w_official_emergency_text", "4.0"))
+	var w_or_txt: String = String(rules.get("w_official_routine_text", "2"))
+	var w_oe_txt: String = String(rules.get("w_official_emergency_text", "4"))
 	var full_tip: String = String(rules.get("full_tooltip", ""))
 
 	var t_map: Dictionary = rules.get("tier_thresholds_points", {}) as Dictionary

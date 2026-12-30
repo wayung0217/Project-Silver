@@ -1934,11 +1934,12 @@ func _refresh_intel_panel() -> void:
 			_preview_buy_lbl.tooltip_text = buy_tip
 			_preview_buy_sub_lbl.tooltip_text = buy_tip
 		else:
-			_preview_buy_lbl.text = "買入：%s" % String(pnl.get("buy_disable_reason", "當前無可購量"))
+			var b_dis_reason: String = String(pnl.get("buy_disable_reason", "當前無可購量"))
+			_preview_buy_lbl.text = "買入：當前無可購量"
 			_preview_buy_sub_lbl.text = ""
 			_preview_buy_sub_lbl.visible = false
 			_preview_buy_impact_tag.visible = false
-			_preview_buy_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
+			_preview_buy_lbl.tooltip_text = "%s\n%s" % [b_dis_reason, INTEGRAL_PRICING_TOOLTIP]
 			_preview_buy_sub_lbl.tooltip_text = INTEGRAL_PRICING_TOOLTIP
 
 		if s_eff > 0:

@@ -102,7 +102,7 @@ func _run_all() -> void:
 		_assert_clean_text(String(gr.get("age_text", "")), "Gazette.age_text." + cid)
 		_assert_clean_text(String(gr.get("pop_text", "")), "Gazette.pop_text." + cid)
 		if cid != TEST_HOME_PORT:
-			_assert_eq_str(String(gr.get("age_text", "")), "開局快照", "開局非在場港 %s age_text 應為 開局快照" % cid)
+			_assert_eq_str(String(gr.get("age_text", "")), "市舶舊錄", "開局非在場港 %s age_text 應為 市舶舊錄" % cid)
 		else:
 			_assert_eq_str(String(gr.get("age_text", "")), "即時", "母港 %s age_text 應為 即時" % cid)
 
@@ -144,7 +144,7 @@ func _run_all() -> void:
 
 	var nag_det: Dictionary = session.build_broker_guild_v2_port_detail("nagasaki", TEST_HOME_PORT)
 	_assert_true(bool(nag_det.get("known", false)), "牙行港情詳情 nagasaki 開局應 known=true")
-	_assert_eq_str(String(nag_det.get("freshness_text", "")), "開局快照", "牙行港情 nagasaki 開局時效應為 開局快照")
+	_assert_eq_str(String(nag_det.get("freshness_text", "")), "市舶舊錄", "牙行港情 nagasaki 開局時效應為 市舶舊錄")
 	_assert_clean_text(String(nag_det.get("tax_text", "")), "BrokerV2.port.tax")
 	_assert_clean_text(String(nag_det.get("pop_breakdown_short_zh", "")), "BrokerV2.port.pop")
 
@@ -155,9 +155,9 @@ func _run_all() -> void:
 	var priv_sum: Dictionary = priv_v.get("summary", {}) as Dictionary
 	_assert_eq_int(int(priv_sum.get("valid_port_count", 0)), EXPECTED_PORT_COUNT, "私簿篩選摘要開局應涵蓋 18 港基準快照")
 
-	# 市佔天下揭露門檻仍依實際親訪數，不可因開局基準快照提前揭露
+	# G40-P1: 開局即公開全圖產能基準市佔
 	var ms_d: Dictionary = session.build_market_share_ui_data()
-	_assert_true(not bool(ms_d.get("world_revealed", true)), "開局僅母港已親訪，天下海圖應維持未揭露")
+	_assert_true(bool(ms_d.get("world_revealed", false)), "G40-P1 開局天下海圖應全面公開")
 
 	# ── 2. 非在場港不洩漏即時變化（僅讀 broker_intel 快照） ──
 	var target_ext: String = "nagasaki"

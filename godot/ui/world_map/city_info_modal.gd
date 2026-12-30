@@ -637,7 +637,7 @@ func refresh() -> void:
 	var bc: Dictionary = d.get("building_counts", {}) as Dictionary
 
 	var is_live: bool = bool(d.get("is_live", fog_tier == 1))
-	var freshness_txt: String = _clean_text(String(d.get("freshness_text", "即時" if is_live else "開局快照")))
+	var freshness_txt: String = _clean_text(String(d.get("freshness_text", "即時" if is_live else "市舶舊錄")))
 	var pop_total_d: int = int(d.get("pop_total", t_pop))
 	var pop_poor_d: int = int(d.get("pop_poor", 0))
 	var pop_mid_d: int = int(d.get("pop_middle", 0))
@@ -683,7 +683,7 @@ func refresh() -> void:
 
 	# 中段左欄：住宅承載概況（單次呈現，零斜線、對齊開局基準快照）
 	if not is_live:
-		var lbl_fresh: String = freshness_txt if not freshness_txt.is_empty() else ("開局快照" if age_days <= 0 else "%d日前" % age_days)
+		var lbl_fresh: String = freshness_txt if not freshness_txt.is_empty() else ("市舶舊錄" if age_days <= 0 else "%d日前" % age_days)
 		_pop_badge_lbl.text = "常住 %s 人（%s）" % [_session.format_int_comma(pop_total_d), lbl_fresh]
 		_beds_badge_lbl.visible = (t_beds > 0)
 		_beds_badge_lbl.text = ("床位 %s" % _session.format_int_comma(t_beds)) if t_beds > 0 else ""
@@ -765,7 +765,7 @@ func refresh() -> void:
 		chb.add_child(c_tag)
 
 		var bar_pct: int = clampi((sat_score * 100) / sat_max, 0, 100) if sat_score >= 0 else 0
-		var bar_txt: String = ("民心 %d" % sat_score) if sat_score >= 0 else ("暫無即時值" if freshness_txt == "開局快照" else freshness_txt)
+		var bar_txt: String = ("民心 %d" % sat_score) if sat_score >= 0 else ("暫無即時值" if (freshness_txt == "市舶舊錄" or freshness_txt == "舊錄") else freshness_txt)
 		var sat_bar := UIPhysicalBar.new()
 		sat_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, bar_pct, bar_txt, tip_txt, 16, false, 82)
 		row_vb.add_child(sat_bar)
@@ -828,7 +828,7 @@ func refresh() -> void:
 			gnm.add_theme_color_override("font_color", INK_DARK)
 			shb.add_child(gnm)
 
-			var band: int = clampi(int(sp.get("band", 2)), 1, 4)
+			var band: int = clampi(int(sp.get("band", 2)), 0, 4)
 			var b_gauge := UIBeadGauge.new()
 			b_gauge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			b_gauge.setup(_assets, _tb, band * 25, 4, 15, String(sp.get("band_label", "")), band)

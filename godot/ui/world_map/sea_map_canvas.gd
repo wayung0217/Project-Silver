@@ -837,7 +837,7 @@ func get_port_hover_tags(port_id: String) -> Dictionary:
 			"known": true,
 			"is_known": true,
 			"is_live": false,
-			"freshness_text": "開局快照",
+			"freshness_text": "市舶舊錄",
 			"specialty_text_zh": "無",
 			"pop_total": 0,
 			"pop_poor": 0,
@@ -862,7 +862,7 @@ func get_port_hover_tags(port_id: String) -> Dictionary:
 		"known": true,
 		"is_known": true,
 		"is_live": bool(hd.get("is_live", false)),
-		"freshness_text": _clean_hover_text(String(hd.get("freshness_text", "開局快照"))),
+		"freshness_text": _clean_hover_text(String(hd.get("freshness_text", "市舶舊錄"))),
 		"specialty_text_zh": _clean_hover_text(String(hd.get("specialty_text_zh", "無"))),
 		"pop_total": int(hd.get("pop_total", 0)),
 		"pop_poor": int(hd.get("pop_poor", 0)),
@@ -1891,131 +1891,6 @@ func _draw() -> void:
 			_draw_cartouche_9slice(hc_tex, h_rect, hc_margins, Color.WHITE)
 		_draw_centered_text(h_font, h_rect, h_label, h_fs, cart_sel_fg if h_lit else ink_c)
 		_draw_plaque_status_icons(h_nid, h_rect, 1.0, pill_shadow_c)
-
-		if ease_t > 0.02 and not htags.is_empty():
-			_draw_port_demographics_hover_card(h_nid, h_rect, htags, ease_t, pill_shadow_c)
-
-
-func _draw_port_demographics_hover_card(port_id: String, plaque_rect: Rect2, htags: Dictionary, alpha: float, shadow_c: Color) -> void:
-	var pop_tex: Texture2D = _assets.get_parchment_popup_texture()
-	if pop_tex == null:
-		return
-	var b_font: Font = _tb.bold_font()
-	var n_font: Font = _tb.numeric_font()
-	var name_txt: String = String(htags.get("name_text", port_label_text(port_id)))
-	var fresh_txt: String = String(htags.get("freshness_text", "開局快照"))
-	var spec_txt: String = String(htags.get("specialty_text_zh", "無"))
-	var tax_txt: String = String(htags.get("tax_text", ""))
-	var meta_txt: String = "特產 %s" % spec_txt if not spec_txt.is_empty() and spec_txt != "無" else "暫無特產"
-	var pop_short: String = String(htags.get("pop_breakdown_short_zh", "貧 0　中 0　富 0"))
-	var p_poor: int = maxi(0, int(htags.get("pop_poor", 0)))
-	var p_mid: int = maxi(0, int(htags.get("pop_middle", 0)))
-	var p_rich: int = maxi(0, int(htags.get("pop_rich", 0)))
-	var p_total: int = maxi(int(htags.get("pop_total", 0)), p_poor + p_mid + p_rich)
-	var pop_total_txt: String = "共 %s 人" % _session.format_int_comma(p_total)
-	var tw_tot_calc: float = n_font.get_string_size(pop_total_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
-	var pad_x: float = 12.0
-	var title_w: float = b_font.get_string_size(name_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14).x + 12.0 + n_font.get_string_size(fresh_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
-	var meta_w: float = n_font.get_string_size(meta_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
-	var pop_w: float = n_font.get_string_size(pop_short, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x + 36.0 + tw_tot_calc
-	var card_w: float = clampf(roundf(maxf(maxf(title_w, pop_w), minf(meta_w, 300.0)) + pad_x * 2.0), 236.0, 344.0)
-	var card_h: float = 88.0
-
-	# 避免遮擋本港已展開之船隊徽牌，往下偏移少許；靠近視窗底緣則翻至上方
-	var extra_down: float = 0.0
-	var grp_h: Dictionary = _fleet_groups.get(port_id, {}) as Dictionary
-	if not _filter_docked_at_node(grp_h.get("player_fleets", []) as Array, port_id).is_empty():
-		extra_down += BADGE_PLAYER_H_PX + BADGE_TRACK_GAP_PX
-	if _live_port_ids.has(port_id):
-		if not _filter_docked_at_node(grp_h.get("merchant_fleets", []) as Array, port_id).is_empty():
-			extra_down += BADGE_MERCHANT_H_PX + BADGE_TRACK_GAP_PX
-		if not _filter_docked_at_node(grp_h.get("hostile_fleets", []) as Array, port_id).is_empty():
-			extra_down += BADGE_HOSTILE_H_PX + BADGE_TRACK_GAP_PX
-
-	var cx: float = plaque_rect.position.x + plaque_rect.size.x * 0.5
-	var card_x: float = roundf(cx - card_w * 0.5)
-	var card_y: float = roundf(plaque_rect.end.y + 8.0 + extra_down + (1.0 - alpha) * 4.0)
-
-	var vis: Rect2 = _get_visible_world_rect()
-	if vis.size.x > 0.0 and vis.size.y > 0.0:
-		var inner_pad: float = 128.0
-		var safe_max_y: float = vis.end.y - inner_pad
-		if card_y + card_h > safe_max_y:
-			card_y = roundf(plaque_rect.position.y - card_h - 68.0)
-		card_x = clampf(card_x, vis.position.x + inner_pad, maxf(vis.position.x + inner_pad, vis.end.x - inner_pad - card_w))
-		card_y = clampf(card_y, vis.position.y + inner_pad, maxf(vis.position.y + inner_pad, vis.end.y - inner_pad - card_h))
-
-	var c_rect := Rect2(Vector2(card_x, card_y), Vector2(card_w, card_h))
-	draw_rect(Rect2(c_rect.position + Vector2(3.0, 4.0), c_rect.size), Color(shadow_c.r, shadow_c.g, shadow_c.b, shadow_c.a * 0.9 * alpha), true)
-	var margins_p: Array[int] = [10, 10, 10, 10]
-	_draw_cartouche_9slice(pop_tex, c_rect, margins_p, Color(1.0, 1.0, 1.0, alpha))
-
-	var ink_dark := Color(0.118, 0.094, 0.082, alpha)
-	var ink_sub := Color(0.361, 0.286, 0.220, alpha)
-	var inner_w: float = card_w - pad_x * 2.0
-	var lx: float = c_rect.position.x + pad_x
-
-	# Row 1: 港名 + 情報時效
-	var y1: float = c_rect.position.y + 21.0
-	draw_string(b_font, Vector2(lx, y1), name_txt, HORIZONTAL_ALIGNMENT_LEFT, inner_w * 0.65, 14, ink_dark)
-	var fw: float = n_font.get_string_size(fresh_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
-	draw_string(n_font, Vector2(lx + inner_w - fw, y1), fresh_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, ink_sub)
-
-	# Row 2: 實質港稅 + 特產
-	var y2: float = c_rect.position.y + 39.0
-	var disp_meta: String = meta_txt
-	if n_font.get_string_size(disp_meta, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x > inner_w:
-		while disp_meta.length() > 4 and n_font.get_string_size(disp_meta + "…", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x > inner_w:
-			disp_meta = disp_meta.left(disp_meta.length() - 1)
-		disp_meta += "…"
-	draw_string(n_font, Vector2(lx, y2), disp_meta, HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12, ink_sub)
-
-	# 細銅分隔線
-	draw_line(Vector2(lx, c_rect.position.y + 45.0), Vector2(lx + inner_w, c_rect.position.y + 45.0), Color(0.54, 0.45, 0.33, 0.36 * alpha), 1.0)
-
-	# Row 3: 三段古籍礦物色比例條（赭褐／青灰／鎏金）
-	var bar_rect := Rect2(Vector2(lx, c_rect.position.y + 51.0), Vector2(inner_w, 9.0))
-	draw_rect(bar_rect, Color(0.227, 0.192, 0.169, alpha), true)
-	var bi := Rect2(bar_rect.position + Vector2(1.0, 1.0), bar_rect.size - Vector2(2.0, 2.0))
-	draw_rect(bi, Color(0.918, 0.886, 0.827, alpha), true)
-	var col_poor := Color(0.502, 0.376, 0.224, alpha)
-	var col_mid := Color(0.408, 0.510, 0.525, alpha)
-	var col_rich := Color(0.780, 0.639, 0.400, alpha)
-	if p_total > 0 and bi.size.x > 1.0:
-		var vals: Array[int] = [p_poor, p_mid, p_rich]
-		var cols: Array[Color] = [col_poor, col_mid, col_rich]
-		var nz: int = 0
-		for v in vals:
-			if v > 0:
-				nz += 1
-		var usable: float = maxf(0.0, bi.size.x - float(maxi(0, nz - 1)))
-		var bx: float = bi.position.x
-		var drawn: int = 0
-		var rem: int = nz
-		for i in range(3):
-			if vals[i] <= 0:
-				continue
-			if drawn > 0:
-				draw_rect(Rect2(Vector2(bx, bi.position.y), Vector2(1.0, bi.size.y)), Color(0.969, 0.949, 0.906, alpha), true)
-				bx += 1.0
-			var sw: float = maxf(0.0, bi.end.x - bx) if rem == 1 else clampf(roundf(usable * float(vals[i]) / float(p_total)), 2.0, usable)
-			draw_rect(Rect2(Vector2(bx, bi.position.y), Vector2(sw, bi.size.y)), cols[i], true)
-			bx += sw
-			drawn += 1
-			rem -= 1
-	draw_line(bi.position, Vector2(bi.end.x, bi.position.y), Color(1.0, 0.973, 0.922, 0.26 * alpha), 1.0)
-
-	# Row 4: 三色方印圖例 + 三階層人口數字 + 總人口
-	var y4: float = c_rect.position.y + 77.0
-	var sw_y: float = y4 - 7.5
-	var leg_x: float = lx
-	draw_rect(Rect2(Vector2(leg_x, sw_y), Vector2(6.0, 6.0)), col_poor, true)
-	draw_rect(Rect2(Vector2(leg_x + 8.0, sw_y), Vector2(6.0, 6.0)), col_mid, true)
-	draw_rect(Rect2(Vector2(leg_x + 16.0, sw_y), Vector2(6.0, 6.0)), col_rich, true)
-	var tw_tot: float = n_font.get_string_size(pop_total_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
-	var pop_max_w: float = maxf(60.0, inner_w - 26.0 - tw_tot - 10.0)
-	draw_string(n_font, Vector2(leg_x + 26.0, y4), pop_short, HORIZONTAL_ALIGNMENT_LEFT, pop_max_w, 12, ink_dark)
-	draw_string(n_font, Vector2(lx + inner_w - tw_tot, y4), pop_total_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, ink_sub)
 
 
 func _draw_badge_row(nid: String, center_x: float, entries: Array, row_center_y: float, alpha: float, register_hits: bool, shadow_c: Color) -> void:

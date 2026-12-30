@@ -147,7 +147,7 @@ func _run_all() -> void:
 			_assert_eq_int(int(cnts[0]) + int(cnts[1]) + int(cnts[2]), int(pd.get("pop_total", -1)), "PortInfoPopup %s 比例條人口守恆" % test_pid)
 		var lbl_cnt: int = _scan_node_labels_clean(pop, "PortInfoPopup." + test_pid)
 		_assert_true(lbl_cnt > 5, "PortInfoPopup %s 應有可見文字" % test_pid)
-		var expect_fresh: String = "即時" if test_pid == TEST_HOME_PORT else "開局快照"
+		var expect_fresh: String = "即時" if test_pid == TEST_HOME_PORT else "市舶舊錄"
 		var found_fresh: bool = false
 		for l_v in pop.find_children("*", "Label", true, false):
 			var ll: Label = l_v as Label
@@ -186,7 +186,7 @@ func _run_all() -> void:
 					if "人（" in (gl_v as Label).text:
 						found_snap_cnt = true
 						break
-			_assert_true(found_snap_cnt, "CityInfoModal 開局快照港 aceh 應顯示各階層人數")
+			_assert_true(found_snap_cnt, "CityInfoModal 市舶舊錄港 aceh 應顯示各階層人數")
 	ws.call("close_active_modal")
 	await process_frame
 

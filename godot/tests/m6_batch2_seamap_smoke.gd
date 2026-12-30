@@ -393,7 +393,7 @@ func _run_all() -> void:
 			if u_tier == GameSession.VISIBILITY_TIER_UNKNOWN:
 				_assert_eq_str(u_pop_txt, "未探明", "G27/REQ-06: 未探明外港不可洩漏人口明細")
 			else:
-				_assert_true(u_pop_txt == "人口未載" or ("開局快照" in u_pop_txt) or ("日前）" in u_pop_txt) or ("（今日）" in u_pop_txt), "G39-W1B: 已知非在場外港僅能顯示基準／歷史快照（actual=%s）" % u_pop_txt)
+				_assert_true(u_pop_txt == "人口未載" or ("市舶舊錄" in u_pop_txt) or ("舊錄" in u_pop_txt) or ("日前）" in u_pop_txt) or ("（今日）" in u_pop_txt), "G40-P1: 已知非在場外港僅能顯示基準／歷史舊錄（actual=%s）" % u_pop_txt)
 			pf._current_port_id = urgent_pid
 		var live_card: Dictionary = session.port_urgent_hover_card_data(urgent_pid)
 		var live_rows: Array = live_card.get("rows", [])

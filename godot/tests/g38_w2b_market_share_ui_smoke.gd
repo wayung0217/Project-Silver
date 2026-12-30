@@ -180,12 +180,12 @@ func _run_all() -> void:
 	_assert_true(vig_icon != null and vig_icon.texture != null, "空態插畫 UI_Empty_Vignette_AbacusLedger 貼圖應成功載入")
 
 	var ms_data_d0: Dictionary = acct.get_market_share_last_data()
-	_assert_true(not bool(ms_data_d0.get("world_revealed", true)), "開局尚未探明足額港口，天下海圖應為未揭露")
+	_assert_true(bool(ms_data_d0.get("world_revealed", false)), "G40-P1 開局天下海圖應全面公開")
 	var pool: Array = acct.get_market_share_row_pool()
 	_assert_eq_int(pool.size(), 20, "貨殖市佔物件池應固定 20 列")
 	var first_rw: Dictionary = pool[0] as Dictionary
-	_assert_eq_str((first_rw["world_lbl"] as Label).text, "海圖未明", "迷霧未揭露時本號天下市佔應顯示海圖未明")
-	_assert_eq_str((first_rw["leader_lbl"] as Label).text, "海圖未明", "迷霧未揭露時主要領跑者應顯示海圖未明")
+	_assert_true((first_rw["world_lbl"] as Label).text != "海圖未明", "G40-P1 本號天下市佔不得顯示海圖未明")
+	_assert_true((first_rw["leader_lbl"] as Label).text != "海圖未明", "G40-P1 主要領跑者不得顯示海圖未明")
 	_assert_true("白身商賈" in (acct.get_market_share_page().find_child("MarketShareRepTitle", true, false) as Label).text, "Day 0 帳房貨殖市佔摘要應顯示白身商賈")
 	_assert_no_forbidden_chars(acct.get_market_share_page(), "AccountingMarketShare_Day0")
 
@@ -296,8 +296,8 @@ func _run_all() -> void:
 			_assert_eq_str((row0["world_lbl"] as Label).text, "46.8%", "天下已揭露時應顯示百分比市佔")
 			_assert_true("永泰總號" in (row0["leader_lbl"] as Label).text, "天下已揭露時應顯示主要領跑者")
 		else:
-			_assert_eq_str((row0["world_lbl"] as Label).text, "海圖未明", "天下未揭露時不可洩漏天下市佔 (%s)" % tier_s)
-			_assert_eq_str((row0["leader_lbl"] as Label).text, "海圖未明", "天下未揭露時不可洩漏主要領跑者 (%s)" % tier_s)
+			_assert_true((row0["world_lbl"] as Label).text != "海圖未明", "G40-P1 不得再顯示海圖未明 (%s)" % tier_s)
+			_assert_true((row0["leader_lbl"] as Label).text != "海圖未明", "G40-P1 不得再顯示海圖未明 (%s)" % tier_s)
 
 		var mym_c: Dictionary = mock_ym.get_controls()
 		_assert_true(title_s in (mym_c["monopoly_title_label"] as Label).text, "衙門應同步顯示 %s 稱號" % tier_s)

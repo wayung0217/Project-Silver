@@ -219,7 +219,7 @@ func _test_449_housing_intel_saveload_and_four_panels() -> void:
 	var d_t3: Dictionary = gs.build_city_info_data("busan")
 	_assert_eq_int(int(d_t3.get("fog_tier", 0)), 2, "G39-W1B: 非在場外港釜山開局具基準快照應為 Tier 2")
 	var t3_rows: Array = (d_t3.get("livelihood", {}) as Dictionary).get("class_rows", []) as Array
-	_assert_true("開局快照" in String((t3_rows[0] as Dictionary).get("status_tag", "")), "G39-W1B: 釜山開局快照 status_tag 應標示開局快照")
+	_assert_true("市舶舊錄" in String((t3_rows[0] as Dictionary).get("status_tag", "")) or "舊錄" in String((t3_rows[0] as Dictionary).get("status_tag", "")), "G40-P1: 釜山市舶舊錄 status_tag 應標示市舶舊錄")
 	_assert_true(not ("未探明" in String((t3_rows[0] as Dictionary).get("line3_text", ""))), "G39-W1B: 釜山開局快照不可含未探明字樣")
 
 	# 注入釜山一筆歷史情報驗證 Tier 2 + 存讀檔向下相容

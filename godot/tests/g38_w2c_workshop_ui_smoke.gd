@@ -273,7 +273,7 @@ func _run_tests() -> void:
 			var u_card: Dictionary = u_cards[uk_v] as Dictionary
 			var u_be: Label = u_card["be_lbl"] as Label
 			var u_alert: Label = u_card["be_alert_lbl"] as Label
-			_assert_true("未探明" in u_be.text and not ("每件 " in u_be.text), "未探明港 %s 不得洩漏市價（actual=%s）" % [unrevealed_port, u_be.text])
+			_assert_true("暫缺本港市價" in u_be.text and not ("每件 " in u_be.text), "非在場港 %s 不得洩漏即時市價（actual=%s）" % [unrevealed_port, u_be.text])
 			_assert_true(not u_alert.visible, "未探明港 %s 不得洩漏低價預警" % unrevealed_port)
 
 	# --- 2. 建立並完工一座自有 2×2 工坊，完整測試 REQ-03 原地改建流程 ---

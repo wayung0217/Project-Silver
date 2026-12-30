@@ -1580,32 +1580,9 @@ class CityWorldCanvas extends Control:
 			placed_props.append(p)
 
 	func _draw_dead_pocket_ground() -> void:
-		if _dead_pocket_cells.is_empty():
-			return
-		var keys: Array = _dead_pocket_cells.keys()
-		keys.sort()
-		var grass_patch_col := Color(0.56, 0.59, 0.42, 0.24)
-		var warm_earth_col := Color(0.72, 0.65, 0.50, 0.30)
-		var pebble_col := Color(0.52, 0.47, 0.38, 0.28)
-		for ck_v in keys:
-			var ck: int = int(ck_v)
-			var gx: int = ck & 0xFFFF
-			var gy: int = ck >> 16
-			var h4: int = _deterministic_hash_4(gx, gy)
-			if h4 == 0 or h4 == 2:
-				_draw_diamond_tile_uv("plaza_01", gx, gy, 0, Color(0.96, 0.94, 0.88, 0.58))
-			else:
-				var rk_dirt: String = "road_dirt_0%d" % ((h4 % 4) + 1)
-				_draw_diamond_tile_uv(rk_dirt, gx, gy, h4, Color(0.95, 0.93, 0.86, 0.42))
-			var p0: Vector2 = grid_to_world(float(gx), float(gy))
-			var p1: Vector2 = grid_to_world(float(gx + 1), float(gy))
-			var p2: Vector2 = grid_to_world(float(gx + 1), float(gy + 1))
-			var p3: Vector2 = grid_to_world(float(gx), float(gy + 1))
-			draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), grass_patch_col if (h4 & 1) == 1 else warm_earth_col)
-			var ctr: Vector2 = (p0 + p1 + p2 + p3) * 0.25
-			# 小石板／碎石庭園肌理（避免單調空草格）
-			draw_circle(ctr + Vector2(-8.0 if h4 == 0 else 7.0, 2.0), 3.0, pebble_col)
-			draw_circle(ctr + Vector2(6.0 if h4 == 1 else -5.0, -3.5), 2.2, pebble_col)
+		# G40-P1: Keep pure regional CityBaseMapLayer painted ground without semi-transparent road/plaza ghost overlays.
+		# Y-sorted foliage/well props placed by _rebuild_dead_pocket_decor() remain intact.
+		return
 
 	static func _compute_wall_bbox_center(wall_set: Dictionary) -> Vector2:
 		if wall_set.is_empty():
@@ -2786,8 +2763,8 @@ func _build_ui() -> void:
 	_quay_panel.anchor_right = 0.0
 	_quay_panel.anchor_top = 1.0
 	_quay_panel.anchor_bottom = 1.0
-	_quay_panel.offset_left = 20.0
-	_quay_panel.offset_right = 640.0
+	_quay_panel.offset_left = 96.0
+	_quay_panel.offset_right = 700.0
 	_quay_panel.offset_top = -114.0
 	_quay_panel.offset_bottom = -16.0
 	_tb.style_framed_parchment_box(_quay_panel, 12, 8)
@@ -3140,7 +3117,7 @@ func refresh() -> void:
 	var pop_mid_pct_b: int = int(ci.get("pop_middle_pct", 0))
 	var pop_rich_pct_b: int = int(ci.get("pop_rich_pct", 0))
 	var t_bed_b: int = int(liv_b.get("total_beds", ci.get("total_beds", 0)))
-	var fresh_b: String = _sanitize_ui_text(String(ci.get("freshness_text", "即時" if is_live_b else "開局快照")))
+	var fresh_b: String = _sanitize_ui_text(String(ci.get("freshness_text", "即時" if is_live_b else "市舶舊錄")))
 
 	if _banner_meta_lbl != null:
 		_banner_meta_lbl.text = "%s　%s" % [wall_lbl, depth_short] if not depth_short.is_empty() else wall_lbl

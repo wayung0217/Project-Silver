@@ -106,7 +106,7 @@ var _row_pool: Array[Dictionary] = []
 var _empty_lbl: Label = null
 var _btn_toggle_unknown: Button = null
 var _show_unknown_ports: bool = false
-var _unknown_toggle_label_base: String = "未探明港口"
+var _unknown_toggle_label_base: String = "舊錄港口"
 var _last_data: Dictionary = {}
 var _last_known_rows: Array = []
 var _footer_lbl: Label = null
@@ -486,7 +486,7 @@ func _build_main_split() -> void:
 	_r_title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_r_title_lbl.clip_text = true
 	_r_title_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
-	_r_title_lbl.tooltip_text = "未探明港不計入均價與供需統計，待商船親訪或郵袋傳回後自動補錄"
+	_r_title_lbl.tooltip_text = "市舶舊錄港不混計於即時均價統計，待商船親訪或郵袋傳回後自動更新"
 	_r_title_lbl.add_theme_font_override("font", _tb.bold_font())
 	_r_title_lbl.add_theme_font_size_override("font_size", 13)
 	_r_title_lbl.add_theme_color_override("font_color", INK_DARK)
@@ -726,7 +726,7 @@ func _parse_urgent_from_row(pr: Dictionary) -> int:
 
 func _format_age_short(pr: Dictionary) -> String:
 	if not bool(pr.get("is_known", false)):
-		return "未探明" if _scope_id == SCOPE_PLAYER else "未聞"
+		return "舊錄" if _scope_id == SCOPE_PLAYER else "未錄"
 	var src_kind: String = String(pr.get("source_kind", ""))
 	var age_d: int = int(pr.get("age_days", 0))
 	if src_kind == "live":
