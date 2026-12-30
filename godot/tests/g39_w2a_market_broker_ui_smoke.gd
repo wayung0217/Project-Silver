@@ -99,14 +99,19 @@ func _run_all() -> void:
 	await process_frame
 
 	var ctrls: Dictionary = mkt_modal.get_controls()
-	var role_tag_lbl: Label = ctrls.get("consumer_role_tag_label", null) as Label
-	var summary_lbl: Label = ctrls.get("consumer_summary_label", null) as Label
-	var hint_lbl: Label = ctrls.get("target_port_hint_label", null) as Label
-	_assert_true(role_tag_lbl != null and summary_lbl != null and hint_lbl != null, "產品卡應建立銷路定位三標籤")
-	if summary_lbl != null:
-		_assert_true(not summary_lbl.text.is_empty() and summary_lbl.text != "—", "大米產品卡 consumer_summary_label 不可為空")
-	if hint_lbl != null:
-		_assert_true(not hint_lbl.text.is_empty(), "大米產品卡 target_port_hint_label 不可為空")
+	var role_slots: Dictionary = ctrls.get("role_badge_slots", {}) as Dictionary
+	var class_slots: Dictionary = ctrls.get("class_badge_slots", {}) as Dictionary
+	var ws_note_lbl: Label = ctrls.get("workshop_only_note_label", null) as Label
+	_assert_true(role_slots.size() == 4 and class_slots.size() == 4, "產品卡應預建 4 用途圖標槽與 4 階層圖標槽")
+	if role_slots.has("necessity"):
+		_assert_true(((role_slots["necessity"] as Dictionary)["box"] as Control).visible, "大米應點亮必需品圖標")
+	var rice_any_cls: bool = false
+	for ck_r in class_slots.keys():
+		if ((class_slots[ck_r] as Dictionary)["icon"] as Control).visible:
+			rice_any_cls = true
+	_assert_true(rice_any_cls, "大米應顯示消費階層帽款圖標")
+	if ws_note_lbl != null:
+		_assert_true(not ws_note_lbl.visible, "大米有居民直耗時不應顯示純工坊註記")
 	_scan_clean_ui_tree(mkt_modal, "MarketTradeModal.rice")
 
 	# ── 2. 注入無需求天花板價（釜山 raw_silk = 0），驗證推薦不推釜山 ──
@@ -125,12 +130,14 @@ func _run_all() -> void:
 
 	mkt_modal.select_good("raw_silk")
 	await process_frame
-	if role_tag_lbl != null:
-		_assert_true(role_tag_lbl.text == "工坊原料", "生絲角色標記應為 工坊原料（actual='%s'）" % role_tag_lbl.text)
-	if summary_lbl != null:
-		_assert_true(("工坊原料" in summary_lbl.text) or ("原料" in summary_lbl.text and "無居民直耗" in summary_lbl.text), "生絲應明確標註工坊原料與無居民直耗（actual='%s'）" % summary_lbl.text)
-	if hint_lbl != null:
-		_assert_true(not hint_lbl.text.is_empty(), "生絲銷售指引不可為空")
+	if role_slots.has("raw_material"):
+		_assert_true(((role_slots["raw_material"] as Dictionary)["box"] as Control).visible, "生絲應點亮工坊原料圖標")
+	if role_slots.has("necessity"):
+		_assert_true(not ((role_slots["necessity"] as Dictionary)["box"] as Control).visible, "生絲不應點亮必需品圖標")
+	for ck_s in class_slots.keys():
+		_assert_true(not ((class_slots[ck_s] as Dictionary)["icon"] as Control).visible, "純工坊原料生絲不應顯示階層帽款圖標 (%s)" % String(ck_s))
+	if ws_note_lbl != null:
+		_assert_true(ws_note_lbl.visible and "用" in ws_note_lbl.text, "生絲應顯示耗用工坊簡註（actual='%s'）" % ws_note_lbl.text)
 
 	var sell_box: VBoxContainer = ctrls.get("broker_sell_box", null) as VBoxContainer
 	var found_busan_rec: bool = false

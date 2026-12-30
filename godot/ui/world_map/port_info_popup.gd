@@ -135,7 +135,7 @@ var _shipyard_lbl: Label = null
 var _demo_sec: VBoxContainer = null
 var _demo_pct_lbl: Label = null
 var _demo_bar: PopRatioBar = null
-var _demo_counts_lbl: Label = null
+var _demo_class_slots: Dictionary = {}
 var _spec_row: HFlowContainer = null
 var _urgent_box: PanelContainer = null
 var _urgent_hdr_lbl: Label = null
@@ -315,35 +315,50 @@ func _build_ui() -> void:
 	_demo_sec.add_child(_demo_bar)
 
 	var demo_leg := HBoxContainer.new()
+	demo_leg.name = "PortPopClassIconRow"
 	demo_leg.mouse_filter = Control.MOUSE_FILTER_PASS
-	demo_leg.add_theme_constant_override("separation", 8)
+	demo_leg.add_theme_constant_override("separation", 6)
 	_demo_sec.add_child(demo_leg)
 
-	var leg_swatches := HBoxContainer.new()
-	leg_swatches.mouse_filter = Control.MOUSE_FILTER_PASS
-	leg_swatches.add_theme_constant_override("separation", 3)
-	leg_swatches.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	demo_leg.add_child(leg_swatches)
-	for sw_c in [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH]:
-		var sw := ColorRect.new()
-		sw.color = sw_c
-		sw.custom_minimum_size = Vector2(7.0, 7.0)
-		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		sw.add_to_group("ui_decorative")
-		leg_swatches.add_child(sw)
+	_demo_class_slots.clear()
+	var pop_cls_defs: Array = [
+		["poor", "PortPopPoor", "UI_Icon_Class_Poor", "貧民"],
+		["middle", "PortPopMiddle", "UI_Icon_Class_Middle", "中產"],
+		["rich", "PortPopRich", "UI_Icon_Class_Rich", "富戶"],
+		["elite", "PortPopElite", "UI_Icon_Class_Elite", "精英"],
+	]
+	for pcd_v in pop_cls_defs:
+		var pcd: Array = pcd_v as Array
+		var ck: String = String(pcd[0])
+		var pair := HBoxContainer.new()
+		pair.name = "%sPair" % String(pcd[1])
+		pair.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pair.mouse_filter = Control.MOUSE_FILTER_PASS
+		pair.add_theme_constant_override("separation", 2)
+		demo_leg.add_child(pair)
 
-	_demo_counts_lbl = Label.new()
-	_demo_counts_lbl.name = "PortPopBreakdownLabel"
-	_demo_counts_lbl.text = "貧 0　中 0　富 0"
-	_demo_counts_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_demo_counts_lbl.clip_text = true
-	_demo_counts_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_demo_counts_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
-	_demo_counts_lbl.add_theme_font_size_override("font_size", 12)
-	_demo_counts_lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
-	_tb.apply_numeric_font(_demo_counts_lbl)
-	demo_leg.add_child(_demo_counts_lbl)
+		var ic := TextureRect.new()
+		ic.name = "%sIcon" % String(pcd[1])
+		ic.texture = _assets.get_scaled_icon_texture(String(pcd[2]), 18)
+		ic.custom_minimum_size = Vector2(18.0, 18.0)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ic.add_to_group("ui_decorative")
+		pair.add_child(ic)
+
+		var cnt_l := Label.new()
+		cnt_l.name = "%sCountLabel" % String(pcd[1])
+		cnt_l.text = "0"
+		cnt_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cnt_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cnt_l.add_theme_font_size_override("font_size", 12)
+		cnt_l.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+		_tb.apply_numeric_font(cnt_l)
+		pair.add_child(cnt_l)
+
+		_demo_class_slots[ck] = {"pair": pair, "icon": ic, "label": cnt_l, "name_zh": String(pcd[3])}
 
 	# 2b. 公開特產圖示列（非機密靜態資訊，全 18 港皆顯）
 	_spec_row = HFlowContainer.new()
@@ -733,11 +748,10 @@ func refresh() -> void:
 	var pop_mid: int = int(data.get("pop_middle", 0))
 	var pop_rich: int = int(data.get("pop_rich", 0))
 	var pop_elite: int = int(data.get("pop_elite", 0))
+	var pop_rich_only: int = int(data.get("pop_rich_only", maxi(0, pop_rich - pop_elite)))
 	var pop_poor_pct: int = int(data.get("pop_poor_pct", 0))
 	var pop_mid_pct: int = int(data.get("pop_middle_pct", 0))
 	var pop_rich_pct: int = int(data.get("pop_rich_pct", 0))
-	var pop_short_raw: String = String(data.get("pop_breakdown_short_zh", "貧 0　中 0　富 0"))
-	var pop_short: String = pop_short_raw.replace("/", "　").replace("／", "　").replace("|", "　").replace("｜", "　").replace("・", "　")
 	var freshness_txt: String = String(data.get("freshness_text", "即時" if can_enter else "市舶舊錄"))
 	if intel_status_txt.is_empty():
 		intel_status_txt = freshness_txt
@@ -763,7 +777,7 @@ func refresh() -> void:
 		_port_id, city_zh, "1" if can_enter else "0", intel_status_txt,
 		str(urgents.size()), ";".join(urg_sig), "1" if has_wh else "0", "1" if is_mayor else "0",
 		gtitle_zh, gov_txt, circle_txt, depth_txt, tax_txt, tax_tip, pop_txt,
-		"%d:%d:%d:%d:%s" % [pop_total, pop_poor, pop_mid, pop_rich, pop_short],
+		"%d:%d:%d:%d:%d" % [pop_total, pop_poor, pop_mid, pop_rich_only, pop_elite],
 		sy_txt, st_txt, st_tip, str(m_cnt),
 		sel_docked_port,
 	])
@@ -857,11 +871,11 @@ func refresh() -> void:
 	if _tax_lbl.get_parent() != null and _tax_lbl.get_parent().get_parent() is Control:
 		(_tax_lbl.get_parent().get_parent() as Control).tooltip_text = tax_tip
 	_pop_lbl.text = pop_txt
-	var pop_tip: String = "總人口 %s 人　貧民 %s　中產 %s　富戶（含精英與富人）%s（精英 %s）　時效 %s" % [
+	var pop_tip: String = "總人口 %s 人　貧民 %s　中產 %s　富戶 %s　精英 %s　時效 %s" % [
 		_session.format_int_comma(pop_total),
 		_session.format_int_comma(pop_poor),
 		_session.format_int_comma(pop_mid),
-		_session.format_int_comma(pop_rich),
+		_session.format_int_comma(pop_rich_only),
 		_session.format_int_comma(pop_elite),
 		freshness_txt,
 	]
@@ -874,8 +888,25 @@ func refresh() -> void:
 		_demo_bar.tooltip_text = pop_tip
 	if _demo_pct_lbl != null:
 		_demo_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%" % [pop_poor_pct, pop_mid_pct, pop_rich_pct]
-	if _demo_counts_lbl != null:
-		_demo_counts_lbl.text = pop_short
+		_demo_pct_lbl.tooltip_text = "富含精英　%s" % pop_tip
+	var cls4_vals: Dictionary = {
+		"poor": pop_poor,
+		"middle": pop_mid,
+		"rich": pop_rich_only,
+		"elite": pop_elite,
+	}
+	for ck_v in ["poor", "middle", "rich", "elite"]:
+		var ck: String = String(ck_v)
+		if not _demo_class_slots.has(ck):
+			continue
+		var sd: Dictionary = _demo_class_slots[ck] as Dictionary
+		var pair_n: HBoxContainer = sd["pair"] as HBoxContainer
+		var cnt_n: Label = sd["label"] as Label
+		var nm_zh: String = String(sd["name_zh"])
+		var cv: int = int(cls4_vals.get(ck, 0))
+		var cpct: int = int(roundf(100.0 * float(cv) / float(pop_total))) if pop_total > 0 else 0
+		cnt_n.text = _session.format_int_comma(cv)
+		pair_n.tooltip_text = "%s %s 人（佔 %d%%）\n%s" % [nm_zh, _session.format_int_comma(cv), cpct, pop_tip]
 	if _demo_sec != null:
 		_demo_sec.tooltip_text = pop_tip
 	_shipyard_lbl.text = sy_txt
@@ -1076,7 +1107,7 @@ func get_controls() -> Dictionary:
 		"demographics_section": _demo_sec,
 		"pop_ratio_bar": _demo_bar,
 		"pop_pct_label": _demo_pct_lbl,
-		"pop_breakdown_label": _demo_counts_lbl,
+		"pop_class_slots": _demo_class_slots,
 		"shipyard_label": _shipyard_lbl,
 		"standing_label": _standing_lbl,
 		"fleets_box": _fleets_box,

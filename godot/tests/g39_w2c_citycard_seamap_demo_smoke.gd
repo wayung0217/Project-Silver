@@ -137,11 +137,19 @@ func _run_all() -> void:
 		await process_frame
 		var pd: Dictionary = session.build_port_info_popup_data(test_pid)
 		var bar: Control = pop.find_child("PortPopRatioBar", true, false) as Control
-		var br_lbl: Label = pop.find_child("PortPopBreakdownLabel", true, false) as Label
+		var cls_row: Control = pop.find_child("PortPopClassIconRow", true, false) as Control
+		var p_cnt_l: Label = pop.find_child("PortPopPoorCountLabel", true, false) as Label
+		var m_cnt_l: Label = pop.find_child("PortPopMiddleCountLabel", true, false) as Label
+		var r_cnt_l: Label = pop.find_child("PortPopRichCountLabel", true, false) as Label
+		var e_cnt_l: Label = pop.find_child("PortPopEliteCountLabel", true, false) as Label
 		var pct_lbl: Label = pop.find_child("PortPopPctLabel", true, false) as Label
 		_assert_true(bar != null and bar.is_visible_in_tree(), "PortInfoPopup %s 應顯示比例條" % test_pid)
-		_assert_true(br_lbl != null and not br_lbl.text.is_empty(), "PortInfoPopup %s 應顯示三階層人數" % test_pid)
+		_assert_true(cls_row != null and cls_row.is_visible_in_tree(), "PortInfoPopup %s 應顯示四階層圖標列" % test_pid)
+		_assert_true(p_cnt_l != null and m_cnt_l != null and r_cnt_l != null and e_cnt_l != null, "PortInfoPopup %s 應顯示四階層純整數人數" % test_pid)
 		_assert_true(pct_lbl != null and "%" in pct_lbl.text, "PortInfoPopup %s 應顯示百分比" % test_pid)
+		if p_cnt_l != null and m_cnt_l != null and r_cnt_l != null and e_cnt_l != null:
+			var sum4: int = int(p_cnt_l.text.replace(",", "")) + int(m_cnt_l.text.replace(",", "")) + int(r_cnt_l.text.replace(",", "")) + int(e_cnt_l.text.replace(",", ""))
+			_assert_eq_int(sum4, int(pd.get("pop_total", -1)), "PortInfoPopup %s 四階層圖標人數總和守恆" % test_pid)
 		if bar != null:
 			var cnts: Array = bar.call("get_counts") as Array
 			_assert_eq_int(int(cnts[0]) + int(cnts[1]) + int(cnts[2]), int(pd.get("pop_total", -1)), "PortInfoPopup %s 比例條人口守恆" % test_pid)
@@ -215,17 +223,22 @@ func _run_all() -> void:
 			var b_poor: Label = civ.find_child("CityBannerPopPoor", true, false) as Label
 			var b_mid: Label = civ.find_child("CityBannerPopMid", true, false) as Label
 			var b_rich: Label = civ.find_child("CityBannerPopRich", true, false) as Label
+			var b_elite: Label = civ.find_child("CityBannerPopElite", true, false) as Label
 			var b_build: Control = civ.find_child("BtnToggleCityBuildMode", true, false) as Control
 			_assert_true(banner != null and banner.is_visible_in_tree(), "%s %s 城內左上角城市卡應可見" % [str(vp_sz), c_pid])
 			_assert_true(b_bar != null and b_bar.is_visible_in_tree(), "%s %s 城市卡應顯示三階層比例條" % [str(vp_sz), c_pid])
 			_assert_true(b_total != null and not b_total.text.is_empty(), "%s %s 城市卡應顯示總人口" % [str(vp_sz), c_pid])
-			_assert_true(b_poor != null and "貧民 " in b_poor.text, "%s %s 應顯示貧民人數" % [str(vp_sz), c_pid])
-			_assert_true(b_mid != null and "中產 " in b_mid.text, "%s %s 應顯示中產人數" % [str(vp_sz), c_pid])
-			_assert_true(b_rich != null and "富戶 " in b_rich.text, "%s %s 應顯示富戶人數" % [str(vp_sz), c_pid])
+			_assert_true(b_poor != null and not b_poor.text.is_empty() and not "貧民" in b_poor.text, "%s %s 貧民應改為圖標＋純數字" % [str(vp_sz), c_pid])
+			_assert_true(b_mid != null and not b_mid.text.is_empty() and not "中產" in b_mid.text, "%s %s 中產應改為圖標＋純數字" % [str(vp_sz), c_pid])
+			_assert_true(b_rich != null and not b_rich.text.is_empty() and not "富戶" in b_rich.text, "%s %s 富戶應改為圖標＋純數字" % [str(vp_sz), c_pid])
+			_assert_true(b_elite != null and not b_elite.text.is_empty() and not "精英" in b_elite.text, "%s %s 精英應顯示圖標＋純數字" % [str(vp_sz), c_pid])
 			if b_bar != null:
 				var ci_chk: Dictionary = session.build_city_info_data(c_pid)
 				var b_cnts: Array = b_bar.call("get_counts") as Array
 				_assert_eq_int(int(b_cnts[0]) + int(b_cnts[1]) + int(b_cnts[2]), int(ci_chk.get("pop_total", -1)), "%s %s 城市卡比例條人口守恆" % [str(vp_sz), c_pid])
+				if b_poor != null and b_mid != null and b_rich != null and b_elite != null:
+					var b_sum4: int = int(b_poor.text.replace(",", "")) + int(b_mid.text.replace(",", "")) + int(b_rich.text.replace(",", "")) + int(b_elite.text.replace(",", ""))
+					_assert_eq_int(b_sum4, int(ci_chk.get("pop_total", -1)), "%s %s 城市卡四階層圖標人數總和守恆" % [str(vp_sz), c_pid])
 			if banner != null and b_build != null:
 				var br_rect: Rect2 = banner.get_global_rect()
 				var btn_rect: Rect2 = b_build.get_global_rect()

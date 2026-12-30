@@ -58,10 +58,10 @@ var _plaque: UIPlaqueHeader = null
 var _title_lbl: Label = null
 var _btn_close: Button = null
 var _paper_frame: UIPaperGridFrame = null
-var _rules_box: HBoxContainer = null
-var _rule_earn_body: Label = null
-var _rule_tier_body: Label = null
-var _rule_scope_body: Label = null
+var _rules_box: VBoxContainer = null
+var _permit_sources_row: HBoxContainer = null
+var _permit_source_slots: Dictionary = {}
+var _rules_tier_summary_lbl: Label = null
 var _scroll: ScrollContainer = null
 var _circle_cards: Array[Dictionary] = []
 
@@ -140,31 +140,48 @@ func _build_ui() -> void:
 	var body_vb: VBoxContainer = _paper_frame.body_container()
 	body_vb.add_theme_constant_override("separation", 10)
 
-	# 上段：三欄簡明商引制度導覽（直接落墨素宣紙，無套娃灰框）
-	_rules_box = HBoxContainer.new()
+	# 上段：精簡單行「商引四大來源」圖標列 ＋ 1 行極簡晉階摘要（直接落墨素宣紙，無套娃灰框，M7-3 預建固定槽位）
+	_rules_box = VBoxContainer.new()
 	_rules_box.name = "TradeCircleRulesBox"
 	_rules_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_rules_box.add_theme_constant_override("separation", 24)
+	_rules_box.add_theme_constant_override("separation", 6)
 	body_vb.add_child(_rules_box)
 
-	_rule_earn_body = _make_rule_column(
-		_rules_box,
-		"RuleColEarn",
-		"聲望累積",
-		"跨港成交納稅、交付港口急單、自動航線結算皆可累積商引，達二階（350 點）即可於所屬商圈興建工坊與民居。"
-	)
-	_rule_tier_body = _make_rule_column(
-		_rules_box,
-		"RuleColTier",
-		"商引晉階",
-		"聲望達標自動晉升商引，逐階減免圈內貿易港稅，並依序解鎖購地建業、產權收購、訂造戰艦與競逐特許商首資格。"
-	)
-	_rule_scope_body = _make_rule_column(
-		_rules_box,
-		"RuleColScope",
-		"五圈分治",
-		"五大海域通商圈各自獨立核算聲望與商引，可依本號商路佈局擇優深耕。"
-	)
+	_permit_sources_row = HBoxContainer.new()
+	_permit_sources_row.name = "PermitSourcesIconRow"
+	_permit_sources_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_permit_sources_row.add_theme_constant_override("separation", 24)
+	_rules_box.add_child(_permit_sources_row)
+
+	var source_defs: Array = [
+		["market_tax", "PermitSourceMarketTax", "UI_Icon_Permit_MarketTax", "跨港納稅", "跨港買賣納稅即時累積該商圈商引，稅額越高加點越多"],
+		["urgent_order", "PermitSourceUrgentOrder", "UI_Icon_Permit_UrgentOrder", "官府急單", "交付港口急單獲 2 倍商引加成，救荒急單加成更高"],
+		["auto_route", "PermitSourceAutoRoute", "UI_Icon_Permit_AutoRoute", "自動航線", "商隊跑自動航線每次成交結算皆會累積對應商圈商引"],
+		["pirate_bounty", "PermitSourcePirateBounty", "UI_Icon_Permit_PirateBounty", "剿寇懸賞", "清剿海域海寇並回報懸賞可獲該商圈商引"],
+	]
+	_permit_source_slots.clear()
+	for sd_v in source_defs:
+		var sd: Array = sd_v as Array
+		var s_key: String = String(sd[0])
+		var slot_hb := _make_permit_source_item(
+			_permit_sources_row,
+			String(sd[1]),
+			String(sd[2]),
+			String(sd[3]),
+			String(sd[4])
+		)
+		_permit_source_slots[s_key] = slot_hb
+
+	_rules_tier_summary_lbl = Label.new()
+	_rules_tier_summary_lbl.name = "PermitTierSummaryLabel"
+	_rules_tier_summary_lbl.text = "五圈獨立核算　達二階（350 點）解鎖建坊立居，逐階享港稅減免與商首競逐"
+	_rules_tier_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rules_tier_summary_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rules_tier_summary_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_rules_tier_summary_lbl.add_theme_font_size_override("font_size", 12)
+	_rules_tier_summary_lbl.add_theme_color_override("font_color", INK_SUB)
+	_tb.apply_numeric_font(_rules_tier_summary_lbl)
+	_rules_box.add_child(_rules_tier_summary_lbl)
 
 	var sec_div := UIInkDivider.new()
 	sec_div.setup(_assets, 8, 2)
@@ -322,29 +339,33 @@ func _build_ui() -> void:
 		})
 
 
-func _make_rule_column(parent: HBoxContainer, col_name: String, heading: String, body_txt: String) -> Label:
-	var vb := VBoxContainer.new()
-	vb.name = col_name
-	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 4)
-	parent.add_child(vb)
+func _make_permit_source_item(parent: HBoxContainer, item_name: String, icon_key: String, title_txt: String, tip_txt: String) -> HBoxContainer:
+	var hb := HBoxContainer.new()
+	hb.name = item_name
+	hb.add_theme_constant_override("separation", 6)
+	hb.mouse_filter = Control.MOUSE_FILTER_PASS
+	hb.tooltip_text = tip_txt
+	parent.add_child(hb)
 
-	var hd := Label.new()
-	hd.text = heading
-	hd.add_theme_font_override("font", _tb.bold_font())
-	hd.add_theme_font_size_override("font_size", 14)
-	hd.add_theme_color_override("font_color", INK_BRONZE)
-	vb.add_child(hd)
+	var ic := TextureRect.new()
+	ic.texture = _assets.get_scaled_icon_texture(icon_key, 24)
+	ic.custom_minimum_size = Vector2(24.0, 24.0)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.add_to_group("ui_decorative")
+	hb.add_child(ic)
 
-	var bd := Label.new()
-	bd.text = body_txt
-	bd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	bd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bd.add_theme_font_size_override("font_size", 12)
-	bd.add_theme_color_override("font_color", INK_SUB)
-	_tb.apply_numeric_font(bd)
-	vb.add_child(bd)
-	return bd
+	var lb := Label.new()
+	lb.text = title_txt
+	lb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lb.add_theme_font_override("font", _tb.bold_font())
+	lb.add_theme_font_size_override("font_size", 14)
+	lb.add_theme_color_override("font_color", INK_DARK)
+	hb.add_child(lb)
+	return hb
 
 
 func _on_port_button_pressed(circle_idx: int, port_idx: int) -> void:
@@ -485,35 +506,35 @@ func _refresh_rules_summary() -> void:
 	_last_data["rules_summary"] = rules
 
 	var div_txt: String = String(rules.get("divisor_taels_text", "300"))
-	var w_cs_txt: String = String(rules.get("w_city_ship_text", "1.5"))
 	var w_or_txt: String = String(rules.get("w_official_routine_text", "2"))
 	var w_oe_txt: String = String(rules.get("w_official_emergency_text", "4"))
-	var full_tip: String = String(rules.get("full_tooltip", ""))
+	var full_tip: String = String(rules.get("full_tooltip", "")).replace("。", "")
 
 	var t_map: Dictionary = rules.get("tier_thresholds_points", {}) as Dictionary
 	var t1: int = int(t_map.get("1", t_map.get(1, 50)))
 	var t2: int = int(t_map.get("2", t_map.get(2, 350)))
 	var t3: int = int(t_map.get("3", t_map.get(3, 1200)))
 
-	if _rule_earn_body != null:
-		_rule_earn_body.text = "跨港成交納稅、交付港口急單、自動航線結算皆可累積商引，達二階（%s 點）即可於所屬商圈興建工坊與民居（納稅滿 %s 兩積一點；急單 %s 倍、常規 %s 倍、救荒 %s 倍）。" % [
-			_session.format_int_comma(t2),
-			div_txt,
-			w_cs_txt,
-			w_or_txt,
-			w_oe_txt,
-		]
-		if not full_tip.is_empty():
-			_rule_earn_body.tooltip_text = full_tip
+	if _permit_source_slots.has("market_tax"):
+		(_permit_source_slots["market_tax"] as HBoxContainer).tooltip_text = "跨港買賣納稅即時累積該商圈商引，每滿 %s 兩稅額積一點" % div_txt
+	if _permit_source_slots.has("urgent_order"):
+		(_permit_source_slots["urgent_order"] as HBoxContainer).tooltip_text = "交付港口急單獲 %s 倍商引加成，救荒急單享 %s 倍加成" % [w_or_txt, w_oe_txt]
+	if _permit_source_slots.has("auto_route"):
+		(_permit_source_slots["auto_route"] as HBoxContainer).tooltip_text = "商隊跑自動航線每次成交結算皆會累積對應商圈商引"
+	if _permit_source_slots.has("pirate_bounty"):
+		(_permit_source_slots["pirate_bounty"] as HBoxContainer).tooltip_text = "清剿海域海寇並回報懸賞可獲該商圈商引"
 
-	if _rule_tier_body != null:
-		_rule_tier_body.text = "達標自動晉階減稅：一階 %s 點可設商棧，二階 %s 點可置產與造艦，三階 %s 點可競特許商首。" % [
+	if _rules_tier_summary_lbl != null:
+		_rules_tier_summary_lbl.text = "五圈獨立核算　達二階（%s 點）解鎖建坊立居，逐階享港稅減免與商首競逐" % _session.format_int_comma(t2)
+		var tier_tip: String = "一階（%s 點）可設商棧　二階（%s 點）可置產與造艦　三階（%s 點）可競逐特許商首" % [
 			_session.format_int_comma(t1),
 			_session.format_int_comma(t2),
 			_session.format_int_comma(t3),
 		]
 		if not full_tip.is_empty():
-			_rule_tier_body.tooltip_text = full_tip
+			_rules_tier_summary_lbl.tooltip_text = "%s\n%s" % [tier_tip, full_tip]
+		else:
+			_rules_tier_summary_lbl.tooltip_text = tier_tip
 
 
 func get_frame_panel() -> PanelContainer:
@@ -536,6 +557,9 @@ func get_controls() -> Dictionary:
 		"plaque": _plaque,
 		"title_label": _title_lbl,
 		"rules_box": _rules_box,
+		"permit_sources_row": _permit_sources_row,
+		"permit_source_slots": _permit_source_slots,
+		"tier_summary_label": _rules_tier_summary_lbl,
 		"circle_cards": _circle_cards,
 		"scroll": _scroll,
 		"btn_close": _btn_close,

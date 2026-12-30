@@ -132,10 +132,12 @@ var _intel_title_lbl: Label = null
 var _intel_spec_lbl: Label = null
 var _intel_role_lbl: Label = null
 var _intel_band_lbl: Label = null
-var _intel_consumer_row: HBoxContainer = null
-var _intel_consumer_tag_lbl: Label = null
-var _intel_consumer_summary_lbl: Label = null
-var _intel_target_port_hint_lbl: Label = null
+var _intel_badges_box: VBoxContainer = null
+var _intel_role_row: HBoxContainer = null
+var _intel_role_slots: Dictionary = {}
+var _intel_class_row: HBoxContainer = null
+var _intel_class_slots: Dictionary = {}
+var _intel_ws_note_lbl: Label = null
 var _intel_base_val_lbl: Label = null
 var _intel_prod_val_lbl: Label = null
 var _intel_cons_val_lbl: Label = null
@@ -895,49 +897,94 @@ func _build_right_intel_pane(parent: Control) -> void:
 	div_m1.setup(_assets, 2, 0)
 	tv.add_child(div_m1)
 
-	# 銷路定位列（緊接商品名稱／產地之下、消耗拆解之上；零灰盒嵌套，雙行防擠壓）
-	var consumer_vb := VBoxContainer.new()
-	consumer_vb.name = "IntelConsumerPositionBox"
-	consumer_vb.add_theme_constant_override("separation", 1)
-	tv.add_child(consumer_vb)
+	# 雙排圖標徽章列（直接落墨素宣紙、零灰框、M7-3 固定預建槽位，懸停展開白話說明）
+	_intel_badges_box = VBoxContainer.new()
+	_intel_badges_box.name = "IntelConsumerPositionBox"
+	_intel_badges_box.add_theme_constant_override("separation", 3)
+	tv.add_child(_intel_badges_box)
 
-	_intel_consumer_row = HBoxContainer.new()
-	_intel_consumer_row.name = "IntelConsumerPositionRow"
-	_intel_consumer_row.add_theme_constant_override("separation", 8)
-	consumer_vb.add_child(_intel_consumer_row)
+	_intel_role_row = HBoxContainer.new()
+	_intel_role_row.name = "IntelGoodRoleBadgesRow"
+	_intel_role_row.add_theme_constant_override("separation", 10)
+	_intel_badges_box.add_child(_intel_role_row)
 
-	_intel_consumer_tag_lbl = Label.new()
-	_intel_consumer_tag_lbl.name = "IntelConsumerRoleTag"
-	_intel_consumer_tag_lbl.text = "銷路定位"
-	_intel_consumer_tag_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_intel_consumer_tag_lbl.add_theme_font_override("font", _tb.bold_font())
-	_intel_consumer_tag_lbl.add_theme_font_size_override("font_size", 12)
-	_intel_consumer_tag_lbl.add_theme_color_override("font_color", INK_PROFIT)
-	_intel_consumer_row.add_child(_intel_consumer_tag_lbl)
+	var role_defs: Array = [
+		["necessity", "UI_Icon_GoodRole_Necessity", "必需", INK_PROFIT],
+		["consumer", "UI_Icon_GoodRole_Consumer", "消費", INK_BLUE],
+		["raw_material", "UI_Icon_GoodRole_RawMaterial", "原料", INK_LOSS],
+		["shipbuilding", "UI_Icon_GoodRole_Shipbuilding", "造船", INK_WORKSHOP_RAW],
+	]
+	_intel_role_slots.clear()
+	for rd_v in role_defs:
+		var rd: Array = rd_v as Array
+		var r_key: String = String(rd[0])
+		var r_box := HBoxContainer.new()
+		r_box.name = "IntelRoleBadge_%s" % r_key
+		r_box.add_theme_constant_override("separation", 3)
+		r_box.mouse_filter = Control.MOUSE_FILTER_PASS
+		r_box.visible = false
+		_intel_role_row.add_child(r_box)
 
-	_intel_consumer_summary_lbl = Label.new()
-	_intel_consumer_summary_lbl.name = "IntelConsumerSummaryLabel"
-	_intel_consumer_summary_lbl.text = "—"
-	_intel_consumer_summary_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_intel_consumer_summary_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_intel_consumer_summary_lbl.clip_text = true
-	_intel_consumer_summary_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_intel_consumer_summary_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
-	_intel_consumer_summary_lbl.add_theme_font_override("font", _tb.bold_font())
-	_intel_consumer_summary_lbl.add_theme_font_size_override("font_size", 12)
-	_intel_consumer_summary_lbl.add_theme_color_override("font_color", INK_DARK)
-	_intel_consumer_row.add_child(_intel_consumer_summary_lbl)
+		var r_ic := TextureRect.new()
+		r_ic.texture = _assets.get_scaled_icon_texture(String(rd[1]), 22)
+		r_ic.custom_minimum_size = Vector2(22.0, 22.0)
+		r_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		r_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		r_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		r_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		r_ic.add_to_group("ui_decorative")
+		r_box.add_child(r_ic)
 
-	_intel_target_port_hint_lbl = Label.new()
-	_intel_target_port_hint_lbl.name = "IntelTargetPortHintLabel"
-	_intel_target_port_hint_lbl.text = ""
-	_intel_target_port_hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_intel_target_port_hint_lbl.clip_text = true
-	_intel_target_port_hint_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_intel_target_port_hint_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
-	_intel_target_port_hint_lbl.add_theme_font_size_override("font_size", 12)
-	_intel_target_port_hint_lbl.add_theme_color_override("font_color", INK_SUB)
-	consumer_vb.add_child(_intel_target_port_hint_lbl)
+		var r_lbl := Label.new()
+		r_lbl.text = String(rd[2])
+		r_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		r_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		r_lbl.add_theme_font_override("font", _tb.bold_font())
+		r_lbl.add_theme_font_size_override("font_size", 12)
+		r_lbl.add_theme_color_override("font_color", rd[3] as Color)
+		r_box.add_child(r_lbl)
+
+		_intel_role_slots[r_key] = {"box": r_box, "icon": r_ic, "label": r_lbl}
+
+	_intel_class_row = HBoxContainer.new()
+	_intel_class_row.name = "IntelClassBadgesRow"
+	_intel_class_row.add_theme_constant_override("separation", 8)
+	_intel_badges_box.add_child(_intel_class_row)
+
+	var class_defs: Array = [
+		["poor", "UI_Icon_Class_Poor", "貧民"],
+		["middle", "UI_Icon_Class_Middle", "中產"],
+		["rich", "UI_Icon_Class_Rich", "富戶"],
+		["elite", "UI_Icon_Class_Elite", "精英"],
+	]
+	_intel_class_slots.clear()
+	for cd_v in class_defs:
+		var cd: Array = cd_v as Array
+		var c_key: String = String(cd[0])
+		var c_ic := TextureRect.new()
+		c_ic.name = "IntelClassBadge_%s" % c_key
+		c_ic.texture = _assets.get_scaled_icon_texture(String(cd[1]), 22)
+		c_ic.custom_minimum_size = Vector2(22.0, 22.0)
+		c_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		c_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		c_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		c_ic.mouse_filter = Control.MOUSE_FILTER_PASS
+		c_ic.visible = false
+		c_ic.add_to_group("ui_decorative")
+		_intel_class_row.add_child(c_ic)
+		_intel_class_slots[c_key] = {"icon": c_ic, "name_zh": String(cd[2])}
+
+	_intel_ws_note_lbl = Label.new()
+	_intel_ws_note_lbl.name = "IntelWorkshopOnlyNoteLabel"
+	_intel_ws_note_lbl.text = ""
+	_intel_ws_note_lbl.visible = false
+	_intel_ws_note_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_intel_ws_note_lbl.clip_text = true
+	_intel_ws_note_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_intel_ws_note_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_intel_ws_note_lbl.add_theme_font_size_override("font_size", 12)
+	_intel_ws_note_lbl.add_theme_color_override("font_color", INK_WORKSHOP_RAW)
+	_intel_class_row.add_child(_intel_ws_note_lbl)
 
 	# 層 2：核心三指標並排（3 等寬欄，無嵌套粗框）
 	var stat_hb := HBoxContainer.new()
@@ -1777,46 +1824,97 @@ func _refresh_intel_panel() -> void:
 	_intel_title_lbl.text = String(intel.get("name_zh", _selected_good_id))
 	_intel_spec_lbl.visible = bool(intel.get("is_specialty", false))
 	var full_role_txt: String = String(intel.get("industry_role_text", "—"))
-	var concise_role_txt: String = String(intel.get("concise_role_text", full_role_txt.split("（")[0]))
-	_intel_role_lbl.text = concise_role_txt
-	_intel_role_lbl.tooltip_text = full_role_txt
-	var is_ws_only: bool = bool(intel.get("is_workshop_input_only", false))
-	var c_tags: Array = intel.get("consumer_role_tags", []) as Array
-	var c_summary: String = String(intel.get("consumer_summary_zh", ""))
-	var c_hint: String = String(intel.get("target_port_hint_zh", ""))
-	if c_summary.is_empty():
-		c_summary = concise_role_txt
-	if _intel_consumer_tag_lbl != null:
-		if is_ws_only:
-			_intel_consumer_tag_lbl.text = "工坊原料"
-			_intel_consumer_tag_lbl.add_theme_color_override("font_color", INK_LOSS)
-		elif not c_tags.is_empty():
-			_intel_consumer_tag_lbl.text = String(c_tags[0])
-			_intel_consumer_tag_lbl.add_theme_color_override("font_color", INK_PROFIT)
+	_intel_title_lbl.tooltip_text = full_role_txt
+	_intel_role_lbl.visible = false
+	_intel_role_lbl.text = ""
+
+	var nec_cls: Array = intel.get("necessity_classes", []) as Array
+	var bon_cls: Array = intel.get("bonus_classes", []) as Array
+	var cons_cls: Array = intel.get("consumer_classes", []) as Array
+	var is_ship_mat: bool = bool(intel.get("is_shipbuilding_material", false))
+	var ws_names_arr: Array = intel.get("consuming_workshop_names_zh", []) as Array
+	var ws_names_join: PackedStringArray = PackedStringArray()
+	for wn_v in ws_names_arr:
+		ws_names_join.append(String(wn_v))
+	var has_raw_mat: bool = not ws_names_join.is_empty()
+	var has_nec: bool = not nec_cls.is_empty()
+	var has_bon: bool = not bon_cls.is_empty()
+	if not has_nec and not has_bon and not cons_cls.is_empty():
+		has_bon = true
+
+	var role_states: Dictionary = {
+		"necessity": {
+			"on": has_nec,
+			"tip": "民生必需品：斷供將拉低對應階層滿意度",
+		},
+		"consumer": {
+			"on": has_bon,
+			"tip": "民生消費品：供應充足可提升滿意度並助晉升",
+		},
+		"raw_material": {
+			"on": has_raw_mat,
+			"tip": ("工坊原料：供%s耗用" % "、".join(ws_names_join)) if has_raw_mat else "工坊原料",
+		},
+		"shipbuilding": {
+			"on": is_ship_mat,
+			"tip": "造船建材：供各地船塢興造艦隻耗用",
+		},
+	}
+	var any_role_on: bool = false
+	for r_key_v in _intel_role_slots.keys():
+		var rk: String = String(r_key_v)
+		var slot_d: Dictionary = _intel_role_slots[rk] as Dictionary
+		var r_box: HBoxContainer = slot_d["box"] as HBoxContainer
+		var rs: Dictionary = role_states.get(rk, {}) as Dictionary
+		var is_on: bool = bool(rs.get("on", false))
+		r_box.visible = is_on
+		r_box.tooltip_text = String(rs.get("tip", ""))
+		if is_on:
+			any_role_on = true
+	if _intel_role_row != null:
+		_intel_role_row.visible = any_role_on
+
+	var any_cls_on: bool = false
+	for c_key_v in ["poor", "middle", "rich", "elite"]:
+		var ck: String = String(c_key_v)
+		if not _intel_class_slots.has(ck):
+			continue
+		var c_slot: Dictionary = _intel_class_slots[ck] as Dictionary
+		var c_ic: TextureRect = c_slot["icon"] as TextureRect
+		var cls_zh: String = String(c_slot["name_zh"])
+		var consumed: bool = cons_cls.has(ck)
+		c_ic.visible = consumed
+		if consumed:
+			any_cls_on = true
+			if nec_cls.has(ck):
+				c_ic.tooltip_text = "%s必需品" % cls_zh
+			elif bon_cls.has(ck):
+				c_ic.tooltip_text = "%s消費品（助晉升）" % cls_zh
+			else:
+				c_ic.tooltip_text = "%s日常修繕耗用" % cls_zh
 		else:
-			_intel_consumer_tag_lbl.text = "銷路定位"
-			_intel_consumer_tag_lbl.add_theme_color_override("font_color", INK_PROFIT)
-	if _intel_consumer_summary_lbl != null:
-		_intel_consumer_summary_lbl.text = c_summary
-		_intel_consumer_summary_lbl.add_theme_color_override("font_color", INK_WORKSHOP_RAW if is_ws_only else INK_DARK)
-	if _intel_target_port_hint_lbl != null:
-		_intel_target_port_hint_lbl.text = c_hint
-		_intel_target_port_hint_lbl.add_theme_color_override("font_color", INK_LOSS if is_ws_only else INK_SUB)
-	var c_tip_parts: PackedStringArray = PackedStringArray()
-	if not c_tags.is_empty():
-		var tg_s: PackedStringArray = PackedStringArray()
-		for tg_v in c_tags:
-			tg_s.append(String(tg_v))
-		c_tip_parts.append("定位：%s" % "、".join(tg_s))
-	if not c_summary.is_empty():
-		c_tip_parts.append(c_summary)
-	if not c_hint.is_empty():
-		c_tip_parts.append(c_hint)
-	var c_tip: String = "\n".join(c_tip_parts)
-	if _intel_consumer_summary_lbl != null:
-		_intel_consumer_summary_lbl.tooltip_text = c_tip
-	if _intel_target_port_hint_lbl != null:
-		_intel_target_port_hint_lbl.tooltip_text = c_tip
+			c_ic.tooltip_text = ""
+
+	if _intel_ws_note_lbl != null:
+		if not any_cls_on:
+			var ws_note_parts: PackedStringArray = PackedStringArray()
+			for wn_s in ws_names_join:
+				ws_note_parts.append(wn_s)
+			if is_ship_mat:
+				ws_note_parts.append("船塢")
+			if not ws_note_parts.is_empty():
+				_intel_ws_note_lbl.text = "%s用" % "、".join(ws_note_parts)
+				_intel_ws_note_lbl.tooltip_text = "無居民直耗，供%s耗用" % "、".join(ws_note_parts)
+			else:
+				_intel_ws_note_lbl.text = "無居民直耗"
+				_intel_ws_note_lbl.tooltip_text = "無居民直耗"
+			_intel_ws_note_lbl.visible = true
+		else:
+			_intel_ws_note_lbl.visible = false
+			_intel_ws_note_lbl.text = ""
+			_intel_ws_note_lbl.tooltip_text = ""
+	if _intel_class_row != null:
+		_intel_class_row.visible = any_cls_on or (_intel_ws_note_lbl != null and _intel_ws_note_lbl.visible)
 	var origin_txt: String = String(intel.get("specialty_origin_text", "各港工坊加工品"))
 	_specialty_origin_lbl.text = "特產產地：%s" % origin_txt
 
@@ -2156,10 +2254,12 @@ func get_controls() -> Dictionary:
 		"broker_sell_title_label": _broker_sell_title_lbl,
 		"broker_sell_box": _broker_sell_box,
 		"broker_buy_box": _broker_buy_box,
-		"consumer_position_row": _intel_consumer_row,
-		"consumer_role_tag_label": _intel_consumer_tag_lbl,
-		"consumer_summary_label": _intel_consumer_summary_lbl,
-		"target_port_hint_label": _intel_target_port_hint_lbl,
+		"consumer_position_row": _intel_role_row,
+		"role_badges_row": _intel_role_row,
+		"role_badge_slots": _intel_role_slots,
+		"class_badges_row": _intel_class_row,
+		"class_badge_slots": _intel_class_slots,
+		"workshop_only_note_label": _intel_ws_note_lbl,
 		"specialty_origin_label": _specialty_origin_lbl,
 	}
 

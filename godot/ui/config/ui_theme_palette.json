@@ -5941,6 +5941,126 @@
       "width": 1024,
       "height": 256,
       "label": "城景作業工匠 Worker_Salt_Treadle_SW_strip4x1"
+    },
+    {
+      "key": "UI_Icon_Class_Poor",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Class_Poor.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "階層圖示：貧民"
+    },
+    {
+      "key": "UI_Icon_Class_Middle",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Class_Middle.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "階層圖示：中產"
+    },
+    {
+      "key": "UI_Icon_Class_Rich",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Class_Rich.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "階層圖示：富戶"
+    },
+    {
+      "key": "UI_Icon_Class_Elite",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Class_Elite.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "階層圖示：權貴"
+    },
+    {
+      "key": "UI_Icon_GoodRole_Necessity",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_GoodRole_Necessity.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商品用途：必需品"
+    },
+    {
+      "key": "UI_Icon_GoodRole_Consumer",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_GoodRole_Consumer.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商品用途：消費品"
+    },
+    {
+      "key": "UI_Icon_GoodRole_RawMaterial",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_GoodRole_RawMaterial.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商品用途：工坊原料"
+    },
+    {
+      "key": "UI_Icon_GoodRole_Shipbuilding",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_GoodRole_Shipbuilding.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商品用途：造船建材"
+    },
+    {
+      "key": "UI_Icon_Permit_MarketTax",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Permit_MarketTax.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商引來源：跨港納稅"
+    },
+    {
+      "key": "UI_Icon_Permit_UrgentOrder",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Permit_UrgentOrder.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商引來源：官府急單"
+    },
+    {
+      "key": "UI_Icon_Permit_AutoRoute",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Permit_AutoRoute.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商引來源：自動航線"
+    },
+    {
+      "key": "UI_Icon_Permit_PirateBounty",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Permit_PirateBounty.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商引來源：剿寇懸賞"
     }
   ],
   "steward_frame_icon_key": "UI_Frame_Steward_Medallion",

@@ -2218,6 +2218,11 @@ var _banner_pop_bar: CityDemographicsBar = null
 var _banner_poor_lbl: Label = null
 var _banner_mid_lbl: Label = null
 var _banner_rich_lbl: Label = null
+var _banner_elite_lbl: Label = null
+var _banner_poor_pair: HBoxContainer = null
+var _banner_mid_pair: HBoxContainer = null
+var _banner_rich_pair: HBoxContainer = null
+var _banner_elite_pair: HBoxContainer = null
 var _build_toggle_btn: Button = null
 var _recenter_btn: Button = null
 var _hover_card: PanelContainer = null
@@ -2681,12 +2686,21 @@ func _build_ui() -> void:
 	var leg_row := HBoxContainer.new()
 	leg_row.name = "CityBannerPopLegend"
 	leg_row.mouse_filter = Control.MOUSE_FILTER_PASS
-	leg_row.add_theme_constant_override("separation", 14)
+	leg_row.add_theme_constant_override("separation", 12)
 	body_vb.add_child(leg_row)
 
-	_banner_poor_lbl = _make_demo_legend_pair(leg_row, DEMO_COL_POOR, "CityBannerPopPoor", "貧民 0")
-	_banner_mid_lbl = _make_demo_legend_pair(leg_row, DEMO_COL_MIDDLE, "CityBannerPopMid", "中產 0")
-	_banner_rich_lbl = _make_demo_legend_pair(leg_row, DEMO_COL_RICH, "CityBannerPopRich", "富戶 0")
+	var p_pair: Dictionary = _make_demo_icon_pair(leg_row, "UI_Icon_Class_Poor", "CityBannerPopPoor", "0")
+	_banner_poor_pair = p_pair["pair"] as HBoxContainer
+	_banner_poor_lbl = p_pair["label"] as Label
+	var m_pair: Dictionary = _make_demo_icon_pair(leg_row, "UI_Icon_Class_Middle", "CityBannerPopMid", "0")
+	_banner_mid_pair = m_pair["pair"] as HBoxContainer
+	_banner_mid_lbl = m_pair["label"] as Label
+	var r_pair: Dictionary = _make_demo_icon_pair(leg_row, "UI_Icon_Class_Rich", "CityBannerPopRich", "0")
+	_banner_rich_pair = r_pair["pair"] as HBoxContainer
+	_banner_rich_lbl = r_pair["label"] as Label
+	var e_pair: Dictionary = _make_demo_icon_pair(leg_row, "UI_Icon_Class_Elite", "CityBannerPopElite", "0")
+	_banner_elite_pair = e_pair["pair"] as HBoxContainer
+	_banner_elite_lbl = e_pair["label"] as Label
 
 	# 右上角營建切換鈕（複用 UI_Icon_Stat_Build）與視角回正小鈕
 	_build_toggle_btn = Button.new()
@@ -2881,29 +2895,33 @@ func _apply_camera_transform() -> void:
 	_reposition_landmarks()
 
 
-func _make_demo_legend_pair(parent: HBoxContainer, swatch_col: Color, lbl_name: String, init_txt: String) -> Label:
+func _make_demo_icon_pair(parent: HBoxContainer, icon_key: String, lbl_name: String, init_txt: String) -> Dictionary:
 	var pair := HBoxContainer.new()
+	pair.name = "%sPair" % lbl_name
 	pair.mouse_filter = Control.MOUSE_FILTER_PASS
-	pair.add_theme_constant_override("separation", 5)
+	pair.add_theme_constant_override("separation", 3)
 	parent.add_child(pair)
 
-	var sw := ColorRect.new()
-	sw.color = swatch_col
-	sw.custom_minimum_size = Vector2(8.0, 8.0)
-	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sw.add_to_group("ui_decorative")
-	pair.add_child(sw)
+	var ic := TextureRect.new()
+	ic.texture = _assets.get_scaled_icon_texture(icon_key, 20)
+	ic.custom_minimum_size = Vector2(20.0, 20.0)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.add_to_group("ui_decorative")
+	pair.add_child(ic)
 
 	var lbl := Label.new()
 	lbl.name = lbl_name
 	lbl.text = init_txt
-	lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.add_theme_color_override("font_color", _assets.color_of("charcoal_ink", Color("#1E1815")))
 	_tb.apply_numeric_font(lbl)
 	pair.add_child(lbl)
-	return lbl
+	return {"pair": pair, "icon": ic, "label": lbl}
 
 
 func _layout_floating_panels(vw: float, vh: float) -> void:
@@ -3113,6 +3131,7 @@ func refresh() -> void:
 	var pop_mid_b: int = maxi(0, int(ci.get("pop_middle", 0)))
 	var pop_rich_b: int = maxi(0, int(ci.get("pop_rich", 0)))
 	var pop_elite_b: int = maxi(0, int(ci.get("pop_elite", 0)))
+	var pop_rich_only_b: int = maxi(0, int(ci.get("pop_rich_only", pop_rich_b - pop_elite_b)))
 	var pop_poor_pct_b: int = int(ci.get("pop_poor_pct", 0))
 	var pop_mid_pct_b: int = int(ci.get("pop_middle_pct", 0))
 	var pop_rich_pct_b: int = int(ci.get("pop_rich_pct", 0))
@@ -3157,21 +3176,36 @@ func refresh() -> void:
 			_banner_pop_total_lbl.text = "常住 %s 人（%s）" % [_session.format_int_comma(pop_total_b), fresh_b]
 	if _banner_pop_pct_lbl != null:
 		_banner_pop_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%" % [pop_poor_pct_b, pop_mid_pct_b, pop_rich_pct_b]
+	var pop_detail_tip: String = "總人口 %s 人　貧民 %s　中產 %s　富戶 %s　精英 %s" % [
+		_session.format_int_comma(pop_total_b),
+		_session.format_int_comma(pop_poor_b),
+		_session.format_int_comma(pop_mid_b),
+		_session.format_int_comma(pop_rich_only_b),
+		_session.format_int_comma(pop_elite_b),
+	]
 	if _banner_pop_bar != null:
 		_banner_pop_bar.set_counts(pop_poor_b, pop_mid_b, pop_rich_b, pop_total_b)
-		_banner_pop_bar.tooltip_text = "總人口 %s 人　貧民 %s　中產 %s　富戶 %s（含士紳 %s）" % [
-			_session.format_int_comma(pop_total_b),
-			_session.format_int_comma(pop_poor_b),
-			_session.format_int_comma(pop_mid_b),
-			_session.format_int_comma(pop_rich_b),
-			_session.format_int_comma(pop_elite_b),
-		]
+		_banner_pop_bar.tooltip_text = pop_detail_tip
 	if _banner_poor_lbl != null:
-		_banner_poor_lbl.text = "貧民 %s" % _session.format_int_comma(pop_poor_b)
+		_banner_poor_lbl.text = _session.format_int_comma(pop_poor_b)
+	if _banner_poor_pair != null:
+		var pp_p: int = int(roundf(100.0 * float(pop_poor_b) / float(pop_total_b))) if pop_total_b > 0 else 0
+		_banner_poor_pair.tooltip_text = "貧民 %s 人（佔 %d%%）\n%s" % [_session.format_int_comma(pop_poor_b), pp_p, pop_detail_tip]
 	if _banner_mid_lbl != null:
-		_banner_mid_lbl.text = "中產 %s" % _session.format_int_comma(pop_mid_b)
+		_banner_mid_lbl.text = _session.format_int_comma(pop_mid_b)
+	if _banner_mid_pair != null:
+		var mp_p: int = int(roundf(100.0 * float(pop_mid_b) / float(pop_total_b))) if pop_total_b > 0 else 0
+		_banner_mid_pair.tooltip_text = "中產 %s 人（佔 %d%%）\n%s" % [_session.format_int_comma(pop_mid_b), mp_p, pop_detail_tip]
 	if _banner_rich_lbl != null:
-		_banner_rich_lbl.text = "富戶 %s" % _session.format_int_comma(pop_rich_b)
+		_banner_rich_lbl.text = _session.format_int_comma(pop_rich_only_b)
+	if _banner_rich_pair != null:
+		var rp_p: int = int(roundf(100.0 * float(pop_rich_only_b) / float(pop_total_b))) if pop_total_b > 0 else 0
+		_banner_rich_pair.tooltip_text = "富戶 %s 人（佔 %d%%）\n%s" % [_session.format_int_comma(pop_rich_only_b), rp_p, pop_detail_tip]
+	if _banner_elite_lbl != null:
+		_banner_elite_lbl.text = _session.format_int_comma(pop_elite_b)
+	if _banner_elite_pair != null:
+		var ep_p: int = int(roundf(100.0 * float(pop_elite_b) / float(pop_total_b))) if pop_total_b > 0 else 0
+		_banner_elite_pair.tooltip_text = "精英 %s 人（佔 %d%%）\n%s" % [_session.format_int_comma(pop_elite_b), ep_p, pop_detail_tip]
 	if _banner_panel != null:
 		_banner_panel.reset_size()
 
