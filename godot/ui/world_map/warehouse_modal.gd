@@ -470,7 +470,7 @@ func _build_page_local(parent: Control) -> void:
 	rg_txt_vb.add_child(rg_title)
 
 	var rg_sub := Label.new()
-	rg_sub.text = "本港目前無本號停泊船隊，無法遠距設立分號；可立即調派船隊前往靠港。"
+	rg_sub.text = "本港無駐泊船隊，無法遠距設棧，可先調派靠港"
 	rg_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rg_sub.add_theme_font_size_override("font_size", 12)
 	rg_sub.add_theme_color_override("font_color", INK_SUB)
@@ -854,7 +854,7 @@ func _build_page_keeper(parent: Control) -> void:
 
 	_keeper_est_desc_lbl = Label.new()
 	_keeper_est_desc_lbl.name = "KeeperUnestablishedDescLabel"
-	_keeper_est_desc_lbl.text = "須先於「本港棧房與倉船調撥」分頁開設本號商棧分號，方可委派掌櫃自動補料與出貨。"
+	_keeper_est_desc_lbl.text = "須先開設本港分棧，方可委派掌櫃自動補料出貨"
 	_keeper_est_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_keeper_est_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_keeper_est_desc_lbl.add_theme_font_size_override("font_size", 14)
@@ -2471,12 +2471,12 @@ func _render_keeper_page() -> void:
 		var has_docked: bool = bool(_last_data.get("has_docked_fleet", false))
 		_keeper_est_title_lbl.text = "%s尚未開設分號" % city_zh
 		if has_docked:
-			_keeper_est_desc_lbl.text = "須先於「本港棧房與倉船調撥」分頁開設本號商棧分號，方可委派掌櫃自動補料與出貨。"
+			_keeper_est_desc_lbl.text = "須先開設本港分棧，方可委派掌櫃自動補料出貨"
 			_keeper_est_desc_lbl.add_theme_color_override("font_color", INK_SUB)
 			_btn_keeper_go_establish.visible = true
 			_btn_keeper_dispatch_fleet.visible = false
 		else:
-			_keeper_est_desc_lbl.text = "需派船停泊該港方可開立分棧，開設後方可委派掌櫃自動補料與出貨。"
+			_keeper_est_desc_lbl.text = "須先派船停泊開棧，方可委派掌櫃自動補料出貨"
 			_keeper_est_desc_lbl.add_theme_color_override("font_color", INK_LOSS)
 			_btn_keeper_go_establish.visible = false
 			_btn_keeper_dispatch_fleet.visible = true

@@ -537,9 +537,9 @@ func refresh() -> void:
 		lines.append(_sanitize_text(String(l_v)))
 	if lines.is_empty():
 		if visible_metric_count == 0 and clean_loot.is_empty():
-			lines.append("本役雙方交鋒即歇，無明顯人員折損與貨損紀錄。")
+			lines.append("本役雙方交鋒即歇，無明顯折損與貨損紀錄")
 		else:
-			lines.append("本役軍功、折損與賞銀業已登冊歸檔。")
+			lines.append("本役軍功、折損與賞銀業已登冊歸檔")
 	_summary_lbl.text = "\n".join(lines)
 	_summary_lbl.custom_minimum_size.y = SUMMARY_SPARSE_MIN_H_PX if (visible_metric_count <= SPARSE_METRIC_THRESHOLD and clean_loot.is_empty()) else 0.0
 

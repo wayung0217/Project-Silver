@@ -488,7 +488,7 @@ func _build_page_fleet_ops(parent: Control) -> void:
 
 	var empty_ttl := Label.new()
 	empty_ttl.name = "FleetOpsEmptyLabel"
-	empty_ttl.text = "本港暫無本號泊船，請先派船隊駛入本港進塢。"
+	empty_ttl.text = "本港暫無本號泊船，請先派船隊駛入本港進塢"
 	empty_ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	empty_ttl.add_theme_font_size_override("font_size", 14)
 	empty_ttl.add_theme_color_override("font_color", INK_SUB)
@@ -689,7 +689,7 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	mg_row.add_child(_btn_merge_fleet)
 
 	var mg_note := Label.new()
-	mg_note.text = "兩隊整併後將合併雙軌貨本，原船隊番號自動歸檔於帳房總冊。"
+	mg_note.text = "兩隊整併後合併雙軌貨本，原番號歸檔帳房總冊"
 	mg_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mg_note.add_theme_font_size_override("font_size", 12)
 	mg_note.add_theme_color_override("font_color", INK_SUB)
@@ -1091,7 +1091,7 @@ func _render_page_build(ov: Dictionary) -> void:
 			elbl.add_theme_color_override("font_color", INK_DARK)
 			evb.add_child(elbl)
 			var esub := Label.new()
-			esub.text = "可自左側名錄挑選合資格船型預付訂造；船廠依備料進度與船台順序排期施工。"
+			esub.text = "自左側挑選船型訂造，依備料與船台排期施工"
 			esub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			esub.add_theme_font_size_override("font_size", 13)
 			esub.add_theme_color_override("font_color", INK_SUB)

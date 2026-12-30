@@ -181,9 +181,9 @@ func open_popup(data: Dictionary, anchor_screen: Vector2 = Vector2.INF) -> void:
 		_lighterage_lbl.visible = true
 		_lighterage_lbl.add_theme_color_override("font_color", INK_LOSS)
 		if light_extra_h > 0:
-			_lighterage_lbl.text = "淺港駁船警示：加時 %d 小時。深吃水大船停靠淺港每趟須付駁船費 %s 兩（短途低價貨易倒貼，宜滿載高價貨或改派淺水鳥船或沙船）" % [light_extra_h, light_fee_txt]
+			_lighterage_lbl.text = "淺港駁船：加時 %d 小時　駁船費 %s 兩" % [light_extra_h, light_fee_txt]
 		else:
-			_lighterage_lbl.text = "淺港駁船警示：深吃水大船停靠淺港每趟須付駁船費 %s 兩（短途低價貨易倒貼，宜滿載高價貨或改派淺水鳥船或沙船）" % light_fee_txt
+			_lighterage_lbl.text = "淺港駁船：駁船費 %s 兩" % light_fee_txt
 	else:
 		_lighterage_lbl.visible = false
 		_lighterage_lbl.add_theme_color_override("font_color", INK_AMBER)
@@ -196,7 +196,7 @@ func open_popup(data: Dictionary, anchor_screen: Vector2 = Vector2.INF) -> void:
 		if q_msg.is_empty():
 			var act_lbl: String = String(data.get("active_activity_label", "作業中"))
 			var rem_h: int = int(data.get("remaining_hours", 1))
-			q_msg = "%s，尚餘 %d 小時。確認後將於完成時自動啟航。" % [act_lbl, rem_h]
+			q_msg = "%s，尚餘 %d 小時，完工自動啟航" % [act_lbl, rem_h]
 		_cooldown_lbl.visible = true
 		_cooldown_lbl.add_theme_color_override("font_color", INK_AMBER)
 		_cooldown_lbl.text = q_msg

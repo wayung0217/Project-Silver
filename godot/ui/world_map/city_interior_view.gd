@@ -3828,7 +3828,7 @@ func _build_g17b_toolbar() -> void:
 	_build_wh_sub_lbl = wh_pair["sub"] as Label
 	_build_wh_card_btn.pressed.connect(_on_warehouse_card_pressed)
 	var wh_note := Label.new()
-	wh_note.text = "商棧為外港開辦民居、工坊與免稅裝卸之前提，每港限設一座；落位時道路免費自動延伸至官街。"
+	wh_note.text = "每港限設一座，落位後自動連通官街"
 	wh_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	wh_note.custom_minimum_size = Vector2(280.0, 0.0)
 	wh_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3850,7 +3850,7 @@ func _build_g17b_toolbar() -> void:
 	_build_house_tier_badge = hs_pair["tier_badge"] as Label
 	_build_house_card_btn.pressed.connect(func() -> void: _on_build_card_clicked("housing", ""))
 	var hs_note := Label.new()
-	hs_note.text = "甲區內城建為大院，乙區外城建為商宅，丙區鄉郊建為瓦舍；點選空地立即立起竹棚，道路免費相連。"
+	hs_note.text = "甲區大院　乙區商宅　丙區瓦舍，點空地即建"
 	hs_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hs_note.custom_minimum_size = Vector2(280.0, 0.0)
 	hs_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL

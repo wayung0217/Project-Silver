@@ -89,8 +89,8 @@ def test_g32a_config_fields_parsed_and_valid() -> None:
         rival_difficulty_preset="relaxed",
     )
     assert (diff, tf, ind, pol) == ("relaxed", "relaxed", "maritime_only", "benevolent")
-    assert merged["port_dwell_min_ticks"] == 36
-    assert merged["port_dwell_max_ticks"] == 48
+    assert merged["port_dwell_min_ticks"] == 72
+    assert merged["port_dwell_max_ticks"] == 84
     assert merged["industrial_expansion_enabled"] is False
 
     cdiff, ctf, cind, cpol, cmerged = resolve_rival_3d_profile(
@@ -314,7 +314,7 @@ def test_world_save_load_preserves_dwell_and_handles_old_saves() -> None:
 def test_real_director_profile_and_dwell_integration() -> None:
     bundle = load_world_data(DATA_DIR)
     for preset, expected_range in (
-        ("relaxed", (36, 48)),
+        ("relaxed", (72, 84)),
         ("standard", (58, 70)),
         ("cutthroat", (8, 14)),
     ):
@@ -340,7 +340,7 @@ def test_real_director_profile_and_dwell_integration() -> None:
     )
     built_rel.world._assign_trader_arrival_dwell(rival_fl, arrival_tick=12)
     until = built_rel.world.get_fleet_dwell_until_tick(rival_fl.fleet_id)
-    assert 12 + 36 <= until <= 12 + 48
+    assert 12 + 72 <= until <= 12 + 84
 
     # 官漕船隊不受港口歇腳延遲影響
     official_fl = next(

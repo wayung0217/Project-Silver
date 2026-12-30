@@ -118,6 +118,7 @@ var _demo_bar: ThreeTierPopBar = null
 var _demo_pct_lbl: Label = null
 var _demo_counts_lbl: Label = null
 var _pop_cards_grid: GridContainer = null
+var _pop_row_pool: Array[Dictionary] = []
 var _specialty_box: VBoxContainer = null
 
 # 下段：全城實業規模（3 項核心實業）
@@ -453,6 +454,92 @@ func _make_summary_item(parent: HBoxContainer, cap_txt: String, init_val: String
 	return val
 
 
+func _class_icon_key(cr: Dictionary) -> String:
+	var ck: String = String(cr.get("class_key", "")).to_lower()
+	match ck:
+		"poor":
+			return "UI_Icon_Class_Poor"
+		"middle":
+			return "UI_Icon_Class_Middle"
+		"rich":
+			return "UI_Icon_Class_Rich"
+		"elite":
+			return "UI_Icon_Class_Elite"
+	var nm: String = String(cr.get("name_zh", ""))
+	if nm.contains("貧"):
+		return "UI_Icon_Class_Poor"
+	if nm.contains("中"):
+		return "UI_Icon_Class_Middle"
+	if nm.contains("富"):
+		return "UI_Icon_Class_Rich"
+	if nm.contains("精") or nm.contains("士"):
+		return "UI_Icon_Class_Elite"
+	return ""
+
+
+func _ensure_pop_row_pool(needed: int) -> void:
+	while _pop_row_pool.size() < needed:
+		var row_vb := VBoxContainer.new()
+		row_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		row_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		row_vb.mouse_filter = Control.MOUSE_FILTER_PASS
+		row_vb.add_theme_constant_override("separation", 4)
+		_pop_cards_grid.add_child(row_vb)
+
+		var chb := HBoxContainer.new()
+		chb.mouse_filter = Control.MOUSE_FILTER_PASS
+		chb.add_theme_constant_override("separation", 6)
+		row_vb.add_child(chb)
+
+		var c_icon := TextureRect.new()
+		c_icon.name = "PopClassIcon"
+		c_icon.custom_minimum_size = Vector2(20.0, 20.0)
+		c_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		c_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		c_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		c_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		c_icon.add_to_group("ui_decorative")
+		chb.add_child(c_icon)
+
+		var c_nm := Label.new()
+		c_nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		c_nm.clip_text = true
+		c_nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		c_nm.mouse_filter = Control.MOUSE_FILTER_PASS
+		c_nm.add_theme_font_override("font", _tb.bold_font())
+		c_nm.add_theme_font_size_override("font_size", 14)
+		c_nm.add_theme_color_override("font_color", INK_DARK)
+		chb.add_child(c_nm)
+
+		var c_tag := Label.new()
+		c_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		c_tag.mouse_filter = Control.MOUSE_FILTER_PASS
+		c_tag.add_theme_font_override("font", _tb.bold_font())
+		c_tag.add_theme_font_size_override("font_size", 12)
+		chb.add_child(c_tag)
+
+		var sat_bar := UIPhysicalBar.new()
+		sat_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, 0, "", "", 16, false, 82)
+		row_vb.add_child(sat_bar)
+
+		var c_l3 := Label.new()
+		c_l3.clip_text = true
+		c_l3.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		c_l3.mouse_filter = Control.MOUSE_FILTER_PASS
+		c_l3.add_theme_font_size_override("font_size", 12)
+		row_vb.add_child(c_l3)
+
+		_pop_row_pool.append({
+			"root": row_vb,
+			"icon": c_icon,
+			"name": c_nm,
+			"tag": c_tag,
+			"bar": sat_bar,
+			"line3": c_l3,
+		})
+
+
 func _clean_text(raw: String) -> String:
 	var s: String = raw
 	s = s.replace("｜", "　")
@@ -708,13 +795,19 @@ func refresh() -> void:
 	if _demo_pct_lbl != null:
 		_demo_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%" % [pop_poor_pct_d, pop_mid_pct_d, pop_rich_pct_d]
 
-	# 中段左欄：四階層人口結構（直接落墨素宣紙，MODE_RATIO 比例尺，零灰底套框、零斜線）
-	_clear_children(_pop_cards_grid)
+	# 中段左欄：四階層人口結構（M7-3 物件池原地更新＋階層水彩圖標，零灰底套框、零斜線）
 	var liv_rows: Array = liv.get("class_rows", []) as Array
 	if liv_rows.is_empty():
 		liv_rows = d.get("class_rows", []) as Array
-	for c_i in range(liv_rows.size()):
-		var cr: Dictionary = liv_rows[c_i]
+	_ensure_pop_row_pool(liv_rows.size())
+	for p_i in range(_pop_row_pool.size()):
+		var slot: Dictionary = _pop_row_pool[p_i]
+		var row_vb: VBoxContainer = slot["root"] as VBoxContainer
+		if p_i >= liv_rows.size():
+			row_vb.visible = false
+			continue
+		row_vb.visible = true
+		var cr: Dictionary = liv_rows[p_i]
 		var sat_max: int = maxi(1, int(cr.get("sat_max", 100)))
 		var sat_score: int = int(cr.get("sat_score", -1))
 		var status_tag: String = _clean_text(String(cr.get("status_tag", "基準快照")))
@@ -726,58 +819,36 @@ func refresh() -> void:
 		if line3_alert and not proc_lines.is_empty():
 			line3_txt = _clean_text(String(proc_lines[0]))
 
-		var row_vb := VBoxContainer.new()
-		row_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		row_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-		row_vb.mouse_filter = Control.MOUSE_FILTER_PASS
 		row_vb.tooltip_text = tip_txt
-		row_vb.add_theme_constant_override("separation", 4)
-		_pop_cards_grid.add_child(row_vb)
 
-		var chb := HBoxContainer.new()
-		chb.mouse_filter = Control.MOUSE_FILTER_PASS
-		chb.add_theme_constant_override("separation", 8)
-		row_vb.add_child(chb)
+		var c_icon: TextureRect = slot["icon"] as TextureRect
+		var icon_key: String = _class_icon_key(cr)
+		var icon_tex: Texture2D = _assets.get_scaled_icon_texture(icon_key, 20) if (not icon_key.is_empty() and _assets != null) else null
+		if icon_tex != null:
+			c_icon.texture = icon_tex
+			c_icon.visible = true
+		else:
+			c_icon.visible = false
 
-		var c_nm := Label.new()
+		var c_nm: Label = slot["name"] as Label
 		var cnt_val: int = int(cr.get("count", -1))
 		if cnt_val >= 0:
 			c_nm.text = "%s %s 人（%d%%）" % [String(cr.get("name_zh", "居民")), _session.format_int_comma(cnt_val), int(cr.get("pct_int", 0))]
 		else:
 			c_nm.text = String(cr.get("name_zh", "居民"))
-		c_nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		c_nm.clip_text = true
-		c_nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		c_nm.mouse_filter = Control.MOUSE_FILTER_PASS
-		c_nm.add_theme_font_override("font", _tb.bold_font())
-		c_nm.add_theme_font_size_override("font_size", 14)
-		c_nm.add_theme_color_override("font_color", INK_DARK)
-		chb.add_child(c_nm)
 
-		var c_tag := Label.new()
+		var c_tag: Label = slot["tag"] as Label
 		c_tag.text = status_tag
-		c_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		c_tag.mouse_filter = Control.MOUSE_FILTER_PASS
-		c_tag.add_theme_font_override("font", _tb.bold_font())
-		c_tag.add_theme_font_size_override("font_size", 12)
 		c_tag.add_theme_color_override("font_color", _tone_color_parchment(status_tone))
-		chb.add_child(c_tag)
 
 		var bar_pct: int = clampi((sat_score * 100) / sat_max, 0, 100) if sat_score >= 0 else 0
 		var bar_txt: String = ("民心 %d" % sat_score) if sat_score >= 0 else ("暫無即時值" if (freshness_txt == "市舶舊錄" or freshness_txt == "舊錄") else freshness_txt)
-		var sat_bar := UIPhysicalBar.new()
-		sat_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, bar_pct, bar_txt, tip_txt, 16, false, 82)
-		row_vb.add_child(sat_bar)
+		var sat_bar: UIPhysicalBar = slot["bar"] as UIPhysicalBar
+		sat_bar.set_value(bar_pct, bar_txt, tip_txt)
 
-		var c_l3 := Label.new()
+		var c_l3: Label = slot["line3"] as Label
 		c_l3.text = line3_txt
-		c_l3.clip_text = true
-		c_l3.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		c_l3.mouse_filter = Control.MOUSE_FILTER_PASS
-		c_l3.add_theme_font_size_override("font_size", 12)
 		c_l3.add_theme_color_override("font_color", INK_DANGER if line3_alert else INK_SUB)
-		row_vb.add_child(c_l3)
 
 	# 中段右欄：核心特產圖示與供需熱度（唯一合法 UIBeadGauge，零灰底套框、銀兩固定兩位小數）
 	_clear_children(_specialty_box)

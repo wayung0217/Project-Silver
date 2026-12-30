@@ -67,7 +67,7 @@ def test_g39_w1a_three_profiles_exact_values_and_no_json_floats() -> None:
     assert cfg.max_fleets_wealthy == 20
 
     expected = {
-        "relaxed": (36, 48, 1, 120, 150, 20, 20, 1),
+        "relaxed": (72, 84, 1, 120, 150, 20, 20, 1),
         "standard": (58, 70, 2, 75, 95, 20, 20, 2),
         "cutthroat": (8, 14, 4, 25, 35, 20, 20, 3),
     }

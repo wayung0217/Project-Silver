@@ -393,7 +393,7 @@ func _build_tab_single() -> void:
 	empty_wrap.add_child(e_title)
 
 	_empty_plaque_lbl = Label.new()
-	_empty_plaque_lbl.text = "本港尚無本號已落成工坊，可前往「同業群組」立項建廠或併購。"
+	_empty_plaque_lbl.text = "本港尚無本號已落成工坊，可於「同業群組」建廠或併購"
 	_empty_plaque_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_plaque_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	_empty_plaque_lbl.add_theme_font_size_override("font_size", 16)
@@ -587,7 +587,7 @@ func _build_tab_single() -> void:
 	var c1_hdr := Label.new()
 	c1_hdr.text = "單位成本與售價對照"
 	c1_hdr.mouse_filter = Control.MOUSE_FILTER_PASS
-	c1_hdr.tooltip_text = "保本售價即為單件完全成本（已含原料、工資與固定地租攤提）。"
+	c1_hdr.tooltip_text = "保本售價即單件完全成本（含原料、工資與地租攤提）"
 	c1_hdr.add_theme_font_override("font", _tb.bold_font())
 	c1_hdr.add_theme_font_size_override("font_size", 15)
 	c1_hdr.add_theme_color_override("font_color", INK_DARK)
@@ -869,7 +869,7 @@ func _build_tab_group() -> void:
 
 	_group_empty_lbl = Label.new()
 	_group_empty_lbl.name = "WorkshopGroupEmptyLabel"
-	_group_empty_lbl.text = "本港尚無本號已落成工坊，可於下方立項建廠或併購現有工坊。"
+	_group_empty_lbl.text = "本港尚無本號已落成工坊，可於下方建廠或併購"
 	_group_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_group_empty_lbl.visible = false
 	_group_empty_lbl.add_theme_font_size_override("font_size", 14)
@@ -2002,26 +2002,26 @@ func _compute_single_diagnostics(ws_row: Dictionary) -> Dictionary:
 	var diag_msg: String = ""
 	var diag_tone: String = "ok"
 	if is_moth:
-		diag_msg = "目前處於封存停工狀態，定額地租每日照繳 %s 兩；復工前可留意本地市價與原料儲備。" % _session.format_money_raw(lr_raw, dec)
+		diag_msg = "封存停工中，每日照繳地租 %s 兩，復工前留意市價與備料" % _session.format_money_raw(lr_raw, dec)
 		diag_tone = "neutral"
 	elif act_w <= 0:
-		diag_msg = "目前尚無匠人到職，暫無產出；請留意本城%s閒置勞力或興建民居吸引人口。" % _ws_class_label_zh(int(ws_row.get("worker_class", 0)), String(ws_row.get("worker_class_name_zh", "貧民")))
+		diag_msg = "尚無匠人到職，暫無產出，請留意%s勞力或增建民居" % _ws_class_label_zh(int(ws_row.get("worker_class", 0)), String(ws_row.get("worker_class_name_zh", "貧民")))
 		diag_tone = "warn"
 	elif not missing_mat_name.is_empty():
-		diag_msg = "商棧缺%s原料待補，請採辦入棧或由外埠船隊轉運，以免工坊停擺。" % missing_mat_name
+		diag_msg = "商棧缺%s原料，請採辦入棧或由外埠船隊轉運" % missing_mat_name
 		diag_tone = "loss"
 	elif is_short_grp:
-		diag_msg = "本棧原料存量偏低（%s），建議及早補料以免中斷產出。" % String(grp.get("supply_days_text", "原料偏緊"))
+		diag_msg = "本棧原料存量偏低（%s），建議及早補料" % String(grp.get("supply_days_text", "原料偏緊"))
 		diag_tone = "loss"
 	elif has_unit_cost and has_spot and unit_spread_raw < 0:
 		var loss_per_unit: String = _session.format_money_raw(abs(unit_spread_raw), dec)
-		diag_msg = "本地市價低於完全成本（每件虧 %s 兩），建議由商棧轉運外埠高價港，或下調產能檔位減虧。" % loss_per_unit
+		diag_msg = "市價低於完全成本（每件虧 %s 兩），宜轉運外埠或降檔減虧" % loss_per_unit
 		diag_tone = "loss"
 	elif missing_w > 0:
-		diag_msg = "目前缺員 %d 名（在職 %d　目標 %d 人），補齊人力後可提升產量並攤薄定額地租。" % [missing_w, act_w, eff_w]
+		diag_msg = "缺員 %d 名（在職 %d　目標 %d 人），補齊可攤薄地租" % [missing_w, act_w, eff_w]
 		diag_tone = "warn"
 	else:
-		diag_msg = "本地現價高於完全成本，產銷毛利為正，可維持現行檔位穩定經營。"
+		diag_msg = "現價高於完全成本，產銷毛利為正"
 		diag_tone = "ok"
 
 	var cap_pct: int = int(grp.get("capacity_pct", 0 if is_moth else 100))
@@ -2133,11 +2133,11 @@ func _render_single_building_tab() -> void:
 			String(diag["unit_tot_txt"]),
 		]
 		_single_unit_full_lbl.text = "每件 %s 兩" % String(diag["unit_tot_txt"])
-		_single_unit_note_lbl.text = "含原料、工資與固定地租攤提。"
+		_single_unit_note_lbl.text = "含原料、工資與固定地租攤提"
 	else:
 		_single_unit_formula_lbl.text = "停產無產出（定額地租每日照繳 %s 兩）" % _session.format_money_raw(int(diag["lr_raw"]), dec)
 		_single_unit_full_lbl.text = _clean_unit_text(String(ws.get("unit_cost_text", "停產無產出")))
-		_single_unit_note_lbl.text = "復工並有匠人到職後，即核算單件成本。"
+		_single_unit_note_lbl.text = "復工並有匠人到職後核算單件成本"
 
 	_single_spot_price_lbl.text = String(diag["spot_txt"])
 	var sp_raw: int = int(diag["unit_spread_raw"])
@@ -2202,9 +2202,9 @@ func _render_single_building_tab() -> void:
 
 	var grp_cnt: int = int(diag["grp_cnt"])
 	_single_group_hint_lbl.text = (
-		"本城共有 %s工坊（%d），調整產能檔位將同步套用至同業群組。" % [String(ws.get("output_good_name_zh", "")), grp_cnt]
+		"本城共有 %s工坊（%d），調整檔位同步套用至同業群組" % [String(ws.get("output_good_name_zh", "")), grp_cnt]
 		if grp_cnt > 1 else
-		"本城目前僅有此座%s工坊，調整檔位立即生效。" % String(ws.get("output_good_name_zh", ""))
+		"本城目前僅有此座%s工坊，調整檔位立即生效" % String(ws.get("output_good_name_zh", ""))
 	)
 
 	# 原料與快捷列
@@ -2770,7 +2770,7 @@ func _render_construction_sites() -> void:
 func _render_empty_state() -> void:
 	var d: Dictionary = _last_data
 	var city_zh: String = String(d.get("name_zh", _city_id))
-	_empty_plaque_lbl.text = "%s尚無本號已落成工坊，可前往「同業群組」立項建廠或併購。" % city_zh
+	_empty_plaque_lbl.text = "%s尚無本號已落成工坊，可於「同業群組」建廠或併購" % city_zh
 
 	# 將三階工坊定額地租參考完整收入 Tooltip，畫面上保持留白純淨
 	var lines: PackedStringArray = PackedStringArray()

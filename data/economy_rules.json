@@ -3701,8 +3701,8 @@
     },
     "trade_fleet_profiles": {
       "relaxed": {
-        "port_dwell_min_ticks": 36,
-        "port_dwell_max_ticks": 48,
+        "port_dwell_min_ticks": 72,
+        "port_dwell_max_ticks": 84,
         "max_goods_per_dispatch": 1,
         "initial_fleet_review_min_day_min": 120,
         "initial_fleet_review_min_day_max": 150,

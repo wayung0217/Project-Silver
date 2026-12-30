@@ -345,10 +345,10 @@ func _build_tab_single() -> void:
 	empty_wrap.add_child(e_title)
 
 	_empty_plaque_lbl = Label.new()
-	_empty_plaque_lbl.text = "本港尚無本號已落成院落，可前往「全城物業」立項興建或併購。"
+	_empty_plaque_lbl.text = "本港尚無本號已落成院落，可於「全城物業」興建或併購"
 	_empty_plaque_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_plaque_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
-	_empty_plaque_lbl.tooltip_text = "內城地段優先滿租，富豪與士紳優先承租高地段院落；定額地租依圈層每日固定扣繳，空置床位亦須計租。"
+	_empty_plaque_lbl.tooltip_text = "內城優先滿租，定額地租依圈層每日固定扣繳"
 	_empty_plaque_lbl.add_theme_font_size_override("font_size", 16)
 	_empty_plaque_lbl.add_theme_color_override("font_color", INK_SUB)
 	empty_wrap.add_child(_empty_plaque_lbl)
@@ -753,7 +753,7 @@ func _build_tab_citywide() -> void:
 	var q_hdr := Label.new()
 	q_hdr.text = "本城三圈住宅配額與定額地租"
 	q_hdr.mouse_filter = Control.MOUSE_FILTER_PASS
-	q_hdr.tooltip_text = "內城地段優先滿租，富豪與士紳優先承租高地段院落；定額地租按圈層每日固定扣繳，空置床位亦須計租。"
+	q_hdr.tooltip_text = "內城優先滿租，定額地租依圈層每日固定扣繳"
 	q_hdr.add_theme_font_override("font", _tb.bold_font())
 	q_hdr.add_theme_font_size_override("font_size", 14)
 	q_hdr.add_theme_color_override("font_color", INK_DARK)
@@ -1193,7 +1193,7 @@ func refresh() -> void:
 	if owned_cnt == 0:
 		_empty_container.visible = true
 		_populated_container.visible = false
-		_empty_plaque_lbl.text = "%s尚無本號已落成院落，可前往「全城物業」立項興建或併購。" % city_zh
+		_empty_plaque_lbl.text = "%s尚無本號已落成院落，可於「全城物業」興建或併購" % city_zh
 		if _empty_stat_vals.size() >= 4:
 			_empty_stat_vals[0].text = "%s 人" % _session.format_int_comma(int(d.get("city_total_population", 0)))
 			_empty_stat_vals[1].text = "%s 床" % _session.format_int_comma(int(d.get("city_total_beds", 0)))

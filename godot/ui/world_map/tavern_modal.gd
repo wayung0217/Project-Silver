@@ -86,7 +86,7 @@ func _build_ui() -> void:
 	_fleet_row.add_theme_constant_override("separation", SPACE_INTRA_PX)
 	body.add_child(_fleet_row)
 
-	_no_fleet_lbl = Kit.make_label("須有本號船隊停泊於此港，酒館方肯開口。", 15, Kit.INK_SUB, _tb)
+	_no_fleet_lbl = Kit.make_label("須有本號船隊停泊本港，方可打探消息", 15, Kit.INK_SUB, _tb)
 	_no_fleet_lbl.name = "TavernNoFleetLabel"
 	body.add_child(_no_fleet_lbl)
 
@@ -147,7 +147,7 @@ func _build_ui() -> void:
 	rumor_empty_tex.add_to_group("ui_decorative")
 	_rumor_empty_box.add_child(rumor_empty_tex)
 
-	_rumor_empty_lbl = Kit.make_label("近日無海寇風聲。", 14, Kit.INK_SUB, _tb)
+	_rumor_empty_lbl = Kit.make_label("近日無海寇風聲", 14, Kit.INK_SUB, _tb)
 	_rumor_empty_lbl.name = "TavernRumorEmpty"
 	_rumor_empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_rumor_empty_box.add_child(_rumor_empty_lbl)

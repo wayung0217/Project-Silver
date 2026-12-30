@@ -337,6 +337,19 @@ func _build_ui() -> void:
 		_btn_close.tooltip_text = "關閉（Esc 或右鍵）"
 
 	var hdr_row: HBoxContainer = _plaque.get_header_row()
+	var ar_tex: Texture2D = _assets.get_scaled_icon_texture("UI_Icon_Permit_AutoRoute", 20) if _assets != null else null
+	if ar_tex != null:
+		var ar_icon := TextureRect.new()
+		ar_icon.name = "AutoRoutePermitIcon"
+		ar_icon.texture = ar_tex
+		ar_icon.custom_minimum_size = Vector2(20.0, 20.0)
+		ar_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		ar_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ar_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ar_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ar_icon.add_to_group("ui_decorative")
+		hdr_row.add_child(ar_icon)
+		hdr_row.move_child(ar_icon, 0)
 	_opt_fleet = OptionButton.new()
 	_opt_fleet.name = "OptAutoRouteFleet"
 	_opt_fleet.custom_minimum_size = Vector2(220.0, 32.0)
@@ -568,7 +581,7 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_btn_smart_hold.add_theme_font_size_override("font_size", 14)
 	_btn_smart_hold.add_theme_constant_override("outline_size", 0)
 	_btn_smart_hold.add_theme_constant_override("h_separation", 4)
-	_btn_smart_hold.tooltip_text = "開啟中：計入中途賣貨騰出的空間，最多為後續高利潤站點保留彈性餘艙，本站其餘艙位優先裝滿每格最賺錢的貨品。"
+	_btn_smart_hold.tooltip_text = "開啟中：計入中途賣貨騰出空間，優先裝滿高利潤貨品"
 	UIMotion.attach_button_feedback(_btn_smart_hold)
 	UIMotion.set_button_sfx(_btn_smart_hold, "")
 	_btn_smart_hold.pressed.connect(_on_toggle_smart_hold_reserve)
@@ -812,10 +825,10 @@ func _build_tab_map(host: Control) -> void:
 	op_div.setup(_assets, 8, 2)
 	legend_vb.add_child(op_div)
 	legend_vb.add_child(_make_label("操作說明", 14, INK_BRONZE, true))
-	var tip1 := _make_label("左鍵點擊未入線之港口，即追加為下一站。", 12, INK_SUB)
+	var tip1 := _make_label("點選未入線港口，追加為下一站", 12, INK_SUB)
 	tip1.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	legend_vb.add_child(tip1)
-	var tip2 := _make_label("左鍵點擊已在線內之港口，可選中並切換至「靠港裝卸排程」。", 12, INK_SUB)
+	var tip2 := _make_label("點選已入線港口，切換裝卸排程", 12, INK_SUB)
 	tip2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	legend_vb.add_child(tip2)
 
@@ -1053,7 +1066,7 @@ func _build_tab_logistics(host: Control) -> void:
 	_page_logistics.add_child(rules_grid)
 
 	# 格 1：船塢自動保養
-	var c1 := _make_logistics_cell(rules_grid, "船塢自動保養", "靠港時若船體耐久低於觸發門檻，自動進塢維修。")
+	var c1 := _make_logistics_cell(rules_grid, "船塢自動保養", "耐久低於門檻時自動進塢維修")
 	_chk_auto_repair = CheckBox.new()
 	_chk_auto_repair.text = "啟用自動保養"
 	_chk_auto_repair.add_theme_font_size_override("font_size", 14)
@@ -1092,7 +1105,7 @@ func _build_tab_logistics(host: Control) -> void:
 	r1.add_child(_opt_repair_tgt)
 
 	# 格 2：酒館自動補員
-	var c2 := _make_logistics_cell(rules_grid, "酒館自動補員", "靠港修船完成後赴本港酒館募兵；低於最低編制優先嘗試補足。")
+	var c2 := _make_logistics_cell(rules_grid, "酒館自動補員", "修船後赴酒館募兵，補足目標編制")
 	_opt_crew_refill = OptionButton.new()
 	_opt_crew_refill.custom_minimum_size = Vector2(200.0, 32.0)
 	_opt_crew_refill.add_item("不補水手")
@@ -1109,7 +1122,7 @@ func _build_tab_logistics(host: Control) -> void:
 	c2.add_child(_opt_crew_refill)
 
 	# 格 3：軍械自動補給
-	var c3 := _make_logistics_cell(rules_grid, "軍械自動補給", "優先免稅撥用本港自家商棧武器，差額於單價上限內向市場補足並當場核銷。")
+	var c3 := _make_logistics_cell(rules_grid, "軍械自動補給", "優先免稅調商棧武器，差額限價補購")
 	_chk_auto_armory = CheckBox.new()
 	_chk_auto_armory.text = "啟用自動補械"
 	_chk_auto_armory.add_theme_font_size_override("font_size", 14)
@@ -1136,7 +1149,7 @@ func _build_tab_logistics(host: Control) -> void:
 	r3.add_child(_make_label("兩", 13, INK_SUB))
 
 	# 格 4：資金護欄與遇寇止血
-	var c4 := _make_logistics_cell(rules_grid, "資金護欄與遇寇止血", "買貨、補員增額與補械絕不跌破保命底金；海上遇寇按準則背景自動接戰不打斷操作。")
+	var c4 := _make_logistics_cell(rules_grid, "資金護欄與遇寇止血", "買貨補員不破底金，遇寇依準則自動應戰")
 	var r4a := HBoxContainer.new()
 	r4a.add_theme_constant_override("separation", 6)
 	c4.add_child(r4a)
@@ -1307,7 +1320,7 @@ func open_for_diagnose(p_fleet_id: String = "") -> void:
 
 
 func show_diagnostic_summary() -> String:
-	var diag_msg: String = "尚未找到可診斷的航線資訊。"
+	var diag_msg: String = "尚未找到可診斷的航線資訊"
 	if _session != null and _session.has_method("build_auto_route_diagnostic_zh"):
 		diag_msg = String(_session.call("build_auto_route_diagnostic_zh", _fleet_id))
 	_set_status("【航線診斷】%s" % diag_msg, true, true)
@@ -1957,9 +1970,9 @@ func _sync_smart_hold_button_style() -> void:
 	_btn_smart_hold.add_theme_font_override("font", _tb.bold_font() if on else _tb.body_font())
 	_btn_smart_hold.icon = _assets.get_scaled_icon_texture("UI_Glyph_Check_Cinnabar", 14) if on else null
 	_btn_smart_hold.tooltip_text = (
-		"開啟中：計入中途賣貨騰出的空間，最多為後續高利潤站點保留彈性餘艙，本站其餘艙位優先裝滿每格最賺錢的貨品。"
+		"開啟中：計入中途賣貨騰出空間，優先裝滿高利潤貨品"
 		if on else
-		"已關閉：本站剩餘艙位 100% 按每格淨利由高到低優先裝滿，不為後續站點預留空間。"
+		"已關閉：剩餘艙位依每格淨利由高到低裝滿"
 	)
 	if _lbl_smart_hold_desc != null:
 		_lbl_smart_hold_desc.text = (

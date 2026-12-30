@@ -720,8 +720,21 @@ func _build_tab_circles(host: Control) -> void:
 	rv.add_theme_constant_override("separation", 6)
 
 	var hdr_hb := HBoxContainer.new()
-	hdr_hb.add_theme_constant_override("separation", 12)
+	hdr_hb.add_theme_constant_override("separation", 10)
 	rv.add_child(hdr_hb)
+
+	var bounty_tex: Texture2D = _assets.get_scaled_icon_texture("UI_Icon_Permit_PirateBounty", 20) if _assets != null else null
+	if bounty_tex != null:
+		var bounty_icon := TextureRect.new()
+		bounty_icon.name = "PirateBountyIcon"
+		bounty_icon.texture = bounty_tex
+		bounty_icon.custom_minimum_size = Vector2(20.0, 20.0)
+		bounty_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bounty_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bounty_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		bounty_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bounty_icon.add_to_group("ui_decorative")
+		hdr_hb.add_child(bounty_icon)
 
 	var r_title := Label.new()
 	r_title.text = "十三要衝海寇風聞錄"
@@ -739,7 +752,7 @@ func _build_tab_circles(host: Control) -> void:
 	hdr_hb.add_child(r_hint)
 
 	var r_sub := Label.new()
-	r_sub.text = "海疆各要衝按三級戰爭迷霧動態更新：曾親歷交戰或經酒館打探者始載海寇風聞，無傳聞者維持平靜記錄。"
+	r_sub.text = "依三級迷霧更新，僅載親歷戰報與酒館風聞"
 	r_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	r_sub.add_theme_font_size_override("font_size", 14)
 	r_sub.add_theme_color_override("font_color", INK_DARK)
@@ -804,17 +817,6 @@ func _build_tab_circles(host: Control) -> void:
 		cvb.add_child(vl)
 		cp_stat_row.add_child(cvb)
 
-	var cp_end_div2 := UIInkDivider.new()
-	cp_end_div2.setup(_assets, 10, 2)
-	cp_list_vb.add_child(cp_end_div2)
-
-	var cp_foot_lbl := Label.new()
-	cp_foot_lbl.text = "海疆十三要衝風聞皆按三級迷霧更新，未親歷或無酒館傳聞者不予妄斷。"
-	cp_foot_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cp_foot_lbl.add_theme_font_size_override("font_size", 14)
-	cp_foot_lbl.add_theme_color_override("font_color", INK_SUB)
-	cp_list_vb.add_child(cp_foot_lbl)
-
 	# 商圈商引總覽已獨立移至頂欄「舶圈商引總覽」彈窗，保留相容空陣列鍵
 	_circle_cards.clear()
 
@@ -840,6 +842,19 @@ func _build_tab_property_acq(host: Control) -> void:
 	pb_hb.add_theme_constant_override("separation", 10)
 	protect_banner.add_child(pb_hb)
 
+	var wh_acq_tex: Texture2D = _assets.get_scaled_icon_texture("UI_Icon_City_Warehouse", 20) if _assets != null else null
+	if wh_acq_tex != null:
+		var wh_acq_icon := TextureRect.new()
+		wh_acq_icon.name = "PropertyAcqWarehouseIcon"
+		wh_acq_icon.texture = wh_acq_tex
+		wh_acq_icon.custom_minimum_size = Vector2(20.0, 20.0)
+		wh_acq_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		wh_acq_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		wh_acq_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		wh_acq_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wh_acq_icon.add_to_group("ui_decorative")
+		pb_hb.add_child(wh_acq_icon)
+
 	var seal := UISealBadge.new()
 	seal.setup(_assets, _tb, "護產", 34)
 	seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -860,7 +875,7 @@ func _build_tab_property_acq(host: Control) -> void:
 	pb_vb.add_child(_acq_protection_lbl)
 
 	var protect_sub := Label.new()
-	protect_sub.text = "僅顯示已有我方駐船或本號商棧之港口可洽購同行與公產物業；未駐留港口受海疆情報遮蔽。"
+	protect_sub.text = "僅列已有我方駐船或商棧之港口可洽購同行與公產"
 	protect_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	protect_sub.add_theme_font_size_override("font_size", 12)
 	protect_sub.add_theme_color_override("font_color", INK_SUB)
