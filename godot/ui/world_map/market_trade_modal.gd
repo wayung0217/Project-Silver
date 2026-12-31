@@ -1648,6 +1648,8 @@ func refresh() -> void:
 	var sim_city: Variant = _session.world().get_city(_port_id) if (_session.world() != null and not is_transfer_ch) else null
 	var any_urgent: bool = false
 	var visible_cnt: int = 0
+	var first_visible_gid: String = ""
+	var selected_is_visible: bool = false
 	var left_icon_key: String = "UI_Icon_Cargo_Load" if is_transfer_ch else "UI_Icon_Trade_Buy"
 	var right_icon_key: String = "UI_Icon_Cargo_Unload" if is_transfer_ch else "UI_Icon_Trade_Sell"
 	for r_v in rows:
@@ -1671,6 +1673,10 @@ func refresh() -> void:
 		rp.visible = show_row
 		if show_row:
 			visible_cnt += 1
+			if first_visible_gid.is_empty():
+				first_visible_gid = gid
+			if gid == _selected_good_id:
+				selected_is_visible = true
 
 		var seal: UISealBadge = w["seal_badge"] as UISealBadge
 		if has_urg:
@@ -1739,6 +1745,8 @@ func refresh() -> void:
 
 	_urgent_wh_hint_lbl.visible = (_channel == GameSession.CHANNEL_MARKET_WH and any_urgent)
 	_counter_footer_lbl.text = "貨品（%d）　四珠：少珠緊俏高價、多珠充裕低價　港存 0 件表示已售罄" % visible_cnt
+	if not selected_is_visible and not first_visible_gid.is_empty():
+		_selected_good_id = first_visible_gid
 	_refresh_row_highlights()
 	_refresh_intel_panel()
 	_snap_market_scroll_height()

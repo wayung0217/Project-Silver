@@ -1035,11 +1035,16 @@ func execute_load_slot(slot_id: String, skip_confirm: bool = false) -> Dictionar
 		)
 		return {"ok": false, "pending_confirm": true}
 
+	if _error_panel != null and _error_lbl != null:
+		_error_lbl.text = "載入海圖中…"
+		_error_lbl.add_theme_color_override("font_color", INK_DARK)
+		_error_panel.visible = true
 	var target_session: GameSession = _session if (_is_in_game and _session != null) else GameSession.new()
 	var res: Dictionary = _save_mgr.load_from_slot(target_session, slot_id)
 	if not bool(res.get("ok", false)):
 		_set_error("讀取失敗（現役進度未受影響）：%s" % String(res.get("error", "存檔驗證未通過")))
 		return res
+	_clear_error()
 
 	res["session"] = target_session
 	load_completed.emit(slot_id, res)

@@ -436,15 +436,14 @@ func _build_sub_by_good(host: Control) -> void:
 	var port_cnt: int = _session.all_city_ids_sorted().size() if _session != null else 18
 	_by_good_rows.clear()
 	for i in range(port_cnt):
-		if i > 0:
-			var bg_div := UIInkDivider.new()
-			bg_div.setup(_assets, 8, 0)
-			list_vb.add_child(bg_div)
 		var rp := PanelContainer.new()
 		rp.name = "ByGoodRow_%d" % i
-		rp.custom_minimum_size = Vector2(0.0, 22.0)
+		rp.custom_minimum_size = Vector2(0.0, 26.0)
 		rp.mouse_filter = Control.MOUSE_FILTER_PASS
-		rp.add_theme_stylebox_override("panel", _row_sb_empty)
+		if (i % 2) == 1:
+			rp.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 2, Color(0.90, 0.85, 0.76, 0.44)))
+		else:
+			rp.add_theme_stylebox_override("panel", _row_sb_empty)
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 8)
 		var l_port := _make_cell_lbl("—", 0.95, HORIZONTAL_ALIGNMENT_LEFT, 14, INK_DARK)
@@ -768,14 +767,13 @@ func _build_tab_circles(host: Control) -> void:
 	cp_list_vb.add_theme_constant_override("separation", 0)
 	_cp_rows.clear()
 	for i in range(CHOKEPOINT_POOL):
-		if i > 0:
-			var r_div := UIInkDivider.new()
-			r_div.setup(_assets, 8, 0)
-			cp_list_vb.add_child(r_div)
 		var rp := PanelContainer.new()
 		rp.name = "ChokepointRow_%d" % i
-		rp.custom_minimum_size = Vector2(0.0, 28.0)
-		rp.add_theme_stylebox_override("panel", _row_sb_empty)
+		rp.custom_minimum_size = Vector2(0.0, 32.0)
+		if (i % 2) == 1:
+			rp.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3, Color(0.90, 0.85, 0.76, 0.56)))
+		else:
+			rp.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(8, 3, Color(0.95, 0.92, 0.86, 0.28)))
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 12)
 		var l_nm := _make_cell_lbl("—", 0.9, HORIZONTAL_ALIGNMENT_LEFT, 16, INK_DARK)

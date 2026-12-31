@@ -17,10 +17,10 @@ const CLASS_ORDER: Array[int] = [
 	Settlement.ResidentClass.RICH,
 ]
 const CLASS_NAMES_ZH: Dictionary = {
-	Settlement.ResidentClass.POOR: "平民",
+	Settlement.ResidentClass.POOR: "貧民",
 	Settlement.ResidentClass.MIDDLE: "中產",
 	Settlement.ResidentClass.ELITE: "精英",
-	Settlement.ResidentClass.RICH: "富人",
+	Settlement.ResidentClass.RICH: "富戶",
 }
 const CLASS_KEYS: Dictionary = {
 	Settlement.ResidentClass.POOR: "poor",
@@ -296,11 +296,11 @@ static func build_class_livelihood_rows(
 			elif sat_score >= mig_th:
 				status_tag = "遷入晉升"
 				status_tone = "good"
-				line3_text = "必需 %d（共 %d）全齊 · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
+				line3_text = "必需已足（%d 件） · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, bon_ok_cnt, bon_tot, target_cap]
 			else:
 				status_tag = "安穩"
 				status_tone = "normal"
-				line3_text = "必需 %d（共 %d）全齊 · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
+				line3_text = "必需已足（%d 件） · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, bon_ok_cnt, bon_tot, target_cap]
 		elif fog_tier == 2:
 			status_tag = snap_age_label
 			status_tone = "muted"
@@ -316,7 +316,7 @@ static func build_class_livelihood_rows(
 		else:
 			tooltip_lines.append("暫無本港民心快照，派駐船隊或設棧後取得即時明細")
 		tooltip_lines.append("門檻規則：遷入線 %d 分、基礎上限 %d 分（滿分 %d 分）" % [mig_th, base_cap, sat_max])
-		tooltip_lines.append("警戒規則：外逃線 %d 分、富人降級線 %d 分" % [leave_th, rich_dem])
+		tooltip_lines.append("警戒規則：外逃線 %d 分、富戶降級線 %d 分" % [leave_th, rich_dem])
 
 		rows.append({
 			"class_id": cls_i,
@@ -433,19 +433,19 @@ static func good_industry_role_text(bundle: Dictionary, session: Object, good_id
 	elif nec_poor and nec_mid and nec_elite and nec_rich:
 		role_head = "全階層必需品"
 	elif nec_mid and bon_poor:
-		role_head = "中產以上必需品・平民消費品"
+		role_head = "中產以上必需品・貧民消費品"
 	elif nec_elite and bon_mid:
 		role_head = "精英以上必需品・中產消費品"
 	elif nec_rich and bon_elite:
-		role_head = "富人必需品・精英消費品"
+		role_head = "富戶必需品・精英消費品"
 	elif nec_poor:
-		role_head = "平民必需品"
+		role_head = "貧民必需品"
 	elif nec_mid:
 		role_head = "中產必需品"
 	elif nec_elite:
 		role_head = "精英必需品"
 	elif nec_rich:
-		role_head = "富人必需品"
+		role_head = "富戶必需品"
 	elif in_any_cons:
 		role_head = "民生修繕微耗（不扣民心）"
 	elif inputs.is_empty():

@@ -542,8 +542,9 @@ func _build_session_2_auto(parent: Node) -> void:
 	_auto_diagnose_btn.custom_minimum_size = Vector2(96.0, 26.0)
 	_auto_diagnose_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_auto_diagnose_btn.focus_mode = Control.FOCUS_NONE
+	_auto_diagnose_btn.add_theme_font_override("font", _tb.bold_font())
 	_auto_diagnose_btn.add_theme_font_size_override("font_size", 14)
-	_tb.style_compact_secondary_button(_auto_diagnose_btn, [8, 2])
+	_tb.style_compact_primary_button(_auto_diagnose_btn, [8, 2])
 	UIMotion.attach_button_feedback(_auto_diagnose_btn)
 	_auto_diagnose_btn.pressed.connect(func() -> void: _on_diagnose_autoroute_pressed(_selected_fleet_id))
 	ap_hb.add_child(_auto_diagnose_btn)
@@ -1154,8 +1155,9 @@ func _create_fleet_card_slot() -> Dictionary:
 	btn_diagnose.custom_minimum_size = Vector2(96.0, 26.0)
 	btn_diagnose.size_flags_horizontal = Control.SIZE_SHRINK_END
 	btn_diagnose.focus_mode = Control.FOCUS_NONE
+	btn_diagnose.add_theme_font_override("font", _tb.bold_font())
 	btn_diagnose.add_theme_font_size_override("font_size", 14)
-	_tb.style_compact_secondary_button(btn_diagnose, [8, 2])
+	_tb.style_compact_primary_button(btn_diagnose, [8, 2])
 	UIMotion.attach_button_feedback(btn_diagnose)
 	btn_diagnose.pressed.connect(func() -> void:
 		var tfid: String = String(slot.get("fid", ""))
@@ -1296,7 +1298,8 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 	b_diag.name = "BtnDiagnose_" + fid
 	p_bar.visible = is_paused
 	if is_paused:
-		p_lbl.text = "已暫停：%s" % String(ar_h.get("pause_reason_short", "已手動暫停"))
+		var reason_s: String = String(ar_h.get("pause_reason_short", "已手動暫停"))
+		p_lbl.text = reason_s if reason_s.begins_with("已") else ("已暫停：%s" % reason_s)
 
 	var e_bar: PanelContainer = cc["empty_warn_bar"] as PanelContainer
 	var e_lbl: Label = cc["empty_warn_lbl"] as Label
@@ -1338,6 +1341,7 @@ func _update_fleet_card(card_d: Dictionary) -> void:
 		int(card_d.get("armory_pts", 0)),
 		int(card_d.get("armory_cap", 0)),
 	]
+	a_lbl.tooltip_text = "全隊軍械容載上限（依船隊各艦編制彙計，影響海戰火力與威懾）"
 
 
 func _render_status_page() -> void:
@@ -1407,7 +1411,7 @@ func _ensure_mgmt_info_built() -> void:
 	_btn_repair_inline.custom_minimum_size = Vector2(88.0, 28.0)
 	_btn_repair_inline.focus_mode = Control.FOCUS_NONE
 	_btn_repair_inline.add_theme_font_size_override("font_size", 14)
-	UIMotion.attach_button_feedback(_btn_repair_inline)
+	UIMotion.attach_button_feedback(_btn_repair_inline, UIMotion.MODULATE_NORMAL, Color(0.92, 0.89, 0.84, 0.90))
 	_btn_repair_inline.pressed.connect(func() -> void: call_deferred("execute_repair_action"))
 	h_top.add_child(_btn_repair_inline)
 
@@ -1629,7 +1633,8 @@ func _render_session_2_auto(detail: Dictionary) -> void:
 			var is_paused: bool = bool(ar_h.get("paused", not ar_en))
 			_auto_paused_bar.visible = is_paused
 			if is_paused and _auto_paused_lbl != null:
-				_auto_paused_lbl.text = "已暫停：%s" % String(ar_h.get("pause_reason_short", "已手動暫停"))
+				var reason_d: String = String(ar_h.get("pause_reason_short", "已手動暫停"))
+				_auto_paused_lbl.text = reason_d if reason_d.begins_with("已") else ("已暫停：%s" % reason_d)
 		if _auto_empty_warn_bar != null:
 			var empty_warn: bool = bool(ar_h.get("empty_warn", false))
 			_auto_empty_warn_bar.visible = empty_warn
@@ -1720,7 +1725,10 @@ func _create_cargo_row_slot() -> Dictionary:
 	var slot: Dictionary = {"gid": "", "last_gid": ""}
 	var p := PanelContainer.new()
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.add_theme_stylebox_override("panel", _card_sb_normal)
+	var row_sb: StyleBoxTexture = _card_sb_normal.duplicate() as StyleBoxTexture
+	row_sb.content_margin_top = 2.0
+	row_sb.content_margin_bottom = 2.0
+	p.add_theme_stylebox_override("panel", row_sb)
 	_cargo_rows_box.add_child(p)
 
 	var hb := HBoxContainer.new()
@@ -1737,11 +1745,19 @@ func _create_cargo_row_slot() -> Dictionary:
 
 	var btn_g := Button.new()
 	btn_g.flat = true
+	btn_g.custom_minimum_size = Vector2(0.0, 24.0)
 	btn_g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_g.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	btn_g.focus_mode = Control.FOCUS_NONE
 	btn_g.add_theme_font_size_override("font_size", 14)
 	btn_g.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	btn_g.add_theme_color_override("font_hover_color", _assets.color_of("bronze_ink", Color("#6E5229")))
+	btn_g.add_theme_color_override("font_pressed_color", _assets.color_of("bronze_ink", Color("#6E5229")))
+	var empty_btn_sb := StyleBoxEmpty.new()
+	btn_g.add_theme_stylebox_override("normal", empty_btn_sb)
+	btn_g.add_theme_stylebox_override("hover", empty_btn_sb)
+	btn_g.add_theme_stylebox_override("pressed", empty_btn_sb)
+	btn_g.add_theme_stylebox_override("focus", empty_btn_sb)
 	btn_g.pressed.connect(func() -> void:
 		var tgid: String = String(slot.get("gid", ""))
 		if not tgid.is_empty():

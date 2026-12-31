@@ -612,7 +612,7 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	_btn_ops_repair.add_theme_font_override("font", _tb.bold_font())
 	_btn_ops_repair.add_theme_font_size_override("font_size", 14)
 	_tb.style_primary_button(_btn_ops_repair, [12, 5], "regular")
-	UIMotion.attach_button_feedback(_btn_ops_repair)
+	UIMotion.attach_button_feedback(_btn_ops_repair, UIMotion.MODULATE_NORMAL, Color(0.92, 0.89, 0.84, 0.90))
 	_btn_ops_repair.pressed.connect(func() -> void: repair_selected_fleet())
 	left_col.add_child(_btn_ops_repair)
 
@@ -702,7 +702,7 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	_btn_merge_fleet.custom_minimum_size = Vector2(118.0, 34.0)
 	_btn_merge_fleet.add_theme_font_size_override("font_size", 14)
 	_tb.style_secondary_button(_btn_merge_fleet, [10, 4], "regular")
-	UIMotion.attach_button_feedback(_btn_merge_fleet)
+	UIMotion.attach_button_feedback(_btn_merge_fleet, UIMotion.MODULATE_NORMAL, Color(0.92, 0.89, 0.84, 0.90))
 	_btn_merge_fleet.pressed.connect(_on_merge_fleet_pressed)
 	mg_row.add_child(_btn_merge_fleet)
 
@@ -1830,7 +1830,7 @@ func _render_page_fleet_ops() -> void:
 			btn_sp.custom_minimum_size = Vector2(96.0, 34.0)
 			btn_sp.add_theme_font_size_override("font_size", 14)
 			_tb.style_secondary_button(btn_sp, [10, 4], "compact")
-			UIMotion.attach_button_feedback(btn_sp)
+			UIMotion.attach_button_feedback(btn_sp, UIMotion.MODULATE_NORMAL, Color(0.92, 0.89, 0.84, 0.90))
 			var cap_sid_sp: String = sid
 			btn_sp.pressed.connect(func() -> void: split_ship(_selected_fleet_id, cap_sid_sp))
 			rhb.add_child(btn_sp)
@@ -1842,7 +1842,7 @@ func _render_page_fleet_ops() -> void:
 			btn_tr.custom_minimum_size = Vector2(96.0, 34.0)
 			btn_tr.add_theme_font_size_override("font_size", 14)
 			_tb.style_secondary_button(btn_tr, [10, 4], "compact")
-			UIMotion.attach_button_feedback(btn_tr)
+			UIMotion.attach_button_feedback(btn_tr, UIMotion.MODULATE_NORMAL, Color(0.92, 0.89, 0.84, 0.90))
 			var cap_sid_tr: String = sid
 			btn_tr.pressed.connect(func() -> void:
 				var s_idx: int = _opt_transfer_target.selected
@@ -2149,7 +2149,7 @@ func _render_page_projects() -> void:
 			btn_st.custom_minimum_size = Vector2(0.0, 38.0)
 			btn_st.add_theme_font_size_override("font_size", 14)
 			_tb.apply_numeric_font(btn_st)
-			UIMotion.attach_button_feedback(btn_st)
+			UIMotion.attach_button_feedback(btn_st, UIMotion.MODULATE_NORMAL, Color(0.92, 0.89, 0.84, 0.90))
 			var cap_pt_st: String = pt
 			btn_st.pressed.connect(func() -> void:
 				_pending_confirm_project_type = cap_pt_st
@@ -2335,6 +2335,8 @@ func _render_page_projects() -> void:
 		var show_locked: bool = (st_s2 == PortProjects.STATUS_LOCKED_PREREQ)
 		var show_gather: bool = (st_s2 == PortProjects.STATUS_GATHERING_MATERIALS)
 		var show_build: bool = (st_s2 == PortProjects.STATUS_BUILDING)
+		var p_card_ctrl: Control = pc["card"] as Control
+		p_card_ctrl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if is_completed else Control.SIZE_EXPAND_FILL
 		var show_done: bool = (not is_avail and not show_locked and not show_gather and not show_build)
 
 		(pc["box_confirm"] as VBoxContainer).visible = show_confirm

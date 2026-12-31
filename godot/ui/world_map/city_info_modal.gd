@@ -69,8 +69,8 @@ class ThreeTierPopBar extends Control:
 		var denom: int = maxi(_total, _poor + _middle + _rich + _elite)
 		if denom <= 0 or inner.size.x <= 1.0:
 			return
-		var vals: Array[int] = [_poor, _middle, _rich, _elite]
-		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH, DEMO_COL_ELITE]
+		var vals: Array[int] = [_poor, _middle, _elite, _rich]
+		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_ELITE, DEMO_COL_RICH]
 		var nz: int = 0
 		for v in vals:
 			if v > 0:
@@ -226,6 +226,7 @@ func _build_ui() -> void:
 	# 1. 五級港階印章（承載完整升階條件、民生緊缺與在建床位診斷 Tooltip）
 	_tier_summary_box = HBoxContainer.new()
 	_tier_summary_box.name = "CityPortTierSealBox"
+	_tier_summary_box.custom_minimum_size = Vector2(0.0, 40.0)
 	_tier_summary_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tier_summary_box.mouse_filter = Control.MOUSE_FILTER_PASS
 	_tier_summary_box.add_theme_constant_override("separation", 10)
@@ -234,6 +235,7 @@ func _build_ui() -> void:
 	_tier_seal = UISealBadge.new()
 	_tier_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_tier_seal.setup(_assets, _tb, "商港", 40)
+	_tier_seal.visible = false
 	_tier_summary_box.add_child(_tier_seal)
 
 	var tier_txt_vb := VBoxContainer.new()
@@ -336,7 +338,7 @@ func _build_ui() -> void:
 	sw_row.add_theme_constant_override("separation", 3)
 	sw_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	demo_leg_row.add_child(sw_row)
-	for sw_c in [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH, DEMO_COL_ELITE]:
+	for sw_c in [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_ELITE, DEMO_COL_RICH]:
 		var sw := ColorRect.new()
 		sw.color = sw_c
 		sw.custom_minimum_size = Vector2(8.0, 8.0)
@@ -347,7 +349,7 @@ func _build_ui() -> void:
 
 	_demo_counts_lbl = Label.new()
 	_demo_counts_lbl.name = "CityInfoThreeTierCounts"
-	_demo_counts_lbl.text = "貧 0　中 0　富 0　精 0"
+	_demo_counts_lbl.text = "貧 0　中 0　精 0　富 0"
 	_demo_counts_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_demo_counts_lbl.add_theme_font_size_override("font_size", 12)
 	_demo_counts_lbl.add_theme_color_override("font_color", INK_DARK)
@@ -356,7 +358,7 @@ func _build_ui() -> void:
 
 	_demo_pct_lbl = Label.new()
 	_demo_pct_lbl.name = "CityInfoThreeTierPct"
-	_demo_pct_lbl.text = "貧 0%　中 0%　富 0%　精 0%"
+	_demo_pct_lbl.text = "貧 0%　中 0%　精 0%　富 0%"
 	_demo_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_demo_pct_lbl.add_theme_font_size_override("font_size", 12)
 	_demo_pct_lbl.add_theme_color_override("font_color", INK_SUB)
@@ -738,7 +740,7 @@ func refresh() -> void:
 	var pop_mid_pct_d: int = int(d.get("pop_mid_pct", d.get("pop_middle_pct", 0)))
 	var pop_rich_only_pct_d: int = int(d.get("pop_rich_only_pct", d.get("pop_rich_pct", 0)))
 	var pop_elite_pct_d: int = int(d.get("pop_elite_pct", 0))
-	var pop_short_d: String = _clean_text(String(d.get("pop_breakdown_short_zh", "貧 0　中 0　富 0　精 0")))
+	var pop_short_d: String = _clean_text(String(d.get("pop_breakdown_short_zh", "貧 0　中 0　精 0　富 0")))
 
 	# 標題橫匾：城市名與「政權　商圈」（非即時加註快照時效）
 	_port_icon.texture = _assets.get_port_texture(tier)
@@ -752,6 +754,7 @@ func refresh() -> void:
 	# 上段 4 項定性摘要
 	var tier_tip: String = _build_tier_tooltip(d, gg)
 	_tier_seal.set_seal_text(tier_lbl)
+	_tier_seal.tooltip_text = tier_tip
 	_tier_name_lbl.text = tier_lbl
 	_tier_name_lbl.add_theme_color_override("font_color", _tone_color_parchment(String(gg.get("tone", "normal"))))
 	_tier_summary_box.tooltip_text = tier_tip
@@ -794,12 +797,12 @@ func refresh() -> void:
 			else "全城空置 %s 床，可供新移民入住" % _session.format_int_comma(v_beds)
 		)
 
-	var demo_tip_d: String = "總人口 %s 人　貧民 %s（%d%%）　中產 %s（%d%%）　富戶 %s（%d%%）　精英 %s（%d%%）" % [
+	var demo_tip_d: String = "總人口 %s 人　貧民 %s（%d%%）　中產 %s（%d%%）　精英 %s（%d%%）　富戶 %s（%d%%）" % [
 		_session.format_int_comma(pop_total_d),
 		_session.format_int_comma(pop_poor_d), pop_poor_pct_d,
 		_session.format_int_comma(pop_mid_d), pop_mid_pct_d,
-		_session.format_int_comma(pop_rich_only_d), pop_rich_only_pct_d,
 		_session.format_int_comma(pop_elite_d), pop_elite_pct_d,
+		_session.format_int_comma(pop_rich_only_d), pop_rich_only_pct_d,
 	]
 	if _demo_bar != null:
 		_demo_bar.set_counts(pop_poor_d, pop_mid_d, pop_rich_only_d, pop_total_d, pop_elite_d)
@@ -809,7 +812,7 @@ func refresh() -> void:
 		_demo_counts_lbl.tooltip_text = demo_tip_d
 		_demo_counts_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	if _demo_pct_lbl != null:
-		_demo_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%　精 %d%%" % [pop_poor_pct_d, pop_mid_pct_d, pop_rich_only_pct_d, pop_elite_pct_d]
+		_demo_pct_lbl.text = "貧 %d%%　中 %d%%　精 %d%%　富 %d%%" % [pop_poor_pct_d, pop_mid_pct_d, pop_elite_pct_d, pop_rich_only_pct_d]
 		_demo_pct_lbl.tooltip_text = demo_tip_d
 		_demo_pct_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 

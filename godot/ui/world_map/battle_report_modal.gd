@@ -120,8 +120,13 @@ func _build_metric_column(parent: HBoxContainer, node_name: String, heading: Str
 	var cap_lbl := Kit.make_label(heading, SECTION_TITLE_FS_PX, INK_BRONZE, _tb, true)
 	col.add_child(cap_lbl)
 
-	var div := UIInkDivider.new()
-	div.setup(_assets, 8, 2)
+	var div := HSeparator.new()
+	div.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	div.add_to_group("ui_decorative")
+	var div_sl := StyleBoxLine.new()
+	div_sl.color = Color(0.36, 0.29, 0.22, 0.42)
+	div_sl.thickness = 2
+	div.add_theme_stylebox_override("separator", div_sl)
 	col.add_child(div)
 
 	var grid := GridContainer.new()
@@ -297,8 +302,13 @@ func _build_ui() -> void:
 	_loot_section.name = "BattleLootSection"
 	_loot_section.add_theme_constant_override("separation", SPACE_MICRO_PX)
 	inner.add_child(_loot_section)
-	var loot_div := UIInkDivider.new()
-	loot_div.setup(_assets, 8, 0)
+	var loot_div := HSeparator.new()
+	loot_div.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	loot_div.add_to_group("ui_decorative")
+	var loot_sl := StyleBoxLine.new()
+	loot_sl.color = Color(0.36, 0.29, 0.22, 0.38)
+	loot_sl.thickness = 2
+	loot_div.add_theme_stylebox_override("separator", loot_sl)
 	_loot_section.add_child(loot_div)
 	_loot_lbl = Kit.make_label("", 14, Kit.INK_DARK, _tb)
 	_loot_lbl.name = "BattleLootLabel"
@@ -323,7 +333,7 @@ func _build_ui() -> void:
 	_summary_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_summary_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_summary_lbl.add_theme_constant_override("line_spacing", 3)
+	_summary_lbl.add_theme_constant_override("line_spacing", 1)
 	sum_box.add_child(_summary_lbl)
 
 
@@ -453,7 +463,7 @@ func refresh() -> void:
 	if not pirate_zh.is_empty():
 		sub_parts.append("敵首：%s" % pirate_zh)
 	if rounds_n > 0:
-		sub_parts.append("交戰回合：%d 回" % rounds_n)
+		sub_parts.append("交戰時長：%d 刻" % rounds_n)
 	if _outcome_sub_lbl != null:
 		_outcome_sub_lbl.text = "　".join(sub_parts)
 

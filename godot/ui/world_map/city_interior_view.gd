@@ -2150,8 +2150,8 @@ class CityDemographicsBar extends Control:
 		var denom: int = maxi(_total, _poor + _middle + _rich + _elite)
 		if denom <= 0 or inner.size.x <= 1.0:
 			return
-		var vals: Array[int] = [_poor, _middle, _rich, _elite]
-		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH, DEMO_COL_ELITE]
+		var vals: Array[int] = [_poor, _middle, _elite, _rich]
+		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_ELITE, DEMO_COL_RICH]
 		var nz: int = 0
 		for v in vals:
 			if v > 0:
@@ -2481,6 +2481,8 @@ func _build_ui() -> void:
 		_tb.style_secondary_button(btn, [8, 3], "full")
 		btn.add_theme_color_override("font_color", Color(0.97, 0.94, 0.87))
 		var target_modal: String = String(info["route"])
+		btn.mouse_filter = Control.MOUSE_FILTER_STOP
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		btn.pressed.connect(func() -> void: _emit_modal_route(bid, target_modal))
 		UIMotion.attach_button_feedback(btn)
 		_landmark_layer.add_child(btn)
@@ -2677,7 +2679,7 @@ func _build_ui() -> void:
 
 	_banner_pop_pct_lbl = Label.new()
 	_banner_pop_pct_lbl.name = "CityBannerPopPct"
-	_banner_pop_pct_lbl.text = "貧 0%　中 0%　富 0%　精 0%"
+	_banner_pop_pct_lbl.text = "貧 0%　中 0%　精 0%　富 0%"
 	_banner_pop_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_banner_pop_pct_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	_banner_pop_pct_lbl.add_theme_font_size_override("font_size", 12)
@@ -2701,12 +2703,12 @@ func _build_ui() -> void:
 	var m_pair: Dictionary = _make_demo_icon_pair(leg_row, "UI_Icon_Class_Middle", "CityBannerPopMid", "0")
 	_banner_mid_pair = m_pair["pair"] as HBoxContainer
 	_banner_mid_lbl = m_pair["label"] as Label
-	var r_pair: Dictionary = _make_demo_icon_pair(leg_row, "UI_Icon_Class_Rich", "CityBannerPopRich", "0")
-	_banner_rich_pair = r_pair["pair"] as HBoxContainer
-	_banner_rich_lbl = r_pair["label"] as Label
 	var e_pair: Dictionary = _make_demo_icon_pair(leg_row, "UI_Icon_Class_Elite", "CityBannerPopElite", "0")
 	_banner_elite_pair = e_pair["pair"] as HBoxContainer
 	_banner_elite_lbl = e_pair["label"] as Label
+	var r_pair: Dictionary = _make_demo_icon_pair(leg_row, "UI_Icon_Class_Rich", "CityBannerPopRich", "0")
+	_banner_rich_pair = r_pair["pair"] as HBoxContainer
+	_banner_rich_lbl = r_pair["label"] as Label
 
 	# 右上角營建切換鈕（複用 UI_Icon_Stat_Build）與視角回正小鈕
 	_build_toggle_btn = Button.new()
@@ -2879,8 +2881,11 @@ func recenter_camera() -> void:
 	var tpl: Dictionary = _last_snapshot.get("template", {})
 	var cx: float = float(tpl.get("focus_center_x", 1600))
 	var cy: float = float(tpl.get("focus_center_y", 1280))
-	_zoom = DEFAULT_ZOOM
-	_pan_center = Vector2(cx, cy)
+	var vw: float = size.x if size.x > 100.0 else 1920.0
+	var vh: float = size.y if size.y > 100.0 else 1016.0
+	var min_z_fit: float = maxf(vw / WORLD_W, vh / WORLD_H)
+	_zoom = clampf(DEFAULT_ZOOM, maxf(MIN_ZOOM, min_z_fit), MAX_ZOOM)
+	_pan_center = Vector2(cx + (_right_hud_inset_px * 0.5) / _zoom, cy)
 	_apply_camera_transform()
 
 
@@ -2899,7 +2904,8 @@ func _apply_camera_transform() -> void:
 	_zoom = clampf(_zoom, maxf(MIN_ZOOM, min_z_fit), MAX_ZOOM)
 	var half_w: float = (vw * 0.5) / _zoom
 	var half_h: float = (vh * 0.5) / _zoom
-	_pan_center.x = clampf(_pan_center.x, half_w, WORLD_W - half_w)
+	var max_pan_x: float = maxf(half_w, WORLD_W - half_w + (_right_hud_inset_px / _zoom))
+	_pan_center.x = clampf(_pan_center.x, half_w, max_pan_x)
 	_pan_center.y = clampf(_pan_center.y, half_h, WORLD_H - half_h)
 	_world_stage.scale = Vector2(_zoom, _zoom)
 	_world_stage.position = Vector2(vw * 0.5, vh * 0.5) - _pan_center * _zoom
@@ -3196,13 +3202,13 @@ func refresh() -> void:
 		else:
 			_banner_pop_total_lbl.text = "常住 %s 人（%s）" % [_session.format_int_comma(pop_total_b), fresh_b]
 	if _banner_pop_pct_lbl != null:
-		_banner_pop_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%　精 %d%%" % [pop_poor_pct_b, pop_mid_pct_b, pop_rich_only_pct_b, pop_elite_pct_b]
-	var pop_detail_tip: String = "總人口 %s 人　貧民 %s　中產 %s　富戶 %s　精英 %s" % [
+		_banner_pop_pct_lbl.text = "貧 %d%%　中 %d%%　精 %d%%　富 %d%%" % [pop_poor_pct_b, pop_mid_pct_b, pop_elite_pct_b, pop_rich_only_pct_b]
+	var pop_detail_tip: String = "總人口 %s 人　貧民 %s　中產 %s　精英 %s　富戶 %s" % [
 		_session.format_int_comma(pop_total_b),
 		_session.format_int_comma(pop_poor_b),
 		_session.format_int_comma(pop_mid_b),
-		_session.format_int_comma(pop_rich_only_b),
 		_session.format_int_comma(pop_elite_b),
+		_session.format_int_comma(pop_rich_only_b),
 	]
 	if _banner_pop_bar != null:
 		_banner_pop_bar.set_counts(pop_poor_b, pop_mid_b, pop_rich_only_b, pop_total_b, pop_elite_b)
@@ -3291,6 +3297,25 @@ func _reposition_landmarks() -> void:
 		btn.size = Vector2(bw, bh)
 		btn.position = Vector2(px, py)
 		btn.show()
+
+
+func _landmark_building_at_local_pos(local_pos: Vector2) -> Dictionary:
+	if _last_snapshot.is_empty():
+		return {}
+	var bmap: Dictionary = {}
+	for b_v in _last_snapshot.get("buildings", []):
+		var b: Dictionary = b_v
+		bmap[String(b["building_id"])] = b
+		if String(b["kind"]) == "warehouse" and String(b.get("owner_label_zh", "")) == "本號產業":
+			bmap["bldg_warehouse"] = b
+	for bid_v in _landmark_buttons.keys():
+		var bid: String = String(bid_v)
+		var btn: Button = _landmark_buttons[bid] as Button
+		if btn == null or not btn.visible:
+			continue
+		if btn.get_rect().has_point(local_pos) and bmap.has(bid):
+			return bmap[bid] as Dictionary
+	return {}
 
 
 func _refresh_moored_harbor_ships(docked_player: Array, docked_npc: Array = []) -> void:
@@ -3496,7 +3521,7 @@ func _building_at_local_pos(local_pos: Vector2) -> Dictionary:
 		var bh: int = int(b["h"])
 		if gp.x >= gx and gp.x < gx + bw and gp.y >= gy and gp.y < gy + bh:
 			return b
-	return {}
+	return _landmark_building_at_local_pos(local_pos)
 
 
 func _describe_building(b: Dictionary) -> Dictionary:
@@ -4429,6 +4454,7 @@ func _refresh_build_toolbar() -> void:
 			(rec["sub"] as Label).text = "%s　%s" % [ind_tag, String(wd3.get("cash_cost_text", "—"))]
 			var prof_lbl: Label = rec.get("profit", null) as Label
 			var lab_lbl: Label = rec.get("labor", null) as Label
+			var ws_est_tip: String = ""
 			if _session.has_method("estimate_workshop_build_profitability"):
 				var est: Dictionary = _session.estimate_workshop_build_profitability(_city_id, gid3)
 				if bool(est.get("ok", false)):
@@ -4442,6 +4468,8 @@ func _refresh_build_toolbar() -> void:
 						lab_lbl.text = lab_txt
 						lab_lbl.add_theme_color_override("font_color", Color("#5C4938") if bool(est.get("has_enough_workers", true)) else Color("#A03328"))
 						lab_lbl.visible = not lab_txt.is_empty()
+					if not bool(est.get("has_enough_workers", true)):
+						ws_est_tip = _sanitize_ui_text(String(est.get("labor_text", "")))
 				else:
 					if prof_lbl != null:
 						prof_lbl.visible = false
@@ -4459,6 +4487,8 @@ func _refresh_build_toolbar() -> void:
 			if lacks_prop_tier:
 				(rec["sub"] as Label).text = tier_detail_zh
 			var ws_base_tip: String = tier_detail_zh if lacks_prop_tier else (_sanitize_ui_text(String(wd3.get("reason", ""))) if not bool(wd3.get("can_build", false)) else "選擇後點擊城內合法空地落位")
+			if not ws_est_tip.is_empty():
+				ws_base_tip = "%s\n%s" % [ws_base_tip, ws_est_tip] if not ws_base_tip.is_empty() else ws_est_tip
 			b3.tooltip_text = ("%s\n\n%s" % [ws_base_tip, _sanitize_ui_text(st_tip)]) if (lacks_prop_tier and not st_tip.is_empty()) else ws_base_tip
 			var sel_ok: bool = (_armed_kind == "workshop" and _armed_sub_id == gid3)
 			b3.modulate = Color(1.06, 1.04, 0.92, 1.0) if sel_ok else Color(1.0, 1.0, 1.0, 0.58 if lacks_prop_tier else (1.0 if bool(wd3.get("can_build", false)) else 0.65))

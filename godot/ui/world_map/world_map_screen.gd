@@ -876,12 +876,19 @@ func show_toast(msg: String, duration_sec: float = TOAST_DURATION_SEC) -> void:
 		_toast_panel.offset_bottom = top_h + 10.0
 		_toast_panel.custom_minimum_size = Vector2(360.0, 36.0)
 	elif _view_mode == VIEW_CITY:
-		_tb.style_ebony_plaque_banner(_toast_panel, 22, 10)
-		_toast_panel.offset_left = -300.0 - sb_w * 0.5
-		_toast_panel.offset_right = 300.0 - sb_w * 0.5
-		_toast_panel.offset_top = top_h + 94.0
-		_toast_panel.offset_bottom = top_h + 94.0
-		_toast_panel.custom_minimum_size = Vector2(460.0, 44.0)
+		_tb.style_ebony_plaque_banner(_toast_panel, 18, 8)
+		var vp_w_t: float = get_viewport_rect().size.x if is_inside_tree() else 1920.0
+		var usable_t_w: float = maxf(360.0, vp_w_t - sb_w)
+		var half_t_w: float = clampf(usable_t_w * 0.28, 220.0, 290.0)
+		var city_toast_top: float = top_h + 62.0
+		_toast_panel.offset_left = -half_t_w - sb_w * 0.5
+		_toast_panel.offset_right = half_t_w - sb_w * 0.5
+		_toast_panel.offset_top = city_toast_top
+		_toast_panel.offset_bottom = city_toast_top
+		_toast_panel.custom_minimum_size = Vector2(half_t_w * 2.0, 42.0)
+		if _toast_lbl != null:
+			_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_toast_lbl.custom_minimum_size = Vector2(maxf(200.0, half_t_w * 2.0 - 120.0), 0.0)
 	else:
 		_tb.style_ebony_plaque_banner(_toast_panel, 22, 10)
 		_toast_panel.offset_left = -280.0 - sb_w * 0.5
@@ -889,6 +896,9 @@ func show_toast(msg: String, duration_sec: float = TOAST_DURATION_SEC) -> void:
 		_toast_panel.offset_top = top_h + 14.0
 		_toast_panel.offset_bottom = top_h + 14.0
 		_toast_panel.custom_minimum_size = Vector2(460.0, 44.0)
+		if _toast_lbl != null:
+			_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+			_toast_lbl.custom_minimum_size = Vector2(280.0, 0.0)
 	var t_col: Color = _assets.color_of("toast_text")
 	if ("獲利" in msg or "賺" in msg or "成交" in msg or "成功" in msg or "已售" in msg or "售出" in msg) and not ("虧" in msg or "失敗" in msg or "不敷" in msg):
 		t_col = Color("#D8F0DE")
@@ -2617,10 +2627,12 @@ func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictio
 	var stay_info: Dictionary = _fleet_effective_stay_info(fl)
 	var stay_key: String = String(stay_info.get("state_key", "ready"))
 
-	# M2：靠港裝卸／駁船轉運／船塢修繕倒數中 -> 開啟預約自動啟航確認框
+	# M2：靠港裝卸／駁船轉運／船塢修繕倒數中 -> 彈出明確 Toast 提示並開啟預約自動啟航確認框
 	if stay_key != "ready":
 		var act_lbl: String = String(stay_info.get("label", "作業中"))
 		var rem_h: int = int(stay_info.get("remaining_hours", 1))
+		if stay_key == "repair":
+			show_toast("船隊維修中，尚餘 %d 小時" % rem_h)
 		var q_msg: String = (
 			"%s，尚餘 %d 小時。確認後將改為預約前往%s，於完成時自動啟航。" % [act_lbl, rem_h, dest_zh]
 			if not fl.queued_destination_id.is_empty()

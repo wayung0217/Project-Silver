@@ -271,7 +271,7 @@ func _run() -> void:
 			snap_cnt += 1
 			_assert_true(int(gr["pop_total"]) > 0 and not ("未探明" in String(gr["pop_text"])), "G39-W1B: 非在場港應顯示快照人口")
 			_assert_true(not ("未探明" in String(gr["tax_text"])), "G39-W1B: 非在場港應顯示快照實質港稅")
-			_assert_true("市舶舊錄" in String(gr["age_text"]) or "舊錄" in String(gr["age_text"]) or "日前" in String(gr["age_text"]) or "當日" == String(gr["age_text"]), "G40-P1: 非在場港時效應誠實標示（actual=%s）" % String(gr["age_text"]))
+			_assert_true("市舶舊錄" in String(gr["age_text"]) or "舊錄" in String(gr["age_text"]) or "日前" in String(gr["age_text"]) or "今日" == String(gr["age_text"]) or "當日" == String(gr["age_text"]), "G40-P1: 非在場港時效應誠實標示（actual=%s）" % String(gr["age_text"]))
 	_assert_true(live_cnt >= 1, "至少母港為即時")
 	_assert_true(snap_cnt >= 1, "G39-W1B: 開局應有非在場基準快照港口")
 	acc.set_active_tab(AccountingModal.TAB_GAZETTE)

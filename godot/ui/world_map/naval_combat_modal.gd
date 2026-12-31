@@ -233,6 +233,8 @@ var _armory_lbl: Label = null
 var _btn_sync: Button = null
 var _btn_auto: Button = null
 var _btn_ransom: Button = null
+var _ransom_confirm_panel: PanelContainer = null
+var _ransom_confirm_lbl: Label = null
 var _btn_collapse: Button = null
 var _speed_btns: Dictionary = {}
 var _speed_intervals_ms: Dictionary = {"0": 0, "1": 1200, "2": 600, "3": 250}
@@ -733,6 +735,7 @@ func _build_ui() -> void:
 	_build_bottom_left_escaped_badge()
 	_build_bottom_right_battle_log()
 	_build_outcome_banner()
+	_build_ransom_confirm_dialog()
 	_layout_sea_tiles()
 
 
@@ -777,8 +780,12 @@ func _build_top_left_toolbar() -> void:
 	_btn_auto.pressed.connect(_on_auto_pressed)
 	hb.add_child(_btn_auto)
 
-	# 破財議和
-	_btn_ransom = _make_icon_tool_button("BtnCombatRansom", "UI_Icon_Naval_Negotiate", "全隊破財議和止損", true)
+	# 破財議和（明示文字標籤 + 二次確認防誤觸）
+	_btn_ransom = _make_icon_tool_button("BtnCombatRansom", "UI_Icon_Naval_Negotiate", "全隊破財議和止損（點擊先查看賠款明細）", true)
+	_btn_ransom.text = "議和"
+	_btn_ransom.custom_minimum_size = Vector2(float(TOOLBAR_BTN_PX) + 46.0, float(TOOLBAR_BTN_PX))
+	_btn_ransom.add_theme_font_override("font", _tb.bold_font())
+	_btn_ransom.add_theme_font_size_override("font_size", 14)
 	_btn_ransom.pressed.connect(_on_ransom_pressed)
 	hb.add_child(_btn_ransom)
 
@@ -1239,6 +1246,8 @@ func open_modal(battle_id: String = "") -> void:
 	_targeting_mode = false
 	_outcome_frozen = false
 	_outcome_battle_id = ""
+	if _ransom_confirm_panel != null:
+		_ransom_confirm_panel.visible = false
 	_hide_outcome_banner()
 	_reset_speed_pulse()
 	_reset_fx_pools()
@@ -1261,6 +1270,8 @@ func close_modal() -> void:
 	_reset_speed_pulse()
 	_outcome_frozen = false
 	_outcome_battle_id = ""
+	if _ransom_confirm_panel != null:
+		_ransom_confirm_panel.visible = false
 	_hide_outcome_banner()
 	_selected_ship_id = ""
 	_targeting_mode = false
@@ -1333,7 +1344,78 @@ func _on_auto_pressed() -> void:
 	refresh()
 
 
+func _build_ransom_confirm_dialog() -> void:
+	_ransom_confirm_panel = PanelContainer.new()
+	_ransom_confirm_panel.name = "RansomConfirmDialog"
+	_ransom_confirm_panel.visible = false
+	_ransom_confirm_panel.custom_minimum_size = Vector2(440.0, 210.0)
+	_ransom_confirm_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_ransom_confirm_panel.z_index = 40
+	_tb.style_parchment_panel(_ransom_confirm_panel, [22, 18])
+	_sea_stage.add_child(_ransom_confirm_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	_ransom_confirm_panel.add_child(vb)
+
+	var title := Kit.make_label("確認破財議和？", 18, Kit.INK_LOSS, _tb, true)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(title)
+
+	_ransom_confirm_lbl = Kit.make_label("", 14, Kit.INK_DARK, _tb)
+	_ransom_confirm_lbl.name = "RansomConfirmDetails"
+	_ransom_confirm_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ransom_confirm_lbl.custom_minimum_size = Vector2(380.0, 68.0)
+	_tb.apply_numeric_font(_ransom_confirm_lbl)
+	vb.add_child(_ransom_confirm_lbl)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 14)
+	vb.add_child(btn_row)
+
+	var btn_cancel := Button.new()
+	btn_cancel.name = "BtnRansomCancel"
+	btn_cancel.text = "繼續接戰"
+	btn_cancel.custom_minimum_size = Vector2(130.0, 36.0)
+	btn_cancel.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(btn_cancel, [12, 4])
+	Kit.attach_feedback(btn_cancel)
+	btn_cancel.pressed.connect(func() -> void:
+		if _ransom_confirm_panel != null:
+			_ransom_confirm_panel.visible = false)
+	btn_row.add_child(btn_cancel)
+
+	var btn_ok := Button.new()
+	btn_ok.name = "BtnRansomConfirm"
+	btn_ok.text = "確認賠款議和"
+	btn_ok.custom_minimum_size = Vector2(150.0, 36.0)
+	btn_ok.add_theme_font_size_override("font_size", 14)
+	_tb.style_compact_danger_button(btn_ok, [12, 4])
+	Kit.attach_feedback(btn_ok)
+	btn_ok.pressed.connect(_confirm_ransom_execute)
+	btn_row.add_child(btn_ok)
+
+
 func _on_ransom_pressed() -> void:
+	if _ransom_confirm_panel == null or _session == null:
+		return
+	var est: Dictionary = _session.estimate_naval_combat_ransom(_battle_id)
+	var cash_txt: String = String(est.get("cash_text", "0.00 兩"))
+	var cargo_txt: String = String(est.get("cargo_summary_text", "無貨物損失"))
+	var pct: int = int(est.get("cargo_share_pct", 0))
+	_ransom_confirm_lbl.text = "預估賠償銀兩：%s\n預估棄貨比例：約 %d%%\n預估貨物損失：%s\n\n確認後將於下一刻結算扣款並脫離戰鬥。" % [cash_txt, pct, cargo_txt]
+	_ransom_confirm_panel.reset_size()
+	var sw: float = _sea_stage.size.x if _sea_stage.size.x > 100.0 else 1280.0
+	var sh: float = _sea_stage.size.y if _sea_stage.size.y > 100.0 else 720.0
+	_ransom_confirm_panel.position = Vector2(maxf(12.0, (sw - _ransom_confirm_panel.size.x) * 0.5), maxf(12.0, (sh - _ransom_confirm_panel.size.y) * 0.5))
+	_ransom_confirm_panel.visible = true
+	_ransom_confirm_panel.move_to_front()
+
+
+func _confirm_ransom_execute() -> void:
+	if _ransom_confirm_panel != null:
+		_ransom_confirm_panel.visible = false
 	if _session.naval_combat_request_ransom(_battle_id):
 		refresh()
 		world_state_mutated.emit("已請求破財議和")
@@ -2364,12 +2446,17 @@ func _sync_escaped_badge(v: Dictionary) -> void:
 
 func _sync_battle_log(v: Dictionary) -> void:
 	var evs: Array = v.get("round_events", []) as Array
-	var sig: String = "%d:%d" % [int(v.get("rounds", 0)), evs.size()]
+	var r_cur: int = int(v.get("rounds", 0))
+	var dist_cur: int = maxi(0, int(v.get("nearest_distance", 0)))
+	var sig: String = "%d:%d:%d" % [r_cur, evs.size(), dist_cur]
 	if sig == _last_log_sig:
 		return
 	_last_log_sig = sig
 	if evs.is_empty():
-		_log_rtl.text = "[color=%s]兩軍列陣對峙，靜候接戰…[/color]" % LOG_TEXT_IVORY
+		if r_cur <= 0:
+			_log_rtl.text = "[color=%s]兩軍列陣對峙，靜候接戰…[/color]" % LOG_TEXT_IVORY
+		else:
+			_log_rtl.text = "[color=%s]第%d刻 雙方迫近機動中，最近海距 %d 海丈，尚未開火交鋒[/color]" % [LOG_TEXT_IVORY, r_cur, dist_cur]
 		return
 	var lines: PackedStringArray = PackedStringArray()
 	var start_i: int = maxi(0, evs.size() - 24)
@@ -2399,6 +2486,8 @@ func _sync_battle_log(v: Dictionary) -> void:
 				lines.append("[color=%s]第%d刻[/color] [color=%s]%s[/color] 掛出白旗投降" % [LOG_TEXT_IVORY, r_i, a_col, a_nm])
 			"derelict":
 				lines.append("[color=%s]第%d刻[/color] [color=%s]%s[/color] 水手耗盡，失控漂流" % [LOG_TEXT_IVORY, r_i, a_col, a_nm])
+			_:
+				lines.append("[color=%s]第%d刻[/color] [color=%s]%s[/color] 接戰異動（%s）" % [LOG_TEXT_IVORY, r_i, a_col, a_nm, kind])
 	_log_rtl.text = "\n".join(lines)
 
 

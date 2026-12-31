@@ -91,7 +91,7 @@ func _test_gazetteer_ui(session: GameSession, assets, themes) -> void:
 	for cv in AccountingModal.GAZETTE_COLUMNS:
 		col_names.append(String((cv as Array)[0]))
 	_assert_true(not col_names.has("急單"), "海疆港誌不應再有『急單』欄")
-	for req_name in ["實質港稅", "總人口", "貧民", "中產", "富戶", "情報時效"]:
+	for req_name in ["實質港稅", "總人口", "貧民", "中產", "精英與富戶", "情報時效"]:
 		_assert_true(col_names.has(req_name), "海疆港誌應包含『%s』欄" % req_name)
 
 	for req_sort_id in [
