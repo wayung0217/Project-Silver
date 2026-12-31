@@ -59,6 +59,8 @@ var _selected_fleet_id: String = ""
 var _active_tab: int = TAB_BUILD
 var _pending_confirm_project_type: String = ""
 
+var _base_frame_rect: Rect2 = Rect2(40.0, 12.0, 1480.0, 960.0)
+var _viewport_bound: Viewport = null
 var _backdrop: ColorRect = null
 var _frame_panel: PanelContainer = null
 var _root_vbox: VBoxContainer = null
@@ -164,6 +166,7 @@ func _build_ui() -> void:
 	var fy: float = float(maxi(4, int(rcfg.get("y", 80)) - top_h))
 	var fw: float = float(int(rcfg.get("w", 1480)))
 	var fh: float = float(int(rcfg.get("h", 960)))
+	_base_frame_rect = Rect2(fx, fy, fw, fh)
 
 	_frame_panel = PanelContainer.new()
 	_frame_panel.name = "ShipyardModalFrame"
@@ -175,13 +178,14 @@ func _build_ui() -> void:
 	_frame_panel.offset_top = fy
 	_frame_panel.offset_right = fx + fw
 	_frame_panel.offset_bottom = fy + fh
-	_frame_panel.clip_contents = false
+	_frame_panel.clip_contents = true
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_frame_panel.add_theme_stylebox_override(
 		"panel",
 		_assets.build_configured_stylebox("UI_Panel_Drawer_Main", [FRAME_MARGIN_PX, FRAME_MARGIN_PX, FRAME_MARGIN_PX, FRAME_MARGIN_PX])
 	)
 	add_child(_frame_panel)
+	_apply_viewport_clamp()
 
 	_root_vbox = VBoxContainer.new()
 	_root_vbox.name = "ShipyardRootVBox"
@@ -359,25 +363,87 @@ func _clear_children(container: Node) -> void:
 		ch.queue_free()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ENTER_TREE:
+		var vp: Viewport = get_viewport()
+		if vp != null and vp != _viewport_bound:
+			if _viewport_bound != null and is_instance_valid(_viewport_bound) and _viewport_bound.size_changed.is_connected(_apply_viewport_clamp):
+				_viewport_bound.size_changed.disconnect(_apply_viewport_clamp)
+			_viewport_bound = vp
+			if not _viewport_bound.size_changed.is_connected(_apply_viewport_clamp):
+				_viewport_bound.size_changed.connect(_apply_viewport_clamp)
+		if _frame_panel != null:
+			_apply_viewport_clamp()
+	elif what == NOTIFICATION_EXIT_TREE:
+		if _viewport_bound != null and is_instance_valid(_viewport_bound) and _viewport_bound.size_changed.is_connected(_apply_viewport_clamp):
+			_viewport_bound.size_changed.disconnect(_apply_viewport_clamp)
+		_viewport_bound = null
+	elif what == NOTIFICATION_RESIZED and _frame_panel != null:
+		_apply_viewport_clamp()
+
+
+func _effective_viewport_size() -> Vector2:
+	if is_inside_tree():
+		var vp_sz: Vector2 = get_viewport_rect().size
+		if vp_sz.x > 1.0 and vp_sz.y > 1.0:
+			return vp_sz
+	if size.x > 1.0 and size.y > 1.0:
+		return size
+	return Vector2(1280.0, 720.0)
+
+
+func _apply_viewport_clamp() -> void:
+	if _frame_panel == null:
+		return
+	var vp_sz: Vector2 = _effective_viewport_size()
+	var avail_w: float = maxf(640.0, vp_sz.x - 32.0)
+	var avail_h: float = maxf(420.0, vp_sz.y - 16.0)
+	var target_w: float = minf(_base_frame_rect.size.x, avail_w)
+	var target_h: float = minf(_base_frame_rect.size.y, avail_h)
+	var tx: float = _base_frame_rect.position.x
+	var ty: float = _base_frame_rect.position.y
+	if tx + target_w > vp_sz.x - 16.0:
+		tx = maxf(16.0, floorf((vp_sz.x - target_w) * 0.5))
+	else:
+		tx = maxf(16.0, tx)
+	if ty + target_h > vp_sz.y - 8.0:
+		ty = maxf(4.0, floorf((vp_sz.y - target_h) * 0.5))
+	else:
+		ty = maxf(4.0, ty)
+	_frame_panel.anchor_left = 0.0
+	_frame_panel.anchor_top = 0.0
+	_frame_panel.anchor_right = 0.0
+	_frame_panel.anchor_bottom = 0.0
+	_frame_panel.offset_left = tx
+	_frame_panel.offset_top = ty
+	_frame_panel.offset_right = tx + target_w
+	_frame_panel.offset_bottom = ty + target_h
+	_frame_panel.custom_minimum_size = Vector2(target_w, target_h)
+	_frame_panel.pivot_offset = Vector2(target_w, target_h) * 0.5
+
+
 func _snap_scroll_height(scroll: ScrollContainer, box: VBoxContainer, max_h: float) -> void:
 	if scroll == null or box == null or not is_instance_valid(scroll) or not is_instance_valid(box):
 		return
 	if box.size.x < 100.0:
 		return
 	var sep: float = float(box.get_theme_constant("separation"))
-	var used: float = 0.0
+	var total: float = 0.0
 	var count: int = 0
 	for ch in box.get_children():
 		if ch is Control and (ch as Control).visible:
 			var ch_h: float = maxf((ch as Control).size.y, (ch as Control).get_combined_minimum_size().y)
-			var next_used: float = ch_h if count == 0 else (used + sep + ch_h)
-			if count > 0 and next_used > max_h:
-				break
-			used = minf(next_used, max_h) if count == 0 else next_used
+			total = ch_h if count == 0 else (total + sep + ch_h)
 			count += 1
-	if used <= 10.0:
-		used = max_h * 0.5
-	var target_h: float = ceilf(used)
+	if total <= 10.0:
+		total = minf(max_h * 0.5, 160.0)
+	if scroll == _catalog_scroll or scroll == _orders_scroll or scroll == _ops_ships_scroll or scroll == _ops_reorg_scroll:
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var safe_floor: float = 120.0
+		if absf(scroll.custom_minimum_size.y - safe_floor) >= 1.0:
+			scroll.custom_minimum_size.y = safe_floor
+		return
+	var target_h: float = ceilf(minf(total, max_h))
 	if absf(scroll.custom_minimum_size.y - target_h) >= 1.0:
 		scroll.custom_minimum_size.y = target_h
 	scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -410,8 +476,8 @@ func _build_page_build(parent: Control) -> void:
 	_catalog_scroll = ScrollContainer.new()
 	_catalog_scroll.name = "ShipCatalogScroll"
 	_catalog_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_catalog_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_catalog_scroll.custom_minimum_size = Vector2(0.0, 480.0)
+	_catalog_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_catalog_scroll.custom_minimum_size = Vector2(0.0, 120.0)
 	_catalog_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	left_col.add_child(_catalog_scroll)
 
@@ -423,7 +489,7 @@ func _build_page_build(parent: Control) -> void:
 	_catalog_list_box.resized.connect(func() -> void: call_deferred("_snap_build_scrolls"))
 
 	var l_flex := Control.new()
-	l_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	l_flex.visible = false
 	l_flex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left_col.add_child(l_flex)
 
@@ -459,8 +525,8 @@ func _build_page_build(parent: Control) -> void:
 	_orders_scroll = ScrollContainer.new()
 	_orders_scroll.name = "ShipOrdersScroll"
 	_orders_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_orders_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_orders_scroll.custom_minimum_size = Vector2(0.0, 460.0)
+	_orders_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_orders_scroll.custom_minimum_size = Vector2(0.0, 120.0)
 	_orders_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right_col.add_child(_orders_scroll)
 
@@ -472,7 +538,7 @@ func _build_page_build(parent: Control) -> void:
 	_orders_list_box.resized.connect(func() -> void: call_deferred("_snap_build_scrolls"))
 
 	var r_flex := Control.new()
-	r_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	r_flex.visible = false
 	r_flex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	right_col.add_child(r_flex)
 
@@ -589,8 +655,8 @@ func _build_page_fleet_ops(parent: Control) -> void:
 
 	_ops_ships_scroll = ScrollContainer.new()
 	_ops_ships_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ops_ships_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_ops_ships_scroll.custom_minimum_size = Vector2(0.0, 320.0)
+	_ops_ships_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_ops_ships_scroll.custom_minimum_size = Vector2(0.0, 120.0)
 	_ops_ships_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	left_col.add_child(_ops_ships_scroll)
 
@@ -601,7 +667,7 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	_tb.wrap_scroll_content(_ops_ships_scroll, _ops_ships_box, 14)
 
 	var ops_l_flex := Control.new()
-	ops_l_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ops_l_flex.visible = false
 	ops_l_flex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left_col.add_child(ops_l_flex)
 
@@ -649,8 +715,8 @@ func _build_page_fleet_ops(parent: Control) -> void:
 
 	_ops_reorg_scroll = ScrollContainer.new()
 	_ops_reorg_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ops_reorg_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_ops_reorg_scroll.custom_minimum_size = Vector2(0.0, 260.0)
+	_ops_reorg_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_ops_reorg_scroll.custom_minimum_size = Vector2(0.0, 120.0)
 	_ops_reorg_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right_col.add_child(_ops_reorg_scroll)
 
@@ -661,7 +727,7 @@ func _build_page_fleet_ops(parent: Control) -> void:
 	_tb.wrap_scroll_content(_ops_reorg_scroll, _ops_reorg_ships_box, 14)
 
 	var ops_r_flex := Control.new()
-	ops_r_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ops_r_flex.visible = false
 	ops_r_flex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	right_col.add_child(ops_r_flex)
 
@@ -740,6 +806,7 @@ func open_modal(city_id: String, fleet_id: String = "", tab_idx: int = -1) -> vo
 	if tab_idx >= TAB_BUILD and tab_idx <= TAB_PROJECTS:
 		_active_tab = tab_idx
 	_set_status_banner("", false)
+	_apply_viewport_clamp()
 	visible = true
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 	refresh()

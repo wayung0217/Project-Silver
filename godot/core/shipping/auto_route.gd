@@ -2662,8 +2662,11 @@ static func compute_stop_plan(
 							reason_zh = "本港暫緩出售，留待 %s 高價變現（預估多賺 %d%%）" % [h_pid, hold_gain_pct]
 					if hold_for_port_id.is_empty():
 						if market != null:
-							var mbps: int = int(act.get("min_margin_bps", DEFAULT_MIN_MARGIN_BPS)) if bool(act.get("protect_cost_basis", false)) else 0
-							auto_px_limit = _compute_cost_basis_sell_floor(fleet, market, gid, mbps, act.get("price_limit", null))
+							if bool(act.get("protect_cost_basis", false)):
+								var mbps: int = int(act.get("min_margin_bps", DEFAULT_MIN_MARGIN_BPS))
+								auto_px_limit = _compute_cost_basis_sell_floor(fleet, market, gid, mbps, act.get("price_limit", null))
+							else:
+								auto_px_limit = act.get("price_limit", null)
 							if act.get("price_limit", null) == null:
 								var daily_if_s: PackedInt64Array = market.pricing_reference_rate.get(gid, IntFrac.zero())
 								if daily_if_s[NUM] > 0:
@@ -2677,8 +2680,10 @@ static func compute_stop_plan(
 							est_raw = cap_s
 						if res_raw > 0:
 							reason_zh = "保留下游自家工坊原料 %d 件後動態拋售" % (res_raw / qty_scale)
-						else:
+						elif bool(act.get("protect_cost_basis", false)):
 							reason_zh = "依保本底線與市場吸收上限動態賣出"
+						else:
+							reason_zh = "依市價與市場吸收上限動態賣出（允許止損出清）"
 		elif atype == ACTION_LOAD_FROM_WAREHOUSE:
 			var ws_daily_bf: Array = _workshop_daily_need_raw_bf(world_ref, cur_pid, player_id, gid, owner_type_str)
 			var eff_days: int = int(act.get("safety_days", 0))
@@ -2974,8 +2979,8 @@ static func execute_player_auto_route_at_port(
 				else:
 					var sm_v: Variant = plan.get("sell_max_raw", null) if has_plan else null
 					desired_s = avail_sell_raw if sm_v == null else mini(avail_sell_raw, int(sm_v))
-					var mbps_auto: int = int(action.get("min_margin_bps", DEFAULT_MIN_MARGIN_BPS)) if bool(action.get("protect_cost_basis", false)) else 0
-					if desired_s > 0:
+					if desired_s > 0 and bool(action.get("protect_cost_basis", false)):
+						var mbps_auto: int = int(action.get("min_margin_bps", DEFAULT_MIN_MARGIN_BPS))
 						eff_px = _compute_cost_basis_sell_floor(fleet, market, gid, mbps_auto, action["price_limit"])
 			elif eff_mode == ACTION_MODE_FIXED:
 				desired_s = mini(avail_sell_raw, _effective_fixed_qty_raw(action))

@@ -1327,7 +1327,8 @@ def test_g21_niaochuan_12port_60day_profit_benchmark():
     all_goods = sorted(g.good_id for g in bundle.goods if getattr(g, "enabled", True))
     stops = []
     for pid in ports_12:
-        acts = [AutoRouteAction(AutoRouteActionType.SELL_TO_MARKET, g, mode=ACTION_MODE_AUTO) for g in all_goods]
+        # G43-P1 修正後未勾保本之 AUTO 賣出允許止損；G21 基準原測試語意依賴 0% 保本底線，故顯式開啟 protect_cost_basis=True
+        acts = [AutoRouteAction(AutoRouteActionType.SELL_TO_MARKET, g, mode=ACTION_MODE_AUTO, protect_cost_basis=True, min_margin_bps=0) for g in all_goods]
         acts += [AutoRouteAction(AutoRouteActionType.BUY_FROM_MARKET, g, mode=ACTION_MODE_AUTO) for g in all_goods]
         stops.append(AutoRouteStop(port_id=pid, actions=tuple(acts)))
     route = PlayerAutoRoute(stops=tuple(stops), sea_chart=world.sea_chart, smart_hold_reserve=True)
@@ -1354,5 +1355,110 @@ def test_g21_niaochuan_12port_60day_profit_benchmark():
     assert world.ledger.verify_conservation().imbalance.raw == 0
 
 
+def test_g43_auto_sell_protect_cost_basis_dual_path():
+    """G43-P1：AUTO 賣出未勾保本允許低於成本價止損出清；勾選保本則阻擋虧損賣出。"""
+    from silver_sim.auto_route import (
+        ACTION_MODE_AUTO,
+        compute_auto_route_stop_plan,
+        execute_player_auto_route_at_port,
+    )
 
+    bundle, built, _p_acct = _build_g21_world("hongkong", "niaochuan")
+    world = built.world
+    qs = world.config.qty_scale
+    fl = world.fleet_registry.get_fleet("p_g21_f1")
+    hk_city = world.get_city("hongkong")
+    hk_mkt = hk_city.market
+    hk_wh = world.get_player_warehouse("hongkong", "player_g21")
 
+    # 同港買入後立即賣回（含買賣價差與貿易稅），天然低於含稅持倉均價，必屬虧損止損情境
+    buy_qty = Quantity.from_whole(10, qs)
+    ok_buy = world.player_buy_for_fleet(fleet_id="p_g21_f1", good_id="tea", quantity=buy_qty)
+    assert ok_buy
+    assert fl.cargo_hold.quantity_of("tea").raw == 10 * qs
+
+    route_prot = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(
+                port_id="hongkong",
+                actions=(
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.SELL_TO_MARKET,
+                        good_id="tea",
+                        mode=ACTION_MODE_AUTO,
+                        protect_cost_basis=True,
+                        min_margin_bps=0,
+                    ),
+                ),
+            ),
+            AutoRouteStop(port_id="sakai", actions=()),
+        ),
+        sea_chart=world.sea_chart,
+        smart_hold_reserve=False,
+    )
+    plan_prot = compute_auto_route_stop_plan(
+        fleet=fl, auto_route=route_prot, stop_index=0, market=hk_mkt, player_warehouse=hk_wh,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space, world_ref=world,
+    )["action_plans"][0]
+    assert plan_prot["est_qty_raw"] == 0, f"protect_cost_basis=True should block loss sell, got {plan_prot}"
+    assert "保本" in plan_prot["reason_zh"]
+
+    route_loss = PlayerAutoRoute(
+        stops=(
+            AutoRouteStop(
+                port_id="hongkong",
+                actions=(
+                    AutoRouteAction(
+                        action_type=AutoRouteActionType.SELL_TO_MARKET,
+                        good_id="tea",
+                        mode=ACTION_MODE_AUTO,
+                        protect_cost_basis=False,
+                        min_margin_bps=0,
+                    ),
+                ),
+            ),
+            AutoRouteStop(port_id="sakai", actions=()),
+        ),
+        sea_chart=world.sea_chart,
+        smart_hold_reserve=False,
+    )
+    plan_loss = compute_auto_route_stop_plan(
+        fleet=fl, auto_route=route_loss, stop_index=0, market=hk_mkt, player_warehouse=hk_wh,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space, world_ref=world,
+    )["action_plans"][0]
+    assert plan_loss["est_qty_raw"] > 0, f"protect_cost_basis=False should allow stop-loss sell, got {plan_loss}"
+    assert "止損" in plan_loss["reason_zh"]
+
+    def _sell_cb(f, g, q, px):
+        rep = world.sell_fleet_cargo_at_port(
+            fleet_id=f.fleet_id,
+            good_id=g,
+            quantity=q,
+            min_marginal_price=px,
+        )
+        return rep.total_sold_qty, rep.total_net_cash_delta
+
+    recs_prot, _ = execute_player_auto_route_at_port(
+        fleet=fl, auto_route=route_prot, market=hk_mkt, player_warehouse=hk_wh,
+        ledger=world.ledger, round_index=1, current_tick=world.current_tick,
+        port_min_stay_ticks=world.config.port_min_stay_ticks,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space,
+        hull_repair_manager=world.hull_repair_manager, world_ref=world,
+        sell_unified=_sell_cb,
+    )
+    assert recs_prot[0].executed_qty.raw == 0
+
+    recs_loss, _ = execute_player_auto_route_at_port(
+        fleet=fl, auto_route=route_loss, market=hk_mkt, player_warehouse=hk_wh,
+        ledger=world.ledger, round_index=1, current_tick=world.current_tick,
+        port_min_stay_ticks=world.config.port_min_stay_ticks,
+        per_good_spaces=world.config.per_good_cargo_spaces,
+        default_good_cargo_space=world.config.default_good_cargo_space,
+        hull_repair_manager=world.hull_repair_manager, world_ref=world,
+        sell_unified=_sell_cb,
+    )
+    assert recs_loss[0].executed_qty.raw > 0
+    assert world.ledger.verify_conservation().imbalance.raw == 0

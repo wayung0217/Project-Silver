@@ -197,7 +197,14 @@ var _dismissed_error_sig: String = ""
 var _unsaved_overlay: Control = null
 var _unsaved_backdrop: ColorRect = null
 var _unsaved_frame: PanelContainer = null
+var _base_frame_rect: Rect2 = Rect2(40.0, 12.0, 1480.0, 960.0)
+var _viewport_bound: Viewport = null
 var _last_schedule_key: String = ""
+var _last_incoming_chip_key: String = ""
+var _last_specialty_chip_key: String = ""
+var _incoming_chip_buttons: Array = []
+var _specialty_chip_buttons: Dictionary = {}
+var _zone_min_hold_gen: int = 0
 var _quote_ref_bindings: Array = []
 var _est_bindings: Array = []
 
@@ -207,6 +214,86 @@ func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) 
 	_assets = p_assets
 	_tb = p_tb
 	_build_ui()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ENTER_TREE:
+		var vp: Viewport = get_viewport()
+		if vp != null and vp != _viewport_bound:
+			if _viewport_bound != null and is_instance_valid(_viewport_bound) and _viewport_bound.size_changed.is_connected(_apply_viewport_clamp):
+				_viewport_bound.size_changed.disconnect(_apply_viewport_clamp)
+			_viewport_bound = vp
+			if not _viewport_bound.size_changed.is_connected(_apply_viewport_clamp):
+				_viewport_bound.size_changed.connect(_apply_viewport_clamp)
+		if _frame_panel != null:
+			_apply_viewport_clamp()
+	elif what == NOTIFICATION_EXIT_TREE:
+		if _viewport_bound != null and is_instance_valid(_viewport_bound) and _viewport_bound.size_changed.is_connected(_apply_viewport_clamp):
+			_viewport_bound.size_changed.disconnect(_apply_viewport_clamp)
+		_viewport_bound = null
+	elif what == NOTIFICATION_RESIZED and _frame_panel != null:
+		_apply_viewport_clamp()
+
+
+func _effective_viewport_size() -> Vector2:
+	if is_inside_tree():
+		var vp_sz: Vector2 = get_viewport_rect().size
+		if vp_sz.x > 1.0 and vp_sz.y > 1.0:
+			var p_ctrl: Control = get_parent() as Control
+			if p_ctrl != null and p_ctrl.size.x > 1.0 and p_ctrl.size.y > 1.0:
+				return Vector2(minf(vp_sz.x, p_ctrl.size.x), minf(vp_sz.y, p_ctrl.size.y))
+			return vp_sz
+	if size.x > 1.0 and size.y > 1.0:
+		return size
+	return Vector2(1280.0, 720.0)
+
+
+var _clamping_frame: bool = false
+
+
+func _apply_viewport_clamp() -> void:
+	if _frame_panel == null or _clamping_frame:
+		return
+	_clamping_frame = true
+	var vp_sz: Vector2 = _effective_viewport_size()
+	var avail_w: float = maxf(640.0, vp_sz.x - 32.0)
+	var avail_h: float = maxf(420.0, vp_sz.y - 16.0)
+	var target_w: float = minf(_base_frame_rect.size.x, avail_w)
+	var target_h: float = minf(_base_frame_rect.size.y, avail_h)
+	var tx: float = _base_frame_rect.position.x
+	var ty: float = _base_frame_rect.position.y
+	if tx + target_w > vp_sz.x - 16.0:
+		tx = maxf(16.0, floorf((vp_sz.x - target_w) * 0.5))
+	else:
+		tx = maxf(16.0, tx)
+	if ty + target_h > vp_sz.y - 8.0:
+		ty = maxf(4.0, floorf((vp_sz.y - target_h) * 0.5))
+	else:
+		ty = maxf(4.0, ty)
+	var target_sz := Vector2(target_w, target_h)
+	_frame_panel.anchor_left = 0.0
+	_frame_panel.anchor_top = 0.0
+	_frame_panel.anchor_right = 0.0
+	_frame_panel.anchor_bottom = 0.0
+	_frame_panel.custom_minimum_size = target_sz
+	if _frame_panel.size != target_sz:
+		_frame_panel.reset_size()
+	_frame_panel.offset_left = tx
+	_frame_panel.offset_top = ty
+	_frame_panel.offset_right = tx + target_w
+	_frame_panel.offset_bottom = ty + target_h
+	_frame_panel.size = target_sz
+	_frame_panel.pivot_offset = target_sz * 0.5
+	_clamping_frame = false
+
+
+func _on_frame_panel_resized() -> void:
+	if _clamping_frame or _frame_panel == null or not is_instance_valid(_frame_panel):
+		return
+	var target_sz: Vector2 = _frame_panel.custom_minimum_size
+	if target_sz.x > 1.0 and target_sz.y > 1.0:
+		if _frame_panel.size.x > target_sz.x + 0.5 or _frame_panel.size.y > target_sz.y + 0.5:
+			call_deferred("_apply_viewport_clamp")
 
 
 static func _clean_sep(raw: String) -> String:
@@ -304,6 +391,7 @@ func _build_ui() -> void:
 	var fy: float = float(maxi(4, int(rcfg.get("y", DEFAULT_MODAL_Y)) - top_h))
 	var fw: float = float(int(rcfg.get("w", DEFAULT_MODAL_W)))
 	var fh: float = float(int(rcfg.get("h", DEFAULT_MODAL_H)))
+	_base_frame_rect = Rect2(fx, fy, fw, fh)
 
 	_frame_panel = PanelContainer.new()
 	_frame_panel.name = "AutoRouteModalFrame"
@@ -315,13 +403,15 @@ func _build_ui() -> void:
 	_frame_panel.offset_top = fy
 	_frame_panel.offset_right = fx + fw
 	_frame_panel.offset_bottom = fy + fh
-	_frame_panel.clip_contents = false
+	_frame_panel.clip_contents = true
 	_frame_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_frame_panel.add_theme_stylebox_override(
 		"panel",
 		_assets.build_configured_stylebox("UI_Panel_Drawer_Main", [FRAME_MARGIN_PX, FRAME_MARGIN_PX, FRAME_MARGIN_PX, FRAME_MARGIN_PX])
 	)
 	add_child(_frame_panel)
+	_frame_panel.resized.connect(_on_frame_panel_resized)
+	_apply_viewport_clamp()
 
 	_root_vbox = VBoxContainer.new()
 	_root_vbox.name = "AutoRouteRootVBox"
@@ -438,7 +528,11 @@ func _build_ui() -> void:
 
 	_status_lbl = _make_label("", 13, INK_SUB)
 	_status_lbl.name = "AutoRouteStatusLabel"
-	_status_lbl.visible = false
+	_status_lbl.custom_minimum_size = Vector2(0.0, 22.0)
+	_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_status_lbl.clip_text = true
+	_status_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_status_lbl.visible = true
 	_root_vbox.add_child(_status_lbl)
 
 	_build_unsaved_dialog()
@@ -650,6 +744,8 @@ func _build_left_column(parent: HBoxContainer) -> void:
 
 	_lbl_lighterage_warn = _make_label("", 12, INK_LOSS)
 	_lbl_lighterage_warn.name = "LblLighterageWarning"
+	_lbl_lighterage_warn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lbl_lighterage_warn.custom_minimum_size = Vector2(320.0, 0.0)
 	_lbl_lighterage_warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_lbl_lighterage_warn.visible = false
 	bvb.add_child(_lbl_lighterage_warn)
@@ -872,7 +968,9 @@ func _build_tab_map(host: Control) -> void:
 	f_hb.add_child(_lbl_map_selected_stop)
 	var sel_spec_bundle: Dictionary = _build_spec_icon_row("MapSelectedSpecIconsRow", "LblMapSelectedSpecNone")
 	_map_sel_spec_row = sel_spec_bundle["row"] as HBoxContainer
-	_map_sel_spec_row.visible = false
+	_map_sel_spec_row.custom_minimum_size = Vector2(0.0, 24.0)
+	_map_sel_spec_row.visible = true
+	_map_sel_spec_row.modulate = Color(1.0, 1.0, 1.0, 0.0)
 	_map_sel_spec_icons = sel_spec_bundle["icons"] as Array
 	_map_sel_spec_none_lbl = sel_spec_bundle["none_lbl"] as Label
 	f_hb.add_child(_map_sel_spec_row)
@@ -926,9 +1024,12 @@ func _build_tab_schedule(host: Control) -> void:
 
 	_lbl_quick_buy_feedback = _make_label("", 13, INK_SUB, false)
 	_lbl_quick_buy_feedback.name = "LblQuickBuyFeedback"
-	_lbl_quick_buy_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lbl_quick_buy_feedback.custom_minimum_size = Vector2(0.0, 22.0)
+	_lbl_quick_buy_feedback.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_lbl_quick_buy_feedback.clip_text = true
+	_lbl_quick_buy_feedback.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_lbl_quick_buy_feedback.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lbl_quick_buy_feedback.visible = false
+	_lbl_quick_buy_feedback.visible = true
 	ch_vb.add_child(_lbl_quick_buy_feedback)
 
 	var inc_row := HBoxContainer.new()
@@ -1342,6 +1443,7 @@ func open_modal(p_fleet_id: String = "") -> void:
 	if _unsaved_overlay != null:
 		_unsaved_overlay.visible = false
 	_reload_from_session(true)
+	_apply_viewport_clamp()
 	visible = true
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 
@@ -1699,13 +1801,13 @@ func _render_map_tab() -> void:
 		if n <= 0:
 			_lbl_map_selected_stop.text = "尚未加入停靠站，請點擊海圖上任一港口"
 			if _map_sel_spec_row != null:
-				_map_sel_spec_row.visible = false
+				_map_sel_spec_row.modulate = Color(1.0, 1.0, 1.0, 0.0)
 		else:
 			var si: int = clampi(_selected_stop_idx, 0, n - 1)
 			var pid: String = stop_pids[si]
 			_lbl_map_selected_stop.text = "目前選中：第 %d 站　%s" % [si + 1, _session.node_name_zh(pid)]
 			if _map_sel_spec_row != null:
-				_map_sel_spec_row.visible = true
+				_map_sel_spec_row.modulate = Color(1.0, 1.0, 1.0, 1.0)
 				_update_spec_icon_row(_map_sel_spec_icons, _map_sel_spec_none_lbl, _find_port_opt(pid))
 	var has_sel: bool = (n > 0 and _selected_stop_idx >= 0 and _selected_stop_idx < n)
 	if _btn_map_edit_stop != null:
@@ -1721,6 +1823,7 @@ func _render_map_tab() -> void:
 func _on_stop_selected_on_map(stop_idx: int) -> void:
 	if stop_idx < 0 or stop_idx >= _draft_stops.size():
 		return
+	var saved_scrolls: Vector2i = _save_scroll_positions()
 	if stop_idx != _selected_stop_idx:
 		_dismissed_error_sig = ""
 		_clear_quick_buy_feedback()
@@ -1728,6 +1831,7 @@ func _on_stop_selected_on_map(stop_idx: int) -> void:
 	_render_stop_chain()
 	_render_schedule_tab()
 	_render_map_tab()
+	_restore_scroll_positions(saved_scrolls)
 
 
 func _port_specialty_text_zh(p: Dictionary) -> String:
@@ -2363,14 +2467,27 @@ func _update_ballast_warning() -> void:
 	var e_loops: int = int(_last_data.get("consecutive_empty_loops", 0))
 	var warn_thr: int = _session.empty_loop_warn_threshold() if (_session != null and _session.has_method("empty_loop_warn_threshold")) else 3
 	var needs_rescue: bool = (not cargo_unsold.is_empty()) or (e_loops >= warn_thr)
+	var show_rescue_btns: bool = needs_rescue or (not route_unsold.is_empty())
 	if _btn_unload_ballast != null:
-		_btn_unload_ballast.visible = (not wh_pid.is_empty()) and (needs_rescue or not route_unsold.is_empty())
-		if _btn_unload_ballast.visible and _session != null:
-			_btn_unload_ballast.tooltip_text = "本隊停泊於「%s」（設有本號商棧），可將非排程餘貨免稅卸入商棧" % _session.node_name_zh(wh_pid)
+		_btn_unload_ballast.visible = show_rescue_btns
+		_btn_unload_ballast.disabled = wh_pid.is_empty()
+		if _btn_unload_ballast.visible:
+			if not wh_pid.is_empty() and _session != null:
+				_btn_unload_ballast.tooltip_text = "本隊停泊於「%s」（設有本號商棧），可將非排程餘貨免稅卸入商棧" % _session.node_name_zh(wh_pid)
+			elif not moored_pid.is_empty() and _session != null:
+				_btn_unload_ballast.tooltip_text = "本港（%s）未設本號商棧，靠泊設有商棧之港口後可免稅卸棧" % _session.node_name_zh(moored_pid)
+			else:
+				_btn_unload_ballast.tooltip_text = "本隊現正航行中或本港未設商棧，靠泊設有商棧之港口後可免稅卸棧"
+		UIMotion.sync_button_state(_btn_unload_ballast)
 	if _btn_sell_ballast != null:
-		_btn_sell_ballast.visible = (not moored_pid.is_empty()) and needs_rescue
-		if _btn_sell_ballast.visible and _session != null:
-			_btn_sell_ballast.tooltip_text = "於「%s」市集一次出清非排程餘貨，騰出艙容恢復周轉" % _session.node_name_zh(moored_pid)
+		_btn_sell_ballast.visible = show_rescue_btns
+		_btn_sell_ballast.disabled = moored_pid.is_empty()
+		if _btn_sell_ballast.visible:
+			if not moored_pid.is_empty() and _session != null:
+				_btn_sell_ballast.tooltip_text = "於「%s」市集一次出清非排程餘貨，騰出艙容恢復周轉" % _session.node_name_zh(moored_pid)
+			else:
+				_btn_sell_ballast.tooltip_text = "本隊現正航行中，靠泊港口後即可一鍵出清非排程餘貨"
+		UIMotion.sync_button_state(_btn_sell_ballast)
 	if _btn_pause_manual != null:
 		_btn_pause_manual.visible = bool(_last_data.get("enabled", false)) and needs_rescue
 	if _ballast_warn_bar == null or _lbl_ballast_warn == null or _btn_fill_unsold_sell == null:
@@ -2471,12 +2588,17 @@ func _render_schedule_tab() -> void:
 	_quote_ref_bindings.clear()
 	_est_bindings.clear()
 
-	_clear_container(_chips_incoming_row)
-	_clear_container(_chips_specialty_row)
-	_clear_container(_upper_zone_vbox)
-	_clear_container(_lower_zone_vbox)
-
 	if _draft_stops.is_empty():
+		_last_incoming_chip_key = ""
+		_last_specialty_chip_key = ""
+		_incoming_chip_buttons.clear()
+		_specialty_chip_buttons.clear()
+		_clear_container(_chips_incoming_row)
+		_clear_container(_chips_specialty_row)
+		_clear_container(_upper_zone_vbox)
+		_clear_container(_lower_zone_vbox)
+		_upper_zone_vbox.custom_minimum_size.y = 0.0
+		_lower_zone_vbox.custom_minimum_size.y = 0.0
 		_lbl_stop_title.text = "尚未加入停靠站"
 		_lbl_stop_meta.text = "請點擊左欄海圖港口排入至少 2 站"
 		_lbl_cargo_est.text = "預估裝艙：0 格（總容 %d 格，滿載 0%%）" % int(_last_data.get("cargo_cap_int", 0))
@@ -2497,30 +2619,78 @@ func _render_schedule_tab() -> void:
 	_btn_add_load.disabled = not has_wh
 	_btn_add_load.tooltip_text = "" if has_wh else "本港未設自家商棧，無法裝船"
 
-	# 上站來貨快捷晶片（彙總全航線其他站點之買入／裝船貨品＋船艙內實存之非本站特產）
+	# 上站來貨快捷晶片（M7-3 鍵值未變時原地更新，禁拆毀重建導致單幀塌陷跳動）
 	var incoming_gids: Array = _collect_incoming_goods_for_stop(_selected_stop_idx)
-	if not incoming_gids.is_empty():
-		var btn_all := _make_btn("ChipSellAllIncoming", "全數自動賣出上站來貨", 176.0, 26.0, false, func() -> void: _quick_sell_goods(incoming_gids))
-		btn_all.add_theme_font_size_override("font_size", 14)
-		btn_all.tooltip_text = "一次加入全航線其他站點來貨與船艙現存非特產貨品之自動賣出排程"
-		_chips_incoming_row.add_child(btn_all)
-		for g_in in incoming_gids:
-			var g_s: String = String(g_in)
-			var cb := _make_btn("ChipSell_%s" % g_s, "賣：%s" % _session.good_name_zh(g_s), 76.0, 26.0, false, func() -> void: _quick_sell_goods([g_s]))
-			cb.add_theme_font_size_override("font_size", 14)
-			_chips_incoming_row.add_child(cb)
-	else:
-		_chips_incoming_row.add_child(_make_label("前序各站與船艙尚無待售來貨", 12, INK_SUB))
+	var inc_id_parts: PackedStringArray = PackedStringArray()
+	for g_in0 in incoming_gids:
+		inc_id_parts.append(String(g_in0))
+	var inc_chip_key: String = "%s|%s" % [pid, ",".join(inc_id_parts)]
+	var used_now: Dictionary = _stop_existing_goods_set()
+	if inc_chip_key != _last_incoming_chip_key:
+		_last_incoming_chip_key = inc_chip_key
+		_incoming_chip_buttons.clear()
+		_clear_container(_chips_incoming_row)
+		if not incoming_gids.is_empty():
+			var btn_all := _make_btn("ChipSellAllIncoming", "全數自動賣出上站來貨", 176.0, 26.0, false, func() -> void:
+				var live_in: Array = _collect_incoming_goods_for_stop(_selected_stop_idx)
+				_quick_sell_goods(live_in))
+			btn_all.add_theme_font_size_override("font_size", 14)
+			btn_all.tooltip_text = "一次加入全航線其他站點來貨與船艙現存非特產貨品之自動賣出排程"
+			_chips_incoming_row.add_child(btn_all)
+			_incoming_chip_buttons.append({"kind": "all", "good_id": "", "btn": btn_all})
+			for g_in in incoming_gids:
+				var g_s: String = String(g_in)
+				var cb := _make_btn("ChipSell_%s" % g_s, "賣：%s" % _session.good_name_zh(g_s), 76.0, 26.0, false, func() -> void: _quick_sell_goods([g_s]))
+				cb.add_theme_font_size_override("font_size", 14)
+				_chips_incoming_row.add_child(cb)
+				_incoming_chip_buttons.append({"kind": "good", "good_id": g_s, "btn": cb})
+		else:
+			_chips_incoming_row.add_child(_make_label("前序各站與船艙尚無待售來貨", 12, INK_SUB))
+	# 原地同步來貨晶片狀態
+	for entry_v in _incoming_chip_buttons:
+		var entry: Dictionary = entry_v as Dictionary
+		var e_btn: Button = entry.get("btn", null) as Button
+		if e_btn == null or not is_instance_valid(e_btn):
+			continue
+		if String(entry.get("kind", "")) == "good":
+			var e_gid: String = String(entry.get("good_id", ""))
+			e_btn.tooltip_text = ("此貨已在本站排程中" if used_now.has(e_gid) else "點擊加入本站自動賣出排程")
+		UIMotion.sync_button_state(e_btn)
 
-	# 本站特產快捷晶片
-	var specs: Array = p_opt.get("specialty_goods", []) as Array
-	for sp_v in specs.slice(0, 6):
-		var sp: Dictionary = sp_v as Dictionary
-		var sp_gid: String = String(sp.get("good_id", ""))
-		var sp_nm: String = String(sp.get("name_zh", sp_gid))
-		var sb := _make_btn("ChipBuy_%s" % sp_gid, "買：%s" % sp_nm, 78.0, 26.0, false, func() -> void: _quick_buy_good(sp_gid))
-		sb.add_theme_font_size_override("font_size", 14)
-		_chips_specialty_row.add_child(sb)
+	# 本站特產快捷晶片（M7-3 鍵值未變時原地更新，避免 HFlowContainer 單幀塌陷跳動）
+	var specs: Array = (p_opt.get("specialty_goods", []) as Array).slice(0, 6)
+	var spec_id_parts: PackedStringArray = PackedStringArray()
+	for sp_k in specs:
+		spec_id_parts.append(String((sp_k as Dictionary).get("good_id", "")))
+	var spec_chip_key: String = "%s|%s" % [pid, ",".join(spec_id_parts)]
+	if spec_chip_key != _last_specialty_chip_key:
+		_last_specialty_chip_key = spec_chip_key
+		_specialty_chip_buttons.clear()
+		_clear_container(_chips_specialty_row)
+		for sp_v in specs:
+			var sp: Dictionary = sp_v as Dictionary
+			var sp_gid: String = String(sp.get("good_id", ""))
+			var sp_nm: String = String(sp.get("name_zh", sp_gid))
+			var sb := _make_btn("ChipBuy_%s" % sp_gid, "買：%s" % sp_nm, 78.0, 26.0, false, func() -> void: _quick_buy_good(sp_gid))
+			sb.add_theme_font_size_override("font_size", 14)
+			_chips_specialty_row.add_child(sb)
+			_specialty_chip_buttons[sp_gid] = sb
+	for sp_gid_k in _specialty_chip_buttons.keys():
+		var sb_e: Button = _specialty_chip_buttons[sp_gid_k] as Button
+		if sb_e == null or not is_instance_valid(sb_e):
+			continue
+		sb_e.tooltip_text = ("此貨已在本站排程中" if used_now.has(String(sp_gid_k)) else "點擊加入本站自動買入排程")
+		UIMotion.sync_button_state(sb_e)
+
+	# 暫鎖上下區高度避免 _clear_container 導致單幀塌陷與捲軸跳動
+	_zone_min_hold_gen += 1
+	var my_zone_gen: int = _zone_min_hold_gen
+	if _upper_zone_vbox.size.y > 0.0:
+		_upper_zone_vbox.custom_minimum_size.y = maxf(_upper_zone_vbox.custom_minimum_size.y, _upper_zone_vbox.size.y)
+	if _lower_zone_vbox.size.y > 0.0:
+		_lower_zone_vbox.custom_minimum_size.y = maxf(_lower_zone_vbox.custom_minimum_size.y, _lower_zone_vbox.size.y)
+	_clear_container(_upper_zone_vbox)
+	_clear_container(_lower_zone_vbox)
 
 	# 預先向核心查詢當下迷霧視野的單站動態預估（與實跑共用同一引擎）
 	var est_res: Dictionary = _session.estimate_auto_route_stop_plan(_fleet_id, get_draft_snapshot(), _selected_stop_idx) if _session != null else {}
@@ -2550,6 +2720,7 @@ func _render_schedule_tab() -> void:
 	if wh_cnt == 0:
 		_lower_zone_vbox.add_child(_make_label("本區尚無棧房調撥排程（僅讀取本號商棧與自家工坊）", 12, INK_SUB))
 
+	call_deferred("_release_zone_min_heights", my_zone_gen)
 	_update_cargo_est_bar(est_load_cells, cap_int, est_res)
 	_update_ballast_warning()
 
@@ -2562,7 +2733,7 @@ func _build_mode_capsule(stop_idx: int, action_idx: int, atype: String, cur_mode
 	if atype == AutoRoute.ACTION_BUY_FROM_MARKET:
 		auto_tip = "掌櫃僅於本港市價低於划算門檻時買進，一旦買至市價漲達門檻或觸及智慧留艙上限即自動停手，絕不追高買貴"
 	elif atype == AutoRoute.ACTION_SELL_TO_MARKET:
-		auto_tip = "掌櫃將船上此貨賣至市價跌近成本底線即停手，未售完尾貨留艙帶往下一站續賣，絕不賤賣賠本"
+		auto_tip = "未勾選保本底線時依市價與市場吸收上限賣出，允許止損出清避免壓艙卡死；勾選保本底線則低於成本停售，尾貨留艙帶往下一站續賣"
 	var modes: Array = [
 		[AutoRoute.ACTION_MODE_AUTO, "自動", auto_tip],
 		[AutoRoute.ACTION_MODE_FIXED, "定量", "手動鎖定單次固定整數件數（依設定件數執行）"],
@@ -2877,10 +3048,12 @@ func _quick_sell_goods(gids: Array) -> void:
 	if added_cnt <= 0:
 		_set_status("所選貨品已存在於本站排程中", false)
 		return
+	var saved_scrolls: Vector2i = _save_scroll_positions()
 	_dirty = true
 	_render_stop_chain()
 	_render_schedule_tab()
 	_sync_toggle_guard_and_pause_status(_last_data)
+	_restore_scroll_positions(saved_scrolls)
 
 
 func _quick_buy_good(gid: String) -> void:
@@ -2889,6 +3062,7 @@ func _quick_buy_good(gid: String) -> void:
 	if _stop_existing_goods_set().has(gid):
 		_set_status("該貨品已存在於本站排程中", false)
 		return
+	var saved_scrolls: Vector2i = _save_scroll_positions()
 	(_draft_stops[_selected_stop_idx]["actions"] as Array).append({
 		"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
 		"good_id": gid,
@@ -2903,6 +3077,7 @@ func _quick_buy_good(gid: String) -> void:
 	_render_stop_chain()
 	_render_schedule_tab()
 	_sync_toggle_guard_and_pause_status(_last_data)
+	_restore_scroll_positions(saved_scrolls)
 
 
 func _apply_smart_buy_qty(stop_idx: int, action_idx: int) -> void:
@@ -2972,11 +3147,13 @@ func _on_quick_sell_non_specialty() -> void:
 			"protect_cost_basis": false,
 			"min_margin_bps": def_margin,
 		})
+	var saved_scrolls: Vector2i = _save_scroll_positions()
 	_dirty = true
 	AudioSvc.play_sfx_static("SFX_UI_Click")
 	_render_stop_chain()
 	_render_schedule_tab()
 	_sync_toggle_guard_and_pause_status(_last_data)
+	_restore_scroll_positions(saved_scrolls)
 	_set_status("已補齊 %d 項非特產自動賣出排程" % to_add.size(), false)
 
 
@@ -3065,11 +3242,13 @@ func _on_quick_buy_local_specialties() -> void:
 			"protect_cost_basis": false,
 			"min_margin_bps": def_margin,
 		})
+	var saved_scrolls: Vector2i = _save_scroll_positions()
 	_dirty = true
 	AudioSvc.play_sfx_static("SFX_UI_Click")
 	_render_stop_chain()
 	_render_schedule_tab()
 	_sync_toggle_guard_and_pause_status(_last_data)
+	_restore_scroll_positions(saved_scrolls)
 
 	var fb: String = ""
 	var fb_col: Color = INK_PROFIT
@@ -3277,12 +3456,35 @@ func _restore_scroll_y(sc: ScrollContainer, y_val: int) -> void:
 	sc.scroll_vertical = clampi(y_val, 0, max_y)
 
 
+func _release_zone_min_heights(gen: int) -> void:
+	if gen != _zone_min_hold_gen:
+		return
+	if _upper_zone_vbox != null and is_instance_valid(_upper_zone_vbox):
+		_upper_zone_vbox.custom_minimum_size.y = 0.0
+	if _lower_zone_vbox != null and is_instance_valid(_lower_zone_vbox):
+		_lower_zone_vbox.custom_minimum_size.y = 0.0
+
+
+func _save_scroll_positions() -> Vector2i:
+	var cy: int = _chain_scroll.scroll_vertical if (_chain_scroll != null and is_instance_valid(_chain_scroll)) else 0
+	var sy: int = _schedule_scroll.scroll_vertical if (_schedule_scroll != null and is_instance_valid(_schedule_scroll)) else 0
+	return Vector2i(cy, sy)
+
+
+func _restore_scroll_positions(saved: Vector2i) -> void:
+	_restore_scroll_y(_chain_scroll, saved.x)
+	_restore_scroll_y(_schedule_scroll, saved.y)
+	call_deferred("_restore_scroll_y", _chain_scroll, saved.x)
+	call_deferred("_restore_scroll_y", _schedule_scroll, saved.y)
+
+
 func add_stop(port_id: String = "") -> void:
 	var pid: String = port_id
 	if pid.is_empty() and _opt_add_port != null and _opt_add_port.selected >= 0:
 		pid = String(_opt_add_port.get_item_metadata(_opt_add_port.selected))
 	if pid.is_empty():
 		return
+	var saved_scrolls: Vector2i = _save_scroll_positions()
 	_draft_stops.append({"port_id": pid, "actions": []})
 	_selected_stop_idx = _draft_stops.size() - 1
 	_dirty = true
@@ -3291,6 +3493,7 @@ func add_stop(port_id: String = "") -> void:
 	_render_loop_metrics()
 	_render_map_tab()
 	_sync_toggle_guard_and_pause_status(_last_data)
+	_restore_scroll_positions(saved_scrolls)
 
 
 func move_stop(idx: int, delta: int) -> void:
@@ -3481,22 +3684,25 @@ func _set_quick_buy_feedback(msg: String, col: Color) -> void:
 	if _lbl_quick_buy_feedback == null:
 		return
 	_lbl_quick_buy_feedback.text = msg
+	_lbl_quick_buy_feedback.tooltip_text = msg
 	_lbl_quick_buy_feedback.add_theme_color_override("font_color", col)
-	_lbl_quick_buy_feedback.visible = not msg.is_empty()
+	_lbl_quick_buy_feedback.visible = true
 
 
 func _clear_quick_buy_feedback() -> void:
 	if _lbl_quick_buy_feedback == null:
 		return
 	_lbl_quick_buy_feedback.text = ""
-	_lbl_quick_buy_feedback.visible = false
+	_lbl_quick_buy_feedback.tooltip_text = ""
+	_lbl_quick_buy_feedback.visible = true
 
 
 func _set_status(msg: String, is_err: bool, force_show: bool = false) -> void:
 	var clean_msg: String = msg.strip_edges()
 	if _status_lbl != null:
 		_status_lbl.text = msg
-		_status_lbl.visible = not msg.is_empty()
+		_status_lbl.tooltip_text = msg
+		_status_lbl.visible = true
 		_status_lbl.add_theme_color_override("font_color", INK_LOSS if is_err else INK_PROFIT)
 	if _error_banner != null and _error_banner_lbl != null:
 		if is_err and not clean_msg.is_empty():
