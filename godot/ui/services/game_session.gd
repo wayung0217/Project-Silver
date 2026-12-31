@@ -193,6 +193,7 @@ var _player_account_idx: int = -1
 var _player_account_ref: Array = []
 var _player_home_port_id: String = "hongkong"
 var _player_initial_fleet_id: String = "player_fleet_1"
+var _next_player_fleet_seq: int = 2
 var _initial_ship_type_id: String = "fuchuan"
 var _rival_count: int = 8
 var _rival_starting_preset_id: String = "humble"
@@ -685,6 +686,7 @@ func start_new_game(seed_override: int = -1, player_start_overrides: Dictionary 
 	_player_display_name = raw_firm
 	_player_home_port_id = cand_home
 	_player_initial_fleet_id = String(_built.get("player_initial_fleet_id", cand_fid))
+	_next_player_fleet_seq = _compute_min_next_player_fleet_seq()
 	_initial_ship_type_id = cand_stype
 	_rival_count = int(_built.get("rival_count", req_r_cnt))
 	_rival_starting_preset_id = String(_built.get("rival_starting_preset_id", req_r_preset))
@@ -8190,6 +8192,7 @@ func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
 		"player_display_name": _player_display_name,
 		"player_home_port_id": _player_home_port_id,
 		"player_initial_fleet_id": _player_initial_fleet_id,
+		"next_player_fleet_seq": _next_player_fleet_seq,
 		"initial_ship_type_id": _initial_ship_type_id,
 		"rival_count": _rival_count,
 		"rival_starting_preset_id": _rival_starting_preset_id,
@@ -8292,6 +8295,11 @@ func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -
 	_player_display_name = String(ui_st.get("player_display_name", hdr.get("firm_name", _defaults.get("player_display_name", "大明海商"))))
 	_player_home_port_id = String(ui_st.get("player_home_port_id", hdr.get("home_port_id", "hongkong")))
 	_player_initial_fleet_id = String(ui_st.get("player_initial_fleet_id", hdr.get("initial_fleet_id", "player_fleet_1")))
+	var min_fleet_seq: int = _compute_min_next_player_fleet_seq()
+	if ui_st.has("next_player_fleet_seq") and ui_st["next_player_fleet_seq"] != null:
+		_next_player_fleet_seq = maxi(min_fleet_seq, int(ui_st["next_player_fleet_seq"]))
+	else:
+		_next_player_fleet_seq = min_fleet_seq
 	_initial_ship_type_id = String(ui_st.get("initial_ship_type_id", hdr.get("initial_ship_type_id", "fuchuan")))
 	_rival_count = int(ui_st.get("rival_count", hdr.get("rival_count", _built.get("rival_count", 8))))
 	_rival_starting_preset_id = String(ui_st.get("rival_starting_preset_id", hdr.get("rival_starting_preset_id", _built.get("rival_starting_preset_id", "humble"))))
@@ -8456,17 +8464,36 @@ func _format_ship_ineligible_reason(st: Dictionary, rejection_reason: Variant, c
 	return "目前不可建造"
 
 
+func _compute_min_next_player_fleet_seq() -> int:
+	var max_num: int = 0
+	if _world != null:
+		var reg: Fleet.FleetRegistry = _world.fleet_registry()
+		for fid_v in reg.list_fleet_ids():
+			var fid_s: String = String(fid_v)
+			if fid_s.begins_with("player_fleet_"):
+				var sfx: String = fid_s.substr(13)
+				if sfx.is_valid_int():
+					var n: int = int(sfx)
+					if n > max_num:
+						max_num = n
+	if _player_initial_fleet_id.begins_with("player_fleet_"):
+		var init_sfx: String = _player_initial_fleet_id.substr(13)
+		if init_sfx.is_valid_int():
+			max_num = maxi(max_num, int(init_sfx))
+	return max_num + 1
+
+
 func _next_player_fleet_id() -> String:
 	if _world == null:
-		return "player_fleet_2"
+		var fb_seq: int = maxi(2, _next_player_fleet_seq)
+		_next_player_fleet_seq = fb_seq + 1
+		return "player_fleet_%d" % fb_seq
 	var reg: Fleet.FleetRegistry = _world.fleet_registry()
-	var idx: int = 1
-	while true:
-		var cand: String = "player_fleet_%d" % idx
-		if reg.get_fleet(cand) == null:
-			return cand
-		idx += 1
-	return "player_fleet_2"
+	var seq: int = maxi(1, _next_player_fleet_seq)
+	while reg.get_fleet("player_fleet_%d" % seq) != null:
+		seq += 1
+	_next_player_fleet_seq = seq + 1
+	return "player_fleet_%d" % seq
 
 
 func _translate_shipyard_err(err_code: String, fallback: String) -> String:

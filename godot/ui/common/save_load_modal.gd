@@ -487,7 +487,8 @@ func _input(event: InputEvent) -> void:
 		elif cur == _confirm_ok_btn:
 			target = _confirm_cancel_btn
 		else:
-			target = _confirm_ok_btn if ke.shift_pressed else _confirm_cancel_btn
+			var def_btn: Button = _default_confirm_focus_btn()
+			target = _confirm_cancel_btn if (ke.shift_pressed and def_btn == _confirm_ok_btn) else def_btn
 		if target != null and is_instance_valid(target):
 			target.grab_focus()
 		if vp != null:
@@ -512,8 +513,6 @@ func _input(event: InputEvent) -> void:
 			confirm_pending_action()
 		elif cur == _confirm_cancel_btn:
 			cancel_pending_action()
-		elif _confirm_cancel_btn != null and is_instance_valid(_confirm_cancel_btn):
-			_confirm_cancel_btn.grab_focus()
 		return
 
 
@@ -880,21 +879,34 @@ func _center_and_clamp_confirm_card(force_resize: bool = false) -> void:
 		_confirm_ok_btn.pivot_offset = _confirm_ok_btn.size * 0.5
 
 
+func _default_confirm_focus_btn() -> Button:
+	if _pending_action == ACTION_DELETE:
+		return _confirm_cancel_btn
+	return _confirm_ok_btn
+
+
 func _sync_confirm_layout_after_frame(gen: int) -> void:
 	if gen != _confirm_layout_gen:
 		return
 	if _confirm_overlay == null or not _confirm_overlay.visible or _confirm_card == null:
 		return
-	_apply_viewport_clamp()
-	if _confirm_center != null:
-		_confirm_center.queue_sort()
-	_center_and_clamp_confirm_card(false)
+	var overlay_sz: Vector2 = _confirm_overlay.size
+	if overlay_sz.x <= 1.0 or overlay_sz.y <= 1.0:
+		overlay_sz = _effective_viewport_size()
+	var card_min: Vector2 = _confirm_card.get_combined_minimum_size()
+	var target_w: float = minf(maxf(_confirm_card.custom_minimum_size.x, card_min.x), maxf(240.0, overlay_sz.x - VIEWPORT_CLAMP_MARGIN))
+	var target_h: float = minf(maxf(_confirm_card.custom_minimum_size.y, card_min.y), maxf(140.0, overlay_sz.y - VIEWPORT_CLAMP_MARGIN))
+	var size_changed: bool = (absf(_confirm_card.size.x - target_w) > 1.0) or (absf(_confirm_card.size.y - target_h) > 1.0)
+	var out_of_bounds: bool = (_confirm_card.size.x > overlay_sz.x + 1.0) or (_confirm_card.size.y > overlay_sz.y + 1.0)
+	if size_changed or out_of_bounds:
+		_center_and_clamp_confirm_card(false)
 	_link_confirm_focus_neighbors()
 	var vp: Viewport = get_viewport() if is_inside_tree() else null
 	var cur: Control = vp.gui_get_focus_owner() if vp != null else null
 	if cur != _confirm_cancel_btn and cur != _confirm_ok_btn:
-		if _confirm_cancel_btn != null and is_instance_valid(_confirm_cancel_btn) and _confirm_cancel_btn.is_visible_in_tree():
-			_confirm_cancel_btn.grab_focus()
+		var def_btn: Button = _default_confirm_focus_btn()
+		if def_btn != null and is_instance_valid(def_btn) and def_btn.is_visible_in_tree():
+			def_btn.grab_focus()
 
 
 func _show_confirm(action: String, slot_id: String, title_txt: String, body_txt: String, ok_text: String, extra_label: String = "") -> void:
@@ -912,11 +924,12 @@ func _show_confirm(action: String, slot_id: String, title_txt: String, body_txt:
 	if _confirm_center != null:
 		_confirm_center.queue_sort()
 	_center_and_clamp_confirm_card(true)
+	_confirm_card.pivot_offset = _confirm_card.size * 0.5
 	UIMotion.open_modal(_confirm_card, _confirm_dim, UIMotion.is_instant())
-	_center_and_clamp_confirm_card(false)
 	_link_confirm_focus_neighbors()
-	if is_inside_tree() and _confirm_cancel_btn != null and is_instance_valid(_confirm_cancel_btn):
-		_confirm_cancel_btn.grab_focus()
+	var init_focus: Button = _default_confirm_focus_btn()
+	if is_inside_tree() and init_focus != null and is_instance_valid(init_focus):
+		init_focus.grab_focus()
 	call_deferred("_sync_confirm_layout_after_frame", my_gen)
 
 

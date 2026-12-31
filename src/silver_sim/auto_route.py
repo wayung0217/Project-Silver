@@ -2444,14 +2444,16 @@ def compute_auto_route_stop_plan(
                             reason_zh = f"本港暫緩出售，留待 {h_pid} 高價變現（預估多賺 {h_pct}%）"
                     if not hold_for_port_id:
                         if market is not None:
-                            margin_bps_s = act.min_margin_bps if act.protect_cost_basis else 0
-                            auto_px_limit = _compute_cost_basis_sell_floor(
-                                fleet=fleet,
-                                market=market,
-                                good_id=gid,
-                                min_margin_bps=margin_bps_s,
-                                base_price_limit=act.price_limit,
-                            )
+                            if act.protect_cost_basis:
+                                auto_px_limit = _compute_cost_basis_sell_floor(
+                                    fleet=fleet,
+                                    market=market,
+                                    good_id=gid,
+                                    min_margin_bps=act.min_margin_bps,
+                                    base_price_limit=act.price_limit,
+                                )
+                            else:
+                                auto_px_limit = act.price_limit
                             if act.price_limit is None:
                                 daily_f = market.pricing_reference_rate.consumption_of(gid)
                                 if daily_f > 0:
@@ -2471,8 +2473,10 @@ def compute_auto_route_stop_plan(
                             est_raw = cap_s
                         if res_raw > 0:
                             reason_zh = f"保留下游自家工坊原料 {res_raw // qty_scale} 件後動態拋售"
-                        else:
+                        elif act.protect_cost_basis:
                             reason_zh = "依保本底線與市場吸收上限動態賣出"
+                        else:
+                            reason_zh = "依市價與市場吸收上限動態賣出（允許止損出清）"
 
         elif act.action_type is AutoRouteActionType.LOAD_FROM_WAREHOUSE:
             ws_daily = _workshop_daily_need_raw(
@@ -2867,13 +2871,12 @@ def execute_player_auto_route_at_port(
                         if sell_max_v is None
                         else min(avail_sell_raw, int(sell_max_v))
                     )
-                    margin_bps = action.min_margin_bps if action.protect_cost_basis else 0
-                    if desired_raw > 0:
+                    if desired_raw > 0 and action.protect_cost_basis:
                         eff_price_limit = _compute_cost_basis_sell_floor(
                             fleet=fleet,
                             market=market,
                             good_id=action.good_id,
-                            min_margin_bps=margin_bps,
+                            min_margin_bps=action.min_margin_bps,
                             base_price_limit=action.price_limit,
                         )
             elif eff_mode == ACTION_MODE_FIXED:
