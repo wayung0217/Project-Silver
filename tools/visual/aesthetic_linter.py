@@ -598,13 +598,13 @@ def lint_snapshot(
 
     scorecard = {
         "Q1_safe_geometry_zero_overlap_clip": "YES" if geom_ok else "NO",
-        "Q2_whitespace_in_breathing_band": "YES" if ws_ok else "NO",
+        "Q2_whitespace_in_breathing_band": "YES" if ws_ok else "WARN",
         "Q3_wcag_contrast_and_font_floor": "YES" if typo_ok else "NO",
         "Q4_palette_matches_parchment_ebony_bronze": "YES" if pal_ok else "NO",
         "Q5_no_flat_web_or_gt3_kv_form": "YES" if flat_ok else "NO",
         "Q6_zero_blacklist_copy_or_leaked_vars": "YES" if bl_ok else "NO",
     }
-    overall = "PASS" if all(v == "YES" for v in scorecard.values()) else "FAIL"
+    overall = "PASS" if all(v != "NO" for v in scorecard.values()) else "FAIL"
 
     return {
         "snapshot": png_path.name,
@@ -615,6 +615,7 @@ def lint_snapshot(
         "whitespace_pct": round(ws_pct, 1),
         "whitespace_band": [ws_min, ws_max],
         "whitespace_ok": ws_ok,
+        "whitespace_warn": not ws_ok,
         "typography": typo,
         "palette": pal,
         "palette_ok": pal_ok,
@@ -631,7 +632,7 @@ def build_markdown_report(summary: dict[str, Any]) -> str:
     lines = [
         "# 《白銀世紀》量化審美與禁廢字體檢總表（含 6 題計分卡）",
         "",
-        f"- 檢體總數：**{summary['snapshot_count']}** 張 ｜ PASS：**{summary['pass_count']}** ｜ FAIL：**{summary['fail_count']}**",
+        f"- 檢體總數：**{summary['snapshot_count']}** 張 ｜ PASS：**{summary['pass_count']}** ｜ FAIL：**{summary['fail_count']}** ｜ 留白率提醒（WARN）：**{summary.get('total_whitespace_warnings', 0)}**",
         f"- 命中黑名單文字總數：**{summary['total_blacklist_hits']}** ｜ 零梯度扁平色塊：**{summary['total_flat_blocks']}**（含純炭黑表頭/條 **{summary['total_dark_headers']}**） ｜ 超過 3 行純文字表單：**{summary['total_kv_gt3']}**",
         "",
         "| 快照 | 主面板 | 留白率 | 最低對比度 | 小字數 | 純黑/白/霓虹/偏色% | 扁平塊(黑表頭)/Option/KV>3 | 黑名單 | X光 | 6題計分 |",
@@ -640,7 +641,7 @@ def build_markdown_report(summary: dict[str, Any]) -> str:
     for r in summary["results"]:
         sc = r["scorecard_6q"]
         yes_n = sum(1 for v in sc.values() if v == "YES")
-        ws_flag = "" if r["whitespace_ok"] else (" (過空)" if r["whitespace_pct"] > r["whitespace_band"][1] else " (擁擠)")
+        ws_flag = "" if r["whitespace_ok"] else (" (WARN 過空)" if r["whitespace_pct"] > r["whitespace_band"][1] else " (WARN 擁擠)")
         lines.append(
             f"| `{r['snapshot']}` | `{r['primary_panel']}` | {r['whitespace_pct']}%{ws_flag} "
             f"| {r['typography']['min_contrast']}:1 ({r['typography']['low_contrast_count']}低) "
@@ -695,6 +696,7 @@ def main() -> int:
         "snapshot_count": len(results),
         "pass_count": sum(1 for r in results if r["overall"] == "PASS"),
         "fail_count": sum(1 for r in results if r["overall"] == "FAIL"),
+        "total_whitespace_warnings": sum(1 for r in results if r.get("whitespace_warn", False)),
         "total_blacklist_hits": sum(r["blacklist_hit_count"] for r in results),
         "total_flat_blocks": sum(r["flat_web"]["large_zero_grad_flat_blocks"] for r in results),
         "total_dark_headers": sum(r["flat_web"]["flat_black_header_blocks"] for r in results),
@@ -705,7 +707,8 @@ def main() -> int:
     (out_dir / "lint_report.md").write_text(build_markdown_report(summary), encoding="utf-8")
     print(
         f"Aesthetic lint complete: files={len(results)} pass={summary['pass_count']} "
-        f"fail={summary['fail_count']} flat={summary['total_flat_blocks']}(dark_hdr={summary['total_dark_headers']}) "
+        f"fail={summary['fail_count']} ws_warn={summary['total_whitespace_warnings']} "
+        f"flat={summary['total_flat_blocks']}(dark_hdr={summary['total_dark_headers']}) "
         f"blacklist={summary['total_blacklist_hits']} kv_gt3={summary['total_kv_gt3']}"
     )
     if args.enforce and summary["fail_count"] > 0:

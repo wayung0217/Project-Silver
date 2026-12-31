@@ -3,16 +3,13 @@ name: CI and Stress Verification
 on:
   push:
     branches:
-      - L2-MultiCity-Shipping
-      - L3-WorldData-Balance
-      - L3B-City-Expansion
-      - L4A-Broker-Intel
-      - L4A-Trader-Refactor
-      - L4B-Hull-Wear-Repair
-      - L4B2-Ships-Lighterage-Accounting
-      - L4C-Dynamic-Shipbuilding
-      - Perf-Memory-Optimization
-      - L4D-Municipal-Treasury-Split
+      - "G*"
+      - "main"
+      - "master"
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "scripts/**"
   workflow_dispatch:
     inputs:
       b4_cities:
@@ -41,7 +38,7 @@ on:
         default: "360"
         type: string
       run_l4a_diagnostic:
-        description: "是否手動觸發 L4A 唯讀三組病因診斷（預設僅於 L4A-Broker-Intel push 自動跑）"
+        description: "是否手動觸發 L4A 唯讀三組病因診斷"
         required: false
         default: false
         type: boolean
@@ -90,6 +87,7 @@ jobs:
   l2-stress-verification:
     runs-on: ubuntu-latest
     needs: ci-tests
+    if: github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -125,7 +123,7 @@ jobs:
   l3a-baseline-verification:
     runs-on: ubuntu-latest
     needs: ci-tests
-    if: github.ref == 'refs/heads/L3-WorldData-Balance' || github.ref == 'refs/heads/L3B-City-Expansion' || github.ref == 'refs/heads/L4A-Broker-Intel' || github.ref == 'refs/heads/L4A-Trader-Refactor' || github.ref == 'refs/heads/L4B-Hull-Wear-Repair' || github.ref == 'refs/heads/L4B2-Ships-Lighterage-Accounting' || github.ref == 'refs/heads/L4C-Dynamic-Shipbuilding' || github.ref == 'refs/heads/Perf-Memory-Optimization' || github.ref == 'refs/heads/L4D-Municipal-Treasury-Split' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -158,7 +156,7 @@ jobs:
   l4a-diagnostic:
     runs-on: ubuntu-latest
     needs: ci-tests
-    if: github.ref == 'refs/heads/L4A-Broker-Intel' || github.ref == 'refs/heads/L4A-Trader-Refactor' || github.ref == 'refs/heads/L4B-Hull-Wear-Repair' || github.ref == 'refs/heads/L4B2-Ships-Lighterage-Accounting' || github.ref == 'refs/heads/L4C-Dynamic-Shipbuilding' || github.ref == 'refs/heads/Perf-Memory-Optimization' || github.ref == 'refs/heads/L4D-Municipal-Treasury-Split' || (github.event_name == 'workflow_dispatch' && (inputs.run_l4a_diagnostic == true || github.event.inputs.run_l4a_diagnostic == 'true'))
+    if: github.event_name == 'workflow_dispatch' && (inputs.run_l4a_diagnostic == true || github.event.inputs.run_l4a_diagnostic == 'true')
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

@@ -84,8 +84,6 @@ def _collect_xray_detail(xr_row: dict[str, Any] | None) -> list[str]:
 
 def _collect_lint_detail(lr: dict[str, Any]) -> list[str]:
     parts: list[str] = []
-    if not lr.get("whitespace_ok", True):
-        parts.append(f"留白率 {lr.get('whitespace_pct', 0):.1f}%（區間 {lr.get('whitespace_band', '')}）")
     ty = lr.get("typography") or {}
     if float(ty.get("min_contrast", 99.0)) < 4.5 or int(ty.get("small_font_count", 0)) > 0:
         low_s = ty.get("low_contrast_samples") or []
@@ -148,6 +146,15 @@ def build_summary_markdown(
     kv_tot = int(lint.get("total_kv_gt3", 0))
 
     lint_results: list[dict[str, Any]] = lint.get("results") or []
+    ws_warn_rows: list[str] = []
+    for lr in lint_results:
+        if not lr.get("whitespace_ok", True):
+            ws_warn_rows.append(
+                f"| `{lr.get('scene', '—')}` | `{lr.get('resolution', '—')}` | `{lr.get('state', '—')}` "
+                f"| WARN | 留白率 {float(lr.get('whitespace_pct', 0.0)):.1f}%（建議區間 {lr.get('whitespace_band', '')}） |"
+            )
+    ws_warn_tot = int(lint.get("total_whitespace_warnings", len(ws_warn_rows)))
+
     xray_by_name: dict[str, dict[str, Any]] = {
         str(r.get("snapshot", "")): r for r in (xray.get("results") or [])
     }
@@ -174,11 +181,11 @@ def build_summary_markdown(
         "",
         "| 核心指標 | 結果 |",
         "|---|---|",
-        f"| 快照通過率 | **{pass_cnt} / {snap_total} PASS**（失敗 `{fail_cnt}`） |",
+        f"| 快照通過率 | **{pass_cnt} / {snap_total} PASS**（失敗 `{fail_cnt}`｜留白 WARN `{ws_warn_tot}`） |",
         f"| PNG 真實像素尺寸斷言 | **{dim_ok_cnt} / {png_count} 相符**（異常 `{len(dim_mismatches)}`） |",
         f"| X 光幾何缺陷（越界/重疊/裁切/溢位） | `{xr_defects}` |",
         f"| 扁平塊（黑表頭） / 黑名單 / KV>3 | `{flat_tot} ({dark_hdr_tot})` / `{bl_tot}` / `{kv_tot}` |",
-        f"| 留白率範圍 | `{ws_range}` |",
+        f"| 留白率範圍（僅提醒不阻斷） | `{ws_range}` |",
         f"| 最低對比度範圍（門檻 >= 4.50:1） | `{ct_range}` |",
     ]
 
@@ -208,6 +215,8 @@ def build_summary_markdown(
         if lr.get("overall") == "PASS" and xr_ok:
             continue
         reasons = _collect_xray_detail(xr_row) + _collect_lint_detail(lr)
+        if not lr.get("whitespace_ok", True):
+            reasons.append(f"（併記 WARN）留白率 {float(lr.get('whitespace_pct', 0.0)):.1f}%（建議區間 {lr.get('whitespace_band', '')}）")
         reason_txt = "；".join(reasons) if reasons else "未詳列違規細節"
         fail_rows.append(
             f"| `{lr.get('scene', '—')}` | `{lr.get('resolution', '—')}` | `{lr.get('state', '—')}` "
@@ -228,6 +237,18 @@ def build_summary_markdown(
             "### ❌ 未偵測到任何快照結果",
             "",
             f"目錄 `{snapshots_dir}` 內無可檢核之快照或報表為空。",
+            "",
+        ])
+
+    if ws_warn_rows:
+        lines.extend([
+            f"<details><summary>⚠️ 留白率提醒清單（{len(ws_warn_rows)} 筆，WARN 不阻斷 CI）</summary>",
+            "",
+            "| 場景 | 解析度 | 狀態 | 等級 | 說明 |",
+            "|---|---|---|---|---|",
+            *ws_warn_rows,
+            "",
+            "</details>",
             "",
         ])
 

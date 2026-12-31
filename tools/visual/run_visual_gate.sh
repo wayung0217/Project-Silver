@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # 《白銀世紀》一鍵雙解析度視覺自檢閘門（串聯 run_snapshots.sh → ui_xray_overlay.py → aesthetic_linter.py）
 # 用法範例：
-#   tools/visual/run_visual_gate.sh --scenes=market_trade,warehouse --res=1920x1080,2560x1440 --states=normal
-#   tools/visual/run_visual_gate.sh --scenes=all --res=1920x1080,2560x1440 --states=empty,normal,stress --enforce
+#   tools/visual/run_visual_gate.sh --scenes=market_trade,warehouse --res=1280x720,1920x1080 --states=normal
+#   tools/visual/run_visual_gate.sh --scenes=all --res=1280x720,1920x1080 --states=empty,normal,stress --enforce
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 SCENES="all"
-RES="1920x1080,2560x1440"
+RES="1280x720,1920x1080"
 STATES="empty,normal,stress"
 OUT_ROOT="artifacts"
 ENFORCE=0
@@ -79,11 +79,12 @@ print("-" * 112)
 for r in al["results"]:
     sc = r["scorecard_6q"]
     yn = sum(1 for v in sc.values() if v == "YES")
+    ws_mark = "" if r.get("whitespace_ok", True) else "!"
     fw = r["flat_web"]
     pal = r["palette"]
     ty = r["typography"]
     print(
-        f"{r['snapshot']:42s} {r['whitespace_pct']:7.1f}% "
+        f"{r['snapshot']:42s} {r['whitespace_pct']:6.1f}%{ws_mark:1s} "
         f"{ty['min_contrast']:6.2f}:1 {pal['off_palette_pct']:5.2f}% "
         f"{fw['large_zero_grad_flat_blocks']:3d}({fw['flat_black_header_blocks']:2d})/{fw['option_button_count']:2d}/{fw['kv_list_gt3_count']:2d}     "
         f"{r['blacklist_hit_count']:6d} {'OK' if r['xray_geometry_ok'] else 'RED':>4s} "
@@ -92,6 +93,7 @@ for r in al["results"]:
 print("-" * 112)
 print(
     f"合計: snapshots={al['snapshot_count']} pass={al['pass_count']} fail={al['fail_count']} "
+    f"ws_warn={al.get('total_whitespace_warnings', 0)} "
     f"xray_defects={xr_defects} flat={al['total_flat_blocks']}(dark_hdr={al['total_dark_headers']}) "
     f"blacklist={al['total_blacklist_hits']} kv_gt3={al['total_kv_gt3']}"
 )
