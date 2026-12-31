@@ -1214,6 +1214,13 @@ class RivalTycoonDirector:
         acct = AccountId(AccountType.TRADER, trader_id)
         qty_scale = world.config.qty_scale
         input_buffer_days = self._config.workshop_input_buffer_days
+        ar_rules = getattr(world, "auto_route_rules", None)
+        unload_target_days = (
+            int(ar_rules.get("workshop_unload_target_days", 0))
+            if isinstance(ar_rules, Mapping)
+            else 0
+        )
+        effective_reserve_days = max(input_buffer_days, unload_target_days)
         for cid in self._trader_warehouse_ports(world, trader_id):
             wh = world.get_trader_warehouse(cid, trader_id)
             if wh is None:
@@ -1223,7 +1230,7 @@ class RivalTycoonDirector:
             for ws in sim.workshops:
                 if ws.owner_account == acct and not ws.is_mothballed:
                     for ig, iq in ws.full_input_demands:
-                        reserve_raw[ig] = reserve_raw.get(ig, 0) + iq.raw * input_buffer_days
+                        reserve_raw[ig] = reserve_raw.get(ig, 0) + iq.raw * effective_reserve_days
             cm = sim.construction_manager
             if cm is not None:
                 for p in cm.active_projects():
@@ -1870,7 +1877,7 @@ class RivalTycoonDirector:
                 AutoRouteAction(
                     action_type=AutoRouteActionType.UNLOAD_TO_WAREHOUSE,
                     good_id=in_gid,
-                    mode=ACTION_MODE_FULL,
+                    mode=ACTION_MODE_AUTO,
                 )
                 for in_gid in all_chosen_inputs
             ]

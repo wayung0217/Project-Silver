@@ -136,6 +136,13 @@ class CityExpansionConfig:
     band4_glut_throttle_zero_consume_daily_output_mult: int = 60
     band4_glut_throttle_output_rate_bps: int = 5000
     band4_glut_exempt_goods: tuple[str, ...] = ()
+    price_floor_stop_bleed_enabled: bool = False
+    price_floor_stop_bleed_ratio_of_base: Fraction = Fraction(35, 100)
+    price_floor_stop_bleed_days_trigger: int = 10
+    price_floor_stop_bleed_min_stock_days: Fraction = Fraction(25, 1)
+    price_floor_stop_bleed_grace_days: int = 14
+    price_floor_stop_bleed_cooldown_days: int = 14
+    price_floor_reopen_min_price_ratio_of_base: Fraction = Fraction(55, 100)
     workshop_rebuild_enabled: bool = True
     workshop_rebuild_cash_cost_multiplier: Fraction = Fraction(1, 1)
     workshop_rebuild_cooldown_days: int = 90
@@ -331,6 +338,32 @@ class CityExpansionConfig:
                 raise ValueError(
                     f"band4_glut_exempt_goods entries must be non-empty str, got {exempt_gid!r}"
                 )
+        if not isinstance(self.price_floor_stop_bleed_enabled, bool):
+            raise TypeError("price_floor_stop_bleed_enabled must be bool")
+        if self.price_floor_stop_bleed_ratio_of_base <= 0:
+            raise ValueError("price_floor_stop_bleed_ratio_of_base must be > 0")
+        if (
+            isinstance(self.price_floor_stop_bleed_days_trigger, bool)
+            or not isinstance(self.price_floor_stop_bleed_days_trigger, int)
+            or self.price_floor_stop_bleed_days_trigger < 1
+        ):
+            raise ValueError("price_floor_stop_bleed_days_trigger must be >= 1 int")
+        if self.price_floor_stop_bleed_min_stock_days < 0:
+            raise ValueError("price_floor_stop_bleed_min_stock_days must be >= 0")
+        if (
+            isinstance(self.price_floor_stop_bleed_grace_days, bool)
+            or not isinstance(self.price_floor_stop_bleed_grace_days, int)
+            or self.price_floor_stop_bleed_grace_days < 0
+        ):
+            raise ValueError("price_floor_stop_bleed_grace_days must be >= 0 int")
+        if (
+            isinstance(self.price_floor_stop_bleed_cooldown_days, bool)
+            or not isinstance(self.price_floor_stop_bleed_cooldown_days, int)
+            or self.price_floor_stop_bleed_cooldown_days < 0
+        ):
+            raise ValueError("price_floor_stop_bleed_cooldown_days must be >= 0 int")
+        if self.price_floor_reopen_min_price_ratio_of_base < 0:
+            raise ValueError("price_floor_reopen_min_price_ratio_of_base must be >= 0")
         if not isinstance(self.workshop_rebuild_enabled, bool):
             raise TypeError("workshop_rebuild_enabled must be bool")
         if self.workshop_rebuild_cash_cost_multiplier < 0:
@@ -1076,22 +1109,26 @@ class CityExpansionEngine:
             if cur_ratio <= 0:
                 continue
 
+            pf_enabled = self._config.price_floor_stop_bleed_enabled
             dq = city_loss_map.get(gid)
-            if not dq:
+            if not dq and not pf_enabled:
                 continue
 
             days_since_up = day_index - self._group_last_up_day(cid, gid, group_ws)
             has_processing = any(len(ws.full_input_demands) > 0 for ws in group_ws)
 
             # 軌道 ④ 上游斷血／基準價原料倒掛（僅加工廠）：直降 0% 全面停工止血
-            severe_days = sum(1 for pt in dq if pt.is_severe_loss)
+            severe_days = sum(1 for pt in dq if pt.is_severe_loss) if dq else 0
             severe_track_ok = (
-                has_processing
+                bool(dq)
+                and has_processing
                 and days_since_up >= severe_grace_days
                 and severe_days >= severe_trigger
             )
 
             local_band = city.market.current_band(gid)
+            local_price_pf = city.market.current_price(gid)
+            base_px_pf = self._base_prices.get(gid, Fraction(0))
             cur_ref = city.market.pricing_reference_rate.consumption_of(gid)
             cur_stock_frac = city.city_warehouse.quantity_of(gid).to_fraction()
             extreme_glut = (cur_ref <= 0 and cur_stock_frac > 0) or (
@@ -1135,58 +1172,90 @@ class CityExpansionEngine:
                     new_ratio = Fraction(0)
             else:
                 last_down = self._group_last_down_day(cid, gid, group_ws)
-                if last_down is not None and (day_index - last_down) < cooldown_days:
-                    continue
-                if days_since_up < mild_grace_days:
-                    continue
-                mild_days = sum(1 for pt in dq if pt.is_mild_loss)
-                if mild_days < mild_trigger:
-                    continue
-
-                reserve_money_raw = Money.from_fraction(
-                    self._config.city_wallet_safety_reserve,
-                    city.config.money_scale,
-                    rounding=MoneyRounding.CITY_RECEIVES,
-                ).raw
-                city_lord_cash_distressed = (
-                    self._config.workshop_cash_distress_stop_loss_enabled
-                    and self._config.city_wallet_gate_enabled
-                    and city.ledger.balance_of(city.city_lord_account).raw < reserve_money_raw
-                )
-                chronic_actual_loss_bypass = (
-                    self._config.workshop_cash_distress_stop_loss_enabled
-                    and self._config.workshop_chronic_loss_bypass_glut_days > 0
-                    and mild_days >= self._config.workshop_chronic_loss_bypass_glut_days
-                    and local_band not in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE)
-                    and not ext_view.consumer_is_shortage
-                )
-
-                if not (city_lord_cash_distressed or chronic_actual_loss_bypass):
-                    gdq_full = city_sig.get(gid)
-                    band_pts = (
-                        [pt for pt in gdq_full if pt.day_index > day_index - loss_win]
-                        if gdq_full
-                        else []
+                price_floor_bleed_ok = False
+                if pf_enabled and base_px_pf > 0:
+                    pf_grace = self._config.price_floor_stop_bleed_grace_days
+                    pf_cd = self._config.price_floor_stop_bleed_cooldown_days
+                    pf_days_trig = self._config.price_floor_stop_bleed_days_trigger
+                    floor_line = base_px_pf * self._config.price_floor_stop_bleed_ratio_of_base
+                    stock_above_pf = (cur_ref <= 0 and cur_stock_frac > 0) or (
+                        cur_ref > 0
+                        and (cur_stock_frac / cur_ref)
+                        > self._config.price_floor_stop_bleed_min_stock_days
                     )
-                    chronic_band4_glut = (
-                        local_band is PriceBand.BAND_4_GLUT
-                        and len(band_pts) >= loss_win
-                        and all(pt.band is PriceBand.BAND_4_GLUT for pt in band_pts)
-                    )
-                    if not chronic_band4_glut:
+                    if (
+                        days_since_up >= pf_grace
+                        and (last_down is None or (day_index - last_down) >= pf_cd)
+                        and local_price_pf <= floor_line
+                        and stock_above_pf
+                    ):
+                        gdq_pf = city_sig.get(gid)
+                        floor_days = (
+                            sum(
+                                1
+                                for pt in gdq_pf
+                                if pt.day_index > day_index - loss_win and pt.price <= floor_line
+                            )
+                            if gdq_pf
+                            else 0
+                        )
+                        if floor_days >= pf_days_trig:
+                            price_floor_bleed_ok = True
+                if not price_floor_bleed_ok:
+                    if not dq:
+                        continue
+                    if last_down is not None and (day_index - last_down) < cooldown_days:
+                        continue
+                    if days_since_up < mild_grace_days:
+                        continue
+                    mild_days = sum(1 for pt in dq if pt.is_mild_loss)
+                    if mild_days < mild_trigger:
                         continue
 
-                    quadrant = classify_good_quadrant(
-                        local_band=local_band,
-                        extreme_glut=extreme_glut,
-                        severe_distress=False,
-                        local_tight_ok=False,
-                        ext_view=ext_view,
+                    reserve_money_raw = Money.from_fraction(
+                        self._config.city_wallet_safety_reserve,
+                        city.config.money_scale,
+                        rounding=MoneyRounding.CITY_RECEIVES,
+                    ).raw
+                    city_lord_cash_distressed = (
+                        self._config.workshop_cash_distress_stop_loss_enabled
+                        and self._config.city_wallet_gate_enabled
+                        and city.ledger.balance_of(city.city_lord_account).raw < reserve_money_raw
                     )
-                    if quadrant is not MarketQuadrant.TRUE_GLUT:
-                        continue
+                    chronic_actual_loss_bypass = (
+                        self._config.workshop_cash_distress_stop_loss_enabled
+                        and self._config.workshop_chronic_loss_bypass_glut_days > 0
+                        and mild_days >= self._config.workshop_chronic_loss_bypass_glut_days
+                        and local_band not in (PriceBand.BAND_0_CRITICAL, PriceBand.BAND_1_SHORTAGE)
+                        and not ext_view.consumer_is_shortage
+                    )
 
-                # 狀態 ③ 全區真過剩 或 城主現金警戒／長期實虧止血：每次溫和降 1 檔（20%），可一路降至 0%
+                    if not (city_lord_cash_distressed or chronic_actual_loss_bypass):
+                        gdq_full = city_sig.get(gid)
+                        band_pts = (
+                            [pt for pt in gdq_full if pt.day_index > day_index - loss_win]
+                            if gdq_full
+                            else []
+                        )
+                        chronic_band4_glut = (
+                            local_band is PriceBand.BAND_4_GLUT
+                            and len(band_pts) >= loss_win
+                            and all(pt.band is PriceBand.BAND_4_GLUT for pt in band_pts)
+                        )
+                        if not chronic_band4_glut:
+                            continue
+
+                        quadrant = classify_good_quadrant(
+                            local_band=local_band,
+                            extreme_glut=extreme_glut,
+                            severe_distress=False,
+                            local_tight_ok=False,
+                            ext_view=ext_view,
+                        )
+                        if quadrant is not MarketQuadrant.TRUE_GLUT:
+                            continue
+
+                # 狀態 ③ 全區真過剩 或 城主現金警戒／長期實虧止血／貼地止血：每次溫和降 1 檔（20%），可一路降至 0%
                 new_ratio = max(Fraction(0), cur_ratio - band_step)
 
             if new_ratio is None or new_ratio >= cur_ratio:
@@ -1198,7 +1267,7 @@ class CityExpansionEngine:
                 capacity_ratio=new_ratio,
                 day=day_index,
             )
-            city_loss_map[gid].clear()
+            city_loss_map.setdefault(gid, deque()).clear()
             step_down_map[gid] = day_index
 
             last_up_ev = step_up_map.get(gid)
@@ -1262,6 +1331,15 @@ class CityExpansionEngine:
             cur_ref = city.market.pricing_reference_rate.consumption_of(gid)
             if real_band is PriceBand.BAND_4_GLUT or cur_ref <= 0:
                 continue
+            if (
+                self._config.price_floor_stop_bleed_enabled
+                and real_band is not PriceBand.BAND_0_CRITICAL
+            ):
+                pf_reopen_min_r = self._config.price_floor_reopen_min_price_ratio_of_base
+                pf_base_re = self._base_prices.get(gid, Fraction(0))
+                if pf_reopen_min_r > 0 and pf_base_re > 0:
+                    if real_price < pf_base_re * pf_reopen_min_r:
+                        continue
 
             has_processing = any(len(ws.full_input_demands) > 0 for ws in group_ws)
             is_t1_no_input = not has_processing

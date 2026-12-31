@@ -788,6 +788,20 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 			for eg_item in (eg_v as Array):
 				if typeof(eg_item) != TYPE_STRING or String(eg_item).is_empty():
 					_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_exempt_goods 項目須為非空字串")
+	if ce.has("price_floor_stop_bleed_enabled") and typeof(ce["price_floor_stop_bleed_enabled"]) != TYPE_BOOL:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_stop_bleed_enabled 須為布林值")
+	if ce.has("price_floor_stop_bleed_ratio_of_base") and BigFrac.sign_of(ce["price_floor_stop_bleed_ratio_of_base"]) <= 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_stop_bleed_ratio_of_base 須 > 0")
+	if ce.has("price_floor_stop_bleed_days_trigger") and (typeof(ce["price_floor_stop_bleed_days_trigger"]) != TYPE_INT or int(ce["price_floor_stop_bleed_days_trigger"]) < MIN_POSITIVE_INT):
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_stop_bleed_days_trigger 須 >= 1")
+	if ce.has("price_floor_stop_bleed_min_stock_days") and BigFrac.sign_of(ce["price_floor_stop_bleed_min_stock_days"]) < 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_stop_bleed_min_stock_days 須 >= 0")
+	if ce.has("price_floor_stop_bleed_grace_days") and (typeof(ce["price_floor_stop_bleed_grace_days"]) != TYPE_INT or int(ce["price_floor_stop_bleed_grace_days"]) < MIN_NON_NEG_INT):
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_stop_bleed_grace_days 須 >= 0")
+	if ce.has("price_floor_stop_bleed_cooldown_days") and (typeof(ce["price_floor_stop_bleed_cooldown_days"]) != TYPE_INT or int(ce["price_floor_stop_bleed_cooldown_days"]) < MIN_NON_NEG_INT):
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_stop_bleed_cooldown_days 須 >= 0")
+	if ce.has("price_floor_reopen_min_price_ratio_of_base") and BigFrac.sign_of(ce["price_floor_reopen_min_price_ratio_of_base"]) < 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_reopen_min_price_ratio_of_base 須 >= 0")
 	if ce.has("workshop_rebuild_enabled") and typeof(ce["workshop_rebuild_enabled"]) != TYPE_BOOL:
 		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.workshop_rebuild_enabled 須為布林值")
 	if ce.has("workshop_rebuild_cash_cost_multiplier") and BigFrac.sign_of(ce["workshop_rebuild_cash_cost_multiplier"]) <= 0:

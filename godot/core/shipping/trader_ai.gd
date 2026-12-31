@@ -2695,38 +2695,60 @@ func _resolve_audit_intel_meta(
 		current_tick: int,
 		ticks_per_day: int) -> Dictionary:
 	if dest_port_id.is_empty() or dest_port_id == origin_port_id or not (w_ref is Object):
-		return {"intel_source": "live", "intel_age_days": 0}
+		return {"intel_source": "live", "intel_age_days": 0, "target_port_id": dest_port_id}
 	var w_obj: Object = w_ref as Object
+	# 僅在目的港有本號自有商棧或另有一支停泊艦隊時，才算真實即時情報 live
+	var owner_ref: Array = fleet.owner_account_ref
+	if owner_ref.size() >= 2:
+		var o_type_s: String = String(owner_ref[0])
+		var o_id_s: String = String(owner_ref[1])
+		if o_type_s == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER] and w_obj.has_method("get_trader_warehouse"):
+			if w_obj.call("get_trader_warehouse", dest_port_id, o_id_s) != null:
+				return {"intel_source": "live", "intel_age_days": 0, "target_port_id": dest_port_id}
+		elif o_type_s == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER] and w_obj.has_method("get_player_warehouse"):
+			if w_obj.call("get_player_warehouse", dest_port_id, o_id_s) != null:
+				return {"intel_source": "live", "intel_age_days": 0, "target_port_id": dest_port_id}
+		if w_obj.has_method("fleet_registry"):
+			var freg_v: Variant = w_obj.call("fleet_registry")
+			if freg_v != null and (freg_v as Object).has_method("list_fleets"):
+				for fl_v in (freg_v as Object).call("list_fleets"):
+					var other_fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+					if other_fl == null or other_fl.status != Fleet.STATUS_DOCKED:
+						continue
+					if other_fl.current_port_id == null or String(other_fl.current_port_id) != dest_port_id:
+						continue
+					if other_fl.owner_account_ref.size() >= 2 and String(other_fl.owner_account_ref[0]) == o_type_s and String(other_fl.owner_account_ref[1]) == o_id_s:
+						return {"intel_source": "live", "intel_age_days": 0, "target_port_id": dest_port_id}
 	if not w_obj.has_method("intel_sync_hook"):
-		return {"intel_source": "live", "intel_age_days": 0}
+		return {"intel_source": "unknown_fallback", "intel_age_days": 0, "target_port_id": dest_port_id}
 	var ih: Variant = w_obj.call("intel_sync_hook")
 	if ih == null or not (ih is Object):
-		return {"intel_source": "live", "intel_age_days": 0}
+		return {"intel_source": "unknown_fallback", "intel_age_days": 0, "target_port_id": dest_port_id}
 	var ih_obj: Object = ih as Object
+	var has_owner: bool = false
 	var owner_tick: int = 0
+	var has_port: bool = false
 	var port_tick: int = 0
 	if ih_obj.has_method("owner_ledger_snapshot"):
 		var o_map: Dictionary = ih_obj.call("owner_ledger_snapshot", fleet.owner_account_ref) as Dictionary
 		var o_snap: Variant = o_map.get(dest_port_id, null)
 		if o_snap != null and not bool(o_snap.is_unknown_fallback):
+			has_owner = true
 			owner_tick = int(o_snap.observed_tick)
 	if ih_obj.has_method("port_ledger_snapshot"):
 		var p_map: Dictionary = ih_obj.call("port_ledger_snapshot", origin_port_id) as Dictionary
 		var p_snap: Variant = p_map.get(dest_port_id, null)
 		if p_snap != null and not bool(p_snap.is_unknown_fallback):
+			has_port = true
 			port_tick = int(p_snap.observed_tick)
-	var src: String = "live"
-	var best_tick: int = 0
-	if owner_tick > 0 and owner_tick >= port_tick:
-		src = "owner_ledger"
-		best_tick = owner_tick
-	elif port_tick > 0:
-		src = "port_ledger"
-		best_tick = port_tick
-	if best_tick <= 0:
-		return {"intel_source": "live", "intel_age_days": 0}
-	var age_days: int = maxi(0, int(maxi(0, current_tick - best_tick) / maxi(1, ticks_per_day)))
-	return {"intel_source": src, "intel_age_days": age_days}
+	var eff_tpd: int = maxi(1, ticks_per_day)
+	if has_owner and (not has_port or owner_tick >= port_tick):
+		var o_age: int = maxi(0, int(maxi(0, current_tick - owner_tick) / eff_tpd))
+		return {"intel_source": "owner_ledger", "intel_age_days": o_age, "target_port_id": dest_port_id}
+	if has_port:
+		var p_age: int = maxi(0, int(maxi(0, current_tick - port_tick) / eff_tpd))
+		return {"intel_source": "port_ledger", "intel_age_days": p_age, "target_port_id": dest_port_id}
+	return {"intel_source": "unknown_fallback", "intel_age_days": 0, "target_port_id": dest_port_id}
 
 
 func _execute_outbound_plan(
@@ -2832,8 +2854,9 @@ func _execute_outbound_plan(
 			(w_ref_b as Object).call("set_audit_trade_context", {
 				"fleet_id": fleet.fleet_id,
 				"is_liner": false,
-				"intel_source": String(audit_meta_b.get("intel_source", "live")),
+				"intel_source": String(audit_meta_b.get("intel_source", "unknown_fallback")),
 				"intel_age_days": int(audit_meta_b.get("intel_age_days", 0)),
+				"target_port_id": String(audit_meta_b.get("target_port_id", "")),
 			})
 		var buy_rcpt: Dictionary = Fleet.fleet_buy_from_market(
 			fleet, local_market, round_index, current_tick, gid, buy_raw, per_good_sp, def_good_sp)
@@ -2842,8 +2865,9 @@ func _execute_outbound_plan(
 				(w_ref_b as Object).call("record_audit_accounting_events", buy_rcpt["accounting_events"], {
 					"fleet_id": fleet.fleet_id,
 					"is_liner": false,
-					"intel_source": String(audit_meta_b.get("intel_source", "live")),
+					"intel_source": String(audit_meta_b.get("intel_source", "unknown_fallback")),
 					"intel_age_days": int(audit_meta_b.get("intel_age_days", 0)),
+					"target_port_id": String(audit_meta_b.get("target_port_id", "")),
 				})
 			(w_ref_b as Object).call("clear_audit_trade_context")
 		if buy_rcpt.is_empty():
@@ -3263,20 +3287,6 @@ func _find_best_outbound_plan_with_rank(
 		var lt_ext: int = int(lt_pair[0])
 		var lt_fee_raw: int = int(lt_pair[1])
 		var dest_ord_urgent_goods: Dictionary = {}
-		if not d_intel.is_unknown_fallback:
-			var w_cities: Variant = world_ctx.get("cities", null)
-			if w_cities is Dictionary and (w_cities as Dictionary).has(dest_id):
-				var dest_city_sim: Variant = (w_cities as Dictionary)[dest_id]
-				if dest_city_sim is Object and (dest_city_sim as Object).has_method("buy_order_book"):
-					var d_book: Variant = (dest_city_sim as Object).call("buy_order_book")
-					if d_book != null and not bool((d_book as Object).call("is_empty")):
-						for og in ["cannons", "weapons"]:
-							if bool((d_book as Object).call("has_orders_for_good", og)):
-								for ord_v in (d_book as Object).call("list_active_orders"):
-									var od: Dictionary = ord_v as Dictionary
-									if String(od.get("good_id", "")) == og and String(od.get("purpose", "")) == BuyOrders.PURPOSE_SHIPBUILDING:
-										dest_ord_urgent_goods[og] = true
-										break
 		var pr_res: Dictionary = TraderRoutePlanner.plan_trade_route({
 			"origin_intel": origin_intel,
 			"dest_intel": d_intel,

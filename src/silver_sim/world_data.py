@@ -308,6 +308,13 @@ class CityExpansionRulesData:
     band4_glut_throttle_zero_consume_daily_output_mult: int = 60
     band4_glut_throttle_output_rate_bps: int = 5000
     band4_glut_exempt_goods: tuple[str, ...] = ()
+    price_floor_stop_bleed_enabled: bool = False
+    price_floor_stop_bleed_ratio_of_base: Fraction = Fraction(35, 100)
+    price_floor_stop_bleed_days_trigger: int = 10
+    price_floor_stop_bleed_min_stock_days: Fraction = Fraction(25, 1)
+    price_floor_stop_bleed_grace_days: int = 14
+    price_floor_stop_bleed_cooldown_days: int = 14
+    price_floor_reopen_min_price_ratio_of_base: Fraction = Fraction(55, 100)
     workshop_rebuild_enabled: bool = True
     workshop_rebuild_cash_cost_multiplier: Fraction = Fraction(1, 1)
     workshop_rebuild_cooldown_days: int = 90
@@ -356,6 +363,13 @@ class CityExpansionRulesData:
                 self.band4_glut_throttle_output_rate_bps,
             ),
             ("band4_glut_exempt_goods", self.band4_glut_exempt_goods),
+            ("price_floor_stop_bleed_enabled", self.price_floor_stop_bleed_enabled),
+            ("price_floor_stop_bleed_ratio_of_base", self.price_floor_stop_bleed_ratio_of_base),
+            ("price_floor_stop_bleed_days_trigger", self.price_floor_stop_bleed_days_trigger),
+            ("price_floor_stop_bleed_min_stock_days", self.price_floor_stop_bleed_min_stock_days),
+            ("price_floor_stop_bleed_grace_days", self.price_floor_stop_bleed_grace_days),
+            ("price_floor_stop_bleed_cooldown_days", self.price_floor_stop_bleed_cooldown_days),
+            ("price_floor_reopen_min_price_ratio_of_base", self.price_floor_reopen_min_price_ratio_of_base),
             ("workshop_rebuild_enabled", self.workshop_rebuild_enabled),
             (
                 "workshop_rebuild_cash_cost_multiplier",
@@ -1768,6 +1782,34 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             _require_list(raw_ce, "band4_glut_exempt_goods", context="city_expansion")
             if raw_ce.get("band4_glut_exempt_goods") is not None
             else ()
+        ),
+        price_floor_stop_bleed_enabled=parse_strict_bool(
+            raw_ce.get("price_floor_stop_bleed_enabled", False),
+            field_name="city_expansion.price_floor_stop_bleed_enabled",
+        ),
+        price_floor_stop_bleed_ratio_of_base=parse_exact_fraction(
+            raw_ce.get("price_floor_stop_bleed_ratio_of_base", "0.35"),
+            field_name="city_expansion.price_floor_stop_bleed_ratio_of_base",
+        ),
+        price_floor_stop_bleed_days_trigger=parse_strict_int(
+            raw_ce.get("price_floor_stop_bleed_days_trigger", 10),
+            field_name="city_expansion.price_floor_stop_bleed_days_trigger",
+        ),
+        price_floor_stop_bleed_min_stock_days=parse_exact_fraction(
+            raw_ce.get("price_floor_stop_bleed_min_stock_days", "25"),
+            field_name="city_expansion.price_floor_stop_bleed_min_stock_days",
+        ),
+        price_floor_stop_bleed_grace_days=parse_strict_int(
+            raw_ce.get("price_floor_stop_bleed_grace_days", 14),
+            field_name="city_expansion.price_floor_stop_bleed_grace_days",
+        ),
+        price_floor_stop_bleed_cooldown_days=parse_strict_int(
+            raw_ce.get("price_floor_stop_bleed_cooldown_days", 14),
+            field_name="city_expansion.price_floor_stop_bleed_cooldown_days",
+        ),
+        price_floor_reopen_min_price_ratio_of_base=parse_exact_fraction(
+            raw_ce.get("price_floor_reopen_min_price_ratio_of_base", "0.55"),
+            field_name="city_expansion.price_floor_reopen_min_price_ratio_of_base",
         ),
         workshop_rebuild_enabled=parse_strict_bool(
             raw_ce.get("workshop_rebuild_enabled", True),
@@ -4223,6 +4265,20 @@ def _validate_rules(
     for eg in ce.band4_glut_exempt_goods:
         if not isinstance(eg, str) or not eg:
             add_issue("rules.city_expansion.band4_glut_exempt_goods 項目須為非空字串")
+    if not isinstance(ce.price_floor_stop_bleed_enabled, bool):
+        add_issue("rules.city_expansion.price_floor_stop_bleed_enabled 須為布林值")
+    if ce.price_floor_stop_bleed_ratio_of_base <= 0:
+        add_issue("rules.city_expansion.price_floor_stop_bleed_ratio_of_base 須 > 0")
+    if isinstance(ce.price_floor_stop_bleed_days_trigger, bool) or ce.price_floor_stop_bleed_days_trigger < 1:
+        add_issue("rules.city_expansion.price_floor_stop_bleed_days_trigger 須 >= 1")
+    if ce.price_floor_stop_bleed_min_stock_days < 0:
+        add_issue("rules.city_expansion.price_floor_stop_bleed_min_stock_days 須 >= 0")
+    if isinstance(ce.price_floor_stop_bleed_grace_days, bool) or ce.price_floor_stop_bleed_grace_days < 0:
+        add_issue("rules.city_expansion.price_floor_stop_bleed_grace_days 須 >= 0")
+    if isinstance(ce.price_floor_stop_bleed_cooldown_days, bool) or ce.price_floor_stop_bleed_cooldown_days < 0:
+        add_issue("rules.city_expansion.price_floor_stop_bleed_cooldown_days 須 >= 0")
+    if ce.price_floor_reopen_min_price_ratio_of_base < 0:
+        add_issue("rules.city_expansion.price_floor_reopen_min_price_ratio_of_base 須 >= 0")
     wr_en_v: Any = ce.workshop_rebuild_enabled
     if not isinstance(wr_en_v, bool):
         add_issue("rules.city_expansion.workshop_rebuild_enabled 須為布林值")

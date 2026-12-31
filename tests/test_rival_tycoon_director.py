@@ -59,16 +59,16 @@ def test_g27_config_tiers_and_working_capital_guardrail() -> None:
     assert d is not None
     cfg = d.config
     # G38 W1A 預設宿敵難度為 standard（steady 實業 + standard 跑商）
-    assert cfg.max_warehouses_general == 2
-    assert cfg.max_warehouses_wealthy == 3
-    assert cfg.max_fleets_general == 20
-    assert cfg.max_fleets_wealthy == 20
-    assert cfg.max_industrial_liner_fleets_general == 2
-    assert cfg.max_industrial_liner_fleets_wealthy == 4
+    assert cfg.max_warehouses_general == 1
+    assert cfg.max_warehouses_wealthy == 2
+    assert cfg.max_fleets_general == 4
+    assert cfg.max_fleets_wealthy == 5
+    assert cfg.max_industrial_liner_fleets_general == 1
+    assert cfg.max_industrial_liner_fleets_wealthy == 2
     assert cfg.industry_profiles["tycoon"].max_warehouses_general == 5
     assert cfg.industry_profiles["tycoon"].max_warehouses_wealthy == 8
-    assert cfg.trade_fleet_profiles["cutthroat"].max_fleets_wealthy == 20
-    assert cfg.industry_profiles["tycoon"].max_industrial_liner_fleets_wealthy == 12
+    assert cfg.trade_fleet_profiles["cutthroat"].max_fleets_wealthy == 12
+    assert cfg.industry_profiles["tycoon"].max_industrial_liner_fleets_wealthy == 8
     assert cfg.working_capital_per_ship == Fraction(2500, 1)
     assert cfg.housing_trigger_occupancy_ratio == Fraction(85, 100)
 
@@ -248,10 +248,10 @@ def test_g27_full_industrial_cycle_buy_orders_liner_and_zero_raw() -> None:
     w.set_merchant_auto_route(fl.fleet_id, route)
     assert w._has_active_auto_route(fl)  # noqa: SLF001
 
-    # 推進 45 天檢核全圖守恆與會計 0 raw
-    for _ in range(45):
+    # 推進 75 天（涵蓋 steady 75 日實業複盤週期）檢核全圖守恆與會計 0 raw
+    for _ in range(75):
         w.advance_day()
-    _assert_all_redlines(w, "g27_45d")
+    _assert_all_redlines(w, "g27_75d")
     assert d.telemetry["warehouses_established"] >= 1
 
 

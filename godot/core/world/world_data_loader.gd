@@ -810,6 +810,41 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 			exempt_goods.append(String(eg_v))
 	ce_out["band4_glut_exempt_goods"] = exempt_goods
 
+	var pf_en_r: Dictionary = parse_strict_bool(raw_ce.get("price_floor_stop_bleed_enabled", false), "city_expansion.price_floor_stop_bleed_enabled")
+	if not pf_en_r["ok"]:
+		return pf_en_r
+	ce_out["price_floor_stop_bleed_enabled"] = bool(pf_en_r["value"])
+
+	var pf_ratio_r: Dictionary = parse_exact_fraction(raw_ce.get("price_floor_stop_bleed_ratio_of_base", "0.35"), "city_expansion.price_floor_stop_bleed_ratio_of_base")
+	if not pf_ratio_r["ok"]:
+		return pf_ratio_r
+	ce_out["price_floor_stop_bleed_ratio_of_base"] = pf_ratio_r["value"]
+
+	var pf_days_r: Dictionary = parse_strict_int(raw_ce.get("price_floor_stop_bleed_days_trigger", 10), "city_expansion.price_floor_stop_bleed_days_trigger")
+	if not pf_days_r["ok"]:
+		return pf_days_r
+	ce_out["price_floor_stop_bleed_days_trigger"] = int(pf_days_r["value"])
+
+	var pf_min_sd_r: Dictionary = parse_exact_fraction(raw_ce.get("price_floor_stop_bleed_min_stock_days", "25"), "city_expansion.price_floor_stop_bleed_min_stock_days")
+	if not pf_min_sd_r["ok"]:
+		return pf_min_sd_r
+	ce_out["price_floor_stop_bleed_min_stock_days"] = pf_min_sd_r["value"]
+
+	var pf_grace_r: Dictionary = parse_strict_int(raw_ce.get("price_floor_stop_bleed_grace_days", 14), "city_expansion.price_floor_stop_bleed_grace_days")
+	if not pf_grace_r["ok"]:
+		return pf_grace_r
+	ce_out["price_floor_stop_bleed_grace_days"] = int(pf_grace_r["value"])
+
+	var pf_cd_r: Dictionary = parse_strict_int(raw_ce.get("price_floor_stop_bleed_cooldown_days", 14), "city_expansion.price_floor_stop_bleed_cooldown_days")
+	if not pf_cd_r["ok"]:
+		return pf_cd_r
+	ce_out["price_floor_stop_bleed_cooldown_days"] = int(pf_cd_r["value"])
+
+	var pf_reopen_r: Dictionary = parse_exact_fraction(raw_ce.get("price_floor_reopen_min_price_ratio_of_base", "0.55"), "city_expansion.price_floor_reopen_min_price_ratio_of_base")
+	if not pf_reopen_r["ok"]:
+		return pf_reopen_r
+	ce_out["price_floor_reopen_min_price_ratio_of_base"] = pf_reopen_r["value"]
+
 	var wr_en_r: Dictionary = parse_strict_bool(raw_ce.get("workshop_rebuild_enabled", true), "city_expansion.workshop_rebuild_enabled")
 	if not wr_en_r["ok"]:
 		return wr_en_r

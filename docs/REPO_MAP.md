@@ -1,6 +1,6 @@
 # 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）
 
-> 自動掃描統計：`data/` 7 檔 ｜ `src/silver_sim/` 39 檔 (69,589 行) ｜ `scripts/` 45 檔 (49,155 行) ｜ `tests/` 68 檔 (45,006 行, 447 項頂層測試) ｜ `godot/` 232 檔 (245,905 行) ｜ `tools/` 18 檔 (6,986 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
+> 自動掃描統計：`data/` 7 檔 ｜ `src/silver_sim/` 39 檔 (69,801 行) ｜ `scripts/` 45 檔 (49,162 行) ｜ `tests/` 69 檔 (45,329 行, 453 項頂層測試) ｜ `godot/` 233 檔 (246,435 行) ｜ `tools/` 18 檔 (7,096 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。
 
 ## A. 模組、資料檔、腳本與測試一覽表
 
@@ -9,7 +9,7 @@
 |---|---:|---|---|
 | `city_grid_templates.json` | 21035 | Keys(8): schema_version, status, description, grid... | 世界資料定義檔 |
 | `consumption.json` | 114 | Keys(6): schema_version, status, description, per_capita_daily... | 居民四階層每人每日消耗與缺貨扣減／滿足獎勵設定 |
-| `economy_rules.json` | 3887 | Keys(38): schema_version, status, description, precision... | 全域機制規則、D1 城建門檻、四帳分離與方案 A 地租、牙行、船損、駁船與造船總開關參數 |
+| `economy_rules.json` | 3928 | Keys(38): schema_version, status, description, precision... | 全域機制規則、D1 城建門檻、四帳分離與方案 A 地租、牙行、船損、駁船與造船總開關參數 |
 | `goods.json` | 380 | Keys(4): schema_version, description, goods, status | 全海圖商品基準價、供需彈性、重量／體積、啟用旗標（含軍械保留） |
 | `recipes.json` | 193 | Keys(3): schema_version, description, recipes | 工坊生產配方（原料清單、每日滿編產量、就業階層）與建築建材需求 |
 | `ships.json` | 243 | Keys(3): schema_version, description, ship_types | 8 種史實船型屬性（倉容、航速、水手、吃水深淺、造船工期／料單／價格） |
@@ -24,7 +24,7 @@
 | `broker_intel.py` | 1038 | 牙行雙向延遲情報簿、業主私簿、郵袋同步與純整數均值回歸 | `BrokerIntelNetwork`:L156 / `BrokerIntelConfig`:L51 | `buy_orders`, `fixed_point`, `ledger`, `pricing`, `trader_ai` |
 | `broker_macro_stats.py` | 1299 | 模擬子模組 | — | `broker_intel`, `buy_orders`, `fleet`, `ledger` |
 | `buy_orders.py` | 890 | 港口臨時收購急單簿（城建與造船共用，含單調版本號） | `PortBuyOrderBook`:L264 / `PortBuyOrder`:L47 | `fixed_point`, `fleet`, `ledger`, `market`, `pricing`, `warehouse` |
-| `city_expansion.py` | 2091 | D1 每週錯開城市動態擴建、住宅三圈選址、減產與重啟引擎 | `CityExpansionEngine`:L576 / `CityExpansionConfig`:L62 | `construction`, `fixed_point`, `ledger`, `merchant_advisor`, `pricing`, `settlement`, `simulation`, `trader_ai` |
+| `city_expansion.py` | 2169 | D1 每週錯開城市動態擴建、住宅三圈選址、減產與重啟引擎 | `CityExpansionEngine`:L609 / `CityExpansionConfig`:L62 | `construction`, `fixed_point`, `ledger`, `merchant_advisor`, `pricing`, `settlement`, `simulation`, `trader_ai` |
 | `city_grid.py` | 1686 | 模擬子模組 | — | 無（底層） |
 | `construction.py` | 1258 | 住宅三圈土地配額與兩階段工地施工管理器（籌料／完工） | `ConstructionManager`:L377 / `ConstructionProject`:L310 | `buy_orders`, `fixed_point`, `ledger`, `pricing`, `settlement`, `warehouse` |
 | `fixed_point.py` | 326 | 定點小數 Money／Quantity 基礎型別、捨入模式與快速整數建構 | `Money`:L37 / `Quantity`:L187 / `MoneyRounding`:L19 | 無（底層） |
@@ -44,8 +44,8 @@
 | `population.py` | 731 | 階層共用滿意度更新、純整數最大餘數分配與 5 步同日人口流動 | `allocate_largest_remainder`:L26 / `run_daily_population_flow`:L356 | `settlement` |
 | `pricing.py` | 1178 | 城市日消耗量、產能參考與五段折線價格模型（預快取斜率積分） | `FiveBandPriceModel`:L693 / `compute_city_daily_consumption`:L161 | `fixed_point` |
 | `property_acquisition.py` | 903 | 模擬子模組 | — | `fixed_point`, `ledger`, `simulation`, `warehouse` |
-| `rival_fleet_evolver.py` | 1588 | 模擬子模組 | — | `construction`, `fleet`, `harbor_lighterage`, `ledger`, `shipbuilding` |
-| `rival_tycoon_director.py` | 2755 | 模擬子模組 | — | `auto_route`, `construction`, `fixed_point`, `fleet`, `ledger`, `property_acquisition`, `rival_fleet_evolver`, `sea_chart`, `settlement`, `warehouse` |
+| `rival_fleet_evolver.py` | 1659 | 模擬子模組 | — | `construction`, `fleet`, `harbor_lighterage`, `ledger`, `shipbuilding` |
+| `rival_tycoon_director.py` | 2762 | 模擬子模組 | — | `auto_route`, `construction`, `fixed_point`, `fleet`, `ledger`, `property_acquisition`, `rival_fleet_evolver`, `sea_chart`, `settlement`, `warehouse` |
 | `sea_chart.py` | 886 | 16 港與海上要衝海圖、航道、最短路徑與航行時間計算 | `SeaChart`:L381 / `compute_voyage_ticks`:L132 | 無（底層） |
 | `settlement.py` | 1219 | 單城每日貨物結算、同配方工坊批次扣帳、薪租與雙重守恆 | `run_daily_settlement`:L305 / `SettlementReport`:L289 / `WorkshopGroupSettlementSummary`:L264 | `fixed_point`, `ledger`, `warehouse` |
 | `shipbuilding.py` | 1914 | L4C 船塢吃實體建材動態造船、軍械外包過渡與三級船廠接口 | `ShipbuildingManager`:L537 / `ShipyardTier`:L50 | `buy_orders`, `fixed_point`, `fleet`, `harbor_lighterage`, `ledger`, `pricing` |
@@ -56,13 +56,13 @@
 | `warehouse.py` | 492 | 城市／玩家倉庫、雙帳面成本均價與純整數批次槽位讀寫介面 | `Warehouse`:L89 / `InventorySlot`:L51 | `fixed_point` |
 | `warehouse_keeper.py` | 1267 | 模擬子模組 | — | `buy_orders`, `construction`, `fixed_point`, `ledger`, `shipbuilding` |
 | `world.py` | 3322 | 24 tick 多城市推進時鐘、同步日結調度、船員日薪與全圖守恆 | `MultiCityWorld`:L232 / `WorldSimulationConfig`:L98 | `auto_route`, `buy_orders`, `city_grid`, `fixed_point`, `fleet`, `harbor_lighterage`, `hull_repair`, `ledger`, `maritime_network`, `market`, `property_acquisition`, `sea_chart`, `shipbuilding`, `simulation`, `warehouse` |
-| `world_data.py` | 7650 | 跨引擎 JSON 資料載入器、靜態防呆驗證與完整世界組裝器 | `load_world_data`:L3555 / `validate_world_data`:L4373 / `build_world_from_data`:L5599 | `accounting`, `broker_intel`, `broker_macro_stats`, `city_expansion`, `construction`, `fixed_point`, `fleet`, `harbor_lighterage`, `hull_repair`, `ledger`, `maritime_network`, `market_share`, `naval_combat`, `official_procurement`, `official_staple_service`, `pirate_director`, `polity_governance`, `population`, `pricing`, `property_acquisition`, `rival_fleet_evolver`, `rival_tycoon_director`, `sea_chart`, `settlement`, `shipbuilding`, `simulation`, `tavern`, `trader_advisor`, `trader_ai`, `warehouse`, `warehouse_keeper`, `world` |
+| `world_data.py` | 7706 | 跨引擎 JSON 資料載入器、靜態防呆驗證與完整世界組裝器 | `load_world_data`:L3597 / `validate_world_data`:L4429 / `build_world_from_data`:L5655 | `accounting`, `broker_intel`, `broker_macro_stats`, `city_expansion`, `construction`, `fixed_point`, `fleet`, `harbor_lighterage`, `hull_repair`, `ledger`, `maritime_network`, `market_share`, `naval_combat`, `official_procurement`, `official_staple_service`, `pirate_director`, `polity_governance`, `population`, `pricing`, `property_acquisition`, `rival_fleet_evolver`, `rival_tycoon_director`, `sea_chart`, `settlement`, `shipbuilding`, `simulation`, `tavern`, `trader_advisor`, `trader_ai`, `warehouse`, `warehouse_keeper`, `world` |
 
 #### 四帳分離與市政金庫快查座標（L4D 已定案）
 - **錢包與帳戶型別**：`ledger.py:L18`（八大錢包 `CITY`、`CITY_LORD`、`CITY_TREASURY`、`GOV`、`PLAYER`、`TRADER`、`DOCKYARD`、`LIGHTERAGE` ＋ `MARS_POOL`、11 類金錢流含 `LAND_RENT` 與滾動分段重播）。
 - **單城四帳屬性**：城主 `simulation.py:L872` ／ 城市金庫 `simulation.py:L880` ／ 市長私庫 `simulation.py:L876`（僅限 `PLAYER`／`TRADER`，嚴格公私分離）。
 - **稅租與市場結算入口**：市場貿易稅 `market.py:L77`（四帳設 `1.00` 全進公庫、`GOV` 零元略過）；方案 A 地租與工坊鎖價日結 `settlement.py:L305`；駁船 `harbor_lighterage.py:L202` 與造船 `shipbuilding.py:L537`。
-- **城建財政與世界旗標**：D1 擴建 `city_expansion.py:L576`（護欄 `G1 + G2`）；旗標 `separate_city_treasury_enabled` 與世界組裝 `world_data.py:L5599`。
+- **城建財政與世界旗標**：D1 擴建 `city_expansion.py:L609`（護欄 `G1 + G2`）；旗標 `separate_city_treasury_enabled` 與世界組裝 `world_data.py:L5655`。
 - **零誤差會計對帳**：`accounting.py:L1044` 與 `accounting.py:L3586`（現金調節與城主雙分部對總帳皆 `0 raw`）。
 
 ### A3. 驗證、壓測與工具腳本（`scripts/`）
@@ -101,7 +101,7 @@
 | `godot_golden_m4c_merchant_advisor.py` | 478 | 輔助腳本 |
 | `godot_golden_m4c_simulation.py` | 1345 | 輔助腳本 |
 | `godot_golden_m5.py` | 17 | 輔助腳本 |
-| `godot_golden_m5_city_expansion.py` | 1766 | 輔助腳本 |
+| `godot_golden_m5_city_expansion.py` | 1773 | 輔助腳本 |
 | `godot_golden_m5_world.py` | 711 | 輔助腳本 |
 | `godot_golden_m5_world_data.py` | 754 | 輔助腳本 |
 | `l4b2_report_helpers.py` | 321 | 駁船、船型生態與獨立會計報表共用萃取器 |
@@ -131,7 +131,7 @@
 | `test_g27b_world_acquisition_and_famine_penalty.py` | 254 | 4 | 專項回歸測試 |
 | `test_g28_governor_privileges_and_laffer_ai.py` | 392 | 5 | 專項回歸測試 |
 | `test_g28a_governor_core_infra.py` | 842 | 4 | 專項回歸測試 |
-| `test_g29_ecosystem_closeout.py` | 654 | 8 | 專項回歸測試 |
+| `test_g29_ecosystem_closeout.py` | 655 | 8 | 專項回歸測試 |
 | `test_g30a_autoroute_fixes.py` | 549 | 4 | 專項回歸測試 |
 | `test_g30b_balance_and_city_guide.py` | 63 | 3 | 專項回歸測試 |
 | `test_g31a_warehouse_keeper_and_shipyard_supply.py` | 441 | 5 | 專項回歸測試 |
@@ -146,6 +146,7 @@
 | `test_g38_w1a_grid_and_rebuild.py` | 445 | 6 | 專項回歸測試 |
 | `test_g38_w1a_market_share_titles.py` | 566 | 10 | 專項回歸測試 |
 | `test_g39_w1a_ai_difficulty_tuning.py` | 372 | 6 | 專項回歸測試 |
+| `test_g43_p2_economy_and_ai_balance.py` | 322 | 6 | 專項回歸測試 |
 | `test_golden_l2_phase1.py` | 170 | 1 | L2 多城市階段標準答案（Golden）回歸驗證 |
 | `test_golden_l2_phase2.py` | 257 | 1 | L2 多城市階段標準答案（Golden）回歸驗證 |
 | `test_golden_l2_phase3.py` | 274 | 1 | L2 多城市階段標準答案（Golden）回歸驗證 |
@@ -212,7 +213,7 @@
 | `godot/ui/config/ui_theme_palette.json` | 6075 | 44 項美術檔名色票、9-Slice/3-Slice 切片邊距與彈窗幾何 |
 | `godot/core/economy/accounting.gd` | 5103 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/buy_orders.gd` | 1126 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/economy/city_expansion.gd` | 2536 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/economy/city_expansion.gd` | 2617 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/construction.gd` | 1532 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/ledger.gd` | 812 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/economy/market.gd` | 636 | Godot Headless 純整數模擬核心模組 |
@@ -233,7 +234,7 @@
 | `godot/core/num/fixed_point.gd` | 188 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/num/int128_math.gd` | 338 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/num/int_frac.gd` | 202 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/shipping/auto_route.gd` | 3378 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/auto_route.gd` | 3398 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/broker_intel.gd` | 1332 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/broker_macro_stats.gd` | 1519 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/cargo_hold.gd` | 375 | Godot Headless 純整數模擬核心模組 |
@@ -242,11 +243,11 @@
 | `godot/core/shipping/hull_repair.gd` | 679 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/hull_repair_manager.gd` | 562 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/official_staple_service.gd` | 981 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/shipping/rival_fleet_evolver.gd` | 1381 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/shipping/rival_tycoon_director.gd` | 2844 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/rival_fleet_evolver.gd` | 1462 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/rival_tycoon_director.gd` | 2847 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/shipbuilding.gd` | 2017 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/trader_advisor.gd` | 1958 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/shipping/trader_ai.gd` | 5518 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/shipping/trader_ai.gd` | 5528 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/trader_intel.gd` | 2158 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/shipping/trader_route_planner.gd` | 2249 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/world/city_grid.gd` | 1946 | Godot Headless 純整數模擬核心模組 |
@@ -264,8 +265,8 @@
 | `godot/core/world/tavern.gd` | 554 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/world/world.gd` | 5279 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/world/world_builder.gd` | 1867 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/world/world_data_loader.gd` | 2018 | Godot Headless 純整數模擬核心模組 |
-| `godot/core/world/world_data_validator.gd` | 1943 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/world/world_data_loader.gd` | 2053 | Godot Headless 純整數模擬核心模組 |
+| `godot/core/world/world_data_validator.gd` | 1957 | Godot Headless 純整數模擬核心模組 |
 | `godot/core/world/world_save.gd` | 671 | 純整數無損存讀檔總協調器（支援 v1 向後相容與五大紅線校驗） |
 | `godot/ui/common/save_load_modal.gd` | 1110 | Godot 介面／服務模組 |
 | `godot/ui/components/layered_ship_sprite.gd` | 863 | Godot 介面／服務模組 |
@@ -281,7 +282,7 @@
 | `godot/ui/components/ui_tab_bar.gd` | 154 | Godot 介面／服務模組 |
 | `godot/ui/main_menu/main_menu.gd` | 604 | Godot 介面／服務模組 |
 | `godot/ui/main_menu/new_game_setup_modal.gd` | 2223 | Godot 介面／服務模組 |
-| `godot/ui/services/ai_audit_logger.gd` | 1826 | Godot 介面／服務模組 |
+| `godot/ui/services/ai_audit_logger.gd` | 1848 | Godot 介面／服務模組 |
 | `godot/ui/services/asset_provider.gd` | 1657 | Godot 介面／服務模組 |
 | `godot/ui/services/audio_manager.gd` | 906 | Godot 介面／服務模組 |
 | `godot/ui/services/game_session.gd` | 18984 | UI 純整數／BigFrac 會話門面、市場／財報／城建／造船塢與自動航線資料組裝 |
@@ -377,6 +378,7 @@
 | `godot/tests/g42_p2_playtester_ux_smoke.gd` | 461 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g42_p4_native_geometry_gate.gd` | 319 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g43_p1_ux_stopbleeding_smoke.gd` | 421 | Godot 黃金比對或無頭 UI 煙霧測試 |
+| `godot/tests/g43_p2_economy_and_ai_balance_smoke.gd` | 264 | Godot 黃金比對或無頭 UI 煙霧測試 |
 | `godot/tests/g6b_batch1_saveload_parity.gd` | 396 | G6B 純整數存讀檔 10 天逐位元 0 raw 對照與防竄改測試 |
 | `godot/tests/g6b_batch2_ui_saveload_smoke.gd` | 454 | G6B 三商船開局設置、系統選單與存讀檔 UI 煙霧測試 |
 | `godot/tests/g7a_batch1_port_projects_parity.gd` | 721 | M7-1 批次一：7 船資格、雙軌籌料疏浚擴建、直接調艦與 15 日 0 raw 對照 |
@@ -432,7 +434,7 @@
 ### A7. 視覺與輔助工具鏈（`tools/`）
 | 路徑 | 行數 | 白話職責 |
 |---|---:|---|
-| `tools/analyze_balance_log.py` | 667 | 視覺或開發輔助工具腳本 |
+| `tools/analyze_balance_log.py` | 777 | 視覺或開發輔助工具腳本 |
 | `tools/calibrate_g36b_economy.py` | 455 | 視覺或開發輔助工具腳本 |
 | `tools/visual/aesthetic_linter.py` | 720 | 量化審美 5 大紅綠燈閘門＋6 題是非自檢計分卡產生器（工具三＋工具七） |
 | `tools/visual/aesthetic_thresholds.json` | 80 | Python 審美體檢獨立浮點閾值、核准色盤與動態渲染黑名單規則 |
@@ -464,7 +466,7 @@ MultiCityWorld.advance_tick (world.py:L2217) [每日 24 ticks]
      │   ├─ Steps 2–5: 居民供應/付款 ＋ 工坊同配方批次領料整數扣帳/入庫 ＋ 活躍工地補料 ＋ 工資租金 (settlement.py:L305)
      │   ├─ Steps 6–7: 滿意度更新 ＋ 純整數 divmod 五步人口流動 (population.py:L356)
      │   └─ Step 8: 工地完工落成啟用 ＋ 暫行更新消耗參考（建立 Step 8→10 異動標記）
-     ├─ Step 9: D1 每週錯開城市擴建/降產/重啟 (city_expansion.py:L1972)
+     ├─ Step 9: D1 每週錯開城市擴建/降產/重啟 (city_expansion.py:L2050)
      ├─ Step 9.5: L4C 造船本港直購/掛單/開工/完工 (shipbuilding.py:L1515)
      ├─ Step 10: finalize_day_step_10 (simulation.py:L2061)（未異動則沿用消耗參考，仍必重算開盤價 ＋ 單城守恆）
      └─ Step 11: 會計群組小計直通 (accounting.py:L2767) ＋ 船員日薪 ＋ 顧問週檢 (trader_advisor.py:L1228) ＋ 全世界雙重守恆

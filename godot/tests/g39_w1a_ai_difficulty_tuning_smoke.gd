@@ -88,9 +88,9 @@ func _fund_trader(w: Variant, trader_id: String, silver: int) -> void:
 
 func _test_1_profiles_loaded() -> void:
 	var expected: Dictionary = {
-		"relaxed": [54, 66, 1, 120, 150, 20, 20, 1],
-		"standard": [24, 34, 2, 60, 80, 20, 20, 2],
-		"cutthroat": [8, 14, 4, 25, 35, 20, 20, 3],
+		"relaxed": [54, 66, 1, 120, 150, 3, 4, 1],
+		"standard": [42, 54, 2, 60, 80, 4, 5, 2],
+		"cutthroat": [8, 14, 4, 25, 35, 10, 12, 3],
 	}
 	for pid_v in expected:
 		var pid: String = String(pid_v)

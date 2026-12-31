@@ -187,6 +187,13 @@ def _serialize_ce_config(cfg: CityExpansionConfig) -> dict[str, Any]:
         "band4_glut_throttle_zero_consume_daily_output_mult": cfg.band4_glut_throttle_zero_consume_daily_output_mult,
         "band4_glut_throttle_output_rate_bps": cfg.band4_glut_throttle_output_rate_bps,
         "band4_glut_exempt_goods": list(cfg.band4_glut_exempt_goods),
+        "price_floor_stop_bleed_enabled": cfg.price_floor_stop_bleed_enabled,
+        "price_floor_stop_bleed_ratio_of_base": _bf(cfg.price_floor_stop_bleed_ratio_of_base),
+        "price_floor_stop_bleed_days_trigger": cfg.price_floor_stop_bleed_days_trigger,
+        "price_floor_stop_bleed_min_stock_days": _bf(cfg.price_floor_stop_bleed_min_stock_days),
+        "price_floor_stop_bleed_grace_days": cfg.price_floor_stop_bleed_grace_days,
+        "price_floor_stop_bleed_cooldown_days": cfg.price_floor_stop_bleed_cooldown_days,
+        "price_floor_reopen_min_price_ratio_of_base": _bf(cfg.price_floor_reopen_min_price_ratio_of_base),
     }
 
 

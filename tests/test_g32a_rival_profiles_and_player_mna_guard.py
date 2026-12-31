@@ -96,8 +96,8 @@ def test_g32a_difficulty_presets_and_custom_3d_combinations() -> None:
     assert relaxed.trade_fleet.max_goods_per_dispatch == 1
     assert relaxed.trade_fleet.initial_fleet_review_min_day_min == 120
     assert relaxed.trade_fleet.initial_fleet_review_min_day_max == 150
-    assert relaxed.trade_fleet.max_fleets_general == 20
-    assert relaxed.trade_fleet.max_fleets_wealthy == 20
+    assert relaxed.trade_fleet.max_fleets_general == 3
+    assert relaxed.trade_fleet.max_fleets_wealthy == 4
     assert relaxed.trade_fleet.max_tramp_fleets == 1
     assert relaxed.industry.industrial_expansion_enabled is False
     assert relaxed.politics.ai_governor_allow_tariff_hike is False
@@ -110,16 +110,16 @@ def test_g32a_difficulty_presets_and_custom_3d_combinations() -> None:
         "steady",
         "pragmatic",
     )
-    assert standard.trade_fleet.port_dwell_min_ticks == 24
-    assert standard.trade_fleet.port_dwell_max_ticks == 34
+    assert standard.trade_fleet.port_dwell_min_ticks == 42
+    assert standard.trade_fleet.port_dwell_max_ticks == 54
     assert standard.trade_fleet.max_goods_per_dispatch == 2
     assert standard.trade_fleet.initial_fleet_review_min_day_min == 60
     assert standard.trade_fleet.initial_fleet_review_min_day_max == 80
-    assert standard.trade_fleet.max_fleets_general == 20
-    assert standard.trade_fleet.max_fleets_wealthy == 20
+    assert standard.trade_fleet.max_fleets_general == 4
+    assert standard.trade_fleet.max_fleets_wealthy == 5
     assert standard.trade_fleet.max_tramp_fleets == 2
     assert standard.industry.industrial_expansion_enabled is True
-    assert standard.industry.max_warehouses_general == 2
+    assert standard.industry.max_warehouses_general == 1
     assert standard.politics.ai_governor_max_workshop_land_rent_mult == Fraction(5, 4)
 
     cutthroat = resolve_rival_profile(cfg, difficulty_preset="cutthroat")
@@ -133,8 +133,8 @@ def test_g32a_difficulty_presets_and_custom_3d_combinations() -> None:
     assert cutthroat.trade_fleet.max_goods_per_dispatch == 4
     assert cutthroat.trade_fleet.initial_fleet_review_min_day_min == 25
     assert cutthroat.trade_fleet.initial_fleet_review_min_day_max == 35
-    assert cutthroat.trade_fleet.max_fleets_general == 20
-    assert cutthroat.trade_fleet.max_fleets_wealthy == 20
+    assert cutthroat.trade_fleet.max_fleets_general == 10
+    assert cutthroat.trade_fleet.max_fleets_wealthy == 12
     assert cutthroat.trade_fleet.max_tramp_fleets == 3
     assert cutthroat.politics.ai_governor_max_workshop_land_rent_mult is None
     assert cutthroat.politics.ai_governor_anti_rival_defense_enabled is True

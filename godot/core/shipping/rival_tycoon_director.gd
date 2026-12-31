@@ -1207,6 +1207,9 @@ func _clear_private_warehouse_surplus(world: Variant, trader_id: String, day_ind
 	var trader_type: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
 	var q_scale: int = int(world.config()["qty_scale"])
 	var input_buffer_days: int = _workshop_input_buffer_days
+	var ar_rules_v: Variant = world.auto_route_rules() if world.has_method("auto_route_rules") else {}
+	var unload_target_days: int = int((ar_rules_v as Dictionary).get("workshop_unload_target_days", 0)) if (ar_rules_v is Dictionary) else 0
+	var effective_reserve_days: int = maxi(input_buffer_days, unload_target_days)
 	var audit_on_sell: bool = _audit_enabled(world) and world.has_method("set_audit_trade_context") and world.has_method("clear_audit_trade_context")
 	for cid in _trader_warehouse_ports(world, trader_id):
 		var wh: Warehouse = world.get_trader_warehouse(cid, trader_id)
@@ -1220,7 +1223,7 @@ func _clear_private_warehouse_surplus(world: Variant, trader_id: String, day_ind
 				for id_v in ws.full_input_demands:
 					var ip: Array = id_v
 					var ig: String = String(ip[0])
-					reserve_raw[ig] = int(reserve_raw.get(ig, 0)) + int(ip[1]) * input_buffer_days
+					reserve_raw[ig] = int(reserve_raw.get(ig, 0)) + int(ip[1]) * effective_reserve_days
 		var cm = sim.construction_manager()
 		if cm != null:
 			for pv in cm.active_projects():
@@ -1919,7 +1922,7 @@ func _build_template_a_route(
 
 		var ws_acts: Array = []
 		for ig_w in all_chosen_inputs:
-			ws_acts.append(AutoRoute.make_action(AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE, ig_w, null, null, null, null, false, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_FULL))
+			ws_acts.append(AutoRoute.make_action(AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE, ig_w, null, null, null, null, false, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO))
 		ws_acts.append(AutoRoute.make_action(AutoRoute.ACTION_LOAD_FROM_WAREHOUSE, out_gid, null, null, null, null, false, AutoRoute.DEFAULT_MIN_MARGIN_BPS, AutoRoute.ACTION_MODE_AUTO))
 		stops.append(AutoRoute.make_stop(ws_port, ws_acts))
 	else:

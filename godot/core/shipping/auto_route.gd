@@ -2933,12 +2933,31 @@ static func execute_player_auto_route_at_port(
 			# 零頭不足 1 整件時略過採買，避免觸發 Fleet.fleet_buy_from_market 整件檢核之 ValueError
 			cap_raw = Fleet.floor_to_whole_units_raw(cap_raw, qty_scale)
 			if cap_raw > 0:
+				var ar_intel_src: String = "live"
+				var ar_intel_age: int = 0
+				var ar_target_pid: String = ""
 				if audit_on:
+					if has_plan:
+						ar_target_pid = String(plan.get("target_port_id", ""))
+						var f_tier: String = String(plan.get("fog_tier", "live"))
+						if f_tier == "delayed":
+							ar_intel_src = "owner_ledger"
+							var t_obs: int = int(plan.get("target_obs_tick", 0))
+							var ar_tpd: int = 24
+							if world_ref.has_method("config"):
+								var ar_wc: Variant = world_ref.call("config")
+								if ar_wc is Dictionary:
+									ar_tpd = maxi(1, int((ar_wc as Dictionary).get("ticks_per_day", 24)))
+							ar_intel_age = maxi(0, int(maxi(0, current_tick - t_obs) / ar_tpd))
+						elif f_tier == "fog":
+							ar_intel_src = "fog_blind"
+							ar_intel_age = 0
 					var ar_b_ctx: Dictionary = {
 						"fleet_id": fleet.fleet_id,
 						"is_liner": true,
-						"intel_source": "live",
-						"intel_age_days": 0,
+						"intel_source": ar_intel_src,
+						"intel_age_days": ar_intel_age,
+						"target_port_id": ar_target_pid,
 					}
 					world_ref.call("set_audit_trade_context", ar_b_ctx)
 				var rcpt: Dictionary = Fleet.fleet_buy_from_market(
@@ -2949,8 +2968,9 @@ static func execute_player_auto_route_at_port(
 						world_ref.call("record_audit_accounting_events", rcpt["accounting_events"], {
 							"fleet_id": fleet.fleet_id,
 							"is_liner": true,
-							"intel_source": "live",
-							"intel_age_days": 0,
+							"intel_source": ar_intel_src,
+							"intel_age_days": ar_intel_age,
+							"target_port_id": ar_target_pid,
 						})
 					world_ref.call("clear_audit_trade_context")
 				if rcpt.is_empty():

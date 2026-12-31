@@ -106,7 +106,7 @@ def test_zombie_heal_partial_transfer_when_combined_exceeds_max_ships() -> None:
     d = w.rival_tycoon_director
     assert d is not None
     assert d.config.max_ships_per_fleet == 3
-    assert d.config.trade_fleet_profiles["cutthroat"].max_ships_per_fleet == 5
+    assert d.config.trade_fleet_profiles["cutthroat"].max_ships_per_fleet == 4
 
     tid = d.active_rival_ids[0]
     acct = AccountId(AccountType.TRADER, tid)
@@ -181,7 +181,7 @@ def test_zombie_heal_full_merge_when_combined_within_max_ships() -> None:
     d = w.rival_tycoon_director
     assert d is not None
     assert d.config.max_ships_per_fleet == 3
-    assert d.config.trade_fleet_profiles["cutthroat"].max_ships_per_fleet == 5
+    assert d.config.trade_fleet_profiles["cutthroat"].max_ships_per_fleet == 4
 
     tid = d.active_rival_ids[0]
     acct = AccountId(AccountType.TRADER, tid)

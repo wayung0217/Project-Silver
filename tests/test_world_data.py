@@ -809,7 +809,7 @@ def test_l3b_city_expansion_rules_world_build_and_negative_checks() -> None:
     assert ce.workshop_severe_post_start_grace_days == 14
     assert ce.severe_loss_margin_threshold == Fraction(-30, 100)
     assert ce.severe_loss_days_trigger == 10
-    assert ce.mothball_extreme_glut_stock_days == Fraction(55, 1)
+    assert ce.mothball_extreme_glut_stock_days == Fraction(25, 1)
     assert ce.workshop_reopen_cooldown_days == 21
     assert ce.workshop_t1_emergency_reopen_cooldown_days == 7
     assert ce.reopen_local_max_stock_days == Fraction(15, 1)
