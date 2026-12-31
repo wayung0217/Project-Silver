@@ -8192,7 +8192,7 @@ func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
 		"player_display_name": _player_display_name,
 		"player_home_port_id": _player_home_port_id,
 		"player_initial_fleet_id": _player_initial_fleet_id,
-		"next_player_fleet_seq": _next_player_fleet_seq,
+		"next_player_fleet_seq": maxi(_next_player_fleet_seq, _compute_min_next_player_fleet_seq()),
 		"initial_ship_type_id": _initial_ship_type_id,
 		"rival_count": _rival_count,
 		"rival_starting_preset_id": _rival_starting_preset_id,
