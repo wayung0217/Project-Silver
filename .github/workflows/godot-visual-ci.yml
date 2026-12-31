@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       scenes:
-        description: "欲拍攝的 UI 場景（預設 all 跑全庫 22 場景 132 張，可填逗號分隔場景名）"
+        description: "欲拍攝的 UI 場景（預設 all 跑全庫 36 場景 216 張，可填逗號分隔場景名）"
         required: false
         default: "all"
         type: string
@@ -106,15 +106,17 @@ jobs:
               json.loads(jf.read_text(encoding="utf-8"))
           print(f"GDScript static check OK ({len(gd_files)} files)")
           PY
+      - name: GDScript 動態 .call("...") 方法存在性靜態檢查
+        run: python3 tools/visual/check_gdscript_dynamic_calls.py
       - name: 美術資產審計與單一資產總表雙向對帳
         run: |
-          python3 tools/visual/ui_asset_and_code_audit.py --out-dir artifacts/ci_audit
+          python3 tools/visual/ui_asset_and_code_audit.py --out-dir artifacts/ci_static/audit
           python3 - <<'PY'
           import json, pathlib
 
           from PIL import Image
 
-          audit = json.loads(pathlib.Path("artifacts/ci_audit/audit_summary.json").read_text(encoding="utf-8"))
+          audit = json.loads(pathlib.Path("artifacts/ci_static/audit/audit_summary.json").read_text(encoding="utf-8"))
           a = audit["assets"]
           fringes = a.get("white_fringe_warnings") or []
           if fringes:
@@ -150,17 +152,27 @@ jobs:
           PY
       - name: 產出九宮格／三宮格切片壓力測試表（強制 pending=0）
         run: |
-          python3 tools/visual/frame_stress_sheet.py --out-dir artifacts/ci_frame_stress
+          python3 tools/visual/frame_stress_sheet.py --out-dir artifacts/ci_static/frame_stress
           python3 - <<'PY'
           import json, pathlib
 
-          s = json.loads(pathlib.Path("artifacts/ci_frame_stress/stress_summary.json").read_text(encoding="utf-8"))
+          s = json.loads(pathlib.Path("artifacts/ci_static/frame_stress/stress_summary.json").read_text(encoding="utf-8"))
           rendered = int(s.get("rendered_count", 0))
           pending = int(s.get("pending_or_missing_count", 0))
           print(f"Frame stress summary: rendered={rendered} pending_or_missing={pending}")
           if rendered <= 0 or pending != 0:
               raise SystemExit(f"Frame stress gate failed: rendered={rendered} pending={pending}")
           PY
+      - name: 上傳審計與切片壓力表中繼 Artifact（供視覺大滿貫重用）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-audit-and-frame-stress
+          path: |
+            artifacts/ci_static/audit/
+            artifacts/ci_static/frame_stress/stress_summary.json
+            artifacts/ci_static/frame_stress/*_stress.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: 寫入資產與切片摘要至 Step Summary
         if: always()
         run: |
@@ -168,7 +180,7 @@ jobs:
           import json, os, pathlib
 
           lines = ["## 📦 靜態契約・資產審計・切片壓力表摘要", ""]
-          ap = pathlib.Path("artifacts/ci_audit/audit_summary.json")
+          ap = pathlib.Path("artifacts/ci_static/audit/audit_summary.json")
           if ap.is_file():
               a = json.loads(ap.read_text(encoding="utf-8")).get("assets", {})
               lines.append(
@@ -176,7 +188,7 @@ jobs:
               )
           else:
               lines.append("- ⚠️ 未產出 `audit_summary.json`")
-          sp = pathlib.Path("artifacts/ci_frame_stress/stress_summary.json")
+          sp = pathlib.Path("artifacts/ci_static/frame_stress/stress_summary.json")
           if sp.is_file():
               s = json.loads(sp.read_text(encoding="utf-8"))
               lines.append(
@@ -218,6 +230,17 @@ jobs:
               golden_runner.gd
               g9b_stage2_core_parity.gd
               m6_ui_smoke_runner.gd
+          - shard: modern-g38-g42-smoke
+            scripts: >-
+              g38_w1a_dualcore_and_audit_smoke.gd
+              g38_w1b_city_v3_render_smoke.gd
+              g38_w1c_naval_spectacle_smoke.gd
+              g39_w1a_ai_difficulty_tuning_smoke.gd
+              g39_w1b_intel_demographics_demand_smoke.gd
+              g39_w2b_gazetteer_autoroute_ui_smoke.gd
+              g40_founding_booklet_and_fixes_smoke.gd
+              g41_balance_telemetry_v3_smoke.gd
+              g42_p2_playtester_ux_smoke.gd
     steps:
       - uses: actions/checkout@v4
       - name: 快取 Godot 4.8 執行檔
@@ -286,8 +309,10 @@ jobs:
           echo "[SHARD PASS] All scripts passed in ${{ matrix.shard }}"
 
   godot-visual-grand-slam:
-    name: 視覺大滿貫 (22 場景 × 雙解析度 × 三狀態)
+    name: 視覺大滿貫 (36 場景 × 720p/1080p × 三狀態)
     runs-on: ubuntu-latest
+    needs:
+      - asset-and-static-gate
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -333,20 +358,27 @@ jobs:
       - name: 預熱資產與 MingTradeKai 字體匯入
         if: steps.cache-imported.outputs.cache-hit != 'true'
         run: ~/godot-bin/${GODOT_BIN} --headless --path godot --import
-      - name: 產出資產審計與九宮格／三宮格壓力表（供報表與相簿）
-        run: |
-          python3 tools/visual/ui_asset_and_code_audit.py --out-dir artifacts/ci_visual/audit
-          python3 tools/visual/frame_stress_sheet.py --out-dir artifacts/ci_visual/frame_stress
-      - name: 執行全庫視覺大滿貫閘門（--enforce）
+      - name: 下載資產審計與切片壓力表產物（重用靜態閘門輸出）
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-audit-and-frame-stress
+          path: artifacts/ci_static
+      - name: 執行全庫視覺大滿貫閘門（--enforce，720p/1080p）
         env:
           SCENES: ${{ inputs.scenes || 'all' }}
         run: |
           bash tools/visual/run_visual_gate.sh \
             --scenes="${SCENES}" \
-            --res=1920x1080,2560x1440 \
+            --res=1280x720,1920x1080 \
             --states=empty,normal,stress \
             --out-root=artifacts/ci_visual \
             --enforce
+      - name: 執行原生幾何與東南深灣鏡頭避讓閘門（G42-P4）
+        if: ${{ !cancelled() }}
+        run: |
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 2240x1260x24 -ac +extension GLX +render -noreset" \
+            ~/godot-bin/${GODOT_BIN} --rendering-driver opengl3 --windowed --resolution 1920x1080 \
+            --path godot --script res://tests/g42_p4_native_geometry_gate.gd
       - name: 驗證 PNG 真實像素尺寸並寫入繁中成績單至 Step Summary
         if: always()
         run: |
@@ -354,8 +386,8 @@ jobs:
             --snapshots-dir artifacts/ci_visual/ui_snapshots \
             --xray-summary artifacts/ci_visual/ui_xray/xray_summary.json \
             --lint-summary artifacts/ci_visual/aesthetic_lint/lint_summary.json \
-            --audit-summary artifacts/ci_visual/audit/audit_summary.json \
-            --stress-summary artifacts/ci_visual/frame_stress/stress_summary.json \
+            --audit-summary artifacts/ci_static/audit/audit_summary.json \
+            --stress-summary artifacts/ci_static/frame_stress/stress_summary.json \
             --out-md "$GITHUB_STEP_SUMMARY" \
             --enforce
       - name: 整理純淨視覺相簿目錄（原圖 PNG ＋ 切片壓力表）
@@ -364,7 +396,7 @@ jobs:
           rm -rf artifacts/ci_album
           mkdir -p artifacts/ci_album/snapshots artifacts/ci_album/frame_stress
           cp -f artifacts/ci_visual/ui_snapshots/*.png artifacts/ci_album/snapshots/ 2>/dev/null || true
-          cp -f artifacts/ci_visual/frame_stress/*_stress.png artifacts/ci_album/frame_stress/ 2>/dev/null || true
+          cp -f artifacts/ci_static/frame_stress/*_stress.png artifacts/ci_album/frame_stress/ 2>/dev/null || true
           echo "Album staged: snapshots=$(ls -1 artifacts/ci_album/snapshots/*.png 2>/dev/null | wc -l) stress=$(ls -1 artifacts/ci_album/frame_stress/*_stress.png 2>/dev/null | wc -l)"
       - name: 上傳純淨截圖相簿 Artifact
         if: always()
@@ -382,7 +414,7 @@ jobs:
           path: |
             artifacts/ci_visual/ui_xray/
             artifacts/ci_visual/aesthetic_lint/
-            artifacts/ci_visual/audit/
-            artifacts/ci_visual/frame_stress/stress_summary.json
+            artifacts/ci_static/audit/
+            artifacts/ci_static/frame_stress/stress_summary.json
           if-no-files-found: warn
           retention-days: 14
