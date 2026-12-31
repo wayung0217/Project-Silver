@@ -861,6 +861,42 @@ func _claim_ready_orders(world: Variant, day_index: int, tick_idx: int) -> void:
 			var wait_base_day: int = int(order["ready_day"]) if order.get("ready_day", null) != null else day_index
 			if day_index - wait_base_day < 30:
 				continue
+			var all_fls_fb: Array = world.fleet_registry().list_fleets()
+			var cand_fls_fb: Array = []
+			var cur_fleet_count: int = 0
+			for fl_fb_v in all_fls_fb:
+				var fl_fb: Fleet.FleetInstance = fl_fb_v
+				if fl_fb == null:
+					continue
+				if String(fl_fb.owner_account_ref[0]) == trader_type and String(fl_fb.owner_account_ref[1]) == tid:
+					cur_fleet_count += 1
+					if fl_fb.status == Fleet.STATUS_DOCKED and fl_fb.current_port_id == order["port_id"] and not fl_fb.is_repairing(tick_idx) and fl_fb.ships.size() < claim_max_ships:
+						cand_fls_fb.append(fl_fb)
+			if not cand_fls_fb.is_empty():
+				cand_fls_fb.sort_custom(func(a: Fleet.FleetInstance, b: Fleet.FleetInstance) -> bool:
+					return a.fleet_id < b.fleet_id
+				)
+				var chosen_fb: Fleet.FleetInstance = cand_fls_fb[0]
+				var cr_fb: Dictionary = sb.claim_order(world_ctx, String(order["order_id"]), buyer, day_index, tick_idx, chosen_fb.fleet_id)
+				if bool(cr_fb.get("ok", false)):
+					if world.has_method("_consume_accounting_events"):
+						world._consume_accounting_events(cr_fb.get("accounting_events", []))
+					if world.has_method("trader_ai_handler"):
+						var tai_fb: Variant = world.call("trader_ai_handler")
+						if tai_fb != null and (tai_fb as Object).has_method("record_external_ship_claim"):
+							var rec_fb: Dictionary = cr_fb.get("receipt", {}) as Dictionary
+							(tai_fb as Object).call("record_external_ship_claim", chosen_fb, String(rec_fb.get("ship_id", "")), int(rec_fb.get("crew_assigned", 0)))
+					continue
+			var guard_cap: Dictionary = compute_rival_capital_guard(world, tid, _working_capital_per_ship, _working_capital_reserve)
+			var cash_cap_bf: Array = guard_cap["cash_bf"] as Array
+			var tf_cap: Dictionary = _resolved_profile.get("trade_fleet", {}) as Dictionary
+			var eff_max_fleets: int = (
+				maxi(1, int(tf_cap.get("max_fleets_wealthy", _max_fleets_wealthy)))
+				if BigFrac.cmp(cash_cap_bf, _wealthy_cash_threshold) >= 0
+				else maxi(1, int(tf_cap.get("max_fleets_general", _max_fleets_general)))
+			)
+			if cur_fleet_count >= eff_max_fleets:
+				continue
 
 		var seq: int = int(_next_fleet_seq.get(tid, 2))
 		var new_fid: String = "%s_fleet_%d" % [tid, seq]
@@ -981,7 +1017,8 @@ func _choose_best_ship_and_port(
 		prefer_shallow: bool,
 		escort_main_speed: Variant,
 		budget_bf: Array,
-		_day_index: int) -> Dictionary:
+		_day_index: int,
+		allowed_port_ids: Dictionary = {}) -> Dictionary:
 	var sb: Shipbuilding = world.shipbuilding_manager() as Shipbuilding
 	var doc: String = String(_rival_doctrines.get(trader_id, "bulk_lifeline"))
 	var aff: Dictionary = _doctrine_ship_affinity.get(doc, _doctrine_ship_affinity.get("bulk_lifeline", {}))
@@ -1012,7 +1049,14 @@ func _choose_best_ship_and_port(
 	var known_ports: Dictionary = intel_ctx["known_ports"] as Dictionary
 	var live_ports: Dictionary = intel_ctx["live_ports"] as Dictionary
 	var legal_snaps: Dictionary = intel_ctx["legal_snaps"] as Dictionary
-	var port_ids: Array = known_ports.keys()
+	var port_ids: Array = []
+	if not allowed_port_ids.is_empty():
+		for ap_v in known_ports:
+			var ap_s: String = String(ap_v)
+			if allowed_port_ids.has(ap_s):
+				port_ids.append(ap_s)
+	if port_ids.is_empty():
+		port_ids = known_ports.keys()
 	port_ids.sort()
 	if port_ids.is_empty():
 		return {}
@@ -1201,10 +1245,16 @@ func on_day_end(world: Variant, day_index: int, tick_idx: int) -> void:
 
 		var orders_this_review: int = 0
 
-		# 1) 優先執行軌道 B（保留盈餘另開新隊）：讓宿敵迅速擴展至多隊以開闢專線
+		# 1) 優先執行軌道 B（保留盈餘另開新隊）：統一計入自由隊、商業／工業專線隊及在造新隊訂單
 		var max_fleets: int = max_fleets_wealthy_eff if BigFrac.cmp(cash_bf, _wealthy_cash_threshold) >= 0 else max_fleets_general_eff
+		var pending_new_fleet_orders: int = 0
+		for o_chk_v in sb.list_orders(null, acct_ref):
+			var o_chk: Dictionary = o_chk_v as Dictionary
+			var o_st: String = String(o_chk.get("status", ""))
+			if o_chk.get("target_fleet_id", null) == null and Shipbuilding.OPEN_ORDER_STATUSES.has(o_st):
+				pending_new_fleet_orders += 1
 		var last_new_d: int = int(_last_new_fleet_day.get(tid, -999))
-		if orders_this_review < max_orders_review and sb.open_orders_for_owner_count(acct_ref) < max_per_trader and trader_fleets.size() < max_fleets and BigFrac.cmp(budget_bf, surplus_req) >= 0 and (day_index - last_new_d) >= int(agg["new_fleet_cooldown_days"]):
+		if orders_this_review < max_orders_review and sb.open_orders_for_owner_count(acct_ref) < max_per_trader and (trader_fleets.size() + pending_new_fleet_orders) < max_fleets and BigFrac.cmp(budget_bf, surplus_req) >= 0 and (day_index - last_new_d) >= int(agg["new_fleet_cooldown_days"]):
 			var hp: String = String(_rival_home_ports.get(tid, ""))
 			var hl_b = world.harbor_lighterage_manager()
 			var hp_shallow: bool = hl_b != null and not hp.is_empty() and String(hl_b.harbor_depth_of(hp)) == DRAFT_SHALLOW
@@ -1356,7 +1406,38 @@ func _try_place_track_a(
 		var spd: Array = BigFrac.from_variant(st_s.get("speed_cells_per_tick", BigFrac.one()))
 		if min_spd.is_empty() or BigFrac.cmp(spd, min_spd) < 0:
 			min_spd = spd
-	var pick_a: Dictionary = _choose_best_ship_and_port(world, tid, cash_bf, owned_types, has_shallow, min_spd, budget_bf, day_index)
+	var liner_ports: Dictionary = {}
+	if world.has_method("get_player_auto_route"):
+		var ar_v: Variant = world.call("get_player_auto_route", fl.fleet_id)
+		if ar_v is Dictionary and bool((ar_v as Dictionary).get("enabled", false)):
+			for st_v in ((ar_v as Dictionary).get("stops", []) as Array):
+				if st_v is Dictionary:
+					var sp_s: String = String((st_v as Dictionary).get("port_id", ""))
+					if not sp_s.is_empty():
+						liner_ports[sp_s] = true
+		elif ar_v is Object:
+			var ar_obj: Object = ar_v as Object
+			var ar_en: bool = false
+			if ar_obj.has_method("enabled"):
+				ar_en = bool(ar_obj.call("enabled"))
+			else:
+				var en_prop: Variant = ar_obj.get("enabled")
+				ar_en = (en_prop is bool and bool(en_prop))
+			if ar_en:
+				var stops_o: Variant = ar_obj.call("stops") if ar_obj.has_method("stops") else ar_obj.get("stops")
+				if stops_o is Array:
+					for st_ov in (stops_o as Array):
+						if st_ov is Dictionary:
+							var sp_o: String = String((st_ov as Dictionary).get("port_id", ""))
+							if not sp_o.is_empty():
+								liner_ports[sp_o] = true
+						elif st_ov is Object:
+							var st_obj: Object = st_ov as Object
+							var sp_ov: Variant = st_obj.call("port_id") if st_obj.has_method("port_id") else st_obj.get("port_id")
+							var sp_oo: String = String(sp_ov) if sp_ov != null else ""
+							if not sp_oo.is_empty():
+								liner_ports[sp_oo] = true
+	var pick_a: Dictionary = _choose_best_ship_and_port(world, tid, cash_bf, owned_types, has_shallow, min_spd, budget_bf, day_index, liner_ports)
 	if pick_a.is_empty():
 		return {"ok": false, "cash_bf": cash_bf, "budget_bf": budget_bf}
 	var port_a: String = String(pick_a["port_id"])

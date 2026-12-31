@@ -315,7 +315,7 @@ def test_real_director_profile_and_dwell_integration() -> None:
     bundle = load_world_data(DATA_DIR)
     for preset, expected_range in (
         ("relaxed", (54, 66)),
-        ("standard", (24, 34)),
+        ("standard", (42, 54)),
         ("cutthroat", (8, 14)),
     ):
         built = build_world_from_data(

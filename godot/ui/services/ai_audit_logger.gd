@@ -645,11 +645,19 @@ func _emit_structured_trade(
 	if not ev.has("is_liner") and not fleet_id.is_empty():
 		is_liner = _check_fleet_is_liner(world, fleet_id)
 
+	var target_port_id: String = String(ev.get("target_port_id", ""))
 	var intel_source: String = String(ev.get("intel_source", ""))
 	var intel_age_days: int = int(ev.get("intel_age_days", 0))
-	if intel_source != "live" and intel_source != "owner_ledger" and intel_source != "port_ledger":
-		var intel_info: Dictionary = _resolve_intel_provenance(world, broker_intel, acct_id, port_id, ev_tick, tpd)
-		intel_source = String(intel_info.get("source", "live"))
+	var valid_src: bool = (
+		intel_source == "live"
+		or intel_source == "owner_ledger"
+		or intel_source == "port_ledger"
+		or intel_source == "unknown_fallback"
+		or intel_source == "fog_blind"
+	)
+	if not valid_src:
+		var intel_info: Dictionary = _resolve_intel_provenance(world, broker_intel, acct_id, port_id, ev_tick, tpd, target_port_id)
+		intel_source = String(intel_info.get("source", "unknown_fallback"))
 		intel_age_days = int(intel_info.get("age_days", 0))
 	else:
 		intel_age_days = maxi(0, intel_age_days)
@@ -666,6 +674,7 @@ func _emit_structured_trade(
 		"account_id": acct_id,
 		"fleet_id": fleet_id,
 		"port_id": port_id,
+		"target_port_id": target_port_id,
 		"order_id": order_id,
 		"action": action,
 		"good_id": good_id,
@@ -1011,28 +1020,41 @@ func _resolve_intel_provenance(
 		trader_id: String,
 		port_id: String,
 		cur_tick: int,
-		tpd: int) -> Dictionary:
-	if world != null and world is Object and (world as Object).has_method("fleet_registry"):
-		var freg: Variant = (world as Object).call("fleet_registry")
-		if freg != null:
-			var trader_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
-			for fl_v in freg.list_fleets():
-				var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
-				if fl != null and fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null and String(fl.current_port_id) == port_id:
-					if fl.owner_account_ref.size() >= 2 and String(fl.owner_account_ref[0]) == trader_type_str and String(fl.owner_account_ref[1]) == trader_id:
-						return {"source": "live", "age_days": 0}
+		tpd: int,
+		target_port_id: String = "") -> Dictionary:
+	var eval_port: String = target_port_id if (not target_port_id.is_empty() and target_port_id != port_id) else port_id
+	var is_cross_port: bool = eval_port != port_id
+	var trader_type_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	if world != null and world is Object:
+		if (world as Object).has_method("get_trader_warehouse") and (world as Object).call("get_trader_warehouse", eval_port, trader_id) != null:
+			return {"source": "live", "age_days": 0}
+		if (world as Object).has_method("fleet_registry"):
+			var freg: Variant = (world as Object).call("fleet_registry")
+			if freg != null:
+				for fl_v in freg.list_fleets():
+					var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+					if fl != null and fl.status == Fleet.STATUS_DOCKED and fl.current_port_id != null and String(fl.current_port_id) == eval_port:
+						if fl.owner_account_ref.size() >= 2 and String(fl.owner_account_ref[0]) == trader_type_str and String(fl.owner_account_ref[1]) == trader_id:
+							return {"source": "live", "age_days": 0}
 	if broker_intel != null and (broker_intel is BrokerIntel):
 		var bi: BrokerIntel = broker_intel as BrokerIntel
-		var acct_ref: Array = [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER], trader_id]
+		var acct_ref: Array = [trader_type_str, trader_id]
 		var own_snaps: Dictionary = bi.owner_ledger_snapshot(acct_ref)
-		var osnap: TraderIntel.CityMarketIntel = own_snaps.get(port_id, null) as TraderIntel.CityMarketIntel
-		if osnap != null and osnap.observed_tick > 0:
-			return {"source": "owner_ledger", "age_days": maxi(0, cur_tick - osnap.observed_tick) / tpd}
+		var osnap: TraderIntel.CityMarketIntel = own_snaps.get(eval_port, null) as TraderIntel.CityMarketIntel
+		var has_o: bool = osnap != null and not bool(osnap.is_unknown_fallback)
+		var o_tick: int = int(osnap.observed_tick) if has_o else 0
 		var p_snaps: Dictionary = bi.port_ledger_snapshot(port_id)
-		var psnap: TraderIntel.CityMarketIntel = p_snaps.get(port_id, null) as TraderIntel.CityMarketIntel
-		if psnap != null and psnap.observed_tick > 0:
-			return {"source": "port_ledger", "age_days": maxi(0, cur_tick - psnap.observed_tick) / tpd}
-	return {"source": "live", "age_days": 0}
+		var psnap: TraderIntel.CityMarketIntel = p_snaps.get(eval_port, null) as TraderIntel.CityMarketIntel
+		var has_p: bool = psnap != null and not bool(psnap.is_unknown_fallback)
+		var p_tick: int = int(psnap.observed_tick) if has_p else 0
+		var eff_tpd: int = maxi(1, tpd)
+		if has_o and (not has_p or o_tick >= p_tick):
+			return {"source": "owner_ledger", "age_days": maxi(0, cur_tick - o_tick) / eff_tpd}
+		if has_p:
+			return {"source": "port_ledger", "age_days": maxi(0, cur_tick - p_tick) / eff_tpd}
+	if not is_cross_port:
+		return {"source": "live", "age_days": 0}
+	return {"source": "unknown_fallback", "age_days": 0}
 
 
 func _count_account_assets(world: Variant, acct_id: String, is_player: bool) -> Dictionary:

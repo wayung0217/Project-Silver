@@ -611,6 +611,114 @@ def _section_5_extreme_spreads(data: dict[str, Any]) -> tuple[str, list[str]]:
     return md, summary
 
 
+def _section_6_ai_intel_and_goods(data: dict[str, Any]) -> tuple[str, list[str]]:
+    title = "## 6. AI 情報來源歸因與商品獲利結構（G43-P2）"
+    trades = data["ai_trades"]
+    if not trades:
+        note = "無 `ai_trade` 紀錄。"
+        return f"{title}\n\n{note}\n", [f"[表6] {note}"]
+
+    ms = data["money_scale"]
+    buckets: dict[str, list[dict[str, Any]]] = {
+        "all": [],
+        "rival_cross_port_buy_all": [],
+        "rival_cross_port_buy_tramp": [],
+        "rival_cross_port_buy_liner": [],
+        "official_staple": [],
+        "local_spot_sell_or_wh": [],
+    }
+    pnl_by_good: dict[str, int] = defaultdict(int)
+    sells_by_good: dict[str, int] = defaultdict(int)
+    total_rival_pnl = 0
+    for tr in trades:
+        aid = str(tr.get("account_id", ""))
+        fid = str(tr.get("fleet_id", ""))
+        act = str(tr.get("action", ""))
+        is_off = aid.startswith("official_staple_")
+        is_liner = bool(tr.get("is_liner", False))
+        buckets["all"].append(tr)
+        if is_off:
+            buckets["official_staple"].append(tr)
+        elif fid and act == "buy":
+            buckets["rival_cross_port_buy_all"].append(tr)
+            if is_liner:
+                buckets["rival_cross_port_buy_liner"].append(tr)
+            else:
+                buckets["rival_cross_port_buy_tramp"].append(tr)
+        else:
+            buckets["local_spot_sell_or_wh"].append(tr)
+        if (not is_off) and act == "sell":
+            gid = str(tr.get("good_id", ""))
+            pnl = int(tr.get("realized_pnl_raw", 0))
+            pnl_by_good[gid] += pnl
+            sells_by_good[gid] += 1
+            total_rival_pnl += pnl
+
+    labels = [
+        ("all", "全部 ai_trade"),
+        ("rival_cross_port_buy_all", "宿敵跨港買入（合計）"),
+        ("rival_cross_port_buy_tramp", "宿敵跨港買入（散商）"),
+        ("rival_cross_port_buy_liner", "宿敵跨港買入（專線）"),
+        ("official_staple", "官辦漕運"),
+        ("local_spot_sell_or_wh", "本地賣出／私倉現貨"),
+    ]
+    src_keys = ("live", "owner_ledger", "port_ledger", "unknown_fallback", "fog_blind")
+    intel_rows: list[list[str]] = []
+    for key, label in labels:
+        items = buckets[key]
+        cnt = len(items)
+        c_src = Counter(str(x.get("intel_source", "unknown_fallback")) for x in items)
+        age_sum = sum(int(x.get("intel_age_days", 0)) for x in items)
+        avg_age = f"{age_sum / cnt:.1f} 日" if cnt > 0 else "—"
+        intel_rows.append([
+            label,
+            str(cnt),
+            *[_fmt_ratio(c_src.get(sk, 0), cnt) for sk in src_keys],
+            avg_age,
+        ])
+
+    good_sorted = sorted(pnl_by_good.items(), key=lambda kv: (-kv[1], kv[0]))[:12]
+    good_rows = [
+        [
+            gid,
+            str(sells_by_good[gid]),
+            _fmt_silver(pnl, ms),
+            _fmt_ratio(pnl, total_rival_pnl) if total_rival_pnl > 0 else "—",
+        ]
+        for gid, pnl in good_sorted
+    ]
+
+    md_parts = [
+        f"{title}\n",
+        "### 6A. 各通道情報來源分布\n",
+        _md_table(
+            ["通道", "筆數", "live", "owner_ledger", "port_ledger", "unknown_fallback", "fog_blind", "平均情報齡"],
+            intel_rows,
+        ),
+        "\n### 6B. 宿敵商號累計已實現毛利 Top 12 商品\n",
+        _md_table(["貨品", "賣出筆數", "累計毛利（兩）", "佔宿敵總毛利比"], good_rows),
+    ]
+    all_c = Counter(str(x.get("intel_source", "unknown_fallback")) for x in buckets["all"])
+    xb_c = Counter(str(x.get("intel_source", "unknown_fallback")) for x in buckets["rival_cross_port_buy_all"])
+    n_all = len(buckets["all"])
+    n_xb = len(buckets["rival_cross_port_buy_all"])
+    top_g_txt = (
+        f"{good_sorted[0][0]} {_fmt_silver(good_sorted[0][1], ms)} 兩"
+        + (f"（{_fmt_ratio(good_sorted[0][1], total_rival_pnl)}）" if total_rival_pnl > 0 else "")
+        if good_sorted
+        else "無"
+    )
+    summary = [
+        f"[表6] 全部 ai_trade live={_fmt_ratio(all_c.get('live', 0), n_all)}、"
+        f"跨港買入({n_xb}筆) live={_fmt_ratio(xb_c.get('live', 0), n_xb)} "
+        f"owner={_fmt_ratio(xb_c.get('owner_ledger', 0), n_xb)} "
+        f"port={_fmt_ratio(xb_c.get('port_ledger', 0), n_xb)} "
+        f"fallback={_fmt_ratio(xb_c.get('unknown_fallback', 0), n_xb)}；"
+        f"Top1 獲利商品：{top_g_txt}"
+    ]
+    return "\n".join(md_parts), summary
+
+
 def analyze_log(log_path: Path) -> tuple[str, str]:
     data = _load_log(log_path)
     sec1_md, sec1_sum = _section_1_supply_demand(data)
@@ -618,6 +726,7 @@ def analyze_log(log_path: Path) -> tuple[str, str]:
     sec3_md, sec3_sum = _section_3_official_staple(data, gluts)
     sec4_md, sec4_sum = _section_4_player_vs_rivals(data)
     sec5_md, sec5_sum = _section_5_extreme_spreads(data)
+    sec6_md, sec6_sum = _section_6_ai_intel_and_goods(data)
 
     header = (
         f"# 《白銀世紀》平衡診斷報告（Schema v{data['schema_version']}）\n\n"
@@ -632,7 +741,7 @@ def analyze_log(log_path: Path) -> tuple[str, str]:
         f"`player_action`={len(data['player_actions'])}, "
         f"`monthly_silver_audit`={len(data['monthly_audits'])}\n"
     )
-    report_md = "\n\n".join([header, sec1_md, sec2_md, sec3_md, sec4_md, sec5_md]) + "\n"
+    report_md = "\n\n".join([header, sec1_md, sec2_md, sec3_md, sec4_md, sec5_md, sec6_md]) + "\n"
     stdout_summary = "\n".join([
         f"=== 平衡診斷摘要：{log_path.name} (Schema v{data['schema_version']}, {data['total_lines']} 行, 錯誤 {data['parse_errors']}) ===",
         *sec1_sum,
@@ -640,6 +749,7 @@ def analyze_log(log_path: Path) -> tuple[str, str]:
         *sec3_sum,
         *sec4_sum,
         *sec5_sum,
+        *sec6_sum,
     ])
     return report_md, stdout_summary
 

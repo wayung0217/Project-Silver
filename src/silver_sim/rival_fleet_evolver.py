@@ -1087,10 +1087,53 @@ class RivalFleetEvolver:
                         continue
                 except Exception:
                     pass
-                # 目標隊伍尚未返港且自完工（ready_day）起等超過 30 天時，才另組新隊交船避免永久卡住船塢泊位
-                # （註：trader_ai 內建 pickup_overdue_redirect_days=14 會主動導航目標船隊前來領船）
+                # 目標隊伍尚未返港且自完工（ready_day）起等超過 30 天時，先嘗試交給同港有空位之自有船隊；
+                # 若仍無空隊且已達 max_fleets 總上限（含商業＋工業專線隊），絕不另組新隊突破上限。
                 wait_base_day = order.ready_day if order.ready_day is not None else day_index
                 if day_index - wait_base_day < 30:
+                    continue
+                claim_max_ships = max(1, int(self._resolved_profile.trade_fleet.max_ships_per_fleet))
+                fallback_fl = None
+                for cand_fl in sorted(world.fleet_registry.list_fleets(), key=lambda f: f.fleet_id):
+                    if (
+                        cand_fl.owner_account == order.buyer_account
+                        and cand_fl.status is FleetStatus.DOCKED
+                        and cand_fl.current_port_id == order.port_id
+                        and not cand_fl.is_repairing(tick_idx)
+                        and len(cand_fl.ships) < claim_max_ships
+                    ):
+                        fallback_fl = cand_fl
+                        break
+                if fallback_fl is not None:
+                    try:
+                        claim_res_fb = sb.claim_order(
+                            world=world,
+                            order_id=order.order_id,
+                            claimant_account=order.buyer_account,
+                            target_fleet_id=fallback_fl.fleet_id,
+                            current_day=day_index,
+                            current_tick=tick_idx,
+                        )
+                        tai_fb = getattr(world, "trader_ai_handler", None)
+                        rec_fn_fb = getattr(tai_fb, "record_external_ship_claim", None) if tai_fb is not None else None
+                        if callable(rec_fn_fb):
+                            rec_fn_fb(fallback_fl, str(claim_res_fb.ship_id), int(claim_res_fb.crew_assigned))
+                        continue
+                    except Exception:
+                        pass
+                cur_fleet_count = sum(
+                    1
+                    for f_cnt in world.fleet_registry.list_fleets()
+                    if f_cnt.owner_account == order.buyer_account
+                )
+                cash_now, _, _ = compute_rival_capital_guard(world, tid, self._config)
+                tf_cap = self._resolved_profile.trade_fleet
+                eff_max_fleets = (
+                    tf_cap.max_fleets_wealthy
+                    if cash_now >= self._config.wealthy_cash_threshold
+                    else tf_cap.max_fleets_general
+                )
+                if cur_fleet_count >= eff_max_fleets:
                     continue
 
             seq = self._next_fleet_seq.get(tid, 2)
@@ -1210,6 +1253,7 @@ class RivalFleetEvolver:
         allow_escort_for_fleet_speed: Fraction | None,
         budget_frac: Fraction,
         day_index: int,
+        allowed_port_ids: set[str] | None = None,
     ) -> tuple[str, str] | None:
         _ = day_index
         sb = world.shipbuilding_manager
@@ -1243,7 +1287,11 @@ class RivalFleetEvolver:
                     candidates_types.append(sid)
 
         known_ports, live_ports, legal_snaps = self._known_shipyard_context(world, trader_id)
-        port_ids = sorted(known_ports)
+        if allowed_port_ids:
+            scoped_ports = sorted(known_ports & allowed_port_ids)
+            port_ids = scoped_ports if scoped_ports else sorted(known_ports)
+        else:
+            port_ids = sorted(known_ports)
         if not port_ids:
             return None
 
@@ -1415,6 +1463,14 @@ class RivalFleetEvolver:
                 return False, cash_frac, budget_frac
             min_spd = min(s.ship_type.speed_cells_per_tick for s in fl.ships)
             has_shallow = any(s.ship_type.draft_class.value == DRAFT_SHALLOW for s in fl.ships)
+            liner_ports: set[str] | None = None
+            get_ar_fn = getattr(world, "get_player_auto_route", None)
+            if callable(get_ar_fn):
+                ar = get_ar_fn(fl.fleet_id)
+                if ar is not None and getattr(ar, "enabled", False):
+                    stop_pids = {str(st.port_id) for st in getattr(ar, "stops", ())}
+                    if stop_pids:
+                        liner_ports = stop_pids
             pick_a = self._choose_best_ship_and_port(
                 world,
                 trader_id=tid,
@@ -1424,6 +1480,7 @@ class RivalFleetEvolver:
                 allow_escort_for_fleet_speed=min_spd,
                 budget_frac=budget_frac,
                 day_index=day_index,
+                allowed_port_ids=liner_ports,
             )
             if pick_a is None:
                 return False, cash_frac, budget_frac
@@ -1468,6 +1525,15 @@ class RivalFleetEvolver:
         init_min_day = max(0, int(tf.initial_fleet_review_min_day_min))
         init_max_day = max(0, int(tf.initial_fleet_review_min_day_max))
         world_seed = int(getattr(world, "world_seed", 0))
+        from silver_sim.shipbuilding import ShipbuildingStatus
+
+        open_statuses = (
+            ShipbuildingStatus.PENDING,
+            ShipbuildingStatus.GATHERING_MATERIALS,
+            ShipbuildingStatus.WAITING_SLIPWAY,
+            ShipbuildingStatus.BUILDING,
+            ShipbuildingStatus.READY_FOR_PICKUP,
+        )
         for tid in self.active_rival_ids:
             if init_max_day > 0:
                 if tid not in self._initial_review_day_by_rival:
@@ -1507,17 +1573,22 @@ class RivalFleetEvolver:
 
             orders_this_review = 0
 
-            # 1) 優先執行軌道 B（保留盈餘另開新隊）：讓宿敵迅速擴展至多隊以開闢專線
+            # 1) 優先執行軌道 B（保留盈餘另開新隊）：統一計入自由隊、商業／工業專線隊及在造新隊訂單
             max_fleets = (
                 tf.max_fleets_wealthy
                 if cash >= self._config.wealthy_cash_threshold
                 else tf.max_fleets_general
             )
+            pending_new_fleet_orders = sum(
+                1
+                for o in sb.list_orders(buyer_account=acct)
+                if o.status in open_statuses and o.target_fleet_id is None
+            )
             last_new_d = self._last_new_fleet_day.get(tid, -999)
             if (
                 orders_this_review < max_orders_review
                 and sb.open_orders_for_owner_count(acct) < max_per_trader
-                and len(trader_fleets) < max_fleets
+                and (len(trader_fleets) + pending_new_fleet_orders) < max_fleets
                 and budget >= surplus_req
                 and (day_index - last_new_d) >= agg.new_fleet_cooldown_days
             ):

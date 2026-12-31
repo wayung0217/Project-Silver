@@ -402,6 +402,34 @@ static func make_config(raw: Dictionary) -> Dictionary:
 	if BigFrac.sign_of(wr_buf_mult) < 0:
 		return _fail_dict(ERR_VALUE)
 
+	var pf_en_v: Variant = raw.get("price_floor_stop_bleed_enabled", false)
+	if typeof(pf_en_v) != TYPE_BOOL:
+		return _fail_dict(ERR_TYPE)
+	var pf_ratio: Array = _to_bf(raw["price_floor_stop_bleed_ratio_of_base"]) if raw.has("price_floor_stop_bleed_ratio_of_base") else BigFrac.make_ints(35, 100)
+	if pf_ratio.is_empty():
+		return _fail_from_state()
+	if BigFrac.sign_of(pf_ratio) <= 0:
+		return _fail_dict(ERR_VALUE)
+	var pf_days_v: Variant = raw.get("price_floor_stop_bleed_days_trigger", 10)
+	if typeof(pf_days_v) != TYPE_INT or int(pf_days_v) < MIN_INTERVAL_OR_DAYS:
+		return _fail_dict(ERR_VALUE)
+	var pf_min_sd: Array = _to_bf(raw["price_floor_stop_bleed_min_stock_days"]) if raw.has("price_floor_stop_bleed_min_stock_days") else BigFrac.from_int(25)
+	if pf_min_sd.is_empty():
+		return _fail_from_state()
+	if BigFrac.sign_of(pf_min_sd) < 0:
+		return _fail_dict(ERR_VALUE)
+	var pf_grace_v: Variant = raw.get("price_floor_stop_bleed_grace_days", 14)
+	if typeof(pf_grace_v) != TYPE_INT or int(pf_grace_v) < MIN_COUNT_OR_DAYS:
+		return _fail_dict(ERR_VALUE)
+	var pf_cd_v: Variant = raw.get("price_floor_stop_bleed_cooldown_days", 14)
+	if typeof(pf_cd_v) != TYPE_INT or int(pf_cd_v) < MIN_COUNT_OR_DAYS:
+		return _fail_dict(ERR_VALUE)
+	var pf_reopen_r: Array = _to_bf(raw["price_floor_reopen_min_price_ratio_of_base"]) if raw.has("price_floor_reopen_min_price_ratio_of_base") else BigFrac.make_ints(55, 100)
+	if pf_reopen_r.is_empty():
+		return _fail_from_state()
+	if BigFrac.sign_of(pf_reopen_r) < 0:
+		return _fail_dict(ERR_VALUE)
+
 	return {
 		"ok": true,
 		"config": {
@@ -485,6 +513,13 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			"band4_glut_throttle_zero_consume_daily_output_mult": int(raw.get("band4_glut_throttle_zero_consume_daily_output_mult", 60)),
 			"band4_glut_throttle_output_rate_bps": int(raw.get("band4_glut_throttle_output_rate_bps", 5000)),
 			"band4_glut_exempt_goods": exempt_goods_out,
+			"price_floor_stop_bleed_enabled": bool(pf_en_v),
+			"price_floor_stop_bleed_ratio_of_base": pf_ratio,
+			"price_floor_stop_bleed_days_trigger": int(pf_days_v),
+			"price_floor_stop_bleed_min_stock_days": pf_min_sd,
+			"price_floor_stop_bleed_grace_days": int(pf_grace_v),
+			"price_floor_stop_bleed_cooldown_days": int(pf_cd_v),
+			"price_floor_reopen_min_price_ratio_of_base": pf_reopen_r,
 			"workshop_rebuild_enabled": bool(wr_en_v),
 			"workshop_rebuild_cash_cost_multiplier": wr_cash_mult,
 			"workshop_rebuild_cooldown_days": int(wr_cd_v),
@@ -1327,8 +1362,9 @@ func _run_step9_1_capacity_step_down(
 		if BigFrac.sign_of(cur_ratio) <= 0:
 			continue
 
+		var pf_enabled: bool = bool(_config.get("price_floor_stop_bleed_enabled", false))
 		var dq: Array = city_loss_map.get(gid, [])
-		if dq.is_empty():
+		if dq.is_empty() and not pf_enabled:
 			continue
 
 		var days_since_up: int = day_index - _group_last_up_day(cid, gid, group_ws)
@@ -1343,12 +1379,15 @@ func _run_step9_1_capacity_step_down(
 			if bool((pt_v as Dictionary)["is_severe_loss"]):
 				severe_days += 1
 		var severe_track_ok: bool = (
-			has_processing
+			not dq.is_empty()
+			and has_processing
 			and days_since_up >= severe_grace_days
 			and severe_days >= severe_trigger
 		)
 
 		var local_band: int = city.market().current_band(gid)
+		var local_price_pf: Array = _market_price_bf(city, gid)
+		var base_px_pf: Array = _base_prices.get(gid, zero_bf)
 		var cur_ref: Array = _ref_consumption_bf(city, gid)
 		var cur_stock_frac: Array = BigFrac.make_ints(city.city_warehouse().quantity_of(gid), qty_scale)
 		var extreme_glut: bool = (
@@ -1392,71 +1431,107 @@ func _run_step9_1_capacity_step_down(
 				new_ratio = zero_bf
 		else:
 			var last_down: Variant = _group_last_down_day(cid, gid, group_ws)
-			if last_down != null and (day_index - int(last_down)) < cooldown_days:
-				continue
-			if days_since_up < mild_grace_days:
-				continue
-			var mild_days: int = 0
-			for pt_v in dq:
-				if bool((pt_v as Dictionary)["is_mild_loss"]):
-					mild_days += 1
-			if mild_days < mild_trigger:
-				continue
-
-			var reserve_money_raw: int = Pricing.big_frac_to_money_raw(
-				_config["city_wallet_safety_reserve"] as Array,
-				int(city.config()["money_scale"]),
-				FixedPoint.MoneyRounding.CITY_RECEIVES
-			)
-			var sl_enabled: bool = bool(_config.get("workshop_cash_distress_stop_loss_enabled", true))
-			var bypass_days: int = int(_config.get("workshop_chronic_loss_bypass_glut_days", 14))
-			var lord_acct_sl: Array = city.city_lord_account()
-			var lord_idx_sl: int = city.ledger().find_account(Ledger.ACCOUNT_TYPE_VALUES.find(String(lord_acct_sl[ACCT_TYPE_POS])), String(lord_acct_sl[1]))
-			var city_lord_cash_distressed: bool = (
-				sl_enabled
-				and bool(_config["city_wallet_gate_enabled"])
-				and lord_idx_sl >= 0
-				and city.ledger().balance_of(lord_idx_sl) < reserve_money_raw
-			)
-			var chronic_actual_loss_bypass: bool = (
-				sl_enabled
-				and bypass_days > 0
-				and mild_days >= bypass_days
-				and local_band != Pricing.BAND_0_CRITICAL
-				and local_band != Pricing.BAND_1_SHORTAGE
-				and not bool(ext_view["consumer_is_shortage"])
-			)
-			if not (city_lord_cash_distressed or chronic_actual_loss_bypass):
-				var gdq_full: Array = city_sig.get(gid, [])
-				var band_pts: Array = []
-				for pt_v in gdq_full:
-					var pt: Dictionary = pt_v
-					if int(pt["day_index"]) > day_index - loss_win:
-						band_pts.append(pt)
-				var all_band4: bool = true
-				for pt_v in band_pts:
-					if int((pt_v as Dictionary)["band"]) != Pricing.BAND_4_GLUT:
-						all_band4 = false
-						break
-				var chronic_band4_glut: bool = (
-					local_band == Pricing.BAND_4_GLUT
-					and band_pts.size() >= loss_win
-					and all_band4
+			var price_floor_bleed_ok: bool = false
+			if pf_enabled and BigFrac.sign_of(base_px_pf) > 0:
+				var pf_grace: int = int(_config.get("price_floor_stop_bleed_grace_days", 14))
+				var pf_cd: int = int(_config.get("price_floor_stop_bleed_cooldown_days", 14))
+				var pf_days_trig: int = int(_config.get("price_floor_stop_bleed_days_trigger", 10))
+				var pf_ratio_bf: Array = _config["price_floor_stop_bleed_ratio_of_base"]
+				var pf_min_sd_bf: Array = _config["price_floor_stop_bleed_min_stock_days"]
+				var floor_line: Array = BigFrac.mul(base_px_pf, pf_ratio_bf)
+				var stock_above_pf: bool = (
+					(BigFrac.sign_of(cur_ref) <= 0 and BigFrac.sign_of(cur_stock_frac) > 0)
+					or (
+						BigFrac.sign_of(cur_ref) > 0
+						and BigFrac.cmp(BigFrac.div(cur_stock_frac, cur_ref), pf_min_sd_bf) > 0
+					)
 				)
-				if not chronic_band4_glut:
+				if (
+					days_since_up >= pf_grace
+					and (last_down == null or (day_index - int(last_down)) >= pf_cd)
+					and BigFrac.cmp(local_price_pf, floor_line) <= 0
+					and stock_above_pf
+				):
+					var gdq_pf: Array = city_sig.get(gid, [])
+					var floor_days: int = 0
+					for pt_pf_v in gdq_pf:
+						var pt_pf: Dictionary = pt_pf_v
+						if int(pt_pf["day_index"]) > day_index - loss_win:
+							var pt_px_bf: Array = _to_bf(pt_pf["price"])
+							if not pt_px_bf.is_empty() and BigFrac.cmp(pt_px_bf, floor_line) <= 0:
+								floor_days += 1
+					if floor_days >= pf_days_trig:
+						price_floor_bleed_ok = true
+			if not price_floor_bleed_ok:
+				if dq.is_empty():
+					continue
+				if last_down != null and (day_index - int(last_down)) < cooldown_days:
+					continue
+				if days_since_up < mild_grace_days:
+					continue
+				var mild_days: int = 0
+				for pt_v in dq:
+					if bool((pt_v as Dictionary)["is_mild_loss"]):
+						mild_days += 1
+				if mild_days < mild_trigger:
 					continue
 
-				var quadrant: String = MerchantAdvisor.classify_good_quadrant(
-					local_band, extreme_glut, false, false, ext_view
+				var reserve_money_raw: int = Pricing.big_frac_to_money_raw(
+					_config["city_wallet_safety_reserve"] as Array,
+					int(city.config()["money_scale"]),
+					FixedPoint.MoneyRounding.CITY_RECEIVES
 				)
-				if quadrant != MerchantAdvisor.QUADRANT_TRUE_GLUT:
-					continue
+				var sl_enabled: bool = bool(_config.get("workshop_cash_distress_stop_loss_enabled", true))
+				var bypass_days: int = int(_config.get("workshop_chronic_loss_bypass_glut_days", 14))
+				var lord_acct_sl: Array = city.city_lord_account()
+				var lord_idx_sl: int = city.ledger().find_account(Ledger.ACCOUNT_TYPE_VALUES.find(String(lord_acct_sl[ACCT_TYPE_POS])), String(lord_acct_sl[1]))
+				var city_lord_cash_distressed: bool = (
+					sl_enabled
+					and bool(_config["city_wallet_gate_enabled"])
+					and lord_idx_sl >= 0
+					and city.ledger().balance_of(lord_idx_sl) < reserve_money_raw
+				)
+				var chronic_actual_loss_bypass: bool = (
+					sl_enabled
+					and bypass_days > 0
+					and mild_days >= bypass_days
+					and local_band != Pricing.BAND_0_CRITICAL
+					and local_band != Pricing.BAND_1_SHORTAGE
+					and not bool(ext_view["consumer_is_shortage"])
+				)
+				if not (city_lord_cash_distressed or chronic_actual_loss_bypass):
+					var gdq_full: Array = city_sig.get(gid, [])
+					var band_pts: Array = []
+					for pt_v in gdq_full:
+						var pt: Dictionary = pt_v
+						if int(pt["day_index"]) > day_index - loss_win:
+							band_pts.append(pt)
+					var all_band4: bool = true
+					for pt_v in band_pts:
+						if int((pt_v as Dictionary)["band"]) != Pricing.BAND_4_GLUT:
+							all_band4 = false
+							break
+					var chronic_band4_glut: bool = (
+						local_band == Pricing.BAND_4_GLUT
+						and band_pts.size() >= loss_win
+						and all_band4
+					)
+					if not chronic_band4_glut:
+						continue
+
+					var quadrant: String = MerchantAdvisor.classify_good_quadrant(
+						local_band, extreme_glut, false, false, ext_view
+					)
+					if quadrant != MerchantAdvisor.QUADRANT_TRUE_GLUT:
+						continue
 			new_ratio = BigFrac.max_val(zero_bf, BigFrac.sub(cur_ratio, band_step))
 
 		if new_ratio == null or BigFrac.cmp(new_ratio as Array, cur_ratio) >= 0:
 			continue
 		var new_ratio_bf: Array = new_ratio as Array
 		city.set_owner_good_capacity_ratio(city.city_lord_account(), gid, new_ratio_bf, day_index)
+		if not city_loss_map.has(gid):
+			city_loss_map[gid] = []
 		(city_loss_map[gid] as Array).clear()
 		step_down_map[gid] = day_index
 
@@ -1539,6 +1614,12 @@ func _run_step9_2_capacity_step_up(
 		var cur_ref: Array = _ref_consumption_bf(city, gid)
 		if real_band == Pricing.BAND_4_GLUT or BigFrac.sign_of(cur_ref) <= 0:
 			continue
+		if bool(_config.get("price_floor_stop_bleed_enabled", false)) and real_band != Pricing.BAND_0_CRITICAL:
+			var pf_reopen_min_r: Array = _config.get("price_floor_reopen_min_price_ratio_of_base", zero_bf)
+			var pf_base_re: Array = _base_prices.get(gid, zero_bf)
+			if BigFrac.sign_of(pf_reopen_min_r) > 0 and BigFrac.sign_of(pf_base_re) > 0:
+				if BigFrac.cmp(real_price, BigFrac.mul(pf_base_re, pf_reopen_min_r)) < 0:
+					continue
 
 		var has_processing: bool = false
 		for ws_v in group_ws:

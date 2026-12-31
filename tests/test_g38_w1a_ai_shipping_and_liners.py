@@ -114,13 +114,13 @@ def test_g38_w1a_config_defaults_and_mna_guard() -> None:
     assert rt_cfg.liner_empty_loop_replan_threshold == 2
     assert rt_cfg.liner_review_interval_days == 15
     assert rt_cfg.max_ships_per_fleet == 3
-    assert rt_cfg.max_fleets_general == 20
-    assert rt_cfg.max_fleets_wealthy == 20
-    assert rt_cfg.max_warehouses_general == 2
-    assert rt_cfg.max_warehouses_wealthy == 3
-    assert rt_cfg.greenfield_max_workshops_per_city == 4
-    assert rt_cfg.max_industrial_liner_fleets_general == 2
-    assert rt_cfg.max_industrial_liner_fleets_wealthy == 4
+    assert rt_cfg.max_fleets_general == 4
+    assert rt_cfg.max_fleets_wealthy == 5
+    assert rt_cfg.max_warehouses_general == 1
+    assert rt_cfg.max_warehouses_wealthy == 2
+    assert rt_cfg.greenfield_max_workshops_per_city == 1
+    assert rt_cfg.max_industrial_liner_fleets_general == 1
+    assert rt_cfg.max_industrial_liner_fleets_wealthy == 2
 
     os_cfg = w.official_staple_service.config
     assert set(os_cfg.emergency_goods) == {"rice", "salt"}
@@ -603,7 +603,7 @@ def test_g38_w1a_ci_fix_template_a_full_unload_and_distance_preference() -> None
     _fund_account(w, acct, 300000)
     w.establish_trader_warehouse(trader_id=tid, city_id=home, fee_raw=5000 * w.config.money_scale)
 
-    from silver_sim.auto_route import ACTION_MODE_FULL
+    from silver_sim.auto_route import ACTION_MODE_AUTO
 
     # 確認所有港中找出距 home 最近與最遠之兩港
     other_with_dist = sorted(
@@ -636,7 +636,7 @@ def test_g38_w1a_ci_fix_template_a_full_unload_and_distance_preference() -> None
         for act in stop.actions
         if act.action_type is AutoRouteActionType.UNLOAD_TO_WAREHOUSE
     ]
-    assert unload_modes == [ACTION_MODE_FULL]
+    assert unload_modes == [ACTION_MODE_AUTO]
 
     # Template B：同時給近港與遠港（遠港價差略高），優先 1/2 持倉上限內之近港
     known_pair = {home, near_port, far_port}
