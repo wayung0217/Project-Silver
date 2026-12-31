@@ -1155,7 +1155,7 @@ func _format_snapshot_freshness_label(is_live: bool, obs_tick: int, cur_tick: in
 	if obs_tick > 0:
 		var age_days: int = maxi(0, cur_tick - obs_tick) / eff_tpd
 		if age_days <= 0:
-			return "當日"
+			return "今日"
 		return "%d 日前" % age_days
 	return "市舶舊錄"
 
@@ -1774,21 +1774,24 @@ func format_frac_pct(frac_v: Variant, decimals: int = DISPLAY_DECIMALS) -> Strin
 	return Accounting.PureFormat.format_big_frac_pct(frac_v, decimals)
 
 
+func _format_hull_pct(hull_bf: Array) -> String:
+	var s0: String = format_frac_pct(hull_bf, 0)
+	if s0 == "100%" and BigFrac.cmp(hull_bf, BigFrac.one()) < 0:
+		return format_frac_pct(hull_bf, 1)
+	return s0
+
+
 func format_ticks_duration(ticks: int) -> String:
 	if ticks <= 0:
 		return "即時"
 	var tpd: int = maxi(1, ticks_per_day())
 	var days: int = ticks / tpd
 	var rem_t: int = ticks % tpd
-	var shichen: int = rem_t / TICKS_PER_SHICHEN
-	var odd_t: int = rem_t % TICKS_PER_SHICHEN
 	var parts: PackedStringArray = []
 	if days > 0:
 		parts.append("%d日" % days)
-	if shichen > 0:
-		parts.append("%d時辰" % shichen)
-	if odd_t > 0 or parts.is_empty():
-		parts.append("%d刻" % odd_t)
+	if rem_t > 0 or parts.is_empty():
+		parts.append("%d小時" % rem_t)
 	return "".join(parts)
 
 
@@ -3132,7 +3135,7 @@ func build_fleet_sidebar_card_data(fl: Fleet.FleetInstance) -> Dictionary:
 		"remaining_voyage_ticks": rem_ticks,
 		"ship_count": fl.ships.size(),
 		"hull_bf": hull_bf,
-		"hull_pct_text": format_frac_pct(hull_bf, 0),
+		"hull_pct_text": _format_hull_pct(hull_bf),
 		"hull_zone": zone,
 		"cargo_used_bf": used_bf,
 		"cargo_cap_bf": cap_bf,
@@ -3183,7 +3186,7 @@ func build_fleet_status_detail(fl: Fleet.FleetInstance) -> Dictionary:
 			"deterrence_int": sh_det_int,
 			"deterrence_text": "%d" % sh_det_int,
 			"hull_pct_int": sh_hull_pct_int,
-			"hull_pct_text": format_frac_pct(sh_hull_bf, 0),
+			"hull_pct_text": _format_hull_pct(sh_hull_bf),
 			"hull_zone": fleet_hull_zone(sh_hull_bf),
 		})
 
@@ -9183,7 +9186,7 @@ func build_shipyard_fleet_ops_data(city_id: String, selected_fleet_id: String = 
 					"draft_zh": "深吃水" if draft_c == Fleet.DRAFT_DEEP else "淺吃水",
 					"cargo_cap_text": format_frac_decimal(cap_bf, 0),
 					"hull_bf": sh_hull_bf,
-					"hull_pct_text": format_frac_pct(sh_hull_bf, 0),
+					"hull_pct_text": _format_hull_pct(sh_hull_bf),
 					"hull_zone": fleet_hull_zone(sh_hull_bf),
 					"crew_count": int(sh.get("crew_count", 0)),
 					"max_crew": int(st.get("max_crew", 0)),
@@ -12813,7 +12816,7 @@ func _guild_intel_freshness_label(vis_tier: int, age_days: int, is_baseline: boo
 			return "舊錄（%d 日前）" % age_days
 		return "市舶舊錄"
 	if age_days <= 0:
-		return "當日"
+		return "今日"
 	return "%d 日前" % age_days
 
 
@@ -15797,8 +15800,8 @@ func build_macro_stats_ui_data(
 		]
 
 	var is_full_map: bool = (known_cnt >= total_ports and total_ports > 0)
-	var oldest_txt: String = "皆為今日" if oldest_age_days <= 0 else ("最舊 %d 日前" % oldest_age_days)
-	var cov_cell_sub: String = "覆蓋 %d 港（共 %d 港） · 平均延遲 %d 日 · %s" % [known_cnt, total_ports, avg_age_disp, oldest_txt]
+	var oldest_txt: String = "皆為今日" if oldest_age_days <= 0 else ("最舊 %d 日" % oldest_age_days)
+	var cov_cell_sub: String = "覆蓋 %d 港（共 %d 港）　延遲 %d 日（%s）" % [known_cnt, total_ports, avg_age_disp, oldest_txt]
 	var cell2_lbl: String = "全海圖已知總產耗" if is_full_map else ("已知 %d 港產耗" % known_cnt)
 	var cell3_lbl: String = "全圖有效均價" if is_full_map else "已知港有效均價"
 

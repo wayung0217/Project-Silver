@@ -212,7 +212,10 @@ func _build_ui(_pre_stats: Dictionary) -> void:
 			_tb.style_primary_button(btn, null, "full")
 		else:
 			_tb.style_secondary_button(btn, null, "full")
-		UIMotion.attach_button_feedback(btn, UIMotion.MODULATE_NORMAL, Color(0.84, 0.80, 0.74, 0.62))
+			# 低飽和烏木金漆禁用質感：保留木紋層次且文字清晰可辨
+			btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(0.72, 0.68, 0.64, 0.96), "full"))
+			btn.add_theme_color_override("font_disabled_color", Color("#C9BCA6"))
+		UIMotion.attach_button_feedback(btn, UIMotion.MODULATE_NORMAL, Color(0.92, 0.89, 0.84, 0.92))
 		btn_box.add_child(btn)
 		_buttons[bid] = btn
 
@@ -534,8 +537,14 @@ func start_new_game_session(seed_override: int = -1, overrides: Dictionary = {})
 
 
 func launch_from_setup(seed_val: int, overrides: Dictionary = {}) -> Dictionary:
+	if _status_label != null:
+		_status_label.text = "載入海圖中…"
+		_status_label.add_theme_color_override("font_color", _assets.color_of("bronze_ink", Color("#6E5229")))
+		_status_label.visible = true
 	var res: Dictionary = start_new_game_session(seed_val, overrides)
 	if not bool(res.get("ok", false)):
+		if _status_label != null:
+			_status_label.add_theme_color_override("font_color", _assets.color_of("loss_red"))
 		return res
 	if _setup_modal != null:
 		_setup_modal.visible = false
@@ -547,12 +556,17 @@ func continue_latest_save() -> Dictionary:
 	refresh_continue_state()
 	if _latest_save_meta.is_empty() or _save_mgr == null:
 		return {"ok": false, "error": "尚無可繼續的合法存檔"}
+	if _status_label != null:
+		_status_label.text = "載入海圖中…"
+		_status_label.add_theme_color_override("font_color", _assets.color_of("bronze_ink", Color("#6E5229")))
+		_status_label.visible = true
 	var sid: String = String(_latest_save_meta.get("slot_id", ""))
 	var session := GameSession.new()
 	var res: Dictionary = _save_mgr.load_from_slot(session, sid)
 	if not bool(res.get("ok", false)):
 		if _status_label != null:
 			_status_label.text = "繼續遊戲失敗：%s" % String(res.get("error", ""))
+			_status_label.add_theme_color_override("font_color", _assets.color_of("loss_red"))
 			_status_label.visible = true
 		return res
 	if _status_label != null:

@@ -58,9 +58,6 @@ func setup(assets: AssetProvider, tb: ThemeBuilder) -> void:
 	_collapsed_btn = Button.new()
 	_collapsed_btn.name = "BtnExpandFoundingBooklet"
 	_collapsed_btn.text = "立業手帖（0 之 4）"
-	_collapsed_btn.icon = _assets.get_scaled_icon_texture("UI_Icon_Seal_Stamp", 20)
-	_collapsed_btn.expand_icon = false
-	_collapsed_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_collapsed_btn.custom_minimum_size = Vector2(COLLAPSED_MIN_W_PX, COLLAPSED_H_PX)
 	_collapsed_btn.focus_mode = Control.FOCUS_NONE
 	_collapsed_btn.tooltip_text = "展開《商號立業手帖》查看本號立業與貨殖里程碑"
@@ -110,15 +107,11 @@ func setup(assets: AssetProvider, tb: ThemeBuilder) -> void:
 	hdr.add_theme_constant_override("separation", 8)
 	body.add_child(hdr)
 
-	var title_ico := TextureRect.new()
-	title_ico.texture = _assets.get_scaled_icon_texture("UI_Icon_Seal_Stamp", 22)
-	title_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	title_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	title_ico.custom_minimum_size = Vector2(22.0, 22.0)
-	title_ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	title_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_ico.add_to_group("ui_decorative")
-	hdr.add_child(title_ico)
+	var title_seal := UISealBadge.new()
+	title_seal.name = "BookletTitleSeal"
+	title_seal.setup(_assets, _tb, "立業", 36)
+	title_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hdr.add_child(title_seal)
 
 	_title_lbl = Label.new()
 	_title_lbl.text = "商號立業手帖"

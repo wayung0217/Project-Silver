@@ -540,12 +540,29 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	fleet_vb.add_theme_constant_override("separation", 6)
 	cvb.add_child(fleet_vb)
 
+	var hull_row := HBoxContainer.new()
+	hull_row.add_theme_constant_override("separation", 6)
+	var hull_cap := _make_label("船況", 12, INK_SUB, true)
+	hull_cap.custom_minimum_size = Vector2(30.0, 0.0)
+	hull_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hull_row.add_child(hull_cap)
 	_hull_bar = UIPhysicalBar.new()
+	_hull_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hull_bar.setup(_assets, _tb, UIPhysicalBar.MODE_HULL, 100, "100%", "船體耐久")
-	fleet_vb.add_child(_hull_bar)
+	hull_row.add_child(_hull_bar)
+	fleet_vb.add_child(hull_row)
+
+	var cargo_row := HBoxContainer.new()
+	cargo_row.add_theme_constant_override("separation", 6)
+	var cargo_cap := _make_label("艙容", 12, INK_SUB, true)
+	cargo_cap.custom_minimum_size = Vector2(30.0, 0.0)
+	cargo_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cargo_row.add_child(cargo_cap)
 	_cargo_bar = UIPhysicalBar.new()
+	_cargo_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_cargo_bar.setup(_assets, _tb, UIPhysicalBar.MODE_CARGO, 0, "0 格", "貨艙載重")
-	fleet_vb.add_child(_cargo_bar)
+	cargo_row.add_child(_cargo_bar)
+	fleet_vb.add_child(cargo_row)
 	_fleet_metrics_lbl = _make_label("水手（0） 火炮（0） 震懾（0）", 12, INK_SUB)
 	fleet_vb.add_child(_fleet_metrics_lbl)
 
@@ -582,12 +599,12 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_btn_smart_hold = Button.new()
 	_btn_smart_hold.name = "BtnSmartHoldReserve"
 	_btn_smart_hold.text = "智慧留艙：開"
-	_btn_smart_hold.custom_minimum_size = Vector2(126.0, 30.0)
+	_btn_smart_hold.custom_minimum_size = Vector2(142.0, 30.0)
 	_btn_smart_hold.focus_mode = Control.FOCUS_NONE
 	_btn_smart_hold.add_theme_font_size_override("font_size", 14)
 	_btn_smart_hold.add_theme_constant_override("outline_size", 0)
 	_btn_smart_hold.add_theme_constant_override("h_separation", 4)
-	_btn_smart_hold.tooltip_text = "開啟中：計入中途賣貨騰出空間，優先裝滿高利潤貨品"
+	_btn_smart_hold.tooltip_text = "開啟時會預留中途賣貨騰出的空間，優先裝載高毛利貨品"
 	UIMotion.attach_button_feedback(_btn_smart_hold)
 	UIMotion.set_button_sfx(_btn_smart_hold, "")
 	_btn_smart_hold.pressed.connect(_on_toggle_smart_hold_reserve)
@@ -962,8 +979,8 @@ func _build_tab_schedule(host: Control) -> void:
 
 	_btn_fill_unsold_sell = _make_btn(
 		"BtnFillUnsoldSell",
-		"一鍵於本站補齊未排程來貨與艙內餘貨賣出",
-		290.0, 30.0, false,
+		"補齊賣出項",
+		122.0, 30.0, false,
 		_on_fill_unsold_sell_pressed
 	)
 	_btn_fill_unsold_sell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -2372,12 +2389,12 @@ func _update_ballast_warning() -> void:
 		c_names.append(_session.good_name_zh(String(gid_v)) if _session != null else String(gid_v))
 	var parts: PackedStringArray = PackedStringArray()
 	if e_loops >= warn_thr:
-		parts.append("已連續 %d 圈未成交，可能因限價過嚴或壓艙佔滿，建議調整排程" % e_loops)
+		parts.append("連續 %d 圈未成交" % e_loops)
 	if not r_names.is_empty():
-		parts.append("他站無賣出或卸棧（%s）" % "、".join(r_names))
+		parts.append("%s未設賣出" % "、".join(r_names))
 	if not c_names.is_empty():
-		parts.append("艙內有非排程餘貨（%s）" % "、".join(c_names))
-	_lbl_ballast_warn.text = "防壓艙警示：%s" % "；".join(parts)
+		parts.append("艙內尚有%s" % "、".join(c_names))
+	_lbl_ballast_warn.text = "提示：%s" % "、".join(parts)
 	_btn_fill_unsold_sell.disabled = addable_at_cur.is_empty()
 	_btn_fill_unsold_sell.tooltip_text = (
 		"將以上 %d 項未排程賣出之貨品自動補入本站賣出排程" % addable_at_cur.size()
@@ -2665,7 +2682,27 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 	if mode == AutoRoute.ACTION_MODE_AUTO:
 		var est_q: int = int(plan_d.get("estimated_qty", 0))
 		var est_s: int = int(plan_d.get("estimated_slots", 0))
-		var est_lbl := _make_label("預估 %d 件（%d 格）" % [est_q, est_s], 12, INK_DARK, true)
+		var est_txt: String = "預估 %d 件（%d 格）" % [est_q, est_s]
+		if est_q <= 0:
+			var r_tip: String = String(plan_d.get("reason_tooltip", ""))
+			var short_why: String = ""
+			if "限價" in r_tip:
+				short_why = "高於限價" if atype == AutoRoute.ACTION_BUY_FROM_MARKET else "低於限價"
+			elif "利差" in r_tip or "毛利" in r_tip or "倒掛" in r_tip or "划算" in r_tip or "低於" in r_tip or "高於" in r_tip:
+				short_why = "無利差"
+			elif "缺貨" in r_tip or "無現貨" in r_tip or "庫存不足" in r_tip or "港存" in r_tip:
+				short_why = "港存不足"
+			elif "無待售" in r_tip or "艙內無" in r_tip or "無此貨" in r_tip:
+				short_why = "艙內無貨"
+			elif "滿艙" in r_tip or "剩餘 0" in r_tip:
+				short_why = "無空艙"
+			elif atype == AutoRoute.ACTION_BUY_FROM_MARKET:
+				short_why = "無利差"
+			elif atype == AutoRoute.ACTION_SELL_TO_MARKET:
+				short_why = "艙內無貨"
+			if not short_why.is_empty():
+				est_txt = "%s（%s）" % [est_txt, short_why]
+		var est_lbl := _make_label(est_txt, 12, INK_SUB if est_q <= 0 else INK_DARK, true)
 		est_lbl.name = "EstLabel_%d_%d" % [stop_idx, action_idx]
 		est_lbl.tooltip_text = String(plan_d.get("reason_tooltip", ""))
 		est_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -2701,10 +2738,26 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 		q_row.add_theme_constant_override("separation", 6)
 		outer_vb.add_child(q_row)
 		var e_px := LineEdit.new()
-		e_px.custom_minimum_size = Vector2(78.0, 24.0)
+		e_px.custom_minimum_size = Vector2(92.0, 26.0)
 		e_px.max_length = PRICE_INPUT_MAX_CHARS
 		e_px.placeholder_text = "限價選填"
 		e_px.text = String(act.get("price_limit_text", ""))
+		var px_sb := StyleBoxFlat.new()
+		px_sb.bg_color = Color(0.91, 0.87, 0.79, 1.0)
+		px_sb.border_color = Color(0.55, 0.45, 0.34, 0.90)
+		px_sb.set_border_width_all(1)
+		px_sb.set_corner_radius_all(3)
+		px_sb.content_margin_left = 6.0
+		px_sb.content_margin_right = 6.0
+		px_sb.content_margin_top = 2.0
+		px_sb.content_margin_bottom = 2.0
+		e_px.add_theme_stylebox_override("normal", px_sb)
+		var px_f := px_sb.duplicate() as StyleBoxFlat
+		px_f.bg_color = Color(0.96, 0.93, 0.87, 1.0)
+		px_f.border_color = Color(0.43, 0.32, 0.16, 1.0)
+		e_px.add_theme_stylebox_override("focus", px_f)
+		e_px.add_theme_color_override("font_color", INK_DARK)
+		e_px.add_theme_color_override("font_placeholder_color", Color("#6B5B4B"))
 		_tb.apply_numeric_font(e_px)
 		e_px.text_changed.connect(func(t: String) -> void:
 			(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["price_limit_text"] = t

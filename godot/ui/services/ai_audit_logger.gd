@@ -301,7 +301,15 @@ func _setup_tracking(
 		for cid_v in (world as Object).call("list_city_ids"):
 			_known_city_ids[String(cid_v)] = true
 
-	var player_id: String = String(meta.get("player_id", "player"))
+	var player_id: String = String(meta.get("player_id", "")).strip_edges()
+	if player_id.is_empty():
+		var accts_scan: Array = ledger.list_accounts()
+		for idx_p in range(accts_scan.size()):
+			if ledger.account_type_of(idx_p) == Ledger.AccountType.PLAYER:
+				player_id = ledger.account_entity_of(idx_p)
+				break
+	if player_id.is_empty():
+		player_id = "player"
 	_player_id = player_id
 	_qty_scale = maxi(1, int(meta.get("qty_scale", 1000)))
 	var rival_meta_map: Dictionary = meta.get("rival_meta_by_id", {}) as Dictionary
@@ -1637,8 +1645,15 @@ func _emit_period_benchmark(world: Variant, ledger: Ledger, completed_day_index:
 			cap_by_acct[ck] = int(cap_by_acct.get(ck, 0)) + _fleet_cargo_cap_raw(fl)
 
 	var entries: Array = []
+	var accts_scan2: Array = ledger.list_accounts()
+	var resolved_pid: String = _player_id
+	if not _acct_idx_by_entity.has(resolved_pid):
+		for idx_p2 in range(accts_scan2.size()):
+			if ledger.account_type_of(idx_p2) == Ledger.AccountType.PLAYER:
+				resolved_pid = ledger.account_entity_of(idx_p2)
+				break
 	# Player first, then sorted non-official rivals
-	var targets: Array = [[true, _player_id]]
+	var targets: Array = [[true, resolved_pid]]
 	var rival_ids: Array = []
 	for tid_v in _trader_entities:
 		var tid: String = String(tid_v)

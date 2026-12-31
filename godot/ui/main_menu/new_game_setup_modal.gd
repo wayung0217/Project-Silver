@@ -605,8 +605,8 @@ func _build_tab_port_page() -> HBoxContainer:
 	if df_sb != null:
 		df_sb.content_margin_left += 8.0
 		df_sb.content_margin_right += 8.0
-		df_sb.content_margin_top += 4.0
-		df_sb.content_margin_bottom += 4.0
+		df_sb.content_margin_top += 8.0
+		df_sb.content_margin_bottom += 8.0
 
 	var pv_top := HBoxContainer.new()
 	pv_top.add_theme_constant_override("separation", 10)
@@ -1165,9 +1165,6 @@ func _build_tab_firm_page() -> Control:
 		b_rd.add_theme_font_size_override("font_size", 14)
 		b_rd.clip_text = true
 		b_rd.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		if did == "cutthroat":
-			b_rd.icon = _assets.get_scaled_icon_texture("UI_Emblem_Rival_Cutthroat", 24)
-			b_rd.expand_icon = false
 		UIMotion.attach_button_feedback(b_rd)
 		b_rd.pressed.connect(select_rival_difficulty.bind(did))
 		rd_grid.add_child(b_rd)
@@ -2152,6 +2149,9 @@ func _on_launch_btn_pressed() -> void:
 func _reset_launch_guard_if_still_visible() -> void:
 	if visible:
 		_launching = false
+		if _btn_launch != null:
+			_btn_launch.text = "揚帆啟程"
+			_btn_launch.disabled = false
 
 
 func submit_launch() -> Dictionary:
@@ -2211,6 +2211,13 @@ func submit_launch() -> Dictionary:
 		"rival_politics_profile": _selected_politics_profile,
 	}
 	_launching = true
+	if _btn_launch != null:
+		_btn_launch.text = "載入海圖中…"
+		_btn_launch.disabled = true
+	if _error_lbl != null:
+		_error_lbl.text = "載入海圖中…"
+		_error_lbl.add_theme_color_override("font_color", _assets.color_of("bronze_ink", Color("#6E5229")))
+		_error_lbl.visible = true
 	launch_requested.emit(seed_i, overrides)
 	call_deferred("_reset_launch_guard_if_still_visible")
 	return {"ok": true, "seed": seed_i, "overrides": overrides}

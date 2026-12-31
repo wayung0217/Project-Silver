@@ -47,8 +47,8 @@ const INK_BRONZE: Color = Color("#6E5229")
 const WS_CLASS_LABELS_ZH: Dictionary = {
 	Settlement.ResidentClass.POOR: "貧民",
 	Settlement.ResidentClass.MIDDLE: "中產",
-	Settlement.ResidentClass.ELITE: "士紳",
-	Settlement.ResidentClass.RICH: "富豪",
+	Settlement.ResidentClass.ELITE: "精英",
+	Settlement.ResidentClass.RICH: "富戶",
 }
 
 const REBUILD_ERROR_ZH: Dictionary = {
@@ -924,7 +924,7 @@ func _build_tab_group() -> void:
 	_buildable_vbox = VBoxContainer.new()
 	_buildable_vbox.name = "WorkshopBuildableVBox"
 	_buildable_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_buildable_vbox.add_theme_constant_override("separation", 8)
+	_buildable_vbox.add_theme_constant_override("separation", 9)
 	bld_vb.add_child(_buildable_vbox)
 
 	var sites_frame := UIPaperGridFrame.new()
@@ -2262,8 +2262,13 @@ func _render_buildable_workshops() -> void:
 		_buildable_keys = new_keys.duplicate()
 		for i in range(opts.size()):
 			if i > 0:
-				var b_sep := UIInkDivider.new()
-				b_sep.setup(_assets, 8, 0)
+				var b_sep := HSeparator.new()
+				b_sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				b_sep.add_to_group("ui_decorative")
+				var b_sl := StyleBoxLine.new()
+				b_sl.color = Color(0.36, 0.29, 0.22, 0.18)
+				b_sl.thickness = 1
+				b_sep.add_theme_stylebox_override("separator", b_sl)
 				_buildable_vbox.add_child(b_sep)
 			var o: Dictionary = opts[i]
 			var gid: String = String(o["output_good_id"])
@@ -2271,7 +2276,7 @@ func _render_buildable_workshops() -> void:
 			var card_vb := VBoxContainer.new()
 			card_vb.name = "BuildableWorkshopCard_%s" % gid
 			card_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			card_vb.add_theme_constant_override("separation", 1)
+			card_vb.add_theme_constant_override("separation", 0)
 			_buildable_vbox.add_child(card_vb)
 
 			var hb := HBoxContainer.new()
@@ -2300,13 +2305,6 @@ func _render_buildable_workshops() -> void:
 			_tb.apply_bold_numeric_font(r1)
 			vb.add_child(r1)
 
-			var r2 := Label.new()
-			r2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			r2.add_theme_font_size_override("font_size", 12)
-			r2.add_theme_color_override("font_color", INK_SUB)
-			_tb.apply_numeric_font(r2)
-			vb.add_child(r2)
-
 			var w_btn_hb := HBoxContainer.new()
 			w_btn_hb.add_theme_constant_override("separation", 6)
 			w_btn_hb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -2315,10 +2313,10 @@ func _render_buildable_workshops() -> void:
 			var btn := Button.new()
 			btn.name = "BtnBuildWorkshop_%s" % gid
 			btn.text = "立項建廠"
-			btn.custom_minimum_size = Vector2(86.0, 32.0)
+			btn.custom_minimum_size = Vector2(86.0, 28.0)
 			btn.add_theme_font_size_override("font_size", 14)
-			_tb.style_compact_primary_button(btn, [8, 3])
-			UIMotion.attach_button_feedback(btn)
+			_tb.style_compact_primary_button(btn, [8, 2])
+			UIMotion.attach_button_feedback(btn, UIMotion.MODULATE_NORMAL, Color(0.92, 0.89, 0.84, 0.90))
 			var cap_gid: String = gid
 			btn.pressed.connect(func() -> void: execute_build_workshop(cap_gid))
 			w_btn_hb.add_child(btn)
@@ -2327,54 +2325,83 @@ func _render_buildable_workshops() -> void:
 			btn_grid_w.name = "BtnBuildWorkshopOnGrid_%s" % gid
 			btn_grid_w.text = "選址"
 			btn_grid_w.tooltip_text = "返回城內景並手持此特產工坊親自選址"
-			btn_grid_w.custom_minimum_size = Vector2(58.0, 32.0)
+			btn_grid_w.custom_minimum_size = Vector2(58.0, 28.0)
 			btn_grid_w.add_theme_font_size_override("font_size", 14)
-			_tb.style_secondary_button(btn_grid_w, [8, 3], "full")
-			UIMotion.attach_button_feedback(btn_grid_w)
+			_tb.style_secondary_button(btn_grid_w, [8, 2], "full")
+			UIMotion.attach_button_feedback(btn_grid_w, UIMotion.MODULATE_NORMAL, Color(0.92, 0.89, 0.84, 0.90))
 			btn_grid_w.pressed.connect(func() -> void: city_build_requested.emit(_city_id, "workshop", cap_gid))
 			w_btn_hb.add_child(btn_grid_w)
 
 			var prof_row := HBoxContainer.new()
 			prof_row.name = "WorkshopProfitPreviewRow_%s" % gid
 			prof_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			prof_row.add_theme_constant_override("separation", 18)
+			prof_row.add_theme_constant_override("separation", 12)
 			card_vb.add_child(prof_row)
 
+			# 欄一：投入與建材（不足標紅，寬比加大防多行折疊）
+			var mat_vb := VBoxContainer.new()
+			mat_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			mat_vb.size_flags_stretch_ratio = 2.05
+			mat_vb.add_theme_constant_override("separation", 0)
+			prof_row.add_child(mat_vb)
+			var mat_cap := Label.new()
+			mat_cap.text = "投入與建材"
+			mat_cap.add_theme_font_size_override("font_size", 12)
+			mat_cap.add_theme_color_override("font_color", INK_BRONZE)
+			mat_vb.add_child(mat_cap)
+			var r2 := Label.new()
+			r2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			r2.add_theme_font_size_override("font_size", 12)
+			r2.add_theme_color_override("font_color", INK_SUB)
+			_tb.apply_numeric_font(r2)
+			mat_vb.add_child(r2)
+
+			# 欄二：預估日產毛利（本地＋跨港）
 			var lp_vb := VBoxContainer.new()
 			lp_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			lp_vb.add_theme_constant_override("separation", 1)
+			lp_vb.size_flags_stretch_ratio = 1.15
+			lp_vb.add_theme_constant_override("separation", 0)
 			prof_row.add_child(lp_vb)
 			var lp_cap := Label.new()
-			lp_cap.text = "本地買料並售出預估日毛利"
+			lp_cap.text = "預估日產毛利"
 			lp_cap.add_theme_font_size_override("font_size", 12)
-			lp_cap.add_theme_color_override("font_color", INK_SUB)
+			lp_cap.add_theme_color_override("font_color", INK_BRONZE)
 			lp_vb.add_child(lp_cap)
 			var lp_val := Label.new()
 			lp_val.name = "LocalProfitVal_%s" % gid
 			lp_val.text = "暫無估價"
-			lp_val.add_theme_font_size_override("font_size", 14)
+			lp_val.add_theme_font_size_override("font_size", 13)
 			lp_val.add_theme_color_override("font_color", INK_SUB)
 			_tb.apply_bold_numeric_font(lp_val)
 			lp_vb.add_child(lp_val)
-
-			var cp_vb := VBoxContainer.new()
-			cp_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			cp_vb.add_theme_constant_override("separation", 1)
-			prof_row.add_child(cp_vb)
-			var cp_cap := Label.new()
-			cp_cap.text = "跨港銷地與自供參考日毛利"
-			cp_cap.add_theme_font_size_override("font_size", 12)
-			cp_cap.add_theme_color_override("font_color", INK_SUB)
-			cp_vb.add_child(cp_cap)
 			var cp_val := Label.new()
 			cp_val.name = "CrossPortProfitVal_%s" % gid
 			cp_val.text = "暫無跨港估價"
 			cp_val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			cp_val.tooltip_text = "取得外港報價或市舶舊錄後，自動試算跨港銷地與自供原料參考日毛利"
-			cp_val.add_theme_font_size_override("font_size", 14)
+			cp_val.tooltip_text = "取得外港報價或市舶舊錄後，自動試算跨港銷地與自供參考日毛利"
+			cp_val.add_theme_font_size_override("font_size", 12)
 			cp_val.add_theme_color_override("font_color", INK_SUB)
-			_tb.apply_bold_numeric_font(cp_val)
-			cp_vb.add_child(cp_val)
+			_tb.apply_numeric_font(cp_val)
+			lp_vb.add_child(cp_val)
+
+			# 欄三：人力與地租
+			var rent_vb := VBoxContainer.new()
+			rent_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			rent_vb.size_flags_stretch_ratio = 0.72
+			rent_vb.add_theme_constant_override("separation", 0)
+			prof_row.add_child(rent_vb)
+			var rent_cap := Label.new()
+			rent_cap.text = "人力與地租"
+			rent_cap.add_theme_font_size_override("font_size", 12)
+			rent_cap.add_theme_color_override("font_color", INK_BRONZE)
+			rent_vb.add_child(rent_cap)
+			var rent_val := Label.new()
+			rent_val.name = "WorkshopLaborRentVal_%s" % gid
+			rent_val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			rent_val.add_theme_font_size_override("font_size", 12)
+			rent_val.add_theme_color_override("font_color", INK_DARK)
+			_tb.apply_numeric_font(rent_val)
+			rent_vb.add_child(rent_val)
 
 			var be_row := HBoxContainer.new()
 			be_row.name = "WorkshopBreakevenRow_%s" % gid
@@ -2414,6 +2441,7 @@ func _render_buildable_workshops() -> void:
 			_buildable_cards[gid] = {
 				"r1": r1,
 				"r2": r2,
+				"rent_val": rent_val,
 				"lp_val": lp_val,
 				"cp_val": cp_val,
 				"be_lbl": be_lbl,
@@ -2447,20 +2475,27 @@ func _render_buildable_workshops() -> void:
 			out_str_clean = out_str_clean.substr(3)
 		if out_str_clean.begins_with("日產 "):
 			out_str_clean = out_str_clean.substr(3)
-		(rec["r1"] as Label).text = "%s工坊（%s　%s %d 人）　日產 %s　規費 %s" % [
+		(rec["r1"] as Label).text = "%s工坊（%s）　日產 %s　規費 %s　工期 %d 天" % [
 			String(o2["output_good_name_zh"]),
 			String(o2["tier_label"]),
-			wcls_zh,
-			int(o2["max_workers"]),
 			out_str_clean,
 			_clean_unit_text(String(o2["cash_cost_text"])),
-		]
-		(rec["r2"] as Label).text = "原料 %s　建材 %s　工期 %d 天　地租 %s" % [
-			_clean_unit_text(String(o2["inputs_summary_text"])),
-			_clean_unit_text(String(o2["materials_summary_text"])),
 			int(o2["build_days"]),
-			_clean_unit_text(String(o2["daily_land_rent_text"])),
 		]
+		var r2_lbl: Label = rec["r2"] as Label
+		var mat_txt_clean: String = _clean_unit_text(String(o2["materials_summary_text"]))
+		var mat_short: bool = ("不足" in reason_s) or ("建材" in reason_s) or ("缺" in reason_s)
+		r2_lbl.text = "原料 %s\n建材 %s" % [
+			_clean_unit_text(String(o2["inputs_summary_text"])),
+			mat_txt_clean,
+		]
+		r2_lbl.add_theme_color_override("font_color", INK_LOSS if mat_short else INK_SUB)
+		if rec.has("rent_val"):
+			(rec["rent_val"] as Label).text = "%s %d 人\n地租 %s" % [
+				wcls_zh,
+				int(o2["max_workers"]),
+				_clean_unit_text(String(o2["daily_land_rent_text"])),
+			]
 
 		var be_info: Dictionary = _compute_buildable_breakeven(_city_id, gid2, o2, raw_opts_by_good.get(gid2, {}) as Dictionary)
 		var be_lbl2: Label = rec["be_lbl"] as Label

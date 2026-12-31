@@ -226,6 +226,7 @@ func _build_ui() -> void:
 	# 1. 五級港階印章（承載完整升階條件、民生緊缺與在建床位診斷 Tooltip）
 	_tier_summary_box = HBoxContainer.new()
 	_tier_summary_box.name = "CityPortTierSealBox"
+	_tier_summary_box.custom_minimum_size = Vector2(0.0, 40.0)
 	_tier_summary_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tier_summary_box.mouse_filter = Control.MOUSE_FILTER_PASS
 	_tier_summary_box.add_theme_constant_override("separation", 10)
@@ -234,6 +235,7 @@ func _build_ui() -> void:
 	_tier_seal = UISealBadge.new()
 	_tier_seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_tier_seal.setup(_assets, _tb, "商港", 40)
+	_tier_seal.visible = false
 	_tier_summary_box.add_child(_tier_seal)
 
 	var tier_txt_vb := VBoxContainer.new()
@@ -752,6 +754,7 @@ func refresh() -> void:
 	# 上段 4 項定性摘要
 	var tier_tip: String = _build_tier_tooltip(d, gg)
 	_tier_seal.set_seal_text(tier_lbl)
+	_tier_seal.tooltip_text = tier_tip
 	_tier_name_lbl.text = tier_lbl
 	_tier_name_lbl.add_theme_color_override("font_color", _tone_color_parchment(String(gg.get("tone", "normal"))))
 	_tier_summary_box.tooltip_text = tier_tip

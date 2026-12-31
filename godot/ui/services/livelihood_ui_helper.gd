@@ -296,11 +296,11 @@ static func build_class_livelihood_rows(
 			elif sat_score >= mig_th:
 				status_tag = "遷入晉升"
 				status_tone = "good"
-				line3_text = "必需 %d（共 %d）全齊 · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
+				line3_text = "必需已足（%d 件） · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, bon_ok_cnt, bon_tot, target_cap]
 			else:
 				status_tag = "安穩"
 				status_tone = "normal"
-				line3_text = "必需 %d（共 %d）全齊 · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, nec_tot, bon_ok_cnt, bon_tot, target_cap]
+				line3_text = "必需已足（%d 件） · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, bon_ok_cnt, bon_tot, target_cap]
 		elif fog_tier == 2:
 			status_tag = snap_age_label
 			status_tone = "muted"

@@ -61,6 +61,7 @@ const OV_ROW_SEP: int = 3
 const OV_VISIBLE_ROWS: int = 12
 const OV_ACT_COL_RATIO: float = 0.88 # 總覽操作欄寬比（單位：比例，容納切換檢視／派船前往鈕）
 const OV_ACT_BTN_W: int = 96 # 總覽操作銅牌最小寬度（單位：px）
+const HOARD_SEAL_MIN_UNITS: int = 50 # 商棧存貨加蓋「囤貨」朱印之最低件數門檻（避免極少量存貨也被蓋章，單位：件，待定佔位）
 
 const INK_DARK := Color("#2B2623")
 const INK_SUB := Color("#5C4938")
@@ -1075,7 +1076,7 @@ func _build_page_overview(parent: Control) -> void:
 	_page_overview.add_child(ov_grid)
 
 	var ov_vb: VBoxContainer = ov_grid.body_container()
-	ov_vb.add_theme_constant_override("separation", 6)
+	ov_vb.add_theme_constant_override("separation", 8)
 
 	_overview_summary_lbl = Label.new()
 	_overview_summary_lbl.text = "已設分號 0 港（共 18 港）"
@@ -1085,7 +1086,7 @@ func _build_page_overview(parent: Control) -> void:
 	ov_vb.add_child(_overview_summary_lbl)
 
 	var ov_div_t := UIInkDivider.new()
-	ov_div_t.setup(_assets, 8, 0)
+	ov_div_t.setup(_assets, 8, 2)
 	ov_vb.add_child(ov_div_t)
 
 	var ohb := HBoxContainer.new()
@@ -1096,12 +1097,12 @@ func _build_page_overview(parent: Control) -> void:
 	ohb.add_child(_make_hdr_lbl("掌櫃託管", 0.70, HORIZONTAL_ALIGNMENT_CENTER))
 	ohb.add_child(_make_hdr_lbl("庫存總件數", 0.84, HORIZONTAL_ALIGNMENT_RIGHT))
 	ohb.add_child(_make_hdr_lbl("商棧會計估值", 1.10, HORIZONTAL_ALIGNMENT_RIGHT))
-	ohb.add_child(_make_hdr_lbl("本號住宅（成與建）", 0.92, HORIZONTAL_ALIGNMENT_RIGHT))
-	ohb.add_child(_make_hdr_lbl("本號工坊（成與建）", 0.92, HORIZONTAL_ALIGNMENT_RIGHT))
+	ohb.add_child(_make_hdr_lbl("本號住宅（已成 在建）", 1.00, HORIZONTAL_ALIGNMENT_RIGHT))
+	ohb.add_child(_make_hdr_lbl("本號工坊（已成 在建）", 1.00, HORIZONTAL_ALIGNMENT_RIGHT))
 	ohb.add_child(_make_hdr_lbl("操作", OV_ACT_COL_RATIO, HORIZONTAL_ALIGNMENT_CENTER))
 
 	var ov_div_b := UIInkDivider.new()
-	ov_div_b.setup(_assets, 8, 0)
+	ov_div_b.setup(_assets, 8, 2)
 	ov_vb.add_child(ov_div_b)
 
 	_overview_scroll = ScrollContainer.new()
@@ -1479,7 +1480,7 @@ func _render_local_page() -> void:
 			elif f_sign < 0:
 				seal2.set_seal_text("耗料")
 				seal2.visible = true
-			elif has_stk:
+			elif int(vr2.get("qty_units", 0)) >= HOARD_SEAL_MIN_UNITS:
 				seal2.set_seal_text("囤貨")
 				seal2.visible = true
 			else:

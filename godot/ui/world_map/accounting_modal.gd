@@ -1401,9 +1401,17 @@ func _render_finance_overview() -> void:
 	(k1["val"] as Label).text = "%s 兩" % _session.format_signed_money_raw(net_raw, MONEY_DECIMALS)
 	(k1["val"] as Label).add_theme_color_override("font_color", _profit_color(net_raw))
 	var margin_txt: String = "淨利率 —"
+	var margin_tip: String = ""
 	if rev_raw > 0:
-		margin_txt = "淨利率 %d%%" % _div_round_i64(net_raw * 100, rev_raw)
+		var m_pct: int = _div_round_i64(net_raw * 100, rev_raw)
+		if absi(m_pct) <= 200 and rev_raw >= 100 * _session.money_scale():
+			margin_txt = "淨利率 %d%%" % m_pct
+		else:
+			margin_txt = "淨利率 —"
+			margin_tip = "本期營收規模尚小，實算淨利率為 %d%%" % m_pct
 	(k1["sub"] as Label).text = margin_txt
+	(k1["sub"] as Label).tooltip_text = margin_tip
+	(k1["card"] as Control).tooltip_text = margin_tip
 
 	var k2: Dictionary = _ov_kpi_cards[2] as Dictionary
 	(k2["val"] as Label).text = "%s 兩" % _session.format_money_raw(rev_raw, MONEY_DECIMALS)
@@ -1431,6 +1439,7 @@ func _render_finance_overview() -> void:
 	var m_scale: int = _session.money_scale() if dec > 0 else 1
 
 	_ov_chart.set_primary_colors(meta["line"] as Color, meta["node"] as Color)
+	_ov_chart.set_min_span_pct(5.0 if (_fin_metric_id == "total_net_worth_raw") else 0.0)
 	_ov_chart.set_series(
 		pts,
 		m_scale,

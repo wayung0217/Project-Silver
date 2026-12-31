@@ -2627,10 +2627,12 @@ func handle_map_right_click(node_id: String, shift_held: bool = false) -> Dictio
 	var stay_info: Dictionary = _fleet_effective_stay_info(fl)
 	var stay_key: String = String(stay_info.get("state_key", "ready"))
 
-	# M2：靠港裝卸／駁船轉運／船塢修繕倒數中 -> 開啟預約自動啟航確認框
+	# M2：靠港裝卸／駁船轉運／船塢修繕倒數中 -> 彈出明確 Toast 提示並開啟預約自動啟航確認框
 	if stay_key != "ready":
 		var act_lbl: String = String(stay_info.get("label", "作業中"))
 		var rem_h: int = int(stay_info.get("remaining_hours", 1))
+		if stay_key == "repair":
+			show_toast("船隊維修中，尚餘 %d 小時" % rem_h)
 		var q_msg: String = (
 			"%s，尚餘 %d 小時。確認後將改為預約前往%s，於完成時自動啟航。" % [act_lbl, rem_h, dest_zh]
 			if not fl.queued_destination_id.is_empty()

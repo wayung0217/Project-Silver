@@ -665,10 +665,14 @@ func _ensure_pool(needed: int) -> void:
 			hb.add_child(cl)
 			lbls.append(cl)
 
-		var sep := UIInkDivider.new()
-		sep.setup(_assets, 2, 1)
-		sep.modulate = Color(1.0, 1.0, 1.0, 0.35)
-		wrap.add_child(sep)
+		var sep_line := HSeparator.new()
+		sep_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sep_line.add_to_group("ui_decorative")
+		var sl_sb := StyleBoxLine.new()
+		sl_sb.color = Color(0.36, 0.29, 0.22, 0.16)
+		sl_sb.thickness = 1
+		sep_line.add_theme_stylebox_override("separator", sl_sb)
+		wrap.add_child(sep_line)
 
 		_rows_vbox.add_child(wrap)
 		_row_pool.append({

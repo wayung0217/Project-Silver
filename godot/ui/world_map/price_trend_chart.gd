@@ -16,6 +16,7 @@ const PAD_TOP: float = 14.0
 const PAD_BOTTOM: float = 26.0
 const GRID_STEPS: int = 3
 const AXIS_FONT_SIZE: int = 12
+const MIN_ASSET_Y_SPAN_PCT: int = 5 # 資產／庫銀折線圖 Y 軸最小跨距（百分比整數，避免極小波動畫成峭壁，待定佔位）
 
 var _points: Array = []
 var _money_scale: int = 100
@@ -31,6 +32,7 @@ var _unit_suffix: String = "兩"
 var _allow_negative: bool = false
 var _primary_color := Color("#2B2623")
 var _primary_node_color := Color("#9C7A44")
+var _min_span_pct: float = 0.0
 
 
 func _init() -> void:
@@ -43,6 +45,11 @@ func set_value_format(value_decimals: int = 2, unit_suffix: String = "兩", allo
 	_value_decimals = maxi(0, value_decimals)
 	_unit_suffix = unit_suffix
 	_allow_negative = allow_negative
+	queue_redraw()
+
+
+func set_min_span_pct(pct: float) -> void:
+	_min_span_pct = maxf(0.0, pct)
 	queue_redraw()
 
 
@@ -289,6 +296,18 @@ func _draw() -> void:
 		else:
 			y_lo_raw = maxi(0, min_raw - pad_raw)
 			y_hi_raw = maxi(y_lo_raw + _money_scale, max_raw + pad_raw)
+		if _min_span_pct > 0.0 and has_any:
+			var ref_mag: int = maxi(_money_scale, maxi(absi(max_raw), absi(min_raw)))
+			var min_span_raw: int = maxi(_money_scale, int(roundf(float(ref_mag) * _min_span_pct / 100.0)))
+			if (y_hi_raw - y_lo_raw) < min_span_raw:
+				var mid_raw: int = (y_lo_raw + y_hi_raw) / 2
+				var half_s: int = min_span_raw / 2
+				if _allow_negative or mid_raw >= half_s:
+					y_lo_raw = mid_raw - half_s
+					y_hi_raw = y_lo_raw + min_span_raw
+				else:
+					y_lo_raw = 0
+					y_hi_raw = min_span_raw
 
 	var span_raw: int = maxi(1, y_hi_raw - y_lo_raw)
 
