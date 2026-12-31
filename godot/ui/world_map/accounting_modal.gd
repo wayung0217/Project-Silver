@@ -184,7 +184,7 @@ const GAZETTE_COLUMNS: Array = [
 	["總人口", 74, true],
 	["貧民", 68, true],
 	["中產", 68, true],
-	["富戶", 64, true],
+	["精英與富戶", 84, true],
 	["本號據點", 112, false],
 	["情報時效", 124, false],
 	["距母港", 122, true],
@@ -2323,8 +2323,8 @@ func _header_cells(cols: Array, tips_map: Dictionary = {}) -> Array:
 		elif lbl_txt == "中產":
 			cell.tooltip_text = "中產階層人數（日用品與民生商貨主力）"
 			cell.mouse_filter = Control.MOUSE_FILTER_STOP
-		elif lbl_txt == "富戶":
-			cell.tooltip_text = "精英與富人合計人數（奢侈品與高價商貨主力）"
+		elif lbl_txt == "精英與富戶" or lbl_txt == "富戶":
+			cell.tooltip_text = "精英與富戶合計人數（奢侈品與高價商貨主力）"
 			cell.mouse_filter = Control.MOUSE_FILTER_STOP
 		elif lbl_txt == "實質港稅":
 			cell.tooltip_text = "本港貿易實質稅率（含政權與港區加減成）"
@@ -2430,6 +2430,10 @@ func _build_page_merchants(parent: Control) -> void:
 	body.add_child(m_hdr_d["wrap"] as Control)
 
 	var rows_box: VBoxContainer = _make_rank_scroll(body, "MerchantRowsScroll", MERCHANT_ROW_H + RANK_ROW_DIV_H)
+	var m_scroll: ScrollContainer = body.get_node_or_null("MerchantRowsScroll") as ScrollContainer
+	if m_scroll != null and m_scroll.get_v_scroll_bar() != null:
+		m_scroll.get_v_scroll_bar().value_changed.connect(func(_v: float) -> void: _sync_merchant_pinned_visibility())
+		m_scroll.resized.connect(_sync_merchant_pinned_visibility)
 	body.add_child(_make_pad(TABLE_CARD_PAD_BOTTOM_PX))
 	for r in range(MERCHANT_ROW_COUNT_HINT):
 		var cells: Array = []
@@ -2682,12 +2686,14 @@ func _render_merchants_page() -> void:
 		var pin_wrap: Control = _merchant_pinned_row["wrap"] as Control
 		var pin_panel: PanelContainer = _merchant_pinned_row["panel"] as PanelContainer
 		var p_row_data: Dictionary = {}
-		for rv_p in rows:
-			var rdp: Dictionary = rv_p as Dictionary
+		var p_row_idx: int = -1
+		for ri_p in range(rows.size()):
+			var rdp: Dictionary = rows[ri_p] as Dictionary
 			if bool(rdp.get("is_player", false)):
 				p_row_data = rdp
+				p_row_idx = ri_p
 				break
-		var show_pin: bool = (not p_row_data.is_empty()) and int(p_row_data.get("rank", 1)) > 8
+		var show_pin: bool = (not p_row_data.is_empty()) and p_row_idx >= 8
 		if _merchant_pinned_div != null:
 			_merchant_pinned_div.visible = show_pin
 		pin_wrap.visible = show_pin
@@ -2716,6 +2722,42 @@ func _render_merchants_page() -> void:
 			(p_cells_arr[7] as Label).text = str(int(p_row_data.get("housings", 0)))
 			_set_signed_cell(p_cells_arr[MERCHANT_NET_COL] as Label, int(p_row_data["net_raw"]), String(p_row_data["net_text"]))
 			pin_panel.tooltip_text = "本號位列第 %d 名　主港 %s" % [int(p_row_data["rank"]), p_home_zh]
+		_merchant_pinned_row["player_idx"] = p_row_idx
+		_merchant_pinned_row["eligible"] = show_pin
+		call_deferred("_sync_merchant_pinned_visibility")
+	else:
+		_merchant_pinned_row["eligible"] = false
+
+
+func _sync_merchant_pinned_visibility() -> void:
+	if _merchant_pinned_row.is_empty():
+		return
+	var pin_wrap: Control = _merchant_pinned_row["wrap"] as Control
+	var pin_panel: PanelContainer = _merchant_pinned_row["panel"] as PanelContainer
+	if not bool(_merchant_pinned_row.get("eligible", false)):
+		if _merchant_pinned_div != null:
+			_merchant_pinned_div.visible = false
+		pin_wrap.visible = false
+		pin_panel.visible = false
+		return
+	var p_visible_in_scroll: bool = false
+	var m_scroll: ScrollContainer = _page_merchants.find_child("MerchantRowsScroll", true, false) as ScrollContainer if _page_merchants != null else null
+	if m_scroll != null and m_scroll.is_visible_in_tree():
+		var p_idx: int = int(_merchant_pinned_row.get("player_idx", -1))
+		if p_idx >= 0 and p_idx < _merchant_rows.size():
+			var p_rw: Dictionary = _merchant_rows[p_idx] as Dictionary
+			var p_row_wrap: Control = p_rw.get("wrap", null) as Control
+			if p_row_wrap != null and p_row_wrap.visible:
+				var sv_rect: Rect2 = m_scroll.get_global_rect()
+				var pr_rect: Rect2 = p_row_wrap.get_global_rect()
+				if sv_rect.size.y > 4.0 and pr_rect.size.y > 4.0:
+					if pr_rect.position.y >= sv_rect.position.y - 2.0 and pr_rect.end.y <= sv_rect.end.y + 2.0:
+						p_visible_in_scroll = true
+	var should_show: bool = not p_visible_in_scroll
+	if _merchant_pinned_div != null:
+		_merchant_pinned_div.visible = should_show
+	pin_wrap.visible = should_show
+	pin_panel.visible = should_show
 
 
 func _build_page_gazette(parent: Control) -> void:
@@ -2752,7 +2794,7 @@ func _build_page_gazette(parent: Control) -> void:
 	body.add_child(_make_pad(TABLE_CARD_PAD_TOP_PX))
 
 	var gz_tips: Dictionary = {
-		"富戶": "富戶（含精英與富人）",
+		"精英與富戶": "精英與富戶合計人數",
 		"情報時效": "有駐船或設棧之港顯示即時；曾造訪或郵袋傳回者顯示距今日數；其餘港口顯示市舶舊錄",
 		"距母港": "最短海路格數；點右側定位或港名可回大海圖居中查看",
 	}
@@ -2986,7 +3028,7 @@ func _render_gazette_page() -> void:
 		var pop_rich_lbl: Label = cells[GAZETTE_POP_RICH_COL] as Label
 		pop_rich_lbl.text = _session.format_int_comma(pop_rich)
 		pop_rich_lbl.add_theme_color_override("font_color", INK_BRONZE if pop_rich > 0 else INK_SUB)
-		pop_rich_lbl.tooltip_text = "富戶（含精英與富人）：%s 人（佔 %d%%）" % [_session.format_int_comma(pop_rich), rich_pct]
+		pop_rich_lbl.tooltip_text = "精英與富戶合計：%s 人（佔 %d%%）" % [_session.format_int_comma(pop_rich), rich_pct]
 
 		# 11: 本號據點
 		var br_lbl: Label = cells[GAZETTE_BRANCH_COL] as Label

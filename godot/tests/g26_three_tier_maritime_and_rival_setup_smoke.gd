@@ -93,19 +93,19 @@ func _run_all() -> void:
 
 func _test_four_class_names_and_gazette_headers() -> void:
 	const Settlement = preload("res://core/economy/settlement.gd")
-	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES.get(Settlement.ResidentClass.POOR, "")), "平民", "poor 應顯示為平民")
+	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES.get(Settlement.ResidentClass.POOR, "")), "貧民", "poor 應顯示為貧民")
 	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES.get(Settlement.ResidentClass.MIDDLE, "")), "中產", "middle 應顯示為中產")
 	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES.get(Settlement.ResidentClass.ELITE, "")), "精英", "elite 應顯示為精英")
-	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES.get(Settlement.ResidentClass.RICH, "")), "富人", "rich 應顯示為富人")
-	_assert_eq_str(String(LivelihoodUIHelper.CLASS_NAMES_ZH.get(Settlement.ResidentClass.POOR, "")), "平民", "Helper poor 應為平民")
+	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES.get(Settlement.ResidentClass.RICH, "")), "富戶", "rich 應顯示為富戶")
+	_assert_eq_str(String(LivelihoodUIHelper.CLASS_NAMES_ZH.get(Settlement.ResidentClass.POOR, "")), "貧民", "Helper poor 應為貧民")
 	_assert_eq_str(String(LivelihoodUIHelper.CLASS_NAMES_ZH.get(Settlement.ResidentClass.MIDDLE, "")), "中產", "Helper middle 應為中產")
 	_assert_eq_str(String(LivelihoodUIHelper.CLASS_NAMES_ZH.get(Settlement.ResidentClass.ELITE, "")), "精英", "Helper elite 應為精英")
-	_assert_eq_str(String(LivelihoodUIHelper.CLASS_NAMES_ZH.get(Settlement.ResidentClass.RICH, "")), "富人", "Helper rich 應為富人")
+	_assert_eq_str(String(LivelihoodUIHelper.CLASS_NAMES_ZH.get(Settlement.ResidentClass.RICH, "")), "富戶", "Helper rich 應為富戶")
 	var found_cols: Dictionary = {}
 	for col_v in AccountingModal.GAZETTE_COLUMNS:
 		var lbl: String = String((col_v as Array)[0])
 		found_cols[lbl] = true
-	for req_col in ["總人口", "貧民", "中產", "富戶", "實質港稅"]:
+	for req_col in ["總人口", "貧民", "中產", "精英與富戶", "實質港稅"]:
 		_assert_true(found_cols.has(req_col), "G39-W2B 海疆港誌表頭應包含 '%s'" % req_col)
 	_assert_true(not found_cols.has("急單"), "G39-W2B 海疆港誌表頭應移除 '急單'")
 

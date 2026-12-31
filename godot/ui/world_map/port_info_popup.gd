@@ -77,8 +77,8 @@ class PopRatioBar extends Control:
 		var denom: int = maxi(_total, _poor + _middle + _rich + _elite)
 		if denom <= 0 or inner.size.x <= 1.0:
 			return
-		var vals: Array[int] = [_poor, _middle, _rich, _elite]
-		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_RICH, DEMO_COL_ELITE]
+		var vals: Array[int] = [_poor, _middle, _elite, _rich]
+		var cols: Array[Color] = [DEMO_COL_POOR, DEMO_COL_MIDDLE, DEMO_COL_ELITE, DEMO_COL_RICH]
 		var non_zero: int = 0
 		for v in vals:
 			if v > 0:
@@ -304,7 +304,7 @@ func _build_ui() -> void:
 
 	_demo_pct_lbl = Label.new()
 	_demo_pct_lbl.name = "PortPopPctLabel"
-	_demo_pct_lbl.text = "貧 0%　中 0%　富 0%"
+	_demo_pct_lbl.text = "貧 0%　中 0%　精 0%　富 0%"
 	_demo_pct_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_demo_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_demo_pct_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -327,8 +327,8 @@ func _build_ui() -> void:
 	var pop_cls_defs: Array = [
 		["poor", "PortPopPoor", "UI_Icon_Class_Poor", "貧民"],
 		["middle", "PortPopMiddle", "UI_Icon_Class_Middle", "中產"],
-		["rich", "PortPopRich", "UI_Icon_Class_Rich", "富戶"],
 		["elite", "PortPopElite", "UI_Icon_Class_Elite", "精英"],
+		["rich", "PortPopRich", "UI_Icon_Class_Rich", "富戶"],
 	]
 	for pcd_v in pop_cls_defs:
 		var pcd: Array = pcd_v as Array
@@ -875,12 +875,12 @@ func refresh() -> void:
 	if _tax_lbl.get_parent() != null and _tax_lbl.get_parent().get_parent() is Control:
 		(_tax_lbl.get_parent().get_parent() as Control).tooltip_text = tax_tip
 	_pop_lbl.text = pop_txt
-	var pop_tip: String = "總人口 %s 人　貧民 %s　中產 %s　富戶 %s　精英 %s　時效 %s" % [
+	var pop_tip: String = "總人口 %s 人　貧民 %s　中產 %s　精英 %s　富戶 %s　時效 %s" % [
 		_session.format_int_comma(pop_total),
 		_session.format_int_comma(pop_poor),
 		_session.format_int_comma(pop_mid),
-		_session.format_int_comma(pop_rich_only),
 		_session.format_int_comma(pop_elite),
+		_session.format_int_comma(pop_rich_only),
 		freshness_txt,
 	]
 	_pop_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -891,21 +891,21 @@ func refresh() -> void:
 		_demo_bar.set_counts(pop_poor, pop_mid, pop_rich_only, pop_total, pop_elite)
 		_demo_bar.tooltip_text = pop_tip
 	if _demo_pct_lbl != null:
-		_demo_pct_lbl.text = "貧 %d%%　中 %d%%　富 %d%%　精 %d%%" % [pop_poor_pct, pop_mid_pct, pop_rich_only_pct, pop_elite_pct]
+		_demo_pct_lbl.text = "貧 %d%%　中 %d%%　精 %d%%　富 %d%%" % [pop_poor_pct, pop_mid_pct, pop_elite_pct, pop_rich_only_pct]
 		_demo_pct_lbl.tooltip_text = pop_tip
 	var cls4_vals: Dictionary = {
 		"poor": pop_poor,
 		"middle": pop_mid,
-		"rich": pop_rich_only,
 		"elite": pop_elite,
+		"rich": pop_rich_only,
 	}
 	var cls4_pcts: Dictionary = {
 		"poor": pop_poor_pct,
 		"middle": pop_mid_pct,
-		"rich": pop_rich_only_pct,
 		"elite": pop_elite_pct,
+		"rich": pop_rich_only_pct,
 	}
-	for ck_v in ["poor", "middle", "rich", "elite"]:
+	for ck_v in ["poor", "middle", "elite", "rich"]:
 		var ck: String = String(ck_v)
 		if not _demo_class_slots.has(ck):
 			continue

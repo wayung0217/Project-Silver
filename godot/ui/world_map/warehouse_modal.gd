@@ -1134,6 +1134,7 @@ func open_modal(city_id: String, fleet_id: String = "", tab_idx: int = -1) -> vo
 		_active_tab = tab_idx
 	else:
 		_active_tab = TAB_LOCAL
+	_set_status("", true)
 	visible = true
 	UIMotion.open_modal(_frame_panel, _backdrop, UIMotion.is_instant())
 	refresh()
@@ -1266,6 +1267,7 @@ func _switch_inspect_port(port_id: String) -> void:
 	_city_id = port_id
 	_confirming_establish = false
 	_active_tab = TAB_LOCAL
+	_set_status("", true)
 	refresh()
 
 
@@ -1344,7 +1346,11 @@ func _render_local_page() -> void:
 			_btn_confirm_est.disabled = not can_est
 			if not can_est:
 				_set_status(est_reason, false)
+			elif _status_lbl != null and (_status_lbl.text.begins_with("須於「") or _status_lbl.text.begins_with("須派本號")):
+				_set_status("", true)
 		return
+	if _status_lbl != null and (_status_lbl.text.begins_with("須於「") or _status_lbl.text.begins_with("須派本號")):
+		_set_status("", true)
 
 	_local_summary_lbl.text = "總件 %s　成本 %s　估值 %s" % [
 		String(d.get("local_total_qty_text", "0 件")),

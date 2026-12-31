@@ -4241,7 +4241,7 @@ func build_port_demographics_snapshot(city_id: String, observer_port_id: String 
 		"pop_rich_pct": 0,
 		"pop_rich_only_pct": 0,
 		"pop_elite_pct": 0,
-		"pop_breakdown_short_zh": "貧 0　中 0　富 0　精 0",
+		"pop_breakdown_short_zh": "貧 0　中 0　精 0　富 0",
 		"is_live": false,
 		"is_baseline": true,
 		"freshness_text": "市舶舊錄",
@@ -4290,17 +4290,17 @@ func build_port_demographics_snapshot(city_id: String, observer_port_id: String 
 	var p_elite: int = int(cls4[2])
 	var p_rich_only: int = int(cls4[3])
 	var p_rich: int = p_elite + p_rich_only
-	var pcts4: Array = _largest_remainder_scale([p_poor, p_mid, p_rich_only, p_elite], 100) if pop_total > 0 else [0, 0, 0, 0]
+	var pcts4: Array = _largest_remainder_scale([p_poor, p_mid, p_elite, p_rich_only], 100) if pop_total > 0 else [0, 0, 0, 0]
 	var pp_pct: int = int(pcts4[0])
 	var pm_pct: int = int(pcts4[1])
-	var pro_pct: int = int(pcts4[2])
-	var pe_pct: int = int(pcts4[3])
+	var pe_pct: int = int(pcts4[2])
+	var pro_pct: int = int(pcts4[3])
 	# 若精英人口 > 0 但四捨五入為 0%，自最大階層（>= 2%）借 1% 呈現真實存在，四階總和仍嚴守 100%
 	if p_elite > 0 and pe_pct == 0:
 		var donor_idx: int = -1
 		var donor_val: int = 1
-		var tmp4: Array[int] = [pp_pct, pm_pct, pro_pct, pe_pct]
-		for di in range(3):
+		var tmp4: Array[int] = [pp_pct, pm_pct, pe_pct, pro_pct]
+		for di in [0, 1, 3]:
 			if tmp4[di] > donor_val:
 				donor_val = tmp4[di]
 				donor_idx = di
@@ -4308,8 +4308,8 @@ func build_port_demographics_snapshot(city_id: String, observer_port_id: String 
 			tmp4[donor_idx] -= 1
 			pp_pct = tmp4[0]
 			pm_pct = tmp4[1]
-			pro_pct = tmp4[2]
 			pe_pct = 1
+			pro_pct = tmp4[3]
 	return {
 		"city_id": city_id,
 		"pop_total": pop_total,
@@ -4325,7 +4325,7 @@ func build_port_demographics_snapshot(city_id: String, observer_port_id: String 
 		"pop_rich_pct": pro_pct + pe_pct,
 		"pop_rich_only_pct": pro_pct,
 		"pop_elite_pct": pe_pct,
-		"pop_breakdown_short_zh": "貧 %s　中 %s　富 %s　精 %s" % [format_int_comma(p_poor), format_int_comma(p_mid), format_int_comma(p_rich_only), format_int_comma(p_elite)],
+		"pop_breakdown_short_zh": "貧 %s　中 %s　精 %s　富 %s" % [format_int_comma(p_poor), format_int_comma(p_mid), format_int_comma(p_elite), format_int_comma(p_rich_only)],
 		"is_live": is_live,
 		"is_baseline": bool(intel.get("is_baseline", false)),
 		"freshness_text": String(intel.get("freshness_text", "市舶舊錄")),
@@ -5950,10 +5950,10 @@ const BASIS_POINTS_DEN: int = 10000
 const DEFAULT_HOUSING_BEDS: int = 40
 const DEFAULT_WORKSHOP_WORKERS: int = 30
 const WORKER_CLASS_NAMES: Dictionary = {
-	Settlement.ResidentClass.POOR: "平民",
+	Settlement.ResidentClass.POOR: "貧民",
 	Settlement.ResidentClass.MIDDLE: "中產",
 	Settlement.ResidentClass.ELITE: "精英",
-	Settlement.ResidentClass.RICH: "富人",
+	Settlement.ResidentClass.RICH: "富戶",
 }
 const RESIDENT_CLASS_DISPLAY_ORDER: Array[int] = [
 	Settlement.ResidentClass.POOR,
@@ -6066,6 +6066,20 @@ func build_city_info_data(city_id: String) -> Dictionary:
 	liv["pop_elite_pct"] = int(demo["pop_elite_pct"])
 	liv["pop_rich_only"] = int(demo["pop_rich_only"])
 	liv["pop_breakdown_short_zh"] = String(demo["pop_breakdown_short_zh"])
+	# 共用頂部四階最大餘數法百分比，確保 city_info_modal 細卡與頂條 100% 一致
+	var shared_pct_by_key: Dictionary = {
+		"poor": int(demo["pop_poor_pct"]),
+		"middle": int(demo["pop_middle_pct"]),
+		"elite": int(demo["pop_elite_pct"]),
+		"rich": int(demo["pop_rich_only_pct"]),
+	}
+	var liv_rows_sync: Array = liv.get("class_rows", []) as Array
+	for lr_v in liv_rows_sync:
+		if lr_v is Dictionary:
+			var lr_d: Dictionary = lr_v as Dictionary
+			var lck: String = String(lr_d.get("class_key", ""))
+			if shared_pct_by_key.has(lck):
+				lr_d["pct_int"] = int(shared_pct_by_key[lck])
 	var growth_guide: Dictionary = LivelihoodUIHelper.build_city_growth_action_guide(
 		self, sim, _bundle, liv, city_id, qty_scale(), owner_snaps_all, _world.current_tick(), tpd_info
 	)
@@ -6504,7 +6518,7 @@ func build_player_workshop_data(city_id: String, workshops_override: Variant = n
 			"tier": ws.tier,
 			"tier_label": String(WORKSHOP_TIER_LABELS.get(ws.tier, "初階")),
 			"worker_class": ws.worker_class,
-			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(ws.worker_class, "平民")),
+			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(ws.worker_class, "貧民")),
 			"active_workers": ws.active_workers,
 			"effective_max_workers": eff_max,
 			"missing_workers": missing,
@@ -6860,7 +6874,7 @@ func _build_buildable_workshops_view(city_id: String) -> Array:
 			"tier": tier_i,
 			"tier_label": String(WORKSHOP_TIER_LABELS.get(tier_i, "初階")),
 			"worker_class": wcls,
-			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "平民")),
+			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "貧民")),
 			"max_workers": int(q.get("max_workers", DEFAULT_WORKSHOP_WORKERS)),
 			"full_output_qty_raw": out_raw,
 			"full_output_text": "日產 %s 件" % _format_trimmed_big_frac(out_bf, 2),
@@ -7045,7 +7059,7 @@ func _build_workshop_groups_view(city_id: String, sim: SingleCitySimulation) -> 
 			"tier": tier_i,
 			"tier_label": String(WORKSHOP_TIER_LABELS.get(tier_i, "初階")),
 			"worker_class": wcls,
-			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "平民")),
+			"worker_class_name_zh": String(WORKER_CLASS_NAMES.get(wcls, "貧民")),
 			"workshop_count": ws_cnt,
 			"mothballed_count": moth_cnt,
 			"is_mothballed": is_moth,
@@ -13708,6 +13722,72 @@ func naval_combat_request_ransom(battle_id: String) -> bool:
 	return _world.naval_combat().request_ransom(battle_id)
 
 
+func estimate_naval_combat_ransom(battle_id: String) -> Dictionary:
+	if _world == null or _world.naval_combat() == null or not _battle_owned(battle_id):
+		return {"ok": false, "cash_raw": 0, "cash_text": "0.00 兩", "cargo_lines": [], "cargo_share_pct": 0}
+	var nc = _world.naval_combat()
+	var b = nc.get_battle(battle_id)
+	if b == null:
+		return {"ok": false, "cash_raw": 0, "cash_text": "0.00 兩", "cargo_lines": [], "cargo_share_pct": 0}
+	var cfg: Dictionary = nc.config()
+	var fl: Fleet.FleetInstance = _world.fleet_registry().get_fleet(b.fleet_id)
+	if fl == null:
+		return {"ok": false, "cash_raw": 0, "cash_text": "0.00 兩", "cargo_lines": [], "cargo_share_pct": 0}
+	var total_cap: Array = BigFrac.zero()
+	var lost_cap: Array = BigFrac.zero()
+	var active_cap: Array = BigFrac.zero()
+	for s_v in (b.merchant_ships as Array):
+		var s = s_v
+		total_cap = BigFrac.add(total_cap, s.cargo_capacity)
+		if s.status == NavalCombatMod.SHIP_SUNK or s.status == NavalCombatMod.SHIP_DERELICT:
+			lost_cap = BigFrac.add(lost_cap, s.cargo_capacity)
+		elif s.status == NavalCombatMod.SHIP_ACTIVE:
+			active_cap = BigFrac.add(active_cap, s.cargo_capacity)
+	var ransom_share: Array = cfg.get("ransom_cargo_share", BigFrac.make_ints(2, 5)) as Array
+	var cargo_share: Array = ransom_share
+	if BigFrac.sign_of(total_cap) > 0:
+		cargo_share = BigFrac.min_val(
+			BigFrac.one(),
+			BigFrac.div(BigFrac.add(lost_cap, BigFrac.mul(ransom_share, active_cap)), total_cap)
+		)
+	var qs: int = maxi(1, qty_scale())
+	var m_scale: int = maxi(1, money_scale())
+	var lost_cost_raw: int = 0
+	var cargo_lines: PackedStringArray = PackedStringArray()
+	var hold_goods: Array = fl.cargo_hold.list_goods()
+	hold_goods.sort()
+	for gv in hold_goods:
+		var gid: String = String(gv)
+		var q_raw: int = fl.cargo_hold.quantity_of(gid)
+		if q_raw <= 0:
+			continue
+		var drop_raw: int = BigFrac.floor_int(BigFrac.mul(BigFrac.from_int(q_raw), cargo_share))
+		if drop_raw <= 0:
+			continue
+		var ex_tax_bf: Array = fl.cargo_hold.avg_ex_tax_cost_per_unit(gid)
+		if not ex_tax_bf.is_empty():
+			lost_cost_raw += BigFrac.floor_int(BigFrac.mul(BigFrac.from_int(drop_raw), ex_tax_bf))
+		var drop_u: int = maxi(1, (drop_raw + qs - 1) / qs)
+		cargo_lines.append("%s %d 件" % [good_name_zh(gid), drop_u])
+	var cash_ratio: Array = cfg.get("ransom_cash_ratio_of_cargo_value", BigFrac.make_ints(1, 4)) as Array
+	var raw_est: int = BigFrac.floor_int(BigFrac.mul(BigFrac.from_int(lost_cost_raw), cash_ratio))
+	var min_r: int = BigFrac.floor_int(BigFrac.mul(cfg.get("ransom_cash_min_taels", BigFrac.from_int(200)) as Array, BigFrac.from_int(m_scale)))
+	var max_r: int = BigFrac.floor_int(BigFrac.mul(cfg.get("ransom_cash_max_taels", BigFrac.from_int(5000)) as Array, BigFrac.from_int(m_scale)))
+	var want_cash: int = maxi(min_r, mini(max_r, raw_est))
+	var avail_cash: int = maxi(0, player_silver_raw())
+	var est_cash: int = mini(avail_cash, want_cash)
+	var share_pct: int = BigFrac.floor_int(BigFrac.mul(cargo_share, BigFrac.from_int(100)))
+	return {
+		"ok": true,
+		"cash_raw": est_cash,
+		"want_cash_raw": want_cash,
+		"cash_text": "%s 兩" % format_money_raw(est_cash, HUD_SILVER_DECIMALS),
+		"cargo_share_pct": share_pct,
+		"cargo_lines": cargo_lines,
+		"cargo_summary_text": "、".join(cargo_lines) if not cargo_lines.is_empty() else "無貨物損失",
+	}
+
+
 func _battle_owned(battle_id: String) -> bool:
 	return _battle_is_player(_world.naval_combat().get_battle(battle_id))
 
@@ -16640,7 +16720,7 @@ func _check_city_building_placement_gate(city_id: String, kind: String, sub_id: 
 		if is_polity_governance_active():
 			var pg_wh: RefCounted = _world.polity_governance()
 			var has_dk: bool = not docked_player_fleets_at(city_id).is_empty()
-			var gate_wh: Dictionary = pg_wh.call("can_establish_warehouse", city_id, player_account_ref(), has_dk) as Dictionary
+			var gate_wh: Dictionary = pg_wh.call("can_build_warehouse", city_id, player_account_ref(), has_dk) as Dictionary
 			if not bool(gate_wh.get("ok", false)):
 				var req_t_wh: int = int((pg_wh.call("config") as Dictionary).get("min_tier_for_warehouse", 1))
 				var req_lbl_wh: String = STANDING_TIER_NAMES_ZH[clampi(req_t_wh, 0, STANDING_TIER_NAMES_ZH.size() - 1)]
@@ -17676,8 +17756,8 @@ func get_shipyard_order_missing_materials(city_id: String, order_id: String) -> 
 		return out
 	var wh: Warehouse = _world.get_player_warehouse(city_id, _player_id)
 	var qs: int = maxi(1, qty_scale())
-	var req_d: Dictionary = target.get("required_materials_raw", target.get("required_materials", {})) as Dictionary
-	var del_d: Dictionary = target.get("delivered_materials_raw", target.get("delivered_materials", {})) as Dictionary
+	var req_d: Dictionary = target.get("physical_required_raw", target.get("required_materials_raw", target.get("required_materials", {}))) as Dictionary
+	var del_d: Dictionary = target.get("physical_received_raw", target.get("delivered_materials_raw", target.get("delivered_materials", {}))) as Dictionary
 	for gid_k in req_d.keys():
 		var gid: String = String(gid_k)
 		var req_raw: int = int(req_d[gid_k])
@@ -18158,13 +18238,18 @@ func estimate_workshop_build_profitability(city_id: String, good_id: String) -> 
 		if not ws.is_mothballed and ws.worker_class == wcls:
 			used_labor += ws.active_workers
 	var idle_w: int = maxi(0, total_labor - used_labor)
-	var wcls_zh: String = String(WORKER_CLASS_NAMES.get(wcls, "平民"))
+	var wcls_zh: String = String(WORKER_CLASS_NAMES.get(wcls, "貧民"))
 	var has_enough: bool = (idle_w >= req_workers)
 	var sum_txt: String = (
 		"本地現價日淨利：約每日 +%s 兩" % abs_txt
 		if is_prof
 		else "本地現價日虧 -%s 兩（須外運或待漲）" % abs_txt
 	)
+	var labor_txt: String = "需%s %d 人（本港閒置 %d 人）" % [wcls_zh, req_workers, idle_w]
+	if idle_w == 0:
+		labor_txt = "無閒置%s人力：須營建民居並供應必需品以吸引人口／促成階層晉升" % wcls_zh
+	elif not has_enough:
+		labor_txt = "無充足%s人力（需 %d 人，閒置 %d 人）：須營建民居並供應必需品以吸引人口／促成階層晉升" % [wcls_zh, req_workers, idle_w]
 	return {
 		"ok": true,
 		"daily_net_raw": net_raw,
@@ -18176,7 +18261,7 @@ func estimate_workshop_build_profitability(city_id: String, good_id: String) -> 
 		"idle_workers": idle_w,
 		"has_enough_workers": has_enough,
 		"summary_text": sum_txt,
-		"labor_text": "需%s %d 人（本港閒置 %d 人）" % [wcls_zh, req_workers, idle_w],
+		"labor_text": labor_txt,
 	}
 
 

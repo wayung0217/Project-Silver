@@ -1737,11 +1737,21 @@ func _create_cargo_row_slot() -> Dictionary:
 
 	var btn_g := Button.new()
 	btn_g.flat = true
+	btn_g.custom_minimum_size = Vector2(0.0, 24.0)
 	btn_g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_g.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	btn_g.focus_mode = Control.FOCUS_NONE
 	btn_g.add_theme_font_size_override("font_size", 14)
 	btn_g.add_theme_color_override("font_color", _assets.color_of("charcoal_ink"))
+	btn_g.add_theme_color_override("font_hover_color", _assets.color_of("bronze_ink", Color("#6E5229")))
+	btn_g.add_theme_color_override("font_pressed_color", _assets.color_of("bronze_ink", Color("#6E5229")))
+	var empty_btn_sb := StyleBoxEmpty.new()
+	empty_btn_sb.content_margin_top = 2.0
+	empty_btn_sb.content_margin_bottom = 2.0
+	btn_g.add_theme_stylebox_override("normal", empty_btn_sb)
+	btn_g.add_theme_stylebox_override("hover", empty_btn_sb)
+	btn_g.add_theme_stylebox_override("pressed", empty_btn_sb)
+	btn_g.add_theme_stylebox_override("focus", empty_btn_sb)
 	btn_g.pressed.connect(func() -> void:
 		var tgid: String = String(slot.get("gid", ""))
 		if not tgid.is_empty():

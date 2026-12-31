@@ -154,6 +154,8 @@ var _root_vbox: VBoxContainer = null
 var _tab_bar: UITabBar = null
 var _tab_port_page: Control = null
 var _tab_firm_page: Control = null
+var _tab_port_scroll: ScrollContainer = null
+var _tab_firm_scroll: ScrollContainer = null
 
 var _region_buttons: Dictionary = {}
 var _port_map_canvas: AutoRouteMapCanvas = null
@@ -395,13 +397,31 @@ func _build_ui() -> void:
 	content_stack.clip_contents = true
 	_root_vbox.add_child(content_stack)
 
+	var p0_scroll := ScrollContainer.new()
+	_tab_port_scroll = p0_scroll
+	p0_scroll.name = "TabPortScroll"
+	p0_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	p0_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p0_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content_stack.add_child(p0_scroll)
+
 	_tab_port_page = _build_tab_port_page()
-	_tab_port_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	content_stack.add_child(_tab_port_page)
+	_tab_port_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab_port_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_tb.wrap_scroll_content(p0_scroll, _tab_port_page, 14)
+
+	var p1_scroll := ScrollContainer.new()
+	_tab_firm_scroll = p1_scroll
+	p1_scroll.name = "TabFirmScroll"
+	p1_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	p1_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p1_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content_stack.add_child(p1_scroll)
 
 	_tab_firm_page = _build_tab_firm_page()
-	_tab_firm_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	content_stack.add_child(_tab_firm_page)
+	_tab_firm_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab_firm_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_tb.wrap_scroll_content(p1_scroll, _tab_firm_page, 14)
 
 	_error_lbl = Label.new()
 	_error_lbl.name = "SetupErrorLabel"
@@ -585,8 +605,8 @@ func _build_tab_port_page() -> HBoxContainer:
 	if df_sb != null:
 		df_sb.content_margin_left += 8.0
 		df_sb.content_margin_right += 8.0
-		df_sb.content_margin_top += 8.0
-		df_sb.content_margin_bottom += 8.0
+		df_sb.content_margin_top += 4.0
+		df_sb.content_margin_bottom += 4.0
 
 	var pv_top := HBoxContainer.new()
 	pv_top.add_theme_constant_override("separation", 10)
@@ -646,7 +666,7 @@ func _build_tab_port_page() -> HBoxContainer:
 	pv_grid.name = "PortSpecGrid"
 	pv_grid.columns = 2
 	pv_grid.add_theme_constant_override("h_separation", 8)
-	pv_grid.add_theme_constant_override("v_separation", 8)
+	pv_grid.add_theme_constant_override("v_separation", 4)
 	pv_vb.add_child(pv_grid)
 
 	_port_preview_sub = _make_port_spec_value(pv_grid, "地方政權")
@@ -699,9 +719,9 @@ func _build_tab_port_page() -> HBoxContainer:
 	_port_specs_flow = HFlowContainer.new()
 	_port_specs_flow.name = "PortSpecialtyFlow"
 	_port_specs_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_port_specs_flow.custom_minimum_size = Vector2(0.0, SPEC_ICON_SIZE + 14.0)
+	_port_specs_flow.custom_minimum_size = Vector2(0.0, SPEC_ICON_SIZE + 6.0)
 	_port_specs_flow.add_theme_constant_override("h_separation", 8)
-	_port_specs_flow.add_theme_constant_override("v_separation", 6)
+	_port_specs_flow.add_theme_constant_override("v_separation", 4)
 	sp_vb.add_child(_port_specs_flow)
 
 	var wh_div := UIInkDivider.new()
@@ -722,7 +742,7 @@ func _build_tab_port_page() -> HBoxContainer:
 	# 深船配淺港即時暗朱紅駁船警示牌（預留固定高度，切換港口／船型 0 px 跳動）
 	_shallow_warning_panel = PanelContainer.new()
 	_shallow_warning_panel.name = "ShallowPortWarningBanner"
-	_shallow_warning_panel.custom_minimum_size = Vector2(0.0, 58.0)
+	_shallow_warning_panel.custom_minimum_size = Vector2(0.0, 48.0)
 	_shallow_warning_panel.visible = true
 	_shallow_warning_panel.modulate.a = 0.0
 	_shallow_warning_panel.add_theme_stylebox_override("panel", _tb.make_recessed_card_stylebox(10, 8, Color(1.0, 0.94, 0.91, 1.0)))
@@ -768,7 +788,7 @@ func _build_tab_firm_page() -> Control:
 	page.add_child(left_frame)
 
 	var l_vb: VBoxContainer = left_frame.body_container()
-	l_vb.add_theme_constant_override("separation", 10)
+	l_vb.add_theme_constant_override("separation", 5)
 
 	_add_section_header(l_vb, "本號商號名諱")
 	var firm_row := HBoxContainer.new()
@@ -813,7 +833,7 @@ func _build_tab_firm_page() -> Control:
 		var btn_p := Button.new()
 		btn_p.name = "BtnPreset_%s" % pid
 		btn_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn_p.custom_minimum_size = Vector2(150.0, 74.0)
+		btn_p.custom_minimum_size = Vector2(150.0, 66.0)
 		btn_p.clip_text = true
 		btn_p.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn_p.text = "%s\n%s 兩\n%s" % [String(pr["name_zh"]), pr_silver_txt, s_short]
@@ -1394,6 +1414,10 @@ func select_tab(tab_idx: int) -> void:
 	_active_tab = clampi(tab_idx, TAB_PORT, TAB_FIRM)
 	if _tab_bar != null and _tab_bar.active_index() != _active_tab:
 		_tab_bar.set_active_index(_active_tab, false)
+	if _tab_port_scroll != null:
+		_tab_port_scroll.visible = (_active_tab == TAB_PORT)
+	if _tab_firm_scroll != null:
+		_tab_firm_scroll.visible = (_active_tab == TAB_FIRM)
 	if _tab_port_page != null:
 		_tab_port_page.visible = (_active_tab == TAB_PORT)
 	if _tab_firm_page != null:

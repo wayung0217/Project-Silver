@@ -847,7 +847,7 @@ func get_port_hover_tags(port_id: String) -> Dictionary:
 			"pop_poor_pct": 0,
 			"pop_middle_pct": 0,
 			"pop_rich_pct": 0,
-			"pop_breakdown_short_zh": "貧 0　中 0　富 0",
+			"pop_breakdown_short_zh": "貧 0　中 0　精 0　富 0",
 			"has_urgent": has_urgent_badge(port_id),
 		}
 	var use_eff: bool = get_wing_effective_tax_enabled()
@@ -872,7 +872,7 @@ func get_port_hover_tags(port_id: String) -> Dictionary:
 		"pop_poor_pct": int(hd.get("pop_poor_pct", 0)),
 		"pop_middle_pct": int(hd.get("pop_middle_pct", 0)),
 		"pop_rich_pct": int(hd.get("pop_rich_pct", 0)),
-		"pop_breakdown_short_zh": _clean_hover_text(String(hd.get("pop_breakdown_short_zh", "貧 0　中 0　富 0"))),
+		"pop_breakdown_short_zh": _clean_hover_text(String(hd.get("pop_breakdown_short_zh", "貧 0　中 0　精 0　富 0"))),
 		"has_urgent": has_urgent_badge(port_id),
 	}
 

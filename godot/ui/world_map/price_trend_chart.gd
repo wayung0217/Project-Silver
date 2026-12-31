@@ -10,7 +10,7 @@ const AssetProvider = preload("res://ui/services/asset_provider.gd")
 const ThemeBuilder = preload("res://ui/services/theme_builder.gd")
 
 const CHART_HEIGHT_PX: float = 186.0
-const PAD_LEFT: float = 78.0
+const PAD_LEFT: float = 96.0
 const PAD_RIGHT: float = 16.0
 const PAD_TOP: float = 14.0
 const PAD_BOTTOM: float = 26.0
@@ -304,10 +304,10 @@ func _draw() -> void:
 		var lbl_s: String = _format_value(tick_raw, false)
 		draw_string(
 			num_font,
-			Vector2(2.0, gy + 4.0),
+			Vector2(4.0, gy + 4.0),
 			lbl_s,
 			HORIZONTAL_ALIGNMENT_RIGHT,
-			PAD_LEFT - 8.0,
+			PAD_LEFT - 12.0,
 			AXIS_FONT_SIZE,
 			ink_sub
 		)

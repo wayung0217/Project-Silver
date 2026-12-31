@@ -160,14 +160,14 @@ func _test_449_housing_intel_saveload_and_four_panels() -> void:
 	_assert_eq_int(int(th["rich_demote_threshold"]), 40, "動態讀取 rich_demote_threshold 應為 40")
 
 	# 3. 驗證階層統一名稱與商品民生定位
-	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.POOR]), "平民", "poor 階層應統一為平民")
+	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.POOR]), "貧民", "poor 階層應統一為貧民")
 	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.MIDDLE]), "中產", "middle 階層應統一為中產")
 	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.ELITE]), "精英", "elite 階層應統一為精英")
-	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.RICH]), "富人", "rich 階層應統一為富人")
+	_assert_eq_str(String(GameSession.WORKER_CLASS_NAMES[Settlement.ResidentClass.RICH]), "富戶", "rich 階層應統一為富戶")
 	_assert_true("全階層必需品" in gs.good_industry_role_text("rice"), "米應標為全階層必需品")
 	_assert_true("中產以上必需品" in gs.good_industry_role_text("tea"), "茶應標為中產以上必需品")
 	_assert_true("精英以上必需品" in gs.good_industry_role_text("cloth"), "布應標為精英以上必需品")
-	_assert_true("富人必需品" in gs.good_industry_role_text("silk"), "絲綢應標為富人必需品")
+	_assert_true("富戶必需品" in gs.good_industry_role_text("silk"), "絲綢應標為富戶必需品")
 	_assert_true("營建造船建材" in gs.good_industry_role_text("timber"), "木材應標為營建造船建材（不扣民心）")
 	_assert_true("營建造船建材" in gs.good_industry_role_text("bricks"), "磚石應標為營建造船建材（不扣民心）")
 

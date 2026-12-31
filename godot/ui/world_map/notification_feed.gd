@@ -26,7 +26,7 @@ const MEDALLION_FRAME_KEY: String = "UI_Frame_Steward_Medallion"
 const VISIBLE_MAX: int = 1
 ## 預設尺寸常數（實際執行時優先讀取 ui_theme_palette.json）。
 const BANNER_W_PX: int = 410
-const BANNER_H_PX: int = 84
+const BANNER_H_PX: int = 104
 const BANNER_GAP_PX: int = 12
 const DEFAULT_BUBBLE_SIZE_PX: int = 68
 const DEFAULT_AVATAR_SCALE_PCT: int = 85
@@ -230,7 +230,7 @@ func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder, 
 	_avatar_icon_key = String(cfg.get("steward_avatar_icon_key", DEFAULT_AVATAR_KEY))
 	_bubble_sz = maxi(48, int(cfg.get("steward_bubble_size", DEFAULT_BUBBLE_SIZE_PX)))
 	_toast_w = maxi(340, int(cfg.get("steward_toast_width", BANNER_W_PX)))
-	_toast_h = clampi(int(cfg.get("steward_toast_height", BANNER_H_PX)), 68, 84)
+	_toast_h = clampi(int(cfg.get("steward_toast_height", BANNER_H_PX)), 96, 116)
 	_auto_hide_sec = maxf(1.0, float(int(cfg.get("steward_toast_auto_hide_ms", DEFAULT_AUTO_HIDE_MS))) / MSEC_PER_SEC)
 	_drawer_w = maxi(480, int(cfg.get("steward_drawer_width", DEFAULT_DRAWER_W_PX)))
 	_drawer_h = maxi(380, int(cfg.get("steward_drawer_height", DEFAULT_DRAWER_H_PX)))
@@ -576,10 +576,12 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.name = "NoticeBanner_%d" % nid
 	var si: Array[int] = _assets.frame_safe_inset(BANNER_KEY)
-	p.add_theme_stylebox_override("panel", _assets.build_configured_stylebox(BANNER_KEY, [si[0], si[2], si[1], si[3]]))
+	var pad_t: int = mini(si[1], 12)
+	var pad_b: int = mini(si[3], 12)
+	p.add_theme_stylebox_override("panel", _assets.build_configured_stylebox(BANNER_KEY, [si[0], si[2], pad_t, pad_b]))
 	p.custom_minimum_size = Vector2(float(_toast_w), float(_toast_h))
 	p.size = p.custom_minimum_size
-	p.clip_contents = true
+	p.clip_contents = false
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	p.mouse_entered.connect(func() -> void:
@@ -599,7 +601,10 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 
 	var t := Kit.make_label(String(n.get("title", "")), TITLE_FS_PX, _assets.color_of(TITLE_INK_KEY, Color("#FFF8EB")), _tb, true)
 	t.name = "NoticeTitle"
+	t.custom_minimum_size = Vector2(0.0, 22.0)
+	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	t.clip_text = true
 	t.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -631,11 +636,13 @@ func _make_banner(n: Dictionary) -> PanelContainer:
 
 	var b := Kit.make_label(_format_notice_body(n), 12, _assets.color_of(BODY_INK_KEY, Color("#EAD09E")), _tb)
 	b.name = "NoticeBody"
-	b.clip_text = true
+	b.custom_minimum_size = Vector2(0.0, 28.0)
+	b.clip_text = false
 	b.max_lines_visible = 2
 	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(b)
 

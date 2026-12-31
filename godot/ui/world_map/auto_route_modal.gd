@@ -1603,6 +1603,8 @@ func _sync_toggle_guard_and_pause_status(data: Dictionary) -> void:
 		_set_status("已暫停（%s）" % pause_zh, true, false)
 	elif not _dirty and is_actually_enabled:
 		_set_status("已啟用", false, false)
+	elif guardrail_msg.is_empty() and _current_error_sig.begins_with("待完成設定："):
+		_set_status("航線設定齊備，可儲存並啟用自動巡航" if not _draft_enabled else "", false, false)
 
 
 func _render_loop_metrics() -> void:
