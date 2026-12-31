@@ -86,6 +86,8 @@ var _draft_armory_max_price_text: String = "90.00"
 var _draft_cash_floor_text: String = "0.00"
 var _draft_auto_pause_empty: bool = false
 var _draft_empty_threshold: int = 2
+var _draft_stalled_stop_loss_thr: int = 0
+var _draft_stalled_action: String = AutoRoute.DEFAULT_STALLED_ACTION
 var _draft_combat_doctrine: String = AutoRoute.DEFAULT_COMBAT_DOCTRINE
 var _draft_smart_hold_reserve: bool = true
 var _draft_stops: Array = []
@@ -182,6 +184,8 @@ var _edit_armory_px: LineEdit = null
 var _edit_cash_floor: LineEdit = null
 var _opt_doctrine: OptionButton = null
 var _chk_empty_pause: CheckBox = null
+var _opt_stalled_thr: OptionButton = null
+var _opt_stalled_action: OptionButton = null
 var _logs_vbox: VBoxContainer = null
 var _log_empty_box: VBoxContainer = null
 var _log_empty_lbl: Label = null
@@ -1326,6 +1330,38 @@ func _build_tab_logistics(host: Control) -> void:
 		_dirty = true)
 	r4b.add_child(_chk_empty_pause)
 
+	var r4c := HBoxContainer.new()
+	r4c.add_theme_constant_override("separation", 6)
+	c4.add_child(r4c)
+	r4c.add_child(_make_label("連滯止損", 13, INK_SUB))
+	_opt_stalled_thr = OptionButton.new()
+	_opt_stalled_thr.name = "OptStalledStopLossThreshold"
+	_opt_stalled_thr.custom_minimum_size = Vector2(106.0, 28.0)
+	_opt_stalled_thr.tooltip_text = "貨艙載貨連續多圈未賣出時自動觸發止損清倉或卸入商棧"
+	for sl_pair in [[0, "關閉"], [2, "連滯 2 圈"], [3, "連滯 3 圈"], [4, "連滯 4 圈"]]:
+		_opt_stalled_thr.add_item(String(sl_pair[1]))
+		_opt_stalled_thr.set_item_metadata(_opt_stalled_thr.item_count - 1, int(sl_pair[0]))
+	_opt_stalled_thr.item_selected.connect(func(i: int) -> void:
+		if _syncing_controls:
+			return
+		_draft_stalled_stop_loss_thr = int(_opt_stalled_thr.get_item_metadata(i))
+		_dirty = true)
+	r4c.add_child(_opt_stalled_thr)
+	_opt_stalled_action = OptionButton.new()
+	_opt_stalled_action.name = "OptStalledStopLossAction"
+	_opt_stalled_action.custom_minimum_size = Vector2(106.0, 28.0)
+	_opt_stalled_action.tooltip_text = "達止損圈數時改採降價清倉或優先卸入本港商棧"
+	_opt_stalled_action.add_item("降價清倉")
+	_opt_stalled_action.set_item_metadata(0, AutoRoute.STALLED_ACTION_DROP_COST_FLOOR)
+	_opt_stalled_action.add_item("優先卸棧")
+	_opt_stalled_action.set_item_metadata(1, AutoRoute.STALLED_ACTION_UNLOAD_TO_WAREHOUSE)
+	_opt_stalled_action.item_selected.connect(func(i: int) -> void:
+		if _syncing_controls:
+			return
+		_draft_stalled_action = String(_opt_stalled_action.get_item_metadata(i))
+		_dirty = true)
+	r4c.add_child(_opt_stalled_action)
+
 	# 下半部雙欄：成交簡誌 ＋ 標準 UIIncomeStatement 本航線損益表
 	var bot_split := HBoxContainer.new()
 	bot_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1555,6 +1591,9 @@ func _reload_from_session(sync_draft: bool) -> void:
 		else:
 			_draft_auto_pause_empty = def_pause_empty
 		_draft_empty_threshold = maxi(1, int(data.get("empty_loop_pause_threshold", 2)))
+		_draft_stalled_stop_loss_thr = maxi(0, int(data.get("stalled_loops_stop_loss_threshold", 0)))
+		var sa_s: String = String(data.get("stalled_loops_action", AutoRoute.DEFAULT_STALLED_ACTION))
+		_draft_stalled_action = sa_s if AutoRoute.VALID_STALLED_ACTIONS.find(sa_s) >= 0 else AutoRoute.DEFAULT_STALLED_ACTION
 		_draft_combat_doctrine = String(data.get("combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
 		_draft_smart_hold_reserve = bool(data.get("smart_hold_reserve", true))
 		_draft_stops = (data.get("stops", []) as Array).duplicate(true)
@@ -1943,6 +1982,20 @@ func _sync_logistics_controls() -> void:
 				break
 	if _chk_empty_pause != null:
 		_chk_empty_pause.button_pressed = _draft_auto_pause_empty
+	if _opt_stalled_thr != null and not _opt_stalled_thr.get_popup().visible:
+		var found_sl: bool = false
+		for i in range(_opt_stalled_thr.item_count):
+			if int(_opt_stalled_thr.get_item_metadata(i)) == _draft_stalled_stop_loss_thr:
+				_opt_stalled_thr.select(i)
+				found_sl = true
+				break
+		if not found_sl:
+			_opt_stalled_thr.select(0)
+	if _opt_stalled_action != null and not _opt_stalled_action.get_popup().visible:
+		for i in range(_opt_stalled_action.item_count):
+			if String(_opt_stalled_action.get_item_metadata(i)) == _draft_stalled_action:
+				_opt_stalled_action.select(i)
+				break
 	_syncing_controls = false
 
 
@@ -3381,6 +3434,9 @@ func _on_apply_template_pressed() -> void:
 			_draft_armory_max_price_text = String(sp.get("armory_max_price_text", "90.00"))
 			_draft_cash_floor_text = String(sp.get("account_cash_reserve_floor_text", "0.00"))
 			_draft_auto_pause_empty = bool(sp.get("auto_pause_on_empty_loops", _default_auto_pause_empty()))
+			_draft_stalled_stop_loss_thr = maxi(0, int(sp.get("stalled_loops_stop_loss_threshold", 0)))
+			var tpl_sa: String = String(sp.get("stalled_loops_action", AutoRoute.DEFAULT_STALLED_ACTION))
+			_draft_stalled_action = tpl_sa if AutoRoute.VALID_STALLED_ACTIONS.find(tpl_sa) >= 0 else AutoRoute.DEFAULT_STALLED_ACTION
 			_draft_combat_doctrine = String(sp.get("combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
 			_draft_smart_hold_reserve = bool(sp.get("smart_hold_reserve", true))
 			_selected_stop_idx = 0
@@ -3746,6 +3802,8 @@ func get_draft_snapshot() -> Dictionary:
 		"account_cash_reserve_floor_text": _draft_cash_floor_text,
 		"auto_pause_on_empty_loops": _draft_auto_pause_empty,
 		"empty_loop_pause_threshold": _draft_empty_threshold,
+		"stalled_loops_stop_loss_threshold": _draft_stalled_stop_loss_thr,
+		"stalled_loops_action": _draft_stalled_action,
 		"combat_doctrine": _draft_combat_doctrine,
 		"smart_hold_reserve": _draft_smart_hold_reserve,
 		"stops": _draft_stops.duplicate(true),
@@ -3774,6 +3832,8 @@ func get_controls() -> Dictionary:
 		"edit_cash_floor": _edit_cash_floor,
 		"opt_doctrine": _opt_doctrine,
 		"chk_empty_pause": _chk_empty_pause,
+		"opt_stalled_thr": _opt_stalled_thr,
+		"opt_stalled_action": _opt_stalled_action,
 		"income_stmt": _income_stmt,
 		"btn_reset_pnl": _btn_reset_pnl,
 		"hull_bar": _hull_bar,

@@ -971,6 +971,111 @@ func flush_ai_audit_logger() -> void:
 	_ai_audit_logger.flush()
 
 
+func get_ai_audit_log_path() -> String:
+	if _ai_audit_logger != null:
+		return _ai_audit_logger.get_display_log_path()
+	return AIAuditLogger.get_log_dir_display_path()
+
+
+func _estimate_player_daily_upkeep_raw() -> int:
+	if _world == null:
+		return 0
+	var total_raw: int = 0
+	var m_scale: int = money_scale()
+	for fl_v in all_player_fleets():
+		var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+		if fl == null:
+			continue
+		for sp_v in fl.ships:
+			var sh: Dictionary = sp_v as Dictionary
+			var crew_cnt: int = int(sh.get("crew_count", 0))
+			var wage_raw: int = int(sh.get("crew_daily_wage_raw", 0))
+			if wage_raw <= 0:
+				var w_cfg: Dictionary = _world.config()
+				var def_w_if: PackedInt64Array = w_cfg.get("crew_daily_wage_per_sailor", PackedInt64Array()) as PackedInt64Array
+				if def_w_if.size() >= 2 and def_w_if[1] > 0:
+					wage_raw = (def_w_if[0] * m_scale) / def_w_if[1]
+			total_raw += crew_cnt * wage_raw
+	return total_raw
+
+
+func get_financial_crisis_status(city_id: String = "") -> Dictionary:
+	if _world == null or _ledger == null or _player_account_idx < 0:
+		return {
+			"in_crisis": false,
+			"is_negative_cash": false,
+			"cash_raw": 0,
+			"cash_text": "0.00 兩",
+			"ship_count": 0,
+			"daily_upkeep_est_raw": 0,
+			"daily_upkeep_est_text": "0.00 兩",
+			"low_cash_threshold_raw": 0,
+			"low_cash_threshold_text": "0.00 兩",
+			"can_claim_cash": false,
+			"can_claim_permit": false,
+			"relief": {},
+		}
+	var st: Dictionary = _world.get_emergency_relief_status(_player_account_ref, city_id)
+	var cash_raw: int = int(st.get("cash_raw", 0))
+	var upkeep_raw: int = _estimate_player_daily_upkeep_raw()
+	var low_thr_raw: int = int(st.get("low_cash_threshold_raw", 0))
+	var payout_raw: int = int(st.get("estimated_payout_raw", 0))
+	var pool_raw: int = int(st.get("available_pool_raw", 0))
+	var stipend_raw: int = int(st.get("relief_stipend_raw", 0))
+	var rel_copy: Dictionary = st.duplicate(true)
+	rel_copy["estimated_payout_text"] = format_money_raw(payout_raw, HUD_SILVER_DECIMALS) + " 兩"
+	rel_copy["available_pool_text"] = format_money_raw(pool_raw, HUD_SILVER_DECIMALS) + " 兩"
+	rel_copy["relief_stipend_text"] = format_money_raw(stipend_raw, HUD_SILVER_DECIMALS) + " 兩"
+	return {
+		"in_crisis": bool(st.get("in_crisis", false)),
+		"is_negative_cash": bool(st.get("is_negative_cash", false)),
+		"cash_raw": cash_raw,
+		"cash_text": format_signed_money_raw(cash_raw, HUD_SILVER_DECIMALS) + " 兩",
+		"ship_count": int(st.get("ship_count", 0)),
+		"daily_upkeep_est_raw": upkeep_raw,
+		"daily_upkeep_est_text": format_money_raw(upkeep_raw, HUD_SILVER_DECIMALS) + " 兩",
+		"low_cash_threshold_raw": low_thr_raw,
+		"low_cash_threshold_text": format_money_raw(low_thr_raw, HUD_SILVER_DECIMALS) + " 兩",
+		"can_claim_cash": bool(st.get("can_claim_cash", false)),
+		"can_claim_permit": bool(st.get("can_claim_permit", false)),
+		"relief": rel_copy,
+	}
+
+
+func execute_emergency_cash_relief(city_id: String = "") -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "not_ready", "message": "世界尚未初始化"}
+	var res: Dictionary = _world.execute_emergency_cash_relief(_player_account_ref, city_id)
+	if bool(res.get("ok", false)):
+		var paid_txt: String = format_money_raw(int(res.get("paid_raw", 0)), HUD_SILVER_DECIMALS)
+		res["message"] = "已獲官府撥付急難週轉銀 %s 兩（自既有公庫雙邊過帳）" % paid_txt
+		_push_notice(
+			NOTICE_KIND_BANKRUPTCY_PROTECTION,
+			"急難週轉已撥付",
+			String(res["message"]),
+			"financial_crisis",
+			city_id
+		)
+	return res
+
+
+func execute_emergency_permit_relief(city_id: String = "") -> Dictionary:
+	if _world == null:
+		return {"ok": false, "error": "not_ready", "message": "世界尚未初始化"}
+	var res: Dictionary = _world.execute_emergency_permit_relief(_player_account_ref, city_id)
+	if bool(res.get("ok", false)):
+		var pts: int = int(res.get("granted_points", 0))
+		res["message"] = "已完成緊急官運護航委任，獲頒商引聲望 %d 點" % pts
+		_push_notice(
+			NOTICE_KIND_BANKRUPTCY_PROTECTION,
+			"緊急商引救濟完成",
+			String(res["message"]),
+			"financial_crisis",
+			city_id
+		)
+	return res
+
+
 func _player_standing_pts_for_city(city_id: String) -> int:
 	if not _ai_audit_logger.is_enabled() or _world == null:
 		return 0
@@ -10408,6 +10513,8 @@ func save_auto_route_template(tpl_name: String, draft_spec: Dictionary) -> Dicti
 			"account_cash_reserve_floor_text": String(draft_spec.get("account_cash_reserve_floor_text", "0.00")),
 			"auto_pause_on_empty_loops": bool(draft_spec.get("auto_pause_on_empty_loops", default_auto_pause_on_empty_loops())),
 			"empty_loop_pause_threshold": int(draft_spec.get("empty_loop_pause_threshold", 2)),
+			"stalled_loops_stop_loss_threshold": maxi(0, int(draft_spec.get("stalled_loops_stop_loss_threshold", 0))),
+			"stalled_loops_action": String(draft_spec.get("stalled_loops_action", AutoRoute.DEFAULT_STALLED_ACTION)),
 			"combat_doctrine": String(draft_spec.get("combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE)),
 			"stops": stops.duplicate(true),
 		},
@@ -10863,6 +10970,11 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "", include_templates: bo
 	var account_cash_reserve_floor_raw: int = def_cash_floor_raw
 	var auto_pause_on_empty_loops: bool = def_auto_pause_empty
 	var empty_loop_pause_threshold: int = def_empty_thr
+	var def_stalled_thr: int = int(ar_cfg.get("default_stalled_loops_stop_loss_threshold", AutoRoute.DEFAULT_STALLED_LOOPS_STOP_LOSS_THRESHOLD))
+	var stalled_loops_stop_loss_threshold: int = def_stalled_thr
+	var stalled_loops_action: String = AutoRoute.DEFAULT_STALLED_ACTION
+	var consecutive_stalled_sell_loops: int = 0
+	var stop_loss_active: bool = false
 	var combat_doctrine: String = def_doctrine
 	var smart_hold_reserve: bool = true
 	var consecutive_empty_loops: int = 0
@@ -10892,6 +11004,10 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "", include_templates: bo
 		account_cash_reserve_floor_raw = int(ar_d.get("account_cash_reserve_floor_raw", def_cash_floor_raw))
 		auto_pause_on_empty_loops = bool(ar_d.get("auto_pause_on_empty_loops", def_auto_pause_empty))
 		empty_loop_pause_threshold = maxi(1, int(ar_d.get("empty_loop_pause_threshold", def_empty_thr)))
+		stalled_loops_stop_loss_threshold = maxi(0, int(ar_d.get("stalled_loops_stop_loss_threshold", def_stalled_thr)))
+		stalled_loops_action = String(ar_d.get("stalled_loops_action", AutoRoute.DEFAULT_STALLED_ACTION))
+		consecutive_stalled_sell_loops = int(ar_d.get("consecutive_stalled_sell_loops", 0))
+		stop_loss_active = bool(ar_d.get("stop_loss_active", false))
 		combat_doctrine = String(ar_d.get("combat_doctrine", def_doctrine))
 		smart_hold_reserve = bool(ar_d.get("smart_hold_reserve", true))
 		consecutive_empty_loops = int(ar_d.get("consecutive_empty_loops", 0))
@@ -11117,6 +11233,10 @@ func build_fleet_auto_route_ui_data(fleet_id: String = "", include_templates: bo
 		"account_cash_reserve_floor_text": format_money_raw(account_cash_reserve_floor_raw, HUD_SILVER_DECIMALS),
 		"auto_pause_on_empty_loops": auto_pause_on_empty_loops,
 		"empty_loop_pause_threshold": empty_loop_pause_threshold,
+		"stalled_loops_stop_loss_threshold": stalled_loops_stop_loss_threshold,
+		"stalled_loops_action": stalled_loops_action,
+		"consecutive_stalled_sell_loops": consecutive_stalled_sell_loops,
+		"stop_loss_active": stop_loss_active,
 		"combat_doctrine": combat_doctrine,
 		"smart_hold_reserve": smart_hold_reserve,
 		"consecutive_empty_loops": consecutive_empty_loops,
@@ -11563,6 +11683,8 @@ func execute_save_player_auto_route(fleet_id: String, ui_spec: Dictionary) -> Di
 		"account_cash_reserve_floor_raw": cash_floor_raw,
 		"auto_pause_on_empty_loops": bool(ui_spec.get("auto_pause_on_empty_loops", default_auto_pause_on_empty_loops())),
 		"empty_loop_pause_threshold": maxi(1, int(ui_spec.get("empty_loop_pause_threshold", def_empty_thr))),
+		"stalled_loops_stop_loss_threshold": maxi(0, int(ui_spec.get("stalled_loops_stop_loss_threshold", 0))),
+		"stalled_loops_action": String(ui_spec.get("stalled_loops_action", AutoRoute.DEFAULT_STALLED_ACTION)),
 		"combat_doctrine": String(ui_spec.get("combat_doctrine", def_doctrine)),
 		"smart_hold_reserve": bool(ui_spec.get("smart_hold_reserve", true)),
 		"preserve_pnl": bool(ui_spec.get("preserve_pnl", true)),
@@ -13437,6 +13559,7 @@ var _steward_comms_loaded: bool = false
 var _saved_auto_route_templates: Array = []
 var _auto_route_template_seq: int = 0
 var _notice_seeded: bool = false
+var _notice_last_crisis_day: int = -999
 var _combat_collapsed: bool = false
 var _combat_focus_battle_id: String = ""
 
@@ -14827,6 +14950,22 @@ func _poll_notices() -> int:
 					title_s = "航線危船卡港"
 					body_s = "%s於%s船體損壞過重待修，已自動暫停。" % [fleet_display_name(pf), port_zh]
 				_push_notice("auto_route_pause", title_s, body_s, "auto_route", pf.fleet_id)
+	if not seed_only and _ledger != null and _player_account_idx >= 0:
+		var fc: Dictionary = get_financial_crisis_status("")
+		var cur_d: int = _world.current_day()
+		if bool(fc.get("in_crisis", false)):
+			if cur_d - _notice_last_crisis_day >= 15:
+				_notice_last_crisis_day = cur_d
+				var is_neg: bool = bool(fc.get("is_negative_cash", false))
+				var title_c: String = "庫銀告急" if is_neg else "財政危機告警"
+				var body_c: String = "目前庫銀 %s，船隻（%d），預估日耗維持費 %s，請點擊危機徽章檢視救濟途徑。" % [
+					String(fc.get("cash_text", "0.00 兩")),
+					int(fc.get("ship_count", 0)),
+					String(fc.get("daily_upkeep_est_text", "0.00 兩")),
+				]
+				_push_notice(NOTICE_KIND_BANKRUPTCY_PROTECTION, title_c, body_c, "financial_crisis", "", true, is_neg)
+		elif _notice_last_crisis_day >= 0:
+			_notice_last_crisis_day = -999
 	_notice_seeded = true
 	if not seed_only:
 		evaluate_founding_booklet(false)

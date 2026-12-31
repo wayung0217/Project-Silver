@@ -381,6 +381,15 @@ const PAUSE_REASON_EMPTY_LOOPS: String = "empty_loops"
 const PAUSE_REASON_STUCK_HULL: String = "stuck_hull"
 const PAUSE_REASON_STUCK_CREW: String = "stuck_crew"
 
+const DEFAULT_STALLED_LOOPS_STOP_LOSS_THRESHOLD: int = 0
+const STALLED_ACTION_DROP_COST_FLOOR: String = "drop_cost_floor"
+const STALLED_ACTION_UNLOAD_TO_WAREHOUSE: String = "unload_to_warehouse"
+const VALID_STALLED_ACTIONS: PackedStringArray = [
+	STALLED_ACTION_DROP_COST_FLOOR,
+	STALLED_ACTION_UNLOAD_TO_WAREHOUSE,
+]
+const DEFAULT_STALLED_ACTION: String = STALLED_ACTION_DROP_COST_FLOOR
+
 ## G15 三態動態自動貿易模式（空字串保留既有舊版／黃金測試語意）。
 const ACTION_MODE_LEGACY: String = ""
 const ACTION_MODE_AUTO: String = "AUTO"
@@ -833,6 +842,8 @@ class RouteController extends RefCounted:
 	var _account_cash_reserve_floor_raw: int = 0
 	var _auto_pause_on_empty_loops: bool = false
 	var _empty_loop_pause_threshold: int = DEFAULT_EMPTY_LOOP_PAUSE_THRESHOLD
+	var _stalled_loops_stop_loss_threshold: int = DEFAULT_STALLED_LOOPS_STOP_LOSS_THRESHOLD
+	var _stalled_loops_action: String = DEFAULT_STALLED_ACTION
 	var _combat_doctrine: String = DEFAULT_COMBAT_DOCTRINE
 	var _smart_hold_reserve: bool = true
 	var _last_executed_arrived_tick: int = NO_ARRIVED_TICK
@@ -845,6 +856,10 @@ class RouteController extends RefCounted:
 	var _recent_logs: Array = []
 	var _current_loop_trade_qty_raw: int = 0
 	var _consecutive_empty_loops: int = 0
+	var _current_loop_sell_qty_raw: int = 0
+	var _consecutive_stalled_sell_loops: int = 0
+	var _stop_loss_active: bool = false
+	var _stop_loss_triggered_count: int = 0
 	var _last_pause_reason: String = ""
 	var _last_pause_tick: int = NO_ARRIVED_TICK
 	var _pause_alert_seq: int = 0
@@ -928,6 +943,24 @@ class RouteController extends RefCounted:
 	func empty_loop_pause_threshold() -> int:
 		return _empty_loop_pause_threshold
 
+	func stalled_loops_stop_loss_threshold() -> int:
+		return _stalled_loops_stop_loss_threshold
+
+	func stalled_loops_action() -> String:
+		return _stalled_loops_action
+
+	func current_loop_sell_qty_raw() -> int:
+		return _current_loop_sell_qty_raw
+
+	func consecutive_stalled_sell_loops() -> int:
+		return _consecutive_stalled_sell_loops
+
+	func stop_loss_active() -> bool:
+		return _stop_loss_active
+
+	func stop_loss_triggered_count() -> int:
+		return _stop_loss_triggered_count
+
 	func combat_doctrine() -> String:
 		return _combat_doctrine
 
@@ -981,7 +1014,8 @@ class RouteController extends RefCounted:
 		if _crew_refill_mode != CREW_REFILL_NONE \
 				or _auto_refill_armory \
 				or _account_cash_reserve_floor_raw > 0 \
-				or _auto_pause_on_empty_loops:
+				or _auto_pause_on_empty_loops \
+				or _stalled_loops_stop_loss_threshold > 0:
 			return true
 		for stop_v in _stops:
 			for act_v in ((stop_v as Dictionary).get("actions", []) as Array):
@@ -1060,6 +1094,9 @@ class RouteController extends RefCounted:
 				and _last_sell_executed_arrived_tick == _last_buy_executed_arrived_tick:
 			_last_loop_checked_arrived_tick = _last_buy_executed_arrived_tick
 		_consecutive_empty_loops = 0
+		_current_loop_sell_qty_raw = 0
+		_consecutive_stalled_sell_loops = 0
+		_stop_loss_active = false
 		_last_pause_reason = ""
 		_enabled = true
 
@@ -1067,7 +1104,16 @@ class RouteController extends RefCounted:
 		if qty_raw > 0:
 			_current_loop_trade_qty_raw += qty_raw
 
-	func complete_loop_check(port_id: String, tick_idx: int, day_idx: int) -> bool:
+	func record_loop_sell_qty(qty_raw: int) -> void:
+		if qty_raw > 0:
+			_current_loop_sell_qty_raw += qty_raw
+
+	func clear_stop_loss_after_unload() -> void:
+		_consecutive_stalled_sell_loops = 0
+		_current_loop_sell_qty_raw = 0
+		_stop_loss_active = false
+
+	func complete_loop_check(port_id: String, tick_idx: int, day_idx: int, has_cargo: bool = false) -> bool:
 		_route_pnl_bucket["completed_loops"] = int(_route_pnl_bucket["completed_loops"]) + 1
 		_recompute_pnl(_route_pnl_bucket)
 		if _current_loop_trade_qty_raw <= 0:
@@ -1075,6 +1121,16 @@ class RouteController extends RefCounted:
 		else:
 			_consecutive_empty_loops = 0
 		_current_loop_trade_qty_raw = 0
+		if has_cargo and _current_loop_sell_qty_raw <= 0:
+			_consecutive_stalled_sell_loops += 1
+		else:
+			_consecutive_stalled_sell_loops = 0
+		_current_loop_sell_qty_raw = 0
+		if _stalled_loops_stop_loss_threshold > 0 and _consecutive_stalled_sell_loops >= _stalled_loops_stop_loss_threshold:
+			_stop_loss_active = true
+			_stop_loss_triggered_count += 1
+		else:
+			_stop_loss_active = false
 		if _auto_pause_on_empty_loops and _consecutive_empty_loops >= _empty_loop_pause_threshold:
 			pause_with_alert(PAUSE_REASON_EMPTY_LOOPS, port_id, tick_idx, day_idx)
 			return true
@@ -1131,6 +1187,8 @@ class RouteController extends RefCounted:
 			"account_cash_reserve_floor_raw": _account_cash_reserve_floor_raw,
 			"auto_pause_on_empty_loops": _auto_pause_on_empty_loops,
 			"empty_loop_pause_threshold": _empty_loop_pause_threshold,
+			"stalled_loops_stop_loss_threshold": _stalled_loops_stop_loss_threshold,
+			"stalled_loops_action": _stalled_loops_action,
 			"combat_doctrine": _combat_doctrine,
 			"smart_hold_reserve": _smart_hold_reserve,
 			"last_executed_arrived_tick": _last_executed_arrived_tick,
@@ -1143,6 +1201,10 @@ class RouteController extends RefCounted:
 			"recent_logs": _recent_logs.duplicate(true),
 			"current_loop_trade_qty_raw": _current_loop_trade_qty_raw,
 			"consecutive_empty_loops": _consecutive_empty_loops,
+			"current_loop_sell_qty_raw": _current_loop_sell_qty_raw,
+			"consecutive_stalled_sell_loops": _consecutive_stalled_sell_loops,
+			"stop_loss_active": _stop_loss_active,
+			"stop_loss_triggered_count": _stop_loss_triggered_count,
 			"last_pause_reason": _last_pause_reason,
 			"last_pause_tick": _last_pause_tick,
 			"pause_alert_seq": _pause_alert_seq,
@@ -1193,6 +1255,9 @@ class RouteController extends RefCounted:
 		ctrl._account_cash_reserve_floor_raw = maxi(0, int(st.get("account_cash_reserve_floor_raw", 0)))
 		ctrl._auto_pause_on_empty_loops = bool(st.get("auto_pause_on_empty_loops", false))
 		ctrl._empty_loop_pause_threshold = maxi(1, int(st.get("empty_loop_pause_threshold", DEFAULT_EMPTY_LOOP_PAUSE_THRESHOLD)))
+		ctrl._stalled_loops_stop_loss_threshold = maxi(0, int(st.get("stalled_loops_stop_loss_threshold", DEFAULT_STALLED_LOOPS_STOP_LOSS_THRESHOLD)))
+		var sla_s: String = String(st.get("stalled_loops_action", DEFAULT_STALLED_ACTION))
+		ctrl._stalled_loops_action = sla_s if VALID_STALLED_ACTIONS.find(sla_s) >= 0 else DEFAULT_STALLED_ACTION
 		var doc_s: String = String(st.get("combat_doctrine", DEFAULT_COMBAT_DOCTRINE))
 		ctrl._combat_doctrine = doc_s if VALID_COMBAT_DOCTRINES.find(doc_s) >= 0 else DEFAULT_COMBAT_DOCTRINE
 		ctrl._smart_hold_reserve = bool(st.get("smart_hold_reserve", true))
@@ -1210,6 +1275,10 @@ class RouteController extends RefCounted:
 				ctrl._recent_logs = ctrl._recent_logs.slice(ctrl._recent_logs.size() - ctrl._max_recent_logs)
 		ctrl._current_loop_trade_qty_raw = maxi(0, int(st.get("current_loop_trade_qty_raw", 0)))
 		ctrl._consecutive_empty_loops = maxi(0, int(st.get("consecutive_empty_loops", 0)))
+		ctrl._current_loop_sell_qty_raw = maxi(0, int(st.get("current_loop_sell_qty_raw", 0)))
+		ctrl._consecutive_stalled_sell_loops = maxi(0, int(st.get("consecutive_stalled_sell_loops", 0)))
+		ctrl._stop_loss_active = bool(st.get("stop_loss_active", false))
+		ctrl._stop_loss_triggered_count = maxi(0, int(st.get("stop_loss_triggered_count", 0)))
 		ctrl._last_pause_reason = String(st.get("last_pause_reason", ""))
 		ctrl._last_pause_tick = int(st.get("last_pause_tick", NO_ARRIVED_TICK))
 		ctrl._pause_alert_seq = maxi(0, int(st.get("pause_alert_seq", 0)))
@@ -1273,7 +1342,9 @@ static func create_route(
 		p_auto_pause_on_empty_loops: bool = false,
 		p_empty_loop_pause_threshold: int = DEFAULT_EMPTY_LOOP_PAUSE_THRESHOLD,
 		p_combat_doctrine: String = DEFAULT_COMBAT_DOCTRINE,
-		p_smart_hold_reserve: bool = true) -> Variant:
+		p_smart_hold_reserve: bool = true,
+		p_stalled_loops_stop_loss_threshold: int = DEFAULT_STALLED_LOOPS_STOP_LOSS_THRESHOLD,
+		p_stalled_loops_action: String = DEFAULT_STALLED_ACTION) -> Variant:
 	Int128Math.clear_error()
 	if p_stops.size() < MIN_ROUTE_STOPS:
 		Int128Math._fail(ERR_VALUE)
@@ -1322,7 +1393,10 @@ static func create_route(
 	if VALID_CREW_REFILL_MODES.find(p_crew_refill_mode) < 0:
 		Int128Math._fail(ERR_VALUE)
 		return null
-	if p_armory_max_price_raw < 0 or p_account_cash_reserve_floor_raw < 0 or p_empty_loop_pause_threshold < 1:
+	if p_armory_max_price_raw < 0 or p_account_cash_reserve_floor_raw < 0 or p_empty_loop_pause_threshold < 1 or p_stalled_loops_stop_loss_threshold < 0:
+		Int128Math._fail(ERR_VALUE)
+		return null
+	if VALID_STALLED_ACTIONS.find(p_stalled_loops_action) < 0:
 		Int128Math._fail(ERR_VALUE)
 		return null
 	if VALID_COMBAT_DOCTRINES.find(p_combat_doctrine) < 0:
@@ -1342,6 +1416,8 @@ static func create_route(
 	ctrl._account_cash_reserve_floor_raw = p_account_cash_reserve_floor_raw
 	ctrl._auto_pause_on_empty_loops = p_auto_pause_on_empty_loops
 	ctrl._empty_loop_pause_threshold = p_empty_loop_pause_threshold
+	ctrl._stalled_loops_stop_loss_threshold = p_stalled_loops_stop_loss_threshold
+	ctrl._stalled_loops_action = p_stalled_loops_action
 	ctrl._combat_doctrine = p_combat_doctrine
 	ctrl._smart_hold_reserve = p_smart_hold_reserve
 	ctrl._route_name = p_route_name.strip_edges()
@@ -2991,25 +3067,37 @@ static func execute_player_auto_route_at_port(
 			var in_hold_raw: int = fleet.cargo_hold.quantity_of(gid)
 			var res_raw: int = int((reserved_v as Dictionary).get(gid, 0)) if (reserved_v is Dictionary) else 0
 			var avail_sell_raw: int = maxi(0, in_hold_raw - res_raw) if eff_mode != ACTION_MODE_LEGACY else in_hold_raw
-			var eff_px: Variant = action["price_limit"]
+			var stop_loss_on: bool = auto_route.stop_loss_active()
+			if stop_loss_on and auto_route.stalled_loops_action() == STALLED_ACTION_UNLOAD_TO_WAREHOUSE and player_warehouse != null and avail_sell_raw > 0:
+				var sl_unload_raw: int = Fleet.floor_to_whole_units_raw(avail_sell_raw, qty_scale) if avail_sell_raw >= qty_scale else avail_sell_raw
+				if sl_unload_raw > 0:
+					var sl_res: int = Fleet.transfer_fleet_to_warehouse(fleet, player_warehouse, gid, sl_unload_raw)
+					if sl_res < 0:
+						err_box[0] = "止損卸入商棧失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
+						return false
+					auto_route.record_loop_trade_qty(sl_unload_raw)
+					auto_route.clear_stop_loss_after_unload()
+					records.append(_make_record(port_id, ACTION_UNLOAD_TO_WAREHOUSE, gid, sl_unload_raw, 0))
+					return true
+			var eff_px: Variant = null if stop_loss_on else action["price_limit"]
 			var desired_s: int = 0
 			if eff_mode == ACTION_MODE_AUTO:
-				if market.is_specialty(gid) and action["price_limit"] == null:
+				if market.is_specialty(gid) and action["price_limit"] == null and not stop_loss_on:
 					desired_s = 0
 				else:
 					var sm_v: Variant = plan.get("sell_max_raw", null) if has_plan else null
-					desired_s = avail_sell_raw if sm_v == null else mini(avail_sell_raw, int(sm_v))
-					if desired_s > 0 and bool(action.get("protect_cost_basis", false)):
+					desired_s = avail_sell_raw if (stop_loss_on or sm_v == null) else mini(avail_sell_raw, int(sm_v))
+					if desired_s > 0 and (not stop_loss_on) and bool(action.get("protect_cost_basis", false)):
 						var mbps_auto: int = int(action.get("min_margin_bps", DEFAULT_MIN_MARGIN_BPS))
 						eff_px = _compute_cost_basis_sell_floor(fleet, market, gid, mbps_auto, action["price_limit"])
 			elif eff_mode == ACTION_MODE_FIXED:
-				desired_s = mini(avail_sell_raw, _effective_fixed_qty_raw(action))
+				desired_s = avail_sell_raw if stop_loss_on else mini(avail_sell_raw, _effective_fixed_qty_raw(action))
 			elif eff_mode == ACTION_MODE_FULL:
 				desired_s = avail_sell_raw
 			else:
-				desired_s = in_hold_raw if action["quantity_raw"] == null else action["quantity_raw"]
+				desired_s = avail_sell_raw if stop_loss_on else (in_hold_raw if action["quantity_raw"] == null else action["quantity_raw"])
 			var cap_s: int = mini(avail_sell_raw, desired_s)
-			if eff_mode != ACTION_MODE_AUTO and bool(action.get("protect_cost_basis", false)) and cap_s > 0:
+			if eff_mode != ACTION_MODE_AUTO and (not stop_loss_on) and bool(action.get("protect_cost_basis", false)) and cap_s > 0:
 				var margin_bps: int = int(action.get("min_margin_bps", DEFAULT_MIN_MARGIN_BPS))
 				eff_px = _compute_cost_basis_sell_floor(fleet, market, gid, margin_bps, eff_px)
 			if sell_unified.is_valid() and cap_s > 0:
@@ -3041,6 +3129,7 @@ static func execute_player_auto_route_at_port(
 				var exec_q: int = int(sud["executed_qty_raw"])
 				if exec_q > 0:
 					sold_goods_this_call[gid] = true
+					auto_route.record_loop_sell_qty(exec_q)
 				auto_route.record_loop_trade_qty(exec_q)
 				record_meta[records.size()] = [int(sud.get("tax_raw", 0)), int(sud.get("realized_pnl_raw", 0))]
 				records.append(_make_record(port_id, atype, gid, exec_q, int(sud["net_cash_delta_raw"])))
@@ -3076,6 +3165,7 @@ static func execute_player_auto_route_at_port(
 					all_events.append_array(rcpt_s.get("accounting_events", []))
 					sold_goods_this_call[gid] = true
 					auto_route.record_loop_trade_qty(cap_s)
+					auto_route.record_loop_sell_qty(cap_s)
 					var sq_d: Dictionary = rcpt_s["quote"] as Dictionary
 					var s_tax: int = int(sq_d.get("tax_amount_raw", 0))
 					var s_gross: int = int(sq_d.get("trade_amount_raw", 0))
@@ -3280,7 +3370,8 @@ static func execute_player_auto_route_at_port(
 			var is_loop_end: bool = (auto_route.current_stop_index() + 1) % auto_route.stops().size() == 0
 			if is_loop_end and auto_route.last_loop_checked_arrived_tick() != arrived:
 				auto_route.mark_loop_checked_for_arrival(arrived)
-				if auto_route.complete_loop_check(port_id, current_tick, round_index):
+				var has_cargo_end: bool = not fleet.cargo_hold.list_active_goods().is_empty()
+				if auto_route.complete_loop_check(port_id, current_tick, round_index, has_cargo_end):
 					return {"ok": true, "records": records, "record_meta": record_meta, "next_port_id": null, "accounting_events": all_events}
 			next_port = auto_route.advance_to_next_stop()
 	return {"ok": true, "records": records, "record_meta": record_meta, "next_port_id": next_port, "accounting_events": all_events}

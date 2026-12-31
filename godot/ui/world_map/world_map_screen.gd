@@ -125,6 +125,18 @@ var _toast_timer: float = 0.0
 var _last_toast_message: String = ""
 var _last_accounting_refresh_day: int = -1
 var _saved_speed_before_sys_menu: int = -1
+var _saved_speed_before_combat: int = -1
+var _alert_strip: HBoxContainer = null
+var _btn_ready_ships_badge: Button = null
+var _btn_financial_crisis_badge: Button = null
+var _crisis_overlay: Control = null
+var _crisis_dim: ColorRect = null
+var _crisis_card: PanelContainer = null
+var _crisis_body_lbl: Label = null
+var _crisis_relief_lbl: Label = null
+var _crisis_msg_lbl: Label = null
+var _btn_crisis_cash_relief: Button = null
+var _btn_crisis_permit_relief: Button = null
 var _last_autosave_day: int = 0
 var _last_auto_route_preview_sig: String = ""
 var _known_player_battle_ids: Dictionary = {}
@@ -476,6 +488,7 @@ func _build_scene_nodes() -> void:
 	_build_toast_banner(hud_root, top_h, sb_w)
 	_build_stage2_hud(hud_root, top_h, sb_w)
 	_build_first_voyage_guide(hud_root, top_h)
+	_build_persistent_alert_strip(hud_root, top_h)
 
 
 func _build_stage2_hud(hud_root: Control, top_h: float, _sb_w: float) -> void:
@@ -603,6 +616,8 @@ func _on_notice_activated(nid: int) -> void:
 		open_exclusive_modal(MODAL_CITY_WAREHOUSE, {"port_id": tid})
 	elif tk == "housing":
 		open_exclusive_modal(MODAL_CITY_HOUSING, {"port_id": tid})
+	elif tk == "financial_crisis":
+		open_financial_crisis_modal(tid)
 	elif tk == "founding_booklet":
 		if _view_mode != VIEW_SEAMAP:
 			return_to_seamap()
@@ -967,6 +982,7 @@ func refresh_ui() -> void:
 		_top_bar.refresh(_session)
 	if _fleet_sidebar != null:
 		_fleet_sidebar.refresh()
+	_refresh_persistent_alert_badges()
 	if _map_canvas != null and _view_mode == VIEW_SEAMAP:
 		if _fleet_sidebar != null:
 			_map_canvas.set_selected_fleet(_fleet_sidebar.selected_fleet_id())
@@ -1714,7 +1730,8 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 		if not target_pid.is_empty() and _session != null and _session.is_ready() and not _session.has_live_port_access(target_pid):
 			show_toast("須有本號船隊停泊或已設商棧，方可存取%s城內設施" % _session.node_name_zh(target_pid))
 			return
-	close_active_modal()
+	var keep_combat_spd: bool = (modal_id == MODAL_BATTLE_REPORT and _active_modal_id == MODAL_NAVAL_COMBAT)
+	close_active_modal(keep_combat_spd)
 	if _guide_bar != null:
 		_guide_bar.visible = false
 	_hide_toast()
@@ -1853,6 +1870,8 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 	if modal_id == MODAL_NAVAL_COMBAT:
 		if _naval_combat_modal == null or _session == null or _session.player_active_battle_ids().is_empty():
 			return
+		if _saved_speed_before_combat < 0:
+			_saved_speed_before_combat = _session.sim_speed()
 		_active_modal_id = MODAL_NAVAL_COMBAT
 		_naval_combat_modal.open_modal(String(opts.get("battle_id", "")))
 		_sync_steward_combat_tag()
@@ -1880,8 +1899,13 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 	_placeholder_modal.open_modal(modal_id, String(opts.get("subtitle", "")))
 
 
-func close_active_modal() -> void:
+func close_active_modal(preserve_combat_speed: bool = false) -> void:
+	var prev_mid: String = _active_modal_id
 	_active_modal_id = ""
+	if _crisis_overlay != null and _crisis_overlay.visible:
+		_crisis_overlay.visible = false
+	if not preserve_combat_speed and (prev_mid == MODAL_NAVAL_COMBAT or prev_mid == MODAL_BATTLE_REPORT):
+		_restore_speed_after_combat()
 	if _guide_bar != null and _guide_active:
 		_guide_bar.visible = (_view_mode == VIEW_SEAMAP)
 	if _market_modal != null and _market_modal.visible:
@@ -2095,6 +2119,8 @@ func _on_submodal_closed(modal_id: String) -> void:
 		_active_modal_id = ""
 	if modal_id == MODAL_NAVAL_COMBAT or modal_id == MODAL_BATTLE_REPORT:
 		_sync_steward_combat_tag()
+		if _active_modal_id != MODAL_NAVAL_COMBAT and _active_modal_id != MODAL_BATTLE_REPORT:
+			_restore_speed_after_combat()
 
 
 func _on_placeholder_modal_closed() -> void:
@@ -3041,7 +3067,9 @@ func _check_new_player_battles() -> void:
 	_known_player_battle_ids = next_known
 	if new_bid.is_empty():
 		return
-	# 船隊遇襲瞬間自動暫停時間，同步頂欄流速按鈕，並鳴笛通知玩家指揮
+	# 船隊遇襲瞬間記錄戰前倍速並自動暫停時間，同步頂欄流速按鈕，鳴笛通知玩家指揮
+	if _saved_speed_before_combat < 0:
+		_saved_speed_before_combat = _session.sim_speed()
 	if _session.sim_speed() > 0:
 		_session.set_sim_speed(0)
 	if _top_bar != null:
@@ -3084,6 +3112,7 @@ func _check_new_ready_ship_orders() -> void:
 		if not _known_ready_ship_orders.has(oid):
 			newly_ready.append(od)
 	_known_ready_ship_orders = next_known
+	_refresh_persistent_alert_badges()
 	if newly_ready.is_empty():
 		return
 	var first_od: Dictionary = newly_ready[0] as Dictionary
@@ -3107,6 +3136,7 @@ func _on_in_game_load_completed(slot_id: String, res: Dictionary) -> void:
 	if _system_menu_modal != null:
 		_system_menu_modal.visible = false
 	_saved_speed_before_sys_menu = -1
+	_saved_speed_before_combat = -1
 	close_active_modal()
 	close_port_info_popup()
 	if _view_mode != VIEW_SEAMAP:
@@ -3564,6 +3594,271 @@ func first_voyage_guide_state() -> Dictionary:
 		"volume2_unlocked": bool(fb_d.get("volume2_unlocked", false)),
 		"steps_done": _guide_step_done.duplicate(),
 	}
+
+
+func saved_speed_before_combat() -> int:
+	return _saved_speed_before_combat
+
+
+func _restore_speed_after_combat() -> void:
+	if _saved_speed_before_combat < 0 or _session == null or not _session.is_ready():
+		return
+	if not _session.player_active_battle_ids().is_empty():
+		return
+	var target_spd: int = _saved_speed_before_combat
+	_saved_speed_before_combat = -1
+	_session.set_sim_speed(target_spd)
+	if _top_bar != null:
+		_top_bar.refresh(_session)
+
+
+func _build_persistent_alert_strip(hud_root: Control, top_h: float) -> void:
+	_alert_strip = HBoxContainer.new()
+	_alert_strip.name = "PersistentAlertStrip"
+	_alert_strip.anchor_left = 0.0
+	_alert_strip.anchor_right = 0.0
+	_alert_strip.anchor_top = 0.0
+	_alert_strip.anchor_bottom = 0.0
+	_alert_strip.offset_left = 18.0
+	_alert_strip.offset_top = top_h + 12.0
+	_alert_strip.add_theme_constant_override("separation", 10)
+	_alert_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(_alert_strip)
+	if _modal_stage != null:
+		hud_root.move_child(_alert_strip, _modal_stage.get_index())
+
+	_btn_ready_ships_badge = Button.new()
+	_btn_ready_ships_badge.name = "BtnReadyShipsBadge"
+	_btn_ready_ships_badge.text = "新船待領（0）"
+	_btn_ready_ships_badge.visible = false
+	_btn_ready_ships_badge.custom_minimum_size = Vector2(146.0, 34.0)
+	_btn_ready_ships_badge.add_theme_font_override("font", _tb.bold_font())
+	_btn_ready_ships_badge.add_theme_font_size_override("font_size", 14)
+	_btn_ready_ships_badge.tooltip_text = "點擊立即開啟該港造船廠領取已竣工新船"
+	_tb.style_primary_button(_btn_ready_ships_badge, [12, 4], "compact")
+	UIMotion.attach_button_feedback(_btn_ready_ships_badge)
+	_btn_ready_ships_badge.pressed.connect(_on_ready_ships_badge_pressed)
+	_alert_strip.add_child(_btn_ready_ships_badge)
+
+	_btn_financial_crisis_badge = Button.new()
+	_btn_financial_crisis_badge.name = "BtnFinancialCrisisBadge"
+	_btn_financial_crisis_badge.text = "財政危機"
+	_btn_financial_crisis_badge.visible = false
+	_btn_financial_crisis_badge.custom_minimum_size = Vector2(138.0, 34.0)
+	_btn_financial_crisis_badge.add_theme_font_override("font", _tb.bold_font())
+	_btn_financial_crisis_badge.add_theme_font_size_override("font_size", 14)
+	_btn_financial_crisis_badge.tooltip_text = "點擊檢視欠款明細、預估維持費與官府急難救濟途徑"
+	_tb.style_danger_button(_btn_financial_crisis_badge, [12, 4], "compact")
+	UIMotion.attach_button_feedback(_btn_financial_crisis_badge)
+	_btn_financial_crisis_badge.pressed.connect(func() -> void: open_financial_crisis_modal(_current_city_id))
+	_alert_strip.add_child(_btn_financial_crisis_badge)
+
+	_refresh_persistent_alert_badges()
+
+
+func _refresh_persistent_alert_badges() -> void:
+	if _session == null or not _session.is_ready():
+		return
+	var ready_list: Array = _session.ready_player_ship_orders()
+	if _btn_ready_ships_badge != null:
+		var r_cnt: int = ready_list.size()
+		_btn_ready_ships_badge.visible = r_cnt > 0
+		if r_cnt > 0:
+			var first_od: Dictionary = ready_list[0] as Dictionary
+			_btn_ready_ships_badge.text = "新船待領（%d）" % r_cnt
+			_btn_ready_ships_badge.tooltip_text = "點擊開啟%s造船廠領取已竣工新船" % String(first_od.get("port_name_zh", "本港"))
+	if _btn_financial_crisis_badge != null:
+		var fc: Dictionary = _session.get_financial_crisis_status(_current_city_id)
+		var in_c: bool = bool(fc.get("in_crisis", false))
+		_btn_financial_crisis_badge.visible = in_c
+		if in_c:
+			var is_neg: bool = bool(fc.get("is_negative_cash", false))
+			_btn_financial_crisis_badge.text = "庫銀告急" if is_neg else "財政危機"
+			_btn_financial_crisis_badge.tooltip_text = "庫銀 %s，船隻（%d），點擊檢視欠款與官府救濟" % [
+				String(fc.get("cash_text", "0.00 兩")),
+				int(fc.get("ship_count", 0)),
+			]
+	if _crisis_overlay != null and _crisis_overlay.visible:
+		_refresh_financial_crisis_modal(_current_city_id)
+
+
+func _on_ready_ships_badge_pressed() -> void:
+	if _session == null or not _session.is_ready():
+		return
+	var ready_list: Array = _session.ready_player_ship_orders()
+	if ready_list.is_empty():
+		_refresh_persistent_alert_badges()
+		return
+	var first_od: Dictionary = ready_list[0] as Dictionary
+	var pid: String = String(first_od.get("port_id", _current_city_id))
+	open_shipyard_modal(pid, _resolve_preferred_docked_fleet_id(pid), 0)
+
+
+func _ensure_financial_crisis_modal() -> void:
+	if _crisis_overlay != null or _modal_stage == null:
+		return
+	_crisis_overlay = Control.new()
+	_crisis_overlay.name = "FinancialCrisisModal"
+	_crisis_overlay.visible = false
+	_crisis_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_crisis_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_modal_stage.add_child(_crisis_overlay)
+
+	_crisis_dim = ColorRect.new()
+	_crisis_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_crisis_dim.color = UIMotion.BACKDROP_COLOR
+	_crisis_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_crisis_dim.add_to_group("ui_decorative")
+	_crisis_overlay.add_child(_crisis_dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_crisis_overlay.add_child(center)
+
+	_crisis_card = PanelContainer.new()
+	_crisis_card.name = "FinancialCrisisFrame"
+	_crisis_card.custom_minimum_size = Vector2(560.0, 0.0)
+	_crisis_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tb.style_parchment_panel(_crisis_card)
+	center.add_child(_crisis_card)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	_crisis_card.add_child(vb)
+
+	var plaque := UIPlaqueHeader.new()
+	plaque.setup(_assets, _tb, "財政危機與急難救濟", "", true, true)
+	plaque.close_requested.connect(close_financial_crisis_modal)
+	vb.add_child(plaque)
+
+	var div_c := UIInkDivider.new()
+	div_c.setup(_assets, 8, 1)
+	vb.add_child(div_c)
+
+	_crisis_body_lbl = Label.new()
+	_crisis_body_lbl.name = "FinancialCrisisBodyLabel"
+	_crisis_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_crisis_body_lbl.add_theme_font_size_override("font_size", 14)
+	_crisis_body_lbl.add_theme_color_override("font_color", Color("#1E1815"))
+	_tb.apply_numeric_font(_crisis_body_lbl)
+	vb.add_child(_crisis_body_lbl)
+
+	_crisis_relief_lbl = Label.new()
+	_crisis_relief_lbl.name = "FinancialCrisisReliefLabel"
+	_crisis_relief_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_crisis_relief_lbl.add_theme_font_size_override("font_size", 13)
+	_crisis_relief_lbl.add_theme_color_override("font_color", Color("#5C4938"))
+	_tb.apply_numeric_font(_crisis_relief_lbl)
+	vb.add_child(_crisis_relief_lbl)
+
+	_crisis_msg_lbl = Label.new()
+	_crisis_msg_lbl.name = "FinancialCrisisMessageLabel"
+	_crisis_msg_lbl.visible = false
+	_crisis_msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_crisis_msg_lbl.add_theme_font_size_override("font_size", 13)
+	_crisis_msg_lbl.add_theme_color_override("font_color", Color("#2D6A4F"))
+	vb.add_child(_crisis_msg_lbl)
+
+	var act_hb := HBoxContainer.new()
+	act_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	act_hb.add_theme_constant_override("separation", 12)
+	vb.add_child(act_hb)
+
+	_btn_crisis_cash_relief = Button.new()
+	_btn_crisis_cash_relief.name = "BtnClaimEmergencyCashRelief"
+	_btn_crisis_cash_relief.text = "申領急難週轉"
+	_btn_crisis_cash_relief.custom_minimum_size = Vector2(150.0, 36.0)
+	_btn_crisis_cash_relief.add_theme_font_size_override("font_size", 14)
+	_tb.style_primary_button(_btn_crisis_cash_relief, [12, 4], "regular")
+	UIMotion.attach_button_feedback(_btn_crisis_cash_relief)
+	_btn_crisis_cash_relief.pressed.connect(func() -> void:
+		if _session == null:
+			return
+		var res: Dictionary = _session.execute_emergency_cash_relief(_current_city_id)
+		_show_crisis_result_msg(res)
+		refresh_ui()
+	)
+	act_hb.add_child(_btn_crisis_cash_relief)
+
+	_btn_crisis_permit_relief = Button.new()
+	_btn_crisis_permit_relief.name = "BtnClaimEmergencyPermitRelief"
+	_btn_crisis_permit_relief.text = "申領緊急商引"
+	_btn_crisis_permit_relief.custom_minimum_size = Vector2(150.0, 36.0)
+	_btn_crisis_permit_relief.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_btn_crisis_permit_relief, [12, 4], "regular")
+	UIMotion.attach_button_feedback(_btn_crisis_permit_relief)
+	_btn_crisis_permit_relief.pressed.connect(func() -> void:
+		if _session == null:
+			return
+		var res: Dictionary = _session.execute_emergency_permit_relief(_current_city_id)
+		_show_crisis_result_msg(res)
+		refresh_ui()
+	)
+	act_hb.add_child(_btn_crisis_permit_relief)
+
+
+func _show_crisis_result_msg(res: Dictionary) -> void:
+	if _crisis_msg_lbl == null:
+		return
+	var ok: bool = bool(res.get("ok", false))
+	_crisis_msg_lbl.text = String(res.get("message", res.get("error", "")))
+	_crisis_msg_lbl.add_theme_color_override("font_color", Color("#2D6A4F") if ok else Color("#A63D33"))
+	_crisis_msg_lbl.visible = not _crisis_msg_lbl.text.is_empty()
+
+
+func _refresh_financial_crisis_modal(city_id: String = "") -> void:
+	if _session == null or _crisis_body_lbl == null or _crisis_relief_lbl == null:
+		return
+	var fc: Dictionary = _session.get_financial_crisis_status(city_id)
+	var rel: Dictionary = fc.get("relief", {}) as Dictionary
+	_crisis_body_lbl.text = "目前庫銀：%s\n在籍船隻（%d）\n預估每日維持費：%s" % [
+		String(fc.get("cash_text", "0.00 兩")),
+		int(fc.get("ship_count", 0)),
+		String(fc.get("daily_upkeep_est_text", "0.00 兩")),
+	]
+	_crisis_relief_lbl.text = "官府可用週轉公庫：%s　本次預估實撥：%s\n已申領次數：%d（上限 %d）　冷卻尚餘 %d 日\n本圈商引積分：%d（門檻 %d）" % [
+		String(rel.get("available_pool_text", "0.00 兩")),
+		String(rel.get("estimated_payout_text", "0.00 兩")),
+		int(rel.get("grants_used", 0)),
+		int(rel.get("max_grants", 3)),
+		int(rel.get("cooldown_days_remaining", 0)),
+		int(rel.get("standing_points", 0)),
+		int(rel.get("standing_floor_points", 50)),
+	]
+	if _btn_crisis_cash_relief != null:
+		_btn_crisis_cash_relief.disabled = not bool(rel.get("can_claim_cash", false))
+		UIMotion.sync_button_state(_btn_crisis_cash_relief)
+	if _btn_crisis_permit_relief != null:
+		_btn_crisis_permit_relief.disabled = not bool(rel.get("can_claim_permit", false))
+		UIMotion.sync_button_state(_btn_crisis_permit_relief)
+
+
+func open_financial_crisis_modal(city_id: String = "") -> void:
+	_ensure_financial_crisis_modal()
+	if _crisis_overlay == null:
+		return
+	if _crisis_msg_lbl != null:
+		_crisis_msg_lbl.visible = false
+	_refresh_financial_crisis_modal(city_id if not city_id.is_empty() else _current_city_id)
+	_crisis_overlay.visible = true
+	UIMotion.open_modal(_crisis_card, _crisis_dim, UIMotion.is_instant())
+
+
+func close_financial_crisis_modal() -> void:
+	if _crisis_overlay != null and _crisis_overlay.visible:
+		UIMotion.close_modal(_crisis_card, _crisis_dim, func() -> void:
+			_crisis_overlay.visible = false
+		, UIMotion.is_instant())
+
+
+func get_alert_badges() -> Dictionary:
+	return {
+		"strip": _alert_strip,
+		"ready_ships_badge": _btn_ready_ships_badge,
+		"financial_crisis_badge": _btn_financial_crisis_badge,
+		"crisis_overlay": _crisis_overlay,
+	}
+
 
 
 

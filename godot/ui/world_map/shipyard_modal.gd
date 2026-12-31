@@ -1269,11 +1269,23 @@ func _render_page_build(ov: Dictionary) -> void:
 			vb.add_child(money_lbl)
 
 			var mat_grid := GridContainer.new()
+			mat_grid.name = "OrderMatGrid_%s" % oid
 			mat_grid.columns = 2
 			mat_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			mat_grid.add_theme_constant_override("h_separation", 8)
 			mat_grid.add_theme_constant_override("v_separation", 6)
 			vb.add_child(mat_grid)
+
+			var ready_summary_lbl := Label.new()
+			ready_summary_lbl.name = "OrderReadySummaryLabel_%s" % oid
+			ready_summary_lbl.text = "新船已竣工驗收完畢，可選擇獨立成隊或併入本港既有船隊。"
+			ready_summary_lbl.visible = false
+			ready_summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			ready_summary_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			ready_summary_lbl.add_theme_font_override("font", _tb.bold_font())
+			ready_summary_lbl.add_theme_font_size_override("font_size", 14)
+			ready_summary_lbl.add_theme_color_override("font_color", INK_PROFIT)
+			vb.add_child(ready_summary_lbl)
 
 			var mat_rows_c: Array = []
 			for mr_v in (o.get("material_rows", []) as Array):
@@ -1534,6 +1546,8 @@ func _render_page_build(ov: Dictionary) -> void:
 				"st_seal": st_seal,
 				"st_lbl": st_lbl,
 				"money_lbl": money_lbl,
+				"mat_grid": mat_grid,
+				"ready_summary_lbl": ready_summary_lbl,
 				"mat_rows": mat_rows_c,
 				"missing_summary_panel": missing_summary_panel,
 				"missing_summary_lbl": missing_summary_lbl,
@@ -1592,6 +1606,15 @@ func _render_page_build(ov: Dictionary) -> void:
 		if bool(o2.get("has_escalated", false)):
 			m_str += "　已追價"
 		(oc["money_lbl"] as Label).text = m_str
+
+		var mat_grid2: GridContainer = oc.get("mat_grid", null) as GridContainer
+		if mat_grid2 != null:
+			mat_grid2.visible = not can_claim2
+		var ready_sum2: Label = oc.get("ready_summary_lbl", null) as Label
+		if ready_sum2 != null:
+			ready_sum2.visible = can_claim2
+			if can_claim2:
+				ready_sum2.text = "「%s」已竣工驗收完畢，可選擇獨立成隊或併入既有船隊。" % String(o2.get("ship_type_name_zh", "新船")).replace("／", "、").replace("/", "、")
 
 		var mats2: Array = o2.get("material_rows", []) as Array
 		var m_rows2: Array = oc["mat_rows"]
@@ -2823,8 +2846,8 @@ func claim_order(order_id: String, target_fleet_id: Variant = null) -> Dictionar
 	var res: Dictionary = _session.execute_shipyard_claim_order(order_id, target_fleet_id)
 	var ok: bool = bool(res.get("ok", false))
 	var msg: String = String(res.get("message", res.get("error", "")))
-	if msg.is_empty() and not ok:
-		msg = "領取新船失敗，請確認目標船隊停泊於本港且未在維修中"
+	if msg.is_empty():
+		msg = "新船已竣工領取並編入船隊" if ok else "領取新船失敗，請確認目標船隊停泊於本港且未在維修中"
 	if ok:
 		AudioSvc.play_sfx_static("SFX_Ship_Launch")
 		var assigned_fid: String = String(res.get("fleet_id", ""))

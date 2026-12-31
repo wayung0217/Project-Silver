@@ -358,6 +358,35 @@ func _build_audio_modal() -> void:
 	)
 	dev_row.add_child(btn_open_dir)
 
+	var btn_copy_path := Button.new()
+	btn_copy_path.name = "BtnCopyAuditLogPath"
+	btn_copy_path.text = "複製路徑"
+	btn_copy_path.custom_minimum_size = Vector2(96.0, 34.0)
+	btn_copy_path.add_theme_font_size_override("font_size", 14)
+	btn_copy_path.tooltip_text = "將記錄資料夾路徑複製至剪貼簿"
+	_tb.style_secondary_button(btn_copy_path, [10, 4], "regular")
+	UIMotion.attach_button_feedback(btn_copy_path)
+	btn_copy_path.pressed.connect(func() -> void:
+		var path_txt: String = AIAuditLogger.get_log_dir_display_path()
+		if DisplayServer.get_name() != "headless":
+			DisplayServer.clipboard_set(path_txt)
+		btn_copy_path.text = "已複製"
+		var pl: Label = _audio_card.find_child("AuditLogPathLabel", true, false) as Label if _audio_card != null else null
+		if pl != null:
+			pl.text = "記錄位置：%s" % path_txt.replace("/", " › ")
+	)
+	dev_row.add_child(btn_copy_path)
+
+	var audit_path_lbl := Label.new()
+	audit_path_lbl.name = "AuditLogPathLabel"
+	audit_path_lbl.text = "記錄位置：%s" % AIAuditLogger.get_log_dir_display_path().replace("/", " › ")
+	audit_path_lbl.tooltip_text = AIAuditLogger.get_log_dir_display_path()
+	audit_path_lbl.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	audit_path_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	audit_path_lbl.add_theme_font_size_override("font_size", 12)
+	audit_path_lbl.add_theme_color_override("font_color", Color("#5C4938"))
+	paper.body_container().add_child(audit_path_lbl)
+
 	var dev_desc := Label.new()
 	dev_desc.name = "DevAuditLoggerDesc"
 	dev_desc.text = "開啟後將低耗能記錄本局各家同行商號決策與每 30 日銀兩對帳，供事後分析商戰與驗算防作弊。"
@@ -482,7 +511,7 @@ func open_load_modal() -> void:
 func _refresh_dev_logger_btn(btn: Button, is_on: bool) -> void:
 	if btn == null:
 		return
-	btn.text = "AI 記錄器（開發者用）：記錄中" if is_on else "AI 記錄器（開發者用）：已關閉"
+	btn.text = "AI 記錄器（開發者用）：記錄中" if is_on else "AI 記錄器（開發者用）：未記錄"
 	if is_on:
 		_tb.style_primary_button(btn, [12, 4], "regular")
 	else:

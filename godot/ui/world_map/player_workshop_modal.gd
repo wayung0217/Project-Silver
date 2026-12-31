@@ -188,6 +188,16 @@ var _acq_buttons: Dictionary = {}
 
 var _status_lbl: Label = null
 
+const HIGH_COST_CONFIRM_PCT: int = 30
+const HIGH_COST_CONFIRM_ABS_TAELS: int = 5000
+var _build_confirm_overlay: Control = null
+var _build_confirm_dim: ColorRect = null
+var _build_confirm_card: PanelContainer = null
+var _build_confirm_body_lbl: Label = null
+var _btn_build_confirm_yes: Button = null
+var _btn_build_confirm_no: Button = null
+var _pending_build_good_id: String = ""
+
 
 func setup(p_session: GameSession, p_assets: AssetProvider, p_tb: ThemeBuilder) -> void:
 	_session = p_session
@@ -1141,6 +1151,7 @@ func open_modal(city_id: String, workshops_override: Variant = null, focus_works
 	_workshops_override = workshops_override
 	_selected_ws_id = focus_workshop_id
 	_selected_ws_idx = 0
+	cancel_pending_build()
 	_collapse_rebuild_drawers()
 	if initial_tab >= 0:
 		_active_tab_idx = clampi(initial_tab, TAB_SINGLE, TAB_GROUP)
@@ -1153,6 +1164,7 @@ func open_modal(city_id: String, workshops_override: Variant = null, focus_works
 
 
 func close_modal() -> void:
+	cancel_pending_build()
 	if not visible:
 		return
 	UIMotion.close_modal(_frame_panel, _backdrop, func() -> void:
@@ -1230,6 +1242,156 @@ func _on_supply_fleet_selected(idx: int) -> void:
 	_selected_fleet_id = String(_opt_supply_fleet.get_item_metadata(idx))
 	if visible:
 		_render_construction_sites()
+
+
+func _lookup_buildable_cost_info(good_id: String) -> Dictionary:
+	var cost_raw: int = 0
+	var gname_zh: String = _session.good_name_zh(good_id) if _session != null else good_id
+	for opt_v in (_last_data.get("buildable_workshops", []) as Array):
+		var opt: Dictionary = opt_v as Dictionary
+		if String(opt.get("good_id", "")) == good_id:
+			cost_raw = int(opt.get("cash_cost_raw", 0))
+			if opt.has("good_name_zh"):
+				gname_zh = String(opt["good_name_zh"])
+			break
+	if cost_raw <= 0 and _session != null and _session.world() != null:
+		var q_v: Variant = _session.world().quote_player_workshop_construction(_session.player_account_ref(), _city_id, good_id)
+		if q_v is Dictionary and bool((q_v as Dictionary).get("ok", false)):
+			cost_raw = int((q_v as Dictionary).get("cash_cost_raw", 0))
+	var cash_raw: int = _session.player_silver_raw() if _session != null else 0
+	var m_scale: int = _session.money_scale() if _session != null else 10000
+	var abs_thr_raw: int = HIGH_COST_CONFIRM_ABS_TAELS * m_scale
+	var meets_abs: bool = cost_raw >= abs_thr_raw
+	var meets_pct: bool = (cash_raw > 0) and (cost_raw * 100 >= cash_raw * HIGH_COST_CONFIRM_PCT)
+	return {
+		"good_id": good_id,
+		"workshop_name": "%s工坊" % gname_zh,
+		"cost_raw": cost_raw,
+		"cash_raw": cash_raw,
+		"remaining_cash_raw": cash_raw - cost_raw,
+		"needs_confirm": (cost_raw > 0) and (meets_abs or meets_pct),
+	}
+
+
+func should_confirm_build_workshop(good_id: String) -> bool:
+	return bool(_lookup_buildable_cost_info(good_id).get("needs_confirm", false))
+
+
+func is_build_confirm_open() -> bool:
+	return _build_confirm_overlay != null and _build_confirm_overlay.visible
+
+
+func _ensure_build_confirm_overlay() -> void:
+	if _build_confirm_overlay != null:
+		return
+	_build_confirm_overlay = Control.new()
+	_build_confirm_overlay.name = "WorkshopBuildConfirmOverlay"
+	_build_confirm_overlay.visible = false
+	_build_confirm_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_confirm_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_build_confirm_overlay)
+
+	_build_confirm_dim = ColorRect.new()
+	_build_confirm_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_confirm_dim.color = UIMotion.BACKDROP_COLOR
+	_build_confirm_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_build_confirm_dim.add_to_group("ui_decorative")
+	_build_confirm_overlay.add_child(_build_confirm_dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_confirm_overlay.add_child(center)
+
+	_build_confirm_card = PanelContainer.new()
+	_build_confirm_card.name = "WorkshopBuildConfirmFrame"
+	_build_confirm_card.custom_minimum_size = Vector2(460.0, 0.0)
+	_build_confirm_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tb.style_parchment_panel(_build_confirm_card)
+	center.add_child(_build_confirm_card)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	_build_confirm_card.add_child(vb)
+
+	var plaque := UIPlaqueHeader.new()
+	plaque.setup(_assets, _tb, "大額建廠確認", "", false, true)
+	plaque.set_title_alignment(HORIZONTAL_ALIGNMENT_CENTER)
+	vb.add_child(plaque)
+
+	var div_c := UIInkDivider.new()
+	div_c.setup(_assets, 8, 1)
+	vb.add_child(div_c)
+
+	_build_confirm_body_lbl = Label.new()
+	_build_confirm_body_lbl.name = "WorkshopBuildConfirmBody"
+	_build_confirm_body_lbl.custom_minimum_size = Vector2(380.0, 0.0)
+	_build_confirm_body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_build_confirm_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_build_confirm_body_lbl.add_theme_font_size_override("font_size", 14)
+	_build_confirm_body_lbl.add_theme_color_override("font_color", INK_DARK)
+	_tb.apply_numeric_font(_build_confirm_body_lbl)
+	vb.add_child(_build_confirm_body_lbl)
+
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 14)
+	vb.add_child(hb)
+
+	_btn_build_confirm_no = Button.new()
+	_btn_build_confirm_no.name = "BtnBuildConfirmCancel"
+	_btn_build_confirm_no.text = "再斟酌"
+	_btn_build_confirm_no.custom_minimum_size = Vector2(124.0, 36.0)
+	_btn_build_confirm_no.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_btn_build_confirm_no, [12, 4], "regular")
+	UIMotion.attach_button_feedback(_btn_build_confirm_no)
+	_btn_build_confirm_no.pressed.connect(cancel_pending_build)
+	hb.add_child(_btn_build_confirm_no)
+
+	_btn_build_confirm_yes = Button.new()
+	_btn_build_confirm_yes.name = "BtnBuildConfirmOk"
+	_btn_build_confirm_yes.text = "確認立項"
+	_btn_build_confirm_yes.custom_minimum_size = Vector2(124.0, 36.0)
+	_btn_build_confirm_yes.add_theme_font_size_override("font_size", 14)
+	_tb.style_primary_button(_btn_build_confirm_yes, [12, 4], "regular")
+	UIMotion.attach_button_feedback(_btn_build_confirm_yes)
+	_btn_build_confirm_yes.pressed.connect(confirm_pending_build)
+	hb.add_child(_btn_build_confirm_yes)
+
+
+func request_build_workshop(good_id: String) -> Dictionary:
+	if _session == null or not _session.is_ready() or _city_id.is_empty():
+		return {"ok": false, "error": "介面籌備中"}
+	var info: Dictionary = _lookup_buildable_cost_info(good_id)
+	if not bool(info.get("needs_confirm", false)):
+		return execute_build_workshop(good_id)
+	_ensure_build_confirm_overlay()
+	_pending_build_good_id = good_id
+	var cost_txt: String = _session.format_money_raw(int(info["cost_raw"]), 2)
+	var rem_txt: String = _session.format_signed_money_raw(int(info["remaining_cash_raw"]), 2)
+	_build_confirm_body_lbl.text = "即將立項興建「%s」\n預計開工現金支出：%s 兩\n立項後剩餘庫銀：%s 兩\n確定要立即斥資立項嗎？" % [
+		String(info["workshop_name"]),
+		cost_txt,
+		rem_txt,
+	]
+	_build_confirm_overlay.visible = true
+	UIMotion.open_modal(_build_confirm_card, _build_confirm_dim, UIMotion.is_instant())
+	if _btn_build_confirm_no != null and is_inside_tree():
+		_btn_build_confirm_no.grab_focus()
+	return {"ok": true, "pending_confirm": true, "info": info}
+
+
+func confirm_pending_build() -> Dictionary:
+	var gid: String = _pending_build_good_id
+	cancel_pending_build()
+	if gid.is_empty():
+		return {"ok": false, "error": "無待確認項目"}
+	return execute_build_workshop(gid)
+
+
+func cancel_pending_build() -> void:
+	_pending_build_good_id = ""
+	if _build_confirm_overlay != null:
+		_build_confirm_overlay.visible = false
 
 
 func execute_build_workshop(good_id: String) -> Dictionary:
@@ -2318,7 +2480,7 @@ func _render_buildable_workshops() -> void:
 			_tb.style_compact_primary_button(btn, [8, 2])
 			UIMotion.attach_button_feedback(btn, UIMotion.MODULATE_NORMAL, Color(0.92, 0.89, 0.84, 0.90))
 			var cap_gid: String = gid
-			btn.pressed.connect(func() -> void: execute_build_workshop(cap_gid))
+			btn.pressed.connect(func() -> void: request_build_workshop(cap_gid))
 			w_btn_hb.add_child(btn)
 
 			var btn_grid_w := Button.new()

@@ -33,6 +33,9 @@ var _tb: ThemeBuilder = null
 var _buttons: Dictionary = {}
 var _audio_grid: UIAudioSettingsGrid = null
 var _btn_dev_logger: Button = null
+var _btn_copy_audit_path: Button = null
+var _audit_path_lbl: Label = null
+var _last_copied_audit_path: String = ""
 var _pending_confirm: String = ""
 
 var _backdrop: ColorRect = null
@@ -202,6 +205,29 @@ func _build_ui() -> void:
 	btn_open_dir.pressed.connect(func() -> void: AIAuditLogger.open_log_directory())
 	dev_row.add_child(btn_open_dir)
 
+	var btn_copy_path := Button.new()
+	btn_copy_path.name = "BtnCopyAuditLogPath"
+	btn_copy_path.text = "複製路徑"
+	btn_copy_path.custom_minimum_size = Vector2(96.0, 32.0)
+	btn_copy_path.add_theme_font_size_override("font_size", 14)
+	btn_copy_path.tooltip_text = "將目前記錄資料夾或檔案完整路徑複製至剪貼簿"
+	_tb.style_compact_secondary_button(btn_copy_path, [8, 3])
+	UIMotion.attach_button_feedback(btn_copy_path)
+	btn_copy_path.pressed.connect(func() -> void: _on_copy_audit_log_path_pressed(btn_copy_path))
+	dev_row.add_child(btn_copy_path)
+	_btn_copy_audit_path = btn_copy_path
+
+	var audit_path_lbl := Label.new()
+	audit_path_lbl.name = "AuditLogPathLabel"
+	audit_path_lbl.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	audit_path_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	audit_path_lbl.add_theme_font_override("font", _tb.body_font())
+	audit_path_lbl.add_theme_font_size_override("font_size", 12)
+	audit_path_lbl.add_theme_color_override("font_color", INK_SUB)
+	btn_list.add_child(audit_path_lbl)
+	_audit_path_lbl = audit_path_lbl
+	_sync_audit_path_label()
+
 	_footer_row = HBoxContainer.new()
 	_footer_row.name = "SystemMenuFooterRow"
 	_footer_row.visible = false
@@ -309,16 +335,50 @@ func _build_confirm_overlay() -> void:
 	hb.add_child(btn_yes)
 
 
+func _resolve_audit_display_path() -> String:
+	var sess: GameSession = UiRegistry.get_session()
+	if sess != null:
+		var p_s: String = sess.get_ai_audit_log_path()
+		if not p_s.is_empty():
+			return p_s
+	return AIAuditLogger.get_log_dir_display_path()
+
+
+func _sync_audit_path_label() -> void:
+	if _audit_path_lbl == null:
+		return
+	var raw_p: String = _resolve_audit_display_path()
+	_audit_path_lbl.text = "記錄位置：%s" % raw_p.replace("/", " › ")
+	_audit_path_lbl.tooltip_text = raw_p
+
+
+func _on_copy_audit_log_path_pressed(btn: Button) -> void:
+	var raw_p: String = _resolve_audit_display_path()
+	_last_copied_audit_path = raw_p
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.clipboard_set(raw_p)
+	if btn != null:
+		btn.text = "已複製"
+	_sync_audit_path_label()
+
+
+func get_last_copied_audit_path() -> String:
+	return _last_copied_audit_path
+
+
 func _sync_dev_logger_button() -> void:
 	if _btn_dev_logger == null:
 		return
 	var sess: GameSession = UiRegistry.get_session()
 	var is_on: bool = sess.is_ai_audit_logger_enabled() if sess != null else AIAuditLogger.load_enabled_setting()
-	_btn_dev_logger.text = "AI 記錄器：記錄中" if is_on else "AI 記錄器：已關閉"
+	_btn_dev_logger.text = "AI 記錄器：記錄中" if is_on else "AI 記錄器：未記錄"
 	if is_on:
 		_tb.style_compact_primary_button(_btn_dev_logger, [8, 3])
 	else:
 		_tb.style_compact_secondary_button(_btn_dev_logger, [8, 3])
+	if _btn_copy_audit_path != null:
+		_btn_copy_audit_path.text = "複製路徑"
+	_sync_audit_path_label()
 
 
 func _on_toggle_dev_logger_pressed() -> void:

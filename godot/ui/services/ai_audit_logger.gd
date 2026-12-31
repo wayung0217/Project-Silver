@@ -137,6 +137,17 @@ static func ensure_log_dir() -> String:
 	return abs_dir
 
 
+static func get_log_dir_display_path() -> String:
+	return ensure_log_dir()
+
+
+func get_display_log_path() -> String:
+	var active_p: String = _custom_log_path if not _custom_log_path.is_empty() else _log_path
+	if not active_p.is_empty():
+		return ProjectSettings.globalize_path(active_p)
+	return ensure_log_dir()
+
+
 static func open_log_directory() -> bool:
 	var abs_dir: String = ensure_log_dir()
 	if DisplayServer.get_name() == "headless":

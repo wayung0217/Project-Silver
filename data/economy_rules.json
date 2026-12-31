@@ -3083,6 +3083,66 @@
       "unit": "good_id -> 繁體中文字串字典",
       "status": "規格已定",
       "source": "G38 W1A 模組 C REQ-01"
+    },
+    "auto_route.default_stalled_loops_stop_loss_threshold": {
+      "purpose": "自動航線預設連續未成交止損圈數門檻（0 為關閉，大於 0 時連滯達門檻自動降價清倉或卸入商棧）",
+      "unit": "圈（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死保護"
+    },
+    "emergency_relief.enabled": {
+      "purpose": "是否啟用官府急難週轉與低聲望商引救濟機制（僅由既有合法公庫雙邊撥付，嚴禁印銀）",
+      "unit": "布林值",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.low_cash_threshold_taels": {
+      "purpose": "玩家 0 船低現金財政危機告警與急難週轉申領門檻",
+      "unit": "兩白銀（十進位字串）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.relief_stipend_taels": {
+      "purpose": "單次官府急難週轉撥款上限（實付金額不得超過可用公庫餘額）",
+      "unit": "兩白銀（十進位字串）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.cooldown_days": {
+      "purpose": "官府急難週轉兩次申領之間的冷卻天數",
+      "unit": "天（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.max_grants_per_player": {
+      "purpose": "每位玩家單局最多可申領之官府急難週轉次數上限",
+      "unit": "次（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.standing_floor_points": {
+      "purpose": "緊急商引救濟適用之商引聲望上限（救濟後不超過此基礎門檻）",
+      "unit": "聲望積分（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.permit_relief_standing_grant_points": {
+      "purpose": "單次緊急官運護航商引救濟所頒發之聲望積分",
+      "unit": "聲望積分（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.permit_relief_cooldown_days": {
+      "purpose": "同一通商圈兩次緊急商引救濟之間的冷卻天數",
+      "unit": "天（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.max_permit_grants_per_circle": {
+      "purpose": "每個通商圈最多可申領緊急商引救濟之次數上限",
+      "unit": "次（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
     }
   },
   "maritime_network": {
@@ -3463,7 +3523,8 @@
     "smart_hold_max_reserve_pct": 20,
     "sell_hold_for_better_port_min_gain_bps": 2500,
     "sell_hold_lookahead_max_stops": 2,
-    "buy_min_profit_margin_bps": 300
+    "buy_min_profit_margin_bps": 300,
+    "default_stalled_loops_stop_loss_threshold": 0
   },
   "city_grid": {
     "description": "G17A 城內景實體棋盤、6 棟封閉里坊上限、自動免費鋪路與三階段築城地段分區策略（純整數／字串，嚴禁浮點數）",
@@ -3924,5 +3985,16 @@
       "spices": "南洋椒主",
       "cannons": "震海炮王"
     }
+  },
+  "emergency_relief": {
+    "enabled": true,
+    "low_cash_threshold_taels": "3000",
+    "relief_stipend_taels": "2000",
+    "cooldown_days": 30,
+    "max_grants_per_player": 3,
+    "standing_floor_points": 50,
+    "permit_relief_standing_grant_points": 15,
+    "permit_relief_cooldown_days": 30,
+    "max_permit_grants_per_circle": 3
   }
 }

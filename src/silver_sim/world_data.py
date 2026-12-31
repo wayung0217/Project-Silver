@@ -929,6 +929,7 @@ class EconomyRulesData:
     official_staple_service_raw: Mapping[str, Any] | None = None
     rival_tycoon_raw: Mapping[str, Any] | None = None
     property_acquisition_raw: Mapping[str, Any] | None = None
+    emergency_relief_raw: Mapping[str, Any] | None = None
     warehouse_keeper_raw: Mapping[str, Any] | None = None
     steward_comms_raw: Mapping[str, Any] | None = None
     market_share_titles: MarketShareTitlesConfig | None = None
@@ -2168,6 +2169,7 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         ),
         rival_tycoon_raw=raw.get("rival_tycoon"),
         property_acquisition_raw=raw.get("property_acquisition"),
+        emergency_relief_raw=raw.get("emergency_relief"),
         warehouse_keeper_raw=raw.get("warehouse_keeper"),
         steward_comms_raw=raw.get("steward_comms"),
         market_share_titles=(
@@ -7642,6 +7644,7 @@ def build_world_from_data(
         warehouse_keeper=warehouse_keeper,
         trader_display_names=trader_display_names,
         property_acquisition_config=property_acq_cfg,
+        emergency_relief_raw=rules.emergency_relief_raw,
         housing_cash_cost_ratio=h_cash_ratio,
         workshop_cash_cost_ratio=ce_cfg.construction_cash_cost_ratio_of_materials,
         workshop_cash_cost_ratio_by_tier=(
