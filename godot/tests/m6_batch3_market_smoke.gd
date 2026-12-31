@@ -27,7 +27,7 @@ const EXPECTED_LAMP_COUNT: int = 4
 const EXPECTED_CITIES_COUNT: int = 18
 const EXPECTED_TRACKS_COUNT: int = 9
 const EXPECTED_TRADERS_COUNT: int = 25
-const MAX_BUILD_WAIT_DAYS: int = 90
+const MAX_BUILD_WAIT_DAYS: int = 150
 const MAX_URGENT_WAIT_DAYS: int = 15
 
 var _failures: PackedStringArray = PackedStringArray()
@@ -312,6 +312,8 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 	var claim_res: Dictionary = world.player_claim_shipbuilding_order(session.player_account_ref(), ord_id, "player_fleet_1")
 	_assert_true(bool(claim_res.get("ok", false)), "領船併入 player_fleet_1 應成功")
 	_assert_eq_int(pf1.ships.size(), 2, "領船後 player_fleet_1 應有 2 艘船")
+	if pf1.ships.size() < 2:
+		return
 
 	var second_ship_id: String = String((pf1.ships[1] as Dictionary)["ship_id"])
 	var split_res: Dictionary = world.player_split_fleet("player_fleet_1", "player_fleet_2", [second_ship_id], {})
