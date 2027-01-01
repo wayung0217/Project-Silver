@@ -469,14 +469,23 @@ func refresh_continue_state() -> void:
 	_latest_save_meta = _save_mgr.get_latest_valid_save() if _save_mgr != null else {}
 	var btn_cont: Button = _buttons.get("continue", null) as Button
 	if _latest_save_meta.is_empty():
+		var bad_cnt: int = _save_mgr.count_incompatible_or_corrupt_saves() if _save_mgr != null else 0
 		if btn_cont != null:
 			btn_cont.disabled = true
 			btn_cont.text = "繼續遊戲"
-			btn_cont.tooltip_text = "尚無可繼續的存檔"
+			btn_cont.tooltip_text = (
+				"既有存檔（%d 筆）與目前版本資料不符，請點「載入遊戲」檢視或清理" % bad_cnt
+				if bad_cnt > 0
+				else "尚無可繼續的存檔"
+			)
 			UIMotion.sync_button_state(btn_cont)
 		if _continue_summary_lbl != null:
-			_continue_summary_lbl.visible = false
-			_continue_summary_lbl.text = ""
+			if bad_cnt > 0:
+				_continue_summary_lbl.text = "尚無相容存檔（%d 筆舊檔可於載入遊戲檢視）" % bad_cnt
+				_continue_summary_lbl.visible = true
+			else:
+				_continue_summary_lbl.visible = false
+				_continue_summary_lbl.text = ""
 	else:
 		if btn_cont != null:
 			btn_cont.disabled = false

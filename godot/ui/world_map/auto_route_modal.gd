@@ -1020,10 +1020,10 @@ func _build_tab_schedule(host: Control) -> void:
 	hdr_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	st_hdr.add_child(hdr_sp)
 	_btn_quick_sell_non_spec = _make_btn("BtnQuickSellNonSpecialty", "一鍵加入非特產", 148.0, 28.0, false, _on_quick_sell_non_specialty)
-	_btn_quick_sell_non_spec.tooltip_text = "將全海圖所有非本站特產之活躍商品（共 20 項中扣除特產）一次加入本站自動賣出，自動去重"
+	_btn_quick_sell_non_spec.tooltip_text = "將全海圖所有非本站特產之活躍商品一次加入本站自動賣出，自動去重"
 	st_hdr.add_child(_btn_quick_sell_non_spec)
 	_btn_quick_buy_spec = _make_btn("BtnQuickBuySpecialties", "一鍵買入當地特產", 150.0, 28.0, false, _on_quick_buy_local_specialties)
-	_btn_quick_buy_spec.tooltip_text = "將本站所有特產加入買入，並按本船總艙容與單件體積均分合理件數"
+	_btn_quick_buy_spec.tooltip_text = "將本站所有特產加入自動買入，並為對端站自動配對賣出排程（若有多站）"
 	st_hdr.add_child(_btn_quick_buy_spec)
 
 	_lbl_quick_buy_feedback = _make_label("", 13, INK_SUB, false)
@@ -1679,38 +1679,52 @@ func _collect_draft_warnings() -> PackedStringArray:
 	var warns: PackedStringArray = PackedStringArray()
 	if _session == null or _draft_stops.is_empty():
 		return warns
-	var sold_or_unloaded: Dictionary = {}
-	for s_v in _draft_stops:
-		for a_v in ((s_v as Dictionary).get("actions", []) as Array):
+	var n: int = _draft_stops.size()
+	var sold_by_stop: Array = []
+	for i in range(n):
+		var st_sold: Dictionary = {}
+		for a_v in ((_draft_stops[i] as Dictionary).get("actions", []) as Array):
 			var act: Dictionary = a_v as Dictionary
 			var atype: String = String(act.get("action_type", ""))
 			if atype == AutoRoute.ACTION_SELL_TO_MARKET or atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
-				sold_or_unloaded[String(act.get("good_id", ""))] = true
-	for i in range(_draft_stops.size()):
+				var gid_s: String = String(act.get("good_id", ""))
+				if not gid_s.is_empty():
+					st_sold[gid_s] = true
+		sold_by_stop.append(st_sold)
+	for i in range(n):
 		var st: Dictionary = _draft_stops[i] as Dictionary
 		var pid: String = String(st.get("port_id", ""))
 		var p_zh: String = _session.node_name_zh(pid)
 		for a_v in (st.get("actions", []) as Array):
 			var act: Dictionary = a_v as Dictionary
 			var atype: String = String(act.get("action_type", ""))
-			if atype != AutoRoute.ACTION_BUY_FROM_MARKET:
+			if atype != AutoRoute.ACTION_BUY_FROM_MARKET and atype != AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
 				continue
 			var gid: String = String(act.get("good_id", ""))
 			var g_zh: String = _session.good_name_zh(gid)
-			var spot_r: int = _session.known_market_price_raw_for_port(pid, gid)
-			if spot_r > 0:
-				var p_res: Dictionary = _session.parse_price_limit_text_to_big_frac(String(act.get("price_limit_text", "")))
-				if bool(p_res.get("ok", false)) and p_res.get("big_frac", null) != null:
-					var BigFrac := preload("res://core/num/big_frac.gd")
-					var lim_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(p_res["big_frac"] as Array, BigFrac.from_int(_session.money_scale())))
-					if lim_raw < spot_r:
-						warns.append("%s買入「%s」限價 %s 低於已知市價 %s" % [
-							p_zh, g_zh,
-							_session.format_money_raw(lim_raw, 2),
-							_session.format_money_raw(spot_r, 2),
-						])
-			if not sold_or_unloaded.has(gid):
-				warns.append("%s買入「%s」後各站皆無賣出或卸棧動作" % [p_zh, g_zh])
+			if atype == AutoRoute.ACTION_BUY_FROM_MARKET:
+				var spot_r: int = _session.known_market_price_raw_for_port(pid, gid)
+				if spot_r > 0:
+					var p_res: Dictionary = _session.parse_price_limit_text_to_big_frac(String(act.get("price_limit_text", "")))
+					if bool(p_res.get("ok", false)) and p_res.get("big_frac", null) != null:
+						var BigFrac := preload("res://core/num/big_frac.gd")
+						var lim_raw: int = BigFrac.round_half_to_even_int(BigFrac.mul(p_res["big_frac"] as Array, BigFrac.from_int(_session.money_scale())))
+						if lim_raw < spot_r:
+							warns.append("%s買入「%s」限價 %s 低於已知市價 %s" % [
+								p_zh, g_zh,
+								_session.format_money_raw(lim_raw, 2),
+								_session.format_money_raw(spot_r, 2),
+							])
+			var has_other_exit: bool = false
+			for j in range(n):
+				if j == i:
+					continue
+				if (sold_by_stop[j] as Dictionary).has(gid):
+					has_other_exit = true
+					break
+			if not has_other_exit:
+				var act_lbl: String = "買入" if atype == AutoRoute.ACTION_BUY_FROM_MARKET else "裝船"
+				warns.append("%s%s「%s」後其他各站皆無賣出或卸棧動作" % [p_zh, act_lbl, g_zh])
 	return warns
 
 
@@ -1738,6 +1752,14 @@ func _validate_route_before_enable() -> String:
 		return "待完成設定：%s尚未排入任何動作，請補齊後再啟用" % "、".join(empty_stops)
 	if not has_exit_act:
 		return "待完成設定：整條航線皆無賣出或卸棧動作，啟用後將會空轉，請先補齊賣出或卸棧"
+	var info: Dictionary = _analyze_unsold_ballast_goods()
+	var route_unsold: Array = info.get("route_unsold", []) as Array
+	if not route_unsold.is_empty():
+		var g_names: PackedStringArray = PackedStringArray()
+		for gid_v in route_unsold:
+			var gid_s: String = String(gid_v)
+			g_names.append(_session.good_name_zh(gid_s) if _session != null else gid_s)
+		return "待完成設定：「%s」尚無其他站點的賣出或卸棧去向，請先點「補齊賣出項」" % "、".join(g_names)
 	return ""
 
 
@@ -2565,12 +2587,22 @@ func _update_ballast_warning() -> void:
 	if not c_names.is_empty():
 		parts.append("艙內尚有%s" % "、".join(c_names))
 	_lbl_ballast_warn.text = "提示：%s" % "、".join(parts)
-	_btn_fill_unsold_sell.disabled = addable_at_cur.is_empty()
-	_btn_fill_unsold_sell.tooltip_text = (
-		"將以上 %d 項未排程賣出之貨品自動補入本站賣出排程" % addable_at_cur.size()
-		if not addable_at_cur.is_empty()
-		else "目前站點已包含上述貨品或為買入站，請切換至其他停靠站補齊賣出"
-	)
+	var all_unsold_pair: Array = []
+	for gid_v in route_unsold:
+		if not all_unsold_pair.has(String(gid_v)):
+			all_unsold_pair.append(String(gid_v))
+	for gid_v in cargo_unsold:
+		if not all_unsold_pair.has(String(gid_v)):
+			all_unsold_pair.append(String(gid_v))
+	var can_pair_other: bool = (_draft_stops.size() >= 2 and not all_unsold_pair.is_empty())
+	var can_fill: bool = (not addable_at_cur.is_empty()) or can_pair_other
+	_btn_fill_unsold_sell.disabled = not can_fill
+	if not addable_at_cur.is_empty():
+		_btn_fill_unsold_sell.tooltip_text = "將以上 %d 項未排程賣出之貨品自動補入本站賣出排程" % addable_at_cur.size()
+	elif can_pair_other:
+		_btn_fill_unsold_sell.tooltip_text = "將以上 %d 項未配對貨品自動補入對端停靠站賣出排程" % all_unsold_pair.size()
+	else:
+		_btn_fill_unsold_sell.tooltip_text = "目前無可補齊之對端停靠站，請先新增第二座停靠港"
 	_ballast_warn_bar.visible = true
 
 
@@ -2579,12 +2611,82 @@ func _on_fill_unsold_sell_pressed() -> void:
 		return
 	var info: Dictionary = _analyze_unsold_ballast_goods()
 	var addable: Array = info.get("addable_at_cur", []) as Array
-	if addable.is_empty():
-		_set_status("本站已包含上述貨品，請切換至其他停靠站補齊賣出", false)
+	if not addable.is_empty():
+		_quick_sell_goods(addable)
+		AudioSvc.play_sfx_static("SFX_UI_Click")
+		_set_status("已於本站補齊 %d 項未排程來貨與艙內餘貨自動賣出" % addable.size(), false)
 		return
-	_quick_sell_goods(addable)
+	var n: int = _draft_stops.size()
+	if n < 2:
+		_set_status("目前僅 1 座停靠站，請先新增對端停靠港後再補齊賣出", false)
+		return
+	var missing_all: Array = []
+	for gv in (info.get("route_unsold", []) as Array):
+		var gs: String = String(gv)
+		if not gs.is_empty() and not missing_all.has(gs):
+			missing_all.append(gs)
+	for gv in (info.get("cargo_unsold", []) as Array):
+		var gs: String = String(gv)
+		if not gs.is_empty() and not missing_all.has(gs):
+			missing_all.append(gs)
+	if missing_all.is_empty():
+		_set_status("所有已排程貨品皆已有賣出或卸棧去向", false)
+		return
+	var def_margin: int = int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS))
+	var cur_si: int = clampi(_selected_stop_idx, 0, n - 1)
+	var added_cnt: int = 0
+	var added_names: PackedStringArray = PackedStringArray()
+	for mg_v in missing_all:
+		var gid: String = String(mg_v)
+		var buy_stop_idx: int = -1
+		for si in range(n):
+			for a_v in ((_draft_stops[si] as Dictionary).get("actions", []) as Array):
+				var ad: Dictionary = a_v as Dictionary
+				var at: String = String(ad.get("action_type", ""))
+				if String(ad.get("good_id", "")) == gid and (at == AutoRoute.ACTION_BUY_FROM_MARKET or at == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE):
+					buy_stop_idx = si
+					break
+			if buy_stop_idx >= 0:
+				break
+		var target_si: int = -1
+		for offset in range(1, n):
+			var cand_si: int = ((buy_stop_idx if buy_stop_idx >= 0 else cur_si) + offset) % n
+			var cand_acts: Array = (_draft_stops[cand_si] as Dictionary).get("actions", []) as Array
+			var already_has_exit: bool = false
+			for a_v in cand_acts:
+				var ad: Dictionary = a_v as Dictionary
+				var at: String = String(ad.get("action_type", ""))
+				if String(ad.get("good_id", "")) == gid and (at == AutoRoute.ACTION_SELL_TO_MARKET or at == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE):
+					already_has_exit = true
+					break
+			if not already_has_exit:
+				target_si = cand_si
+				break
+		if target_si >= 0:
+			var t_acts: Array = (_draft_stops[target_si] as Dictionary).get("actions", []) as Array
+			t_acts.append({
+				"action_type": AutoRoute.ACTION_SELL_TO_MARKET,
+				"good_id": gid,
+				"mode": AutoRoute.ACTION_MODE_AUTO,
+				"unlimited_qty": false,
+				"qty_units": 0,
+				"price_limit_text": "",
+				"protect_cost_basis": false,
+				"min_margin_bps": def_margin,
+			})
+			added_cnt += 1
+			added_names.append(_session.good_name_zh(gid) if _session != null else gid)
+	if added_cnt <= 0:
+		_set_status("對端各站皆已包含上述貨品賣出或卸棧排程", false)
+		return
+	var saved_scrolls: Vector2i = _save_scroll_positions()
+	_dirty = true
 	AudioSvc.play_sfx_static("SFX_UI_Click")
-	_set_status("已於本站補齊 %d 項未排程來貨與艙內餘貨自動賣出" % addable.size(), false)
+	_render_stop_chain()
+	_render_schedule_tab()
+	_sync_toggle_guard_and_pause_status(_last_data)
+	_restore_scroll_positions(saved_scrolls)
+	_set_status("已自動於對端停靠站補齊 %d 項賣出排程（%s）" % [added_cnt, "、".join(added_names)], false)
 
 
 func _stop_existing_goods_set(exclude_action_idx: int = -1) -> Dictionary:
@@ -3264,7 +3366,57 @@ func _on_quick_buy_local_specialties() -> void:
 		_set_status(empty_fb, false)
 		return
 
-	if to_add.is_empty():
+	var def_margin: int = int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS))
+	for gid_v in to_add:
+		acts.append({
+			"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
+			"good_id": String(gid_v),
+			"mode": AutoRoute.ACTION_MODE_AUTO,
+			"unlimited_qty": false,
+			"qty_units": 0,
+			"price_limit_text": "",
+			"protect_cost_basis": false,
+			"min_margin_bps": def_margin,
+		})
+	var paired_cnt: int = 0
+	var to_pair_goods: Array = []
+	for gv_n in to_add:
+		to_pair_goods.append(String(gv_n))
+	for gid_ex in buy_goods.keys():
+		var gs_ex: String = String(gid_ex)
+		if seen.has(gs_ex) and not to_pair_goods.has(gs_ex):
+			to_pair_goods.append(gs_ex)
+	if _draft_stops.size() >= 2:
+		var next_si: int = (si + 1) % _draft_stops.size()
+		var next_acts: Array = (_draft_stops[next_si] as Dictionary).get("actions", []) as Array
+		for gid_v in to_pair_goods:
+			var gid_p: String = String(gid_v)
+			var already_exit: bool = false
+			for s_check in range(_draft_stops.size()):
+				if s_check == si:
+					continue
+				for a_v in ((_draft_stops[s_check] as Dictionary).get("actions", []) as Array):
+					var ad: Dictionary = a_v as Dictionary
+					var at_c: String = String(ad.get("action_type", ""))
+					if String(ad.get("good_id", "")) == gid_p and (at_c == AutoRoute.ACTION_SELL_TO_MARKET or at_c == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE):
+						already_exit = true
+						break
+				if already_exit:
+					break
+			if not already_exit:
+				next_acts.append({
+					"action_type": AutoRoute.ACTION_SELL_TO_MARKET,
+					"good_id": gid_p,
+					"mode": AutoRoute.ACTION_MODE_AUTO,
+					"unlimited_qty": false,
+					"qty_units": 0,
+					"price_limit_text": "",
+					"protect_cost_basis": false,
+					"min_margin_bps": def_margin,
+				})
+				paired_cnt += 1
+
+	if to_add.is_empty() and paired_cnt == 0:
 		var all_skip_fb: String = ""
 		if not skipped_sell_names.is_empty() and skipped_buy_names.is_empty() and skipped_wh_names.is_empty():
 			all_skip_fb = "本站特產（%s）已排入賣出，故未重複加入買入" % "、".join(skipped_sell_names)
@@ -3282,19 +3434,6 @@ func _on_quick_buy_local_specialties() -> void:
 		_set_quick_buy_feedback(all_skip_fb, INK_AMBER)
 		_set_status(all_skip_fb, false)
 		return
-
-	var def_margin: int = int(_last_data.get("default_min_margin_bps", AutoRoute.DEFAULT_MIN_MARGIN_BPS))
-	for gid_v in to_add:
-		acts.append({
-			"action_type": AutoRoute.ACTION_BUY_FROM_MARKET,
-			"good_id": String(gid_v),
-			"mode": AutoRoute.ACTION_MODE_AUTO,
-			"unlimited_qty": false,
-			"qty_units": 0,
-			"price_limit_text": "",
-			"protect_cost_basis": false,
-			"min_margin_bps": def_margin,
-		})
 	var saved_scrolls: Vector2i = _save_scroll_positions()
 	_dirty = true
 	AudioSvc.play_sfx_static("SFX_UI_Click")
@@ -3312,10 +3451,13 @@ func _on_quick_buy_local_specialties() -> void:
 		skip_parts.append("%d 項已在買單" % skipped_buy_names.size())
 	if not skipped_wh_names.is_empty():
 		skip_parts.append("%d 項已在棧房排程" % skipped_wh_names.size())
-	if skip_parts.is_empty():
-		fb = "已加入 %d 項本站特產買入" % to_add.size()
+	var pair_suffix: String = "，並於下一站配對 %d 項自動賣出" % paired_cnt if paired_cnt > 0 else ""
+	if to_add.is_empty():
+		fb = "已為既有買入特產補齊下一站 %d 項自動賣出" % paired_cnt
+	elif skip_parts.is_empty():
+		fb = "已加入 %d 項本站特產買入%s" % [to_add.size(), pair_suffix]
 	else:
-		fb = "已加入 %d 項特產買入（另有 %s故略過）" % [to_add.size(), "、".join(skip_parts)]
+		fb = "已加入 %d 項特產買入%s（另有 %s故略過）" % [to_add.size(), pair_suffix, "、".join(skip_parts)]
 		fb_col = INK_AMBER
 	_set_quick_buy_feedback(fb, fb_col)
 	_set_status(fb, false)

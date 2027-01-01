@@ -100,12 +100,12 @@ func _test_1_config_tiers_and_price_floor_params() -> void:
 			var ce: Object = w.city_expansion_handler()
 			var ce_cfg: Dictionary = ce.call("config") as Dictionary
 			_assert_eq(bool(ce_cfg.get("price_floor_stop_bleed_enabled", false)), true, "price_floor_stop_bleed_enabled")
-			_assert_eq(BigFrac.cmp(ce_cfg["price_floor_stop_bleed_ratio_of_base"] as Array, BigFrac.make_ints(42, 100)), 0, "ratio 0.42")
-			_assert_eq(int(ce_cfg.get("price_floor_stop_bleed_days_trigger", -1)), 7, "days_trigger 7")
+			_assert_eq(BigFrac.cmp(ce_cfg["price_floor_stop_bleed_ratio_of_base"] as Array, BigFrac.make_ints(30, 100)), 0, "ratio 0.30")
+			_assert_eq(int(ce_cfg.get("price_floor_stop_bleed_days_trigger", -1)), 21, "days_trigger 21")
 			_assert_eq(BigFrac.cmp(ce_cfg["price_floor_stop_bleed_min_stock_days"] as Array, BigFrac.from_int(16)), 0, "min_stock_days 16")
 			_assert_eq(int(ce_cfg.get("price_floor_stop_bleed_grace_days", -1)), 7, "grace_days 7")
 			_assert_eq(int(ce_cfg.get("price_floor_stop_bleed_cooldown_days", -1)), 7, "cooldown_days 7")
-			_assert_eq(BigFrac.cmp(ce_cfg["price_floor_reopen_min_price_ratio_of_base"] as Array, BigFrac.make_ints(68, 100)), 0, "reopen_min 0.68")
+			_assert_eq(BigFrac.cmp(ce_cfg["price_floor_reopen_min_price_ratio_of_base"] as Array, BigFrac.make_ints(58, 100)), 0, "reopen_min 0.58")
 	_suites_done += 1
 
 
@@ -125,12 +125,12 @@ func _test_2_price_floor_stop_bleed_and_reopen_guard() -> void:
 	var px_if: PackedInt64Array = city.market().current_price(gid)
 	var px_bf: Array = BigFrac.from_int_frac(px_if)
 	var base_bf: Array = BigFrac.from_int_frac(city.market().price_model.base_price_of(gid))
-	_assert_true(BigFrac.cmp(px_bf, BigFrac.mul(base_bf, BigFrac.make_ints(42, 100))) <= 0, "salt depressed <= 0.42x")
+	_assert_true(BigFrac.cmp(px_bf, BigFrac.mul(base_bf, BigFrac.make_ints(30, 100))) <= 0, "salt depressed <= 0.30x")
 
-	var day_now: int = 20
+	var day_now: int = 30
 	ce._group_loss_history["hongkong"] = {gid: []}
 	var sig_arr: Array = []
-	for d in range(day_now - 6, day_now + 1):
+	for d in range(day_now - 20, day_now + 1):
 		sig_arr.append({
 			"day_index": d,
 			"price": px_bf,
@@ -153,7 +153,20 @@ func _test_2_price_floor_stop_bleed_and_reopen_guard() -> void:
 			"producer_is_glutted": false,
 			"producer_all_band0_critical": false,
 		}
+	# G43-P5 預設 loss_window_days=14 < days_trigger=21，常規視窗下不得提早貼地降檔
 	ce._run_step9_1_capacity_step_down(city, day_now, ext_views)
+	var max_ratio_def: Array = BigFrac.zero()
+	for ws_def_v in city.workshops():
+		if ws_def_v.is_city_owned() and ws_def_v.output_good_id == gid:
+			if BigFrac.cmp(ws_def_v.effective_capacity_ratio(), max_ratio_def) > 0:
+				max_ratio_def = ws_def_v.effective_capacity_ratio()
+	_assert_eq(BigFrac.cmp(max_ratio_def, BigFrac.from_int(1)), 0, "default 14d window suppresses 21d floor trigger")
+
+	# 測試本地放寬觀察視窗至 21 天，以驗證 21 天貼地止血降檔與 0.58x 重啟防乒乓機制本身
+	var orig_loss_win: int = int(ce._config["loss_window_days"])
+	ce._config["loss_window_days"] = 21
+	ce._run_step9_1_capacity_step_down(city, day_now, ext_views)
+	ce._config["loss_window_days"] = orig_loss_win
 	var max_ratio_after: Array = BigFrac.zero()
 	for ws_v in city.workshops():
 		if ws_v.is_city_owned() and ws_v.output_good_id == gid:
@@ -161,21 +174,21 @@ func _test_2_price_floor_stop_bleed_and_reopen_guard() -> void:
 				max_ratio_after = ws_v.effective_capacity_ratio()
 	_assert_eq(BigFrac.cmp(max_ratio_after, BigFrac.make_ints(4, 5)), 0, "price floor steps down to 0.8 inside 56d grace")
 
-	# 測試重啟護欄：價格低於 0.68x（非 BAND_0_CRITICAL）時不得回升至 1.0
+	# 測試重啟護欄：價格低於 0.58x（非 BAND_0_CRITICAL）時不得回升至 1.0
 	while city.market().current_band(gid) == Pricing.BAND_4_GLUT and cwh.quantity_of(gid) > 5 * q_scale:
 		cwh.withdraw(gid, 5 * q_scale)
-	while BigFrac.cmp(BigFrac.from_int_frac(city.market().current_price(gid)), BigFrac.mul(base_bf, BigFrac.make_ints(68, 100))) >= 0 and cwh.quantity_of(gid) < 5000 * q_scale:
+	while BigFrac.cmp(BigFrac.from_int_frac(city.market().current_price(gid)), BigFrac.mul(base_bf, BigFrac.make_ints(58, 100))) >= 0 and cwh.quantity_of(gid) < 5000 * q_scale:
 		cwh.deposit_unit_money(gid, 5 * q_scale, 100)
 	var band_re: int = city.market().current_band(gid)
 	var px_re: Array = BigFrac.from_int_frac(city.market().current_price(gid))
-	if band_re != Pricing.BAND_4_GLUT and band_re != Pricing.BAND_0_CRITICAL and BigFrac.cmp(px_re, BigFrac.mul(base_bf, BigFrac.make_ints(68, 100))) < 0:
+	if band_re != Pricing.BAND_4_GLUT and band_re != Pricing.BAND_0_CRITICAL and BigFrac.cmp(px_re, BigFrac.mul(base_bf, BigFrac.make_ints(58, 100))) < 0:
 		ce._run_step9_2_capacity_step_up(city, day_now + 30, ext_views)
 		var max_ratio_re: Array = BigFrac.zero()
 		for ws_v2 in city.workshops():
 			if ws_v2.is_city_owned() and ws_v2.output_good_id == gid:
 				if BigFrac.cmp(ws_v2.effective_capacity_ratio(), max_ratio_re) > 0:
 					max_ratio_re = ws_v2.effective_capacity_ratio()
-		_assert_eq(BigFrac.cmp(max_ratio_re, BigFrac.make_ints(4, 5)), 0, "reopen blocked below 0.68x")
+		_assert_eq(BigFrac.cmp(max_ratio_re, BigFrac.make_ints(4, 5)), 0, "reopen blocked below 0.58x")
 	_suites_done += 1
 
 

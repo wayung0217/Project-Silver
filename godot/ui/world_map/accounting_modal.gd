@@ -1400,6 +1400,8 @@ func _render_finance_overview() -> void:
 	var k1: Dictionary = _ov_kpi_cards[1] as Dictionary
 	(k1["val"] as Label).text = "%s 兩" % _session.format_signed_money_raw(net_raw, MONEY_DECIMALS)
 	(k1["val"] as Label).add_theme_color_override("font_color", _profit_color(net_raw))
+	var fin2_tot: Dictionary = _last_fin2_data.get("total_pnl", {}) as Dictionary
+	var opex_raw_ov: int = int(fin2_tot.get("total_opex_raw", 0))
 	var margin_txt: String = "淨利率 —"
 	var margin_tip: String = ""
 	if rev_raw > 0:
@@ -1409,13 +1411,37 @@ func _render_finance_overview() -> void:
 		else:
 			margin_txt = "淨利率 —"
 			margin_tip = "本期營收規模尚小，實算淨利率為 %d%%" % m_pct
-	(k1["sub"] as Label).text = margin_txt
-	(k1["sub"] as Label).tooltip_text = margin_tip
-	(k1["card"] as Control).tooltip_text = margin_tip
+	var pnl_lines: PackedStringArray = PackedStringArray()
+	pnl_lines.append("營業收入：%s 兩" % _session.format_money_raw(rev_raw, MONEY_DECIMALS))
+	pnl_lines.append("減　貨物成本：%s 兩" % _session.format_money_raw(cogs_raw, MONEY_DECIMALS))
+	pnl_lines.append("減　營業費用：%s 兩" % _session.format_money_raw(opex_raw_ov, MONEY_DECIMALS))
+	pnl_lines.append("　貿易港稅 %s　水手薪資 %s" % [
+		_session.format_money_raw(int(fin2_tot.get("trade_tax_raw", 0)), MONEY_DECIMALS),
+		_session.format_money_raw(int(fin2_tot.get("crew_wages_raw", 0)), MONEY_DECIMALS),
+	])
+	pnl_lines.append("　船體修繕 %s　淺港駁船 %s" % [
+		_session.format_money_raw(int(fin2_tot.get("ship_repair_raw", 0)), MONEY_DECIMALS),
+		_session.format_money_raw(int(fin2_tot.get("lighterage_fee_raw", 0)), MONEY_DECIMALS),
+	])
+	pnl_lines.append("　工坊工資 %s　宅地地租 %s" % [
+		_session.format_money_raw(int(fin2_tot.get("workshop_wages_raw", 0)), MONEY_DECIMALS),
+		_session.format_money_raw(int(fin2_tot.get("land_rent_raw", 0)), MONEY_DECIMALS),
+	])
+	pnl_lines.append("等於　營業淨利：%s 兩" % _session.format_signed_money_raw(net_raw, MONEY_DECIMALS))
+	if not margin_tip.is_empty():
+		pnl_lines.append(margin_tip)
+	var full_pnl_tip: String = "\n".join(pnl_lines)
+	(k1["sub"] as Label).text = "%s　費用 %s" % [margin_txt, _session.format_money_raw(opex_raw_ov, MONEY_DECIMALS)]
+	(k1["sub"] as Label).tooltip_text = full_pnl_tip
+	(k1["card"] as Control).tooltip_text = full_pnl_tip
 
 	var k2: Dictionary = _ov_kpi_cards[2] as Dictionary
 	(k2["val"] as Label).text = "%s 兩" % _session.format_money_raw(rev_raw, MONEY_DECIMALS)
-	(k2["sub"] as Label).text = "貨物成本 %s 兩" % _session.format_money_raw(cogs_raw, MONEY_DECIMALS)
+	(k2["sub"] as Label).text = "貨本 %s　費用 %s" % [
+		_session.format_money_raw(cogs_raw, MONEY_DECIMALS),
+		_session.format_money_raw(opex_raw_ov, MONEY_DECIMALS),
+	]
+	(k2["card"] as Control).tooltip_text = full_pnl_tip
 
 	var k3: Dictionary = _ov_kpi_cards[3] as Dictionary
 	(k3["val"] as Label).text = "艦船（%d）　商棧（%d）　實業（%d）" % [ship_cnt, wh_cnt, estate_cnt]

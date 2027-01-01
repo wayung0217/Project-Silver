@@ -18,6 +18,7 @@ const DEFAULT_TARGET_ACTIVE_BANDS: int = 5
 const DEFAULT_MAX_ACTIVE_BANDS: int = 6
 const DEFAULT_RESPAWN_COOLDOWN_TICKS: int = 480
 const DEFAULT_POST_ENGAGEMENT_COOLDOWN_TICKS: int = 336
+const DEFAULT_FLEET_INTERCEPT_COOLDOWN_TICKS: int = 48
 const DEFAULT_DETERRENCE_AVOID_NUM: int = 27
 const DEFAULT_DETERRENCE_AVOID_DEN: int = 20
 const DEFAULT_PATROL_SPEED_NUM: int = 6
@@ -114,6 +115,7 @@ static func make_config(raw: Dictionary, enabled_override: Variant = null) -> Di
 		"max_active_bands": int(raw.get("max_active_bands", DEFAULT_MAX_ACTIVE_BANDS)),
 		"respawn_cooldown_ticks": int(raw.get("respawn_cooldown_ticks", DEFAULT_RESPAWN_COOLDOWN_TICKS)),
 		"post_engagement_cooldown_ticks": int(raw.get("post_engagement_cooldown_ticks", DEFAULT_POST_ENGAGEMENT_COOLDOWN_TICKS)),
+		"fleet_intercept_cooldown_ticks": int(raw.get("fleet_intercept_cooldown_ticks", DEFAULT_FLEET_INTERCEPT_COOLDOWN_TICKS)),
 		"deterrence_avoid_multiplier": det_mult,
 		"patrol_speed_cells_per_tick": pat_spd,
 		"ai_merchant_auto_ransom_enabled": bool(raw.get("ai_merchant_auto_ransom_enabled", true)),
@@ -335,14 +337,18 @@ func advance_and_intercept(world: Object, current_tick: int) -> Array:
 			)
 			if fl.status != Fleet.STATUS_SAILING and not is_docked_cp:
 				continue
-			if current_tick < fl.pirate_immunity_until_tick:
+			if current_tick < fl.pirate_immunity_until_tick or current_tick < fl.pirate_intercept_cooldown_until_tick:
 				continue
 			# 威懾退避判定
+			var fl_cd: int = int(_config.get("fleet_intercept_cooldown_ticks", DEFAULT_FLEET_INTERCEPT_COOLDOWN_TICKS))
 			var p_det: Array = band.total_deterrence_rating_bf()
 			var m_det: Array = BigFrac.from_int_frac(fl.total_deterrence_rating)
 			if BigFrac.sign_of(p_det) > 0 and BigFrac.cmp(m_det, BigFrac.mul(p_det, det_avoid_mult)) >= 0:
 				_deterred_count += 1
+				fl.set_pirate_intercept_cooldown_until_tick(maxi(fl.pirate_intercept_cooldown_until_tick, current_tick + fl_cd))
 				continue
+			# 遭遇即刻上鎖防同小時連環攔截冷卻
+			fl.set_pirate_intercept_cooldown_until_tick(maxi(fl.pirate_intercept_cooldown_until_tick, current_tick + fl_cd))
 			# 觸發海戰（AI 商隊或執行自動航線之玩家船隊啟用 auto_delegate）
 			var auto_route_v: Variant = world.call("get_player_auto_route", fl.fleet_id) if String(fl.owner_account_ref[Fleet.ACCT_TYPE_POS]) == "player" else null
 			var has_active_route: bool = auto_route_v != null and bool(auto_route_v.call("enabled"))
@@ -370,12 +376,26 @@ func advance_and_intercept(world: Object, current_tick: int) -> Array:
 				if doctrine == "ransom_parley":
 					nc.call("request_ransom", bid_str)
 				else:
+					var m_cannons: int = 0
+					for ms0_v in (battle.get("merchant_ships") as Array):
+						m_cannons += int((ms0_v.get("ship_type") as Dictionary)["cannons"])
+					var p_cannons: int = 0
+					for ps0_v in (battle.get("pirate_ships") as Array):
+						p_cannons += int((ps0_v.get("ship_type") as Dictionary)["cannons"])
+					var outgunned: bool = (m_cannons < p_cannons)
 					var board_thr_bf: Array = BigFrac.make_ints(6, 5)
 					for ms_v in (battle.get("merchant_ships") as Array):
 						var ms_spec: Dictionary = ms_v.get("ship_type") as Dictionary
 						var cannons_n: int = int(ms_spec["cannons"])
 						var ms_sid: String = String(ms_v.get("ship_id"))
+						var ms_role: String = String(ms_spec.get("ship_role", ""))
 						if cannons_n <= 0:
+							nc.call("set_ship_order", bid_str, ms_sid, "retreat")
+						elif doctrine == "armed_engage":
+							var bm_bf2: Array = BigFrac.from_int_frac(ms_spec["boarding_mult"] as PackedInt64Array)
+							var ord_s2: String = "board" if BigFrac.cmp(bm_bf2, board_thr_bf) >= 0 else "skirmish"
+							nc.call("set_ship_order", bid_str, ms_sid, ord_s2)
+						elif outgunned and ms_role != "warship":
 							nc.call("set_ship_order", bid_str, ms_sid, "retreat")
 						else:
 							var bm_bf: Array = BigFrac.from_int_frac(ms_spec["boarding_mult"] as PackedInt64Array)

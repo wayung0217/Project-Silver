@@ -232,6 +232,7 @@ var _info_lbl: Label = null
 var _armory_lbl: Label = null
 var _btn_sync: Button = null
 var _btn_auto: Button = null
+var _btn_quick_resolve: Button = null
 var _btn_ransom: Button = null
 var _ransom_confirm_panel: PanelContainer = null
 var _ransom_confirm_lbl: Label = null
@@ -779,6 +780,15 @@ func _build_top_left_toolbar() -> void:
 	_btn_auto.toggle_mode = true
 	_btn_auto.pressed.connect(_on_auto_pressed)
 	hb.add_child(_btn_auto)
+
+	# 快速結算（啟用自動代管並推進至分出勝負）
+	_btn_quick_resolve = _make_icon_tool_button("BtnCombatQuickResolve", "UI_Icon_Naval_AutoPilot", "啟用自動代管並快速結算本場海戰", true)
+	_btn_quick_resolve.text = "速結"
+	_btn_quick_resolve.custom_minimum_size = Vector2(float(TOOLBAR_BTN_PX) + 42.0, float(TOOLBAR_BTN_PX))
+	_btn_quick_resolve.add_theme_font_override("font", _tb.bold_font())
+	_btn_quick_resolve.add_theme_font_size_override("font_size", 14)
+	_btn_quick_resolve.pressed.connect(_on_quick_resolve_pressed)
+	hb.add_child(_btn_quick_resolve)
 
 	# 破財議和（明示文字標籤 + 二次確認防誤觸）
 	_btn_ransom = _make_icon_tool_button("BtnCombatRansom", "UI_Icon_Naval_Negotiate", "全隊破財議和止損（點擊先查看賠款明細）", true)
@@ -1342,6 +1352,23 @@ func _on_fleet_ammo(code: String) -> void:
 func _on_auto_pressed() -> void:
 	_session.naval_combat_set_auto_delegate(_battle_id, _btn_auto.button_pressed)
 	refresh()
+
+
+func _on_quick_resolve_pressed() -> void:
+	if _session == null or _battle_id.is_empty():
+		return
+	_session.naval_combat_set_auto_delegate(_battle_id, true)
+	const MAX_QUICK_RESOLVE_ROUNDS: int = 200
+	var done: bool = false
+	for _i in range(MAX_QUICK_RESOLVE_ROUNDS):
+		var step_r: Dictionary = _session.step_combat_tick(_battle_id)
+		if not bool(step_r.get("ok", false)) or bool(step_r.get("resolved", false)):
+			done = bool(step_r.get("resolved", false))
+			break
+	if done:
+		_enter_outcome_freeze(_battle_id)
+	else:
+		refresh()
 
 
 func _build_ransom_confirm_dialog() -> void:

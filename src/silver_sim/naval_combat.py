@@ -144,7 +144,8 @@ class NavalCombatConfig:
     ransom_cash_ratio_of_cargo_value: Fraction = Fraction(1, 4)
     ransom_cash_min_taels: Fraction = Fraction(200, 1)
     ransom_cash_max_taels: Fraction = Fraction(5000, 1)
-    post_battle_immunity_ticks: int = 24
+    post_battle_immunity_ticks: int = 48
+    convoy_outgunned_retreat_enabled: bool = True
     bounty_per_pirate_ship_taels: Fraction = Fraction(1200, 1)
     scuttle_prize_per_ship_taels: Fraction = Fraction(600, 1)
     bounty_standing_points_per_ship: int = 35
@@ -838,6 +839,13 @@ class NavalCombatSystem:
         cfg = self._config
         if motive == MOTIVE_CONVOY:
             if actor.ship_type.cannons <= 0:
+                actor.order = CombatOrder.RETREAT
+                return
+            if (
+                cfg.convoy_outgunned_retreat_enabled
+                and actor.ship_type.ship_role != "warship"
+                and own_firepower < enemy_firepower
+            ):
                 actor.order = CombatOrder.RETREAT
                 return
             actor.order = CombatOrder.SKIRMISH
@@ -1536,7 +1544,11 @@ class NavalCombatSystem:
         if updated_ships:
             fleet.replace_ships(tuple(updated_ships))
             fleet.set_active_battle_id(None)
-            fleet.set_pirate_immunity_until_tick(current_tick + cfg.post_battle_immunity_ticks)
+            imm_end = current_tick + cfg.post_battle_immunity_ticks
+            fleet.set_pirate_immunity_until_tick(imm_end)
+            fleet.set_pirate_intercept_cooldown_until_tick(
+                max(fleet.pirate_intercept_cooldown_until_tick, imm_end)
+            )
         else:
             if world.maritime_network is not None:
                 world.maritime_network.register_fleet_bucket(fleet.fleet_id, 0)
@@ -1733,7 +1745,11 @@ class NavalCombatSystem:
             for cid in captured_ids:
                 world.fleet_registry.reserve_ship_id(cid)
             fleet.set_active_battle_id(None)
-            fleet.set_pirate_immunity_until_tick(current_tick + cfg.post_battle_immunity_ticks)
+            imm_end = current_tick + cfg.post_battle_immunity_ticks
+            fleet.set_pirate_immunity_until_tick(imm_end)
+            fleet.set_pirate_intercept_cooldown_until_tick(
+                max(fleet.pirate_intercept_cooldown_until_tick, imm_end)
+            )
             if pirate_defeated:
                 outcome = "victory"
             elif m_lost_ships:

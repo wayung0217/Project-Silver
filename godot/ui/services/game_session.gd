@@ -214,7 +214,9 @@ var _visited_port_ids: Dictionary = {}
 
 var _sim_speed: int = 1
 var _accum_ms: int = 0
+const FIVE_YEAR_REVIEW_DAY: int = 1800  # 五年商戰結算回顧彈窗觸發日（單位：日；來源：G43-P4 規格已定）
 var _founding_booklet_state: Dictionary = {}
+var _milestone_review_flags: Dictionary = {"day_1800_shown": false}
 var _booklet_first_foreign_profit_flag: bool = false
 var _booklet_last_new_achieved_ids: Array[String] = []
 var _ai_audit_logger: AIAuditLogger = AIAuditLogger.new()
@@ -2734,6 +2736,14 @@ func build_accounting_report_data() -> Dictionary:
 			p_cip_raw = int(prd.get("wealth_cip_raw", 0))
 			p_fixed_raw = int(prd.get("wealth_fixed_raw", 0))
 			break
+	if _world.accounting_engine() != null:
+		var nw_auth: Dictionary = _world.accounting_engine().compute_account_net_worth_snapshot(_world, player_account_ref())
+		if not nw_auth.is_empty():
+			var auth_total: int = int(nw_auth.get("total_net_worth_raw", p_wealth_raw))
+			p_wealth_raw = auth_total
+			p_liquid_raw = int(nw_auth.get("cash_raw", 0)) + int(nw_auth.get("cargo_inv_raw", 0)) + int(nw_auth.get("warehouse_inv_raw", 0))
+			p_cip_raw = int(nw_auth.get("shipbuild_prepaid_raw", 0)) + int(nw_auth.get("construction_cip_raw", 0))
+			p_fixed_raw = auth_total - p_liquid_raw - p_cip_raw
 
 	return {
 		"redlines": {
@@ -8325,6 +8335,7 @@ func ui_session_save_state(ui_view_state: Dictionary = {}) -> Dictionary:
 		"visited_port_ids": _visited_port_ids.keys(),
 		"stage2_notice_state": _notice_save_state(),
 		"founding_booklet_state": _founding_booklet_save_state(),
+		"milestone_review_flags": _milestone_review_flags.duplicate(true),
 	}
 
 
@@ -8459,6 +8470,11 @@ func load_session_from_save_dict(save_dict: Dictionary, data_dir: String = "") -
 	_seed_initial_port_pop_records()
 	_notice_restore_state(ui_st.get("stage2_notice_state", null))
 	_init_founding_booklet_state(ui_st.get("founding_booklet_state", null))
+	var mr_v: Variant = ui_st.get("milestone_review_flags", null)
+	if mr_v is Dictionary:
+		_milestone_review_flags = {"day_1800_shown": bool((mr_v as Dictionary).get("day_1800_shown", false))}
+	else:
+		_milestone_review_flags = {"day_1800_shown": false}
 	evaluate_founding_booklet(true)
 
 	_port_tier_ratchet = (ui_st.get("port_tier_ratchet", {}) as Dictionary).duplicate(true)
@@ -9045,15 +9061,38 @@ func _specialty_ports_for_good(good_id: String, exclude_city_id: String = "") ->
 	var out: PackedStringArray = PackedStringArray()
 	if good_id.is_empty():
 		return out
-	var cids: Array = _city_specialty_ids.keys()
-	cids.sort()
-	for cid_v in cids:
+	var cands: Array = []
+	for cid_v in _city_specialty_ids.keys():
 		var cid: String = String(cid_v)
 		if cid == exclude_city_id:
 			continue
 		var sp_arr: Array = _city_specialty_ids[cid] as Array
-		if sp_arr.has(good_id):
-			out.append(node_name_zh(cid))
+		if not sp_arr.has(good_id):
+			continue
+		var dist_i: int = 999999
+		if _world != null and not exclude_city_id.is_empty():
+			var rt: Dictionary = _world.sea_chart().shortest_route(exclude_city_id, cid)
+			if not rt.is_empty() and rt.has("total_distance"):
+				var di_v: Variant = rt.get("total_distance")
+				if di_v is PackedInt64Array and IntFrac.is_valid(di_v as PackedInt64Array):
+					dist_i = IntFrac.floor_int(di_v as PackedInt64Array)
+		var intel_snap: Dictionary = _get_best_broker_intel_snapshot(cid)
+		var freshness: String = ""
+		if bool(intel_snap.get("is_live", false)):
+			freshness = "即時"
+		elif bool(intel_snap.get("has_snap", false)) and int(intel_snap.get("obs_tick", 0)) > 0:
+			freshness = "%d日前" % int(intel_snap.get("age_days", 0))
+		var label_s: String = node_name_zh(cid)
+		if not freshness.is_empty():
+			label_s += "（%s）" % freshness
+		cands.append({"dist": dist_i, "cid": cid, "label": label_s})
+	cands.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["dist"]) != int(b["dist"]):
+			return int(a["dist"]) < int(b["dist"])
+		return String(a["cid"]) < String(b["cid"])
+	)
+	for c_item in cands:
+		out.append(String((c_item as Dictionary)["label"]))
 	return out
 
 
@@ -10883,22 +10922,14 @@ func build_auto_route_diagnostic_zh(fleet_id: String = "") -> String:
 	if not pause_zh.is_empty():
 		lines.append("停航原因：%s" % pause_zh)
 	var stops: Array = ar_d.get("stops", []) as Array
-	var scheduled_goods: Dictionary = {}
-	var has_sell_or_unload: bool = false
+	var scheduled_goods: Dictionary = _auto_route_exit_goods_set(ar_d)
+	var has_sell_or_unload: bool = not scheduled_goods.is_empty()
 	for i in range(stops.size()):
 		var st: Dictionary = stops[i] as Dictionary
 		var p_zh: String = node_name_zh(String(st.get("port_id", "")))
 		var acts: Array = st.get("actions", []) as Array
 		if acts.is_empty():
 			lines.append("第 %d 站「%s」未設定任何買賣或裝卸動作，建議補齊排程。" % [i + 1, p_zh])
-		for a_v in acts:
-			var act: Dictionary = a_v as Dictionary
-			var gid: String = String(act.get("good_id", ""))
-			var atype: String = String(act.get("action_type", ""))
-			if not gid.is_empty():
-				scheduled_goods[gid] = true
-			if atype == AutoRoute.ACTION_SELL_TO_MARKET or atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
-				has_sell_or_unload = true
 	if not has_sell_or_unload:
 		lines.append("整條航線未設定任何賣出或卸棧動作，船艙裝滿後將無限空轉，請於目的港新增賣出或卸棧。")
 	var non_route_names: PackedStringArray = PackedStringArray()
@@ -11746,6 +11777,23 @@ func execute_clear_player_auto_route(fleet_id: String) -> Dictionary:
 	}
 
 
+func _auto_route_exit_goods_set(ar_d: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for st_v in (ar_d.get("stops", []) as Array):
+		if not (st_v is Dictionary):
+			continue
+		for act_v in ((st_v as Dictionary).get("actions", []) as Array):
+			if not (act_v is Dictionary):
+				continue
+			var act: Dictionary = act_v as Dictionary
+			var atype: String = String(act.get("action_type", ""))
+			if atype == AutoRoute.ACTION_SELL_TO_MARKET or atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+				var gid_s: String = String(act.get("good_id", ""))
+				if not gid_s.is_empty():
+					out[gid_s] = true
+	return out
+
+
 func execute_unload_non_route_cargo_to_warehouse(fleet_id: String, port_id: String = "") -> Dictionary:
 	if _world == null or not is_ready():
 		return {"ok": false, "error": "世界尚未初始化"}
@@ -11765,18 +11813,7 @@ func execute_unload_non_route_cargo_to_warehouse(fleet_id: String, port_id: Stri
 	var scheduled_goods: Dictionary = {}
 	var insp: Dictionary = _world.inspect_player_auto_route(fl.fleet_id)
 	if bool(insp.get("ok", false)) and bool(insp.get("has_route", false)):
-		var ar_d: Dictionary = insp.get("auto_route", {}) as Dictionary
-		var stops: Array = ar_d.get("stops", []) as Array
-		for st_v in stops:
-			if not (st_v is Dictionary):
-				continue
-			var acts: Array = (st_v as Dictionary).get("actions", []) as Array
-			for act_v in acts:
-				if not (act_v is Dictionary):
-					continue
-				var gid_s: String = String((act_v as Dictionary).get("good_id", ""))
-				if not gid_s.is_empty():
-					scheduled_goods[gid_s] = true
+		scheduled_goods = _auto_route_exit_goods_set(insp.get("auto_route", {}) as Dictionary)
 
 	var held_goods: Array = []
 	for gid_k in fl.cargo_hold.list_active_goods():
@@ -11788,6 +11825,7 @@ func execute_unload_non_route_cargo_to_warehouse(fleet_id: String, port_id: Stri
 	if held_goods.is_empty():
 		return {
 			"ok": true,
+			"did_transfer": false,
 			"unloaded_goods": [],
 			"total_raw": 0,
 			"message": "船艙內無非排程壓艙雜貨可卸",
@@ -11815,6 +11853,7 @@ func execute_unload_non_route_cargo_to_warehouse(fleet_id: String, port_id: Stri
 		parts.append("%s（%s）" % [String(ud["name_zh"]), format_qty_raw(ur, 0 if (ur % qs) == 0 else 1)])
 	return {
 		"ok": true,
+		"did_transfer": true,
 		"unloaded_goods": unloaded,
 		"total_raw": total_raw,
 		"message": "已將 %s 免稅卸入%s商棧" % ["、".join(parts), node_name_zh(cid)],
@@ -11838,16 +11877,7 @@ func execute_sell_non_route_cargo_at_port(fleet_id: String, port_id: String = ""
 	var scheduled_goods: Dictionary = {}
 	var insp: Dictionary = _world.inspect_player_auto_route(fl.fleet_id)
 	if bool(insp.get("ok", false)) and bool(insp.get("has_route", false)):
-		var ar_d: Dictionary = insp.get("auto_route", {}) as Dictionary
-		for st_v in (ar_d.get("stops", []) as Array):
-			if not (st_v is Dictionary):
-				continue
-			for act_v in ((st_v as Dictionary).get("actions", []) as Array):
-				if not (act_v is Dictionary):
-					continue
-				var gid_s: String = String((act_v as Dictionary).get("good_id", ""))
-				if not gid_s.is_empty():
-					scheduled_goods[gid_s] = true
+		scheduled_goods = _auto_route_exit_goods_set(insp.get("auto_route", {}) as Dictionary)
 
 	var held_goods: Array = []
 	for gid_k in fl.cargo_hold.list_active_goods():
@@ -11856,7 +11886,7 @@ func execute_sell_non_route_cargo_at_port(fleet_id: String, port_id: String = ""
 			held_goods.append(gs)
 	held_goods.sort()
 	if held_goods.is_empty():
-		return {"ok": true, "sold_goods": [], "total_raw": 0, "net_cash_raw": 0, "message": "船艙內無非排程餘貨可出售"}
+		return {"ok": true, "did_transfer": false, "sold_goods": [], "total_raw": 0, "net_cash_raw": 0, "message": "船艙內無非排程餘貨可出售"}
 
 	var sold: Array = []
 	var total_raw: int = 0
@@ -11902,6 +11932,7 @@ func execute_sell_non_route_cargo_at_port(fleet_id: String, port_id: String = ""
 		parts.append("%s（%s）" % [String(sd["name_zh"]), format_qty_raw(sr, 0 if (sr % qs) == 0 else 1)])
 	return {
 		"ok": true,
+		"did_transfer": true,
 		"sold_goods": sold,
 		"total_raw": total_raw,
 		"net_cash_raw": total_net_raw,
@@ -18217,11 +18248,40 @@ func list_procurement_dispatch_options(target_city_id: String, needed_materials_
 			"can_assign": can_assign,
 			"reason": rsn,
 		})
+	var has_assignable: bool = false
+	var repair_cnt: int = 0
+	var no_cargo_cnt: int = 0
+	for fl_item in fleets_out:
+		var fd: Dictionary = fl_item as Dictionary
+		if bool(fd.get("can_assign", false)):
+			has_assignable = true
+		elif String(fd.get("reason", "")) == "船隊維修中":
+			repair_cnt += 1
+		elif String(fd.get("reason", "")) == "無可用貨艙":
+			no_cargo_cnt += 1
+	var block_reason: String = ""
+	if src_plan.is_empty():
+		block_reason = "查無可用特產採購港（請先確認缺料項目或港口情報）"
+	elif fleets_out.is_empty():
+		block_reason = "本號暫無任何船隊，請先於船塢購船後再指派採購"
+	elif not has_assignable:
+		if repair_cnt == fleets_out.size():
+			block_reason = "所有船隊皆在船塢維修中，暫無法指派採購"
+		elif no_cargo_cnt == fleets_out.size():
+			block_reason = "所有船隊皆無可用貨艙容量，暫無法指派採購"
+		else:
+			block_reason = "目前所有船隊皆無法指派採購（維修中或無貨艙）"
+	var wh_note: String = ""
+	if not has_wh:
+		wh_note = "提示：%s尚未設本號商棧，返港後將改售入本港急單市集" % node_name_zh(target_city_id)
 	return {
 		"ok": true,
 		"target_city_id": target_city_id,
 		"target_city_name_zh": node_name_zh(target_city_id),
 		"target_has_warehouse": has_wh,
+		"has_assignable_fleet": has_assignable,
+		"block_reason": block_reason,
+		"warehouse_note": wh_note,
 		"needed_summary_text": "、".join(parts) if not parts.is_empty() else "無缺料",
 		"source_plan": src_plan,
 		"fleets": fleets_out,
@@ -18555,6 +18615,23 @@ func build_player_finance_2_data(period_id: String = "days_30", history_metric_i
 	var div_pnl: Dictionary = acct.query_player_division_pnl(period_id)
 	var reg_pnl: Dictionary = acct.query_player_regional_pnl(period_id)
 	var hist: Dictionary = acct.query_player_history_series(history_metric_id, period_id)
+	if history_metric_id == "total_net_worth_raw":
+		var nw_live_snap: Dictionary = acct.compute_account_net_worth_snapshot(_world, p_ref)
+		if not nw_live_snap.is_empty():
+			var live_val: int = int(nw_live_snap.get("total_net_worth_raw", 0))
+			var live_day: int = _world.current_day()
+			var pts_live: Array = (hist.get("points", []) as Array).duplicate(true)
+			if not pts_live.is_empty() and int((pts_live[pts_live.size() - 1] as Dictionary).get("day", -1)) == live_day:
+				pts_live[pts_live.size() - 1] = {"day": live_day, "value": live_val}
+			else:
+				pts_live.append({"day": live_day, "value": live_val})
+			hist = hist.duplicate(true)
+			hist["points"] = pts_live
+			if pts_live.size() >= 1:
+				var s_v: int = int((pts_live[0] as Dictionary).get("value", live_val))
+				hist["start_value"] = s_v
+				hist["end_value"] = live_val
+				hist["delta_value"] = live_val - s_v
 	var fleets: Array = acct.query_player_fleet_performance(period_id, p_ref)
 	var workshops: Array = acct.query_player_workshop_groups(period_id, p_ref)
 	var housings: Array = acct.query_player_housing_summary(_world, p_ref, period_id)
@@ -18572,6 +18649,49 @@ func build_player_finance_2_data(period_id: String = "days_30", history_metric_i
 		"cross_sea_shared": reg_pnl.get("cross_sea_shared", {}),
 		"division_reconcile": acct.verify_player_division_reconciliation(p_ref, period_id),
 		"regional_reconcile": acct.verify_player_regional_reconciliation(p_ref, period_id),
+	}
+
+
+func has_shown_five_year_review() -> bool:
+	return bool(_milestone_review_flags.get("day_1800_shown", false))
+
+
+func mark_five_year_review_shown() -> void:
+	_milestone_review_flags["day_1800_shown"] = true
+
+
+func build_five_year_review_summary() -> Dictionary:
+	if _world == null or not is_ready():
+		return {"ok": false}
+	var acct: Accounting = _world.accounting_engine()
+	var nw_raw: int = 0
+	var cash_raw: int = 0
+	if acct != null:
+		var nw_snap: Dictionary = acct.compute_account_net_worth_snapshot(_world, player_account_ref())
+		nw_raw = int(nw_snap.get("total_net_worth_raw", 0))
+		cash_raw = int(nw_snap.get("cash_raw", 0))
+	var rank_snap: Dictionary = build_merchant_ranking_data(MERCHANT_PERIOD_ALL, MERCHANT_SORT_WEALTH)
+	var player_rank: int = 0
+	var total_firms: int = (rank_snap.get("rows", []) as Array).size()
+	for rr_v in (rank_snap.get("rows", []) as Array):
+		if rr_v is Dictionary and bool((rr_v as Dictionary).get("is_player", false)):
+			player_rank = int((rr_v as Dictionary).get("rank", 0))
+			break
+	var rep_d: Dictionary = build_accounting_report_data()
+	var pl: Dictionary = rep_d.get("player_ledger", {}) as Dictionary
+	return {
+		"ok": true,
+		"day": _world.current_day(),
+		"firm_name": _player_display_name,
+		"net_worth_text": "%s 兩" % format_money_raw(nw_raw, 2),
+		"cash_text": "%s 兩" % format_money_raw(cash_raw, 2),
+		"rank": player_rank,
+		"total_firms": total_firms,
+		"fleet_count": int(pl.get("fleet_count", 0)),
+		"ship_count": int(pl.get("ship_count", 0)),
+		"warehouse_count": int(pl.get("warehouse_count", 0)),
+		"workshop_count": int(pl.get("workshop_count", 0)),
+		"housing_count": int(pl.get("housing_count", 0)),
 	}
 
 

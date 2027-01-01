@@ -167,6 +167,37 @@ func _build_ui() -> void:
 	_audio_grid.setup(_assets, _tb, null, true)
 	btn_list.add_child(_audio_grid)
 
+	var combat_div := UIInkDivider.new()
+	combat_div.setup(_assets, 6, 1)
+	btn_list.add_child(combat_div)
+
+	var combat_row := HBoxContainer.new()
+	combat_row.name = "CombatEncounterSettingRow"
+	combat_row.add_theme_constant_override("separation", 8)
+	btn_list.add_child(combat_row)
+
+	var btn_combat_mode := Button.new()
+	btn_combat_mode.name = "BtnToggleCombatAutoContinue"
+	btn_combat_mode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_combat_mode.custom_minimum_size = Vector2(210.0, 32.0)
+	btn_combat_mode.add_theme_font_size_override("font_size", 14)
+	btn_combat_mode.tooltip_text = "開啟時，執行自動航線之船隊遇敵將由副官代管並繼續疾行，不再中斷世界時間"
+	UIMotion.attach_button_feedback(btn_combat_mode)
+	var sync_combat_btn := func() -> void:
+		var enabled_ac: bool = _read_combat_auto_continue_setting()
+		btn_combat_mode.text = "自動航線遇襲：代管續行" if enabled_ac else "自動航線遇襲：暫停提示"
+		if enabled_ac:
+			_tb.style_compact_primary_button(btn_combat_mode, [8, 3])
+		else:
+			_tb.style_compact_secondary_button(btn_combat_mode, [8, 3])
+		UIMotion.sync_button_state(btn_combat_mode)
+	sync_combat_btn.call()
+	btn_combat_mode.pressed.connect(func() -> void:
+		_write_combat_auto_continue_setting(not _read_combat_auto_continue_setting())
+		sync_combat_btn.call()
+	)
+	combat_row.add_child(btn_combat_mode)
+
 	var dev_div := UIInkDivider.new()
 	dev_div.setup(_assets, 6, 1)
 	btn_list.add_child(dev_div)
@@ -506,3 +537,32 @@ func set_rival_summary(summary_text: String) -> void:
 
 func get_rival_summary_label() -> Label:
 	return _rival_summary_lbl
+
+
+static func read_combat_auto_continue_setting() -> bool:
+	var path: String = "user://settings.json"
+	if not FileAccess.file_exists(path):
+		return false
+	var raw: String = FileAccess.get_file_as_string(path)
+	var parsed: Variant = JSON.parse_string(raw)
+	if parsed is Dictionary:
+		return bool((parsed as Dictionary).get("combat_auto_continue_delegated", false))
+	return false
+
+
+static func _read_combat_auto_continue_setting() -> bool:
+	return read_combat_auto_continue_setting()
+
+
+static func _write_combat_auto_continue_setting(enabled: bool) -> void:
+	var path: String = "user://settings.json"
+	var cfg: Dictionary = {}
+	if FileAccess.file_exists(path):
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if parsed is Dictionary:
+			cfg = (parsed as Dictionary).duplicate(true)
+	cfg["combat_auto_continue_delegated"] = enabled
+	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(cfg, "\t"))
+		f.close()

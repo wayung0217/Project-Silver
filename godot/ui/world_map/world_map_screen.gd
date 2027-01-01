@@ -1190,6 +1190,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		elif ke.keycode == KEY_SPACE:
 			if _session != null:
+				_saved_speed_before_combat = -1
+				if _top_bar != null:
+					_top_bar.set_combat_paused_prev_speed(-1)
 				_session.toggle_pause()
 				_top_bar.refresh(_session)
 			get_viewport().set_input_as_handled()
@@ -1363,6 +1366,9 @@ func _on_reset_calibration_pressed() -> void:
 
 func _on_speed_selected(speed_level: int) -> void:
 	if _session != null:
+		_saved_speed_before_combat = -1
+		if _top_bar != null:
+			_top_bar.set_combat_paused_prev_speed(-1)
 		_session.set_sim_speed(speed_level)
 		_top_bar.refresh(_session)
 
@@ -1557,7 +1563,10 @@ func _on_auto_route_unload_non_route_cargo(fleet_id: String, port_id: String) ->
 	var res: Dictionary = _session.execute_unload_non_route_cargo_to_warehouse(fleet_id, port_id)
 	var msg: String = String(res.get("message", res.get("error", "")))
 	if bool(res.get("ok", false)):
-		AudioSvc.play_sfx_static("SFX_Cargo_Transfer")
+		if bool(res.get("did_transfer", int(res.get("total_raw", 0)) > 0)):
+			AudioSvc.play_sfx_static("SFX_Cargo_Transfer")
+		else:
+			AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		if not msg.is_empty():
 			show_toast(msg)
 		refresh_ui()
@@ -1575,7 +1584,10 @@ func _on_auto_route_sell_non_route_cargo(fleet_id: String, port_id: String) -> v
 	var res: Dictionary = _session.execute_sell_non_route_cargo_at_port(fleet_id, port_id)
 	var msg: String = String(res.get("message", res.get("error", "")))
 	if bool(res.get("ok", false)):
-		AudioSvc.play_sfx_static("SFX_Coin_Chime")
+		if bool(res.get("did_transfer", int(res.get("total_raw", 0)) > 0)):
+			AudioSvc.play_sfx_static("SFX_Coin_Chime")
+		else:
+			AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
 		if not msg.is_empty():
 			show_toast(msg)
 		refresh_ui()
@@ -3068,23 +3080,30 @@ func _check_new_player_battles() -> void:
 	_known_player_battle_ids = next_known
 	if new_bid.is_empty():
 		return
-	# 船隊遇襲瞬間記錄戰前倍速並自動暫停時間，同步頂欄流速按鈕，鳴笛通知玩家指揮
-	if _saved_speed_before_combat < 0:
-		_saved_speed_before_combat = _session.sim_speed()
-	if _session.sim_speed() > 0:
-		_session.set_sim_speed(0)
-	if _top_bar != null:
-		_top_bar.refresh(_session)
+	var v: Dictionary = _session.naval_combat_view(new_bid)
+	var is_auto_del: bool = bool(v.get("auto_delegate", false))
+	var allow_auto_cont: bool = SystemMenuModal.read_combat_auto_continue_setting() and is_auto_del
+	if not allow_auto_cont:
+		# 船隊遇襲瞬間記錄戰前倍速並自動暫停時間，同步頂欄流速按鈕，鳴笛通知玩家指揮
+		if _saved_speed_before_combat < 0:
+			_saved_speed_before_combat = _session.sim_speed()
+		if _session.sim_speed() > 0:
+			_session.set_sim_speed(0)
+		if _top_bar != null:
+			_top_bar.set_combat_paused_prev_speed(_saved_speed_before_combat)
+			_top_bar.refresh(_session)
 	AudioSvc.play_sfx_static("SFX_Notice_Alert")
 	_sync_steward_combat_tag()
 	if _notice_feed != null:
 		_notice_feed.refresh()
-	var v: Dictionary = _session.naval_combat_view(new_bid)
 	var msg: String = "我方船隊遭遇海寇襲擊，已自動暫停時間，請點擊左下戰況籤指揮應戰"
 	if bool(v.get("ok", false)):
 		var fleet_nm: String = String(v.get("fleet_name", "我方船隊"))
 		var pirate_nm: String = String(v.get("pirate_name", "海寇"))
-		msg = "緊急軍報：%s 遭遇%s襲擊，已自動暫停時間，請立即指揮應戰" % [fleet_nm, pirate_nm]
+		if allow_auto_cont:
+			msg = "緊急軍報：%s 遭遇%s襲擊，已由副官代管並繼續航行" % [fleet_nm, pirate_nm]
+		else:
+			msg = "緊急軍報：%s 遭遇%s襲擊，已交戰暫停時間，請立即指揮應戰" % [fleet_nm, pirate_nm]
 	show_toast(msg, OPENING_TOAST_DURATION_SEC)
 
 
@@ -3220,6 +3239,9 @@ func _handle_tick_result(adv: Dictionary) -> void:
 			var auto_res: Dictionary = trigger_autosave_now()
 			if bool(auto_res.get("ok", false)):
 				show_toast("已自動保存月初帳冊進度")
+		if completed_day >= GameSession.FIVE_YEAR_REVIEW_DAY and _session != null and not _session.has_shown_five_year_review():
+			_session.mark_five_year_review_shown()
+			open_five_year_review_modal()
 
 
 func trigger_autosave_now(saved_unix_sec: int = 0, force_sync: bool = false) -> Dictionary:
@@ -3610,6 +3632,7 @@ func _restore_speed_after_combat() -> void:
 	_saved_speed_before_combat = -1
 	_session.set_sim_speed(target_spd)
 	if _top_bar != null:
+		_top_bar.set_combat_paused_prev_speed(-1)
 		_top_bar.refresh(_session)
 
 
@@ -3827,10 +3850,27 @@ func _refresh_financial_crisis_modal(city_id: String = "") -> void:
 		int(rel.get("standing_floor_points", 50)),
 	]
 	if _btn_crisis_cash_relief != null:
-		_btn_crisis_cash_relief.disabled = not bool(rel.get("can_claim_cash", false))
+		var can_cash: bool = bool(rel.get("can_claim_cash", false))
+		_btn_crisis_cash_relief.disabled = not can_cash
+		var cash_rsn: String = String(rel.get("cash_block_reason", "")).strip_edges()
+		if not can_cash and cash_rsn.is_empty():
+			if int(rel.get("cooldown_days_remaining", 0)) > 0:
+				cash_rsn = "紓困冷卻尚餘 %d 日" % int(rel.get("cooldown_days_remaining", 0))
+			elif int(rel.get("grants_used", 0)) >= int(rel.get("max_grants", 3)):
+				cash_rsn = "已達紓困申領次數上限（%d）" % int(rel.get("max_grants", 3))
+			elif int(rel.get("standing_points", 0)) < int(rel.get("standing_floor_points", 50)):
+				cash_rsn = "商引積分不足（需 %d）" % int(rel.get("standing_floor_points", 50))
+			else:
+				cash_rsn = "官府公庫餘額不足或目前不符合紓困條件"
+		_btn_crisis_cash_relief.tooltip_text = "" if can_cash else cash_rsn
 		UIMotion.sync_button_state(_btn_crisis_cash_relief)
 	if _btn_crisis_permit_relief != null:
-		_btn_crisis_permit_relief.disabled = not bool(rel.get("can_claim_permit", false))
+		var can_perm: bool = bool(rel.get("can_claim_permit", false))
+		_btn_crisis_permit_relief.disabled = not can_perm
+		var perm_rsn: String = String(rel.get("permit_block_reason", "")).strip_edges()
+		if not can_perm and perm_rsn.is_empty():
+			perm_rsn = "目前不符合免引急救紓困條件（可能冷卻中、已領滿或尚具有效商引）"
+		_btn_crisis_permit_relief.tooltip_text = "" if can_perm else perm_rsn
 		UIMotion.sync_button_state(_btn_crisis_permit_relief)
 
 
@@ -3859,6 +3899,126 @@ func get_alert_badges() -> Dictionary:
 		"financial_crisis_badge": _btn_financial_crisis_badge,
 		"crisis_overlay": _crisis_overlay,
 	}
+
+
+var _five_year_overlay: Control = null
+var _five_year_dim: ColorRect = null
+var _five_year_card: PanelContainer = null
+var _five_year_body_lbl: Label = null
+
+
+func _ensure_five_year_review_modal() -> void:
+	if _five_year_overlay != null or _modal_stage == null:
+		return
+	_five_year_overlay = Control.new()
+	_five_year_overlay.name = "FiveYearReviewOverlay"
+	_five_year_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_five_year_overlay.visible = false
+	_five_year_overlay.z_index = 95
+	_modal_stage.add_child(_five_year_overlay)
+
+	_five_year_dim = ColorRect.new()
+	_five_year_dim.name = "FiveYearReviewDim"
+	_five_year_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_five_year_dim.color = Color(0.055, 0.039, 0.027, 0.55)
+	_five_year_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_five_year_dim.add_to_group("ui_decorative")
+	_five_year_overlay.add_child(_five_year_dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_five_year_overlay.add_child(center)
+
+	_five_year_card = PanelContainer.new()
+	_five_year_card.name = "FiveYearReviewFrame"
+	_five_year_card.custom_minimum_size = Vector2(560.0, 0.0)
+	_five_year_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tb.style_parchment_panel(_five_year_card)
+	center.add_child(_five_year_card)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	_five_year_card.add_child(vb)
+
+	var plaque := UIPlaqueHeader.new()
+	plaque.setup(_assets, _tb, "五年商戰結算回顧", "", true, true)
+	plaque.close_requested.connect(close_five_year_review_modal)
+	vb.add_child(plaque)
+
+	var div_f := UIInkDivider.new()
+	div_f.setup(_assets, 8, 1)
+	vb.add_child(div_f)
+
+	_five_year_body_lbl = Label.new()
+	_five_year_body_lbl.name = "FiveYearReviewBodyLabel"
+	_five_year_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_five_year_body_lbl.add_theme_font_size_override("font_size", 14)
+	_five_year_body_lbl.add_theme_color_override("font_color", Color("#1E1815"))
+	_tb.apply_numeric_font(_five_year_body_lbl)
+	vb.add_child(_five_year_body_lbl)
+
+	var act_hb := HBoxContainer.new()
+	act_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	act_hb.add_theme_constant_override("separation", 12)
+	vb.add_child(act_hb)
+
+	var btn_cont := Button.new()
+	btn_cont.name = "BtnFiveYearContinuePlay"
+	btn_cont.text = "繼續遊玩"
+	btn_cont.custom_minimum_size = Vector2(148.0, 38.0)
+	btn_cont.add_theme_font_size_override("font_size", 15)
+	_tb.style_compact_primary_button(btn_cont, [16, 6])
+	UIMotion.attach_button_feedback(btn_cont)
+	btn_cont.pressed.connect(close_five_year_review_modal)
+	act_hb.add_child(btn_cont)
+
+
+func open_five_year_review_modal() -> void:
+	_ensure_five_year_review_modal()
+	if _five_year_overlay == null or _session == null or not _session.is_ready():
+		return
+	var s: Dictionary = _session.build_five_year_review_summary()
+	var lines: PackedStringArray = PackedStringArray()
+	lines.append("商號「%s」歷經五年海貿（第 %d 日），謹呈階段總覽：" % [
+		String(s.get("firm_name", "大明海商")),
+		int(s.get("day", GameSession.FIVE_YEAR_REVIEW_DAY)),
+	])
+	lines.append("淨資產：%s　庫銀：%s" % [
+		String(s.get("net_worth_text", "0.00 兩")),
+		String(s.get("cash_text", "0.00 兩")),
+	])
+	lines.append("天下商號排名：第 %d 名（共 %d 家）" % [
+		int(s.get("rank", 0)),
+		int(s.get("total_firms", 0)),
+	])
+	lines.append("船隊（%d）　艦船（%d）　商棧（%d）" % [
+		int(s.get("fleet_count", 0)),
+		int(s.get("ship_count", 0)),
+		int(s.get("warehouse_count", 0)),
+	])
+	lines.append("工坊（%d）　民居（%d）" % [
+		int(s.get("workshop_count", 0)),
+		int(s.get("housing_count", 0)),
+	])
+	lines.append("本回顧僅彈出一次，您可安心繼續經營海貿沙盒。")
+	_five_year_body_lbl.text = "\n".join(lines)
+	if _session.sim_speed() > 0:
+		_session.set_sim_speed(0)
+		if _top_bar != null:
+			_top_bar.refresh(_session)
+	_five_year_overlay.visible = true
+	UIMotion.open_modal(_five_year_card, _five_year_dim, UIMotion.is_instant())
+
+
+func close_five_year_review_modal() -> void:
+	if _five_year_overlay != null and _five_year_overlay.visible:
+		UIMotion.close_modal(_five_year_card, _five_year_dim, func() -> void:
+			_five_year_overlay.visible = false
+		, UIMotion.is_instant())
+
+
+func get_five_year_review_overlay() -> Control:
+	return _five_year_overlay
 
 
 

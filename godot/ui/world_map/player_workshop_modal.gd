@@ -2751,6 +2751,11 @@ func _render_buildable_workshops() -> void:
 		btn2.disabled = not can_b
 		btn2.tooltip_text = reason_s if not can_b else "立項興建本特產工坊"
 		UIMotion.sync_button_state(btn2)
+		var gbtn2: Button = rec.get("grid_btn", null) as Button
+		if gbtn2 != null:
+			gbtn2.disabled = not can_b
+			gbtn2.tooltip_text = reason_s if not can_b else "切換至城內景並於空地選址興建本特產工坊"
+			UIMotion.sync_button_state(gbtn2)
 
 	if not first_block_reason.is_empty():
 		_set_status(first_block_reason, false)

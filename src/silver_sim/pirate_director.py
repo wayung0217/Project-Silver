@@ -35,6 +35,7 @@ class PirateDirectorConfig:
     max_active_bands: int = 6
     respawn_cooldown_ticks: int = 480
     post_engagement_cooldown_ticks: int = 336
+    fleet_intercept_cooldown_ticks: int = 48
     deterrence_avoid_multiplier: Fraction = Fraction(27, 20)
     patrol_speed_cells_per_tick: Fraction = Fraction(6, 5)
     ai_merchant_auto_ransom_enabled: bool = True
@@ -237,14 +238,21 @@ class PirateDirector:
                 )
                 if fl.status is not FleetStatus.SAILING and not is_docked_chokepoint:
                     continue
-                if current_tick < fl.pirate_immunity_until_tick:
+                if current_tick < fl.pirate_immunity_until_tick or current_tick < fl.pirate_intercept_cooldown_until_tick:
                     continue
                 # 威懾退避判定
                 p_det = band.total_deterrence_rating
                 m_det = fl.total_deterrence_rating
                 if p_det > 0 and m_det >= p_det * self._config.deterrence_avoid_multiplier:
                     self._deterred_count += 1
+                    fl.set_pirate_intercept_cooldown_until_tick(
+                        max(fl.pirate_intercept_cooldown_until_tick, current_tick + self._config.fleet_intercept_cooldown_ticks)
+                    )
                     continue
+                # 遭遇即刻上鎖防同小時連環攔截冷卻
+                fl.set_pirate_intercept_cooldown_until_tick(
+                    max(fl.pirate_intercept_cooldown_until_tick, current_tick + self._config.fleet_intercept_cooldown_ticks)
+                )
                 # 觸發海戰（AI 商隊或執行自動航線之玩家船隊啟用 auto_delegate）
                 auto_route = world.get_player_auto_route(fl.fleet_id) if fl.owner_account.account_type is AccountType.PLAYER else None
                 has_active_route = auto_route is not None and bool(getattr(auto_route, "enabled", False))
@@ -280,6 +288,9 @@ class PirateDirector:
                     if doctrine == COMBAT_DOCTRINE_RANSOM_PARLEY:
                         nc.request_ransom(battle.battle_id)
                     else:
+                        m_cannons = sum(int(ms0.ship_type.cannons) for ms0 in battle.merchant_ships)
+                        p_cannons = sum(int(ps0.ship_type.cannons) for ps0 in battle.pirate_ships)
+                        outgunned = m_cannons < p_cannons
                         for ms in battle.merchant_ships:
                             cannons_n = int(ms.ship_type.cannons)
                             if cannons_n <= 0:
@@ -290,8 +301,10 @@ class PirateDirector:
                                     ms.ship_id,
                                     CombatOrder.BOARD if ms.ship_type.boarding_mult >= Fraction(6, 5) else CombatOrder.SKIRMISH,
                                 )
+                            elif outgunned and ms.ship_type.ship_role != "warship":
+                                nc.set_ship_order(battle.battle_id, ms.ship_id, CombatOrder.RETREAT)
                             else:
-                                # escort_screen_retreat：帶炮護航船斷後掩護無炮商船撤離
+                                # escort_screen_retreat：火力足夠或主力戰艦斷後掩護無炮商船撤離
                                 nc.set_ship_order(
                                     battle.battle_id,
                                     ms.ship_id,

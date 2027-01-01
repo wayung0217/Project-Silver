@@ -409,6 +409,7 @@ class FleetInstance extends RefCounted:
 	var _auto_armory_max_unit_price_raw: int = 0
 	var _active_battle_id: String = ""
 	var _pirate_immunity_until_tick: int = 0
+	var _pirate_intercept_cooldown_until_tick: int = 0
 	var _effective_speed_cache: Variant = null
 	var _status: String = STATUS_DOCKED
 	var _current_port_id: Variant = null
@@ -584,6 +585,8 @@ class FleetInstance extends RefCounted:
 		get: return not _active_battle_id.is_empty()
 	var pirate_immunity_until_tick: int:
 		get: return _pirate_immunity_until_tick
+	var pirate_intercept_cooldown_until_tick: int:
+		get: return _pirate_intercept_cooldown_until_tick
 
 	func mark_cargo_activity_at_port() -> void:
 		_has_cargo_activity_at_port = true
@@ -637,6 +640,9 @@ class FleetInstance extends RefCounted:
 
 	func set_pirate_immunity_until_tick(tick: int) -> void:
 		_pirate_immunity_until_tick = maxi(0, tick)
+
+	func set_pirate_intercept_cooldown_until_tick(tick: int) -> void:
+		_pirate_intercept_cooldown_until_tick = maxi(0, tick)
 
 	func crew_speed_multiplier(floor_ratio: Variant = null) -> PackedInt64Array:
 		var floor_f: PackedInt64Array = IntFrac.make(DEFAULT_UNDERCREW_FLOOR_NUM, DEFAULT_UNDERCREW_FLOOR_DEN)
@@ -849,6 +855,7 @@ class FleetInstance extends RefCounted:
 			"auto_armory_max_unit_price_raw": _auto_armory_max_unit_price_raw,
 			"active_battle_id": _active_battle_id,
 			"pirate_immunity_until_tick": _pirate_immunity_until_tick,
+			"pirate_intercept_cooldown_until_tick": _pirate_intercept_cooldown_until_tick,
 			"has_cargo_activity_at_port": _has_cargo_activity_at_port,
 			"queued_destination_id": _queued_destination_id,
 			"queued_waypoints": Array(_queued_waypoints),
@@ -1797,6 +1804,7 @@ class FleetRegistry extends RefCounted:
 			var ab_v: Variant = fl_st.get("active_battle_id", "")
 			fl._active_battle_id = String(ab_v) if ab_v != null else ""
 			fl._pirate_immunity_until_tick = int(fl_st.get("pirate_immunity_until_tick", 0))
+			fl._pirate_intercept_cooldown_until_tick = int(fl_st.get("pirate_intercept_cooldown_until_tick", 0))
 			fl._has_cargo_activity_at_port = bool(fl_st.get("has_cargo_activity_at_port", false))
 			var qd_v: Variant = fl_st.get("queued_destination_id", "")
 			fl._queued_destination_id = String(qd_v) if qd_v != null else ""

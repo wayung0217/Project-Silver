@@ -953,7 +953,7 @@ def test_l3b_v4_rules_loaded_and_projection_ratio_negative_check() -> None:
     bundle = _load_bundle()
     rules = bundle.rules
     assert dict(rules.standard_workshop_max_workers_by_tier) == {1: 30, 2: 30, 3: 30}
-    assert rules.daily_unemployed_demote_ratio == Fraction(10, 100)
+    assert rules.daily_unemployed_demote_ratio == Fraction(3, 100)
     assert rules.trader_allow_negative_buy is False
     assert rules.trader_voyage_consumption_projection_ratio == Fraction(1, 1)
 
