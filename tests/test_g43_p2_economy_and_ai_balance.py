@@ -173,8 +173,9 @@ def test_g43_p2_price_floor_stop_bleed_and_reopen_guard() -> None:
     ce = w._city_expansion_handler  # noqa: SLF001
     assert ce is not None
     assert ce.config.price_floor_stop_bleed_enabled is True
-    assert ce.config.price_floor_stop_bleed_ratio_of_base == Fraction(42, 100)
-    assert ce.config.price_floor_reopen_min_price_ratio_of_base == Fraction(68, 100)
+    assert ce.config.price_floor_stop_bleed_ratio_of_base == Fraction(30, 100)
+    assert ce.config.price_floor_stop_bleed_days_trigger == 21
+    assert ce.config.price_floor_reopen_min_price_ratio_of_base == Fraction(58, 100)
     assert ce.config.band4_glut_exempt_goods == ("rice", "timber", "tung_oil")
 
     cid = "hongkong"
@@ -184,19 +185,19 @@ def test_g43_p2_price_floor_stop_bleed_and_reopen_guard() -> None:
     assert city_ws
     q_scale = city.config.qty_scale
 
-    # 塞入高庫存使 salt 跌至 <= 0.42x 基準價並超過 16 天庫存
+    # 塞入高庫存使 salt 跌至 <= 0.30x 基準價並超過 16 天庫存
     base_px = ce._base_prices[gid]  # noqa: SLF001
     cwh = city.city_warehouse
     cwh.deposit(gid, Quantity(raw=5000 * q_scale, scale=q_scale), unit_cost=Money(raw=100, scale=100))
     cur_px = city.market.current_price(gid)
     assert cur_px <= base_px * ce.config.price_floor_stop_bleed_ratio_of_base
 
-    # 清空虧損歷史，僅塞入 7 天貼地市價訊號；即使消費者缺貨與尚在 56d 寬限期內仍須降檔止血
+    # 清空虧損歷史，塞入連續 21 天貼地市價訊號
     ce._group_loss_history.setdefault(cid, {})[gid] = deque()  # noqa: SLF001
     sig_dq = ce._good_signal_history.setdefault(cid, {}).setdefault(gid, deque())  # noqa: SLF001
     sig_dq.clear()
-    day_now = 20
-    for d in range(day_now - 6, day_now + 1):
+    day_now = 30
+    for d in range(day_now - 20, day_now + 1):
         sig_dq.append(
             _DailyGoodSignalPoint(
                 day_index=d,
@@ -222,15 +223,26 @@ def test_g43_p2_price_floor_stop_bleed_and_reopen_guard() -> None:
         )
         for g in city.tracked_goods
     }
+    # G43-P5 預設 loss_window_days=14 < days_trigger=21，常規視窗下不得提早貼地降檔
     ce._run_step9_1_capacity_step_down(city=city, day_index=day_now, ext_views=ext_short)  # noqa: SLF001
+    city_ws_def = [ws for ws in city.workshops if ws.is_city_owned and ws.output_good_id == gid]
+    assert max(ws.effective_capacity_ratio for ws in city_ws_def) == Fraction(1, 1)
+
+    # 測試本地放寬觀察視窗至 21 天，以驗證 21 天貼地止血降檔與 0.58x 重啟防乒乓機制本身
+    orig_ce_cfg = ce._config  # noqa: SLF001
+    ce._config = dataclasses.replace(orig_ce_cfg, loss_window_days=21)  # noqa: SLF001
+    try:
+        ce._run_step9_1_capacity_step_down(city=city, day_index=day_now, ext_views=ext_short)  # noqa: SLF001
+    finally:
+        ce._config = orig_ce_cfg  # noqa: SLF001
     city_ws_after = [ws for ws in city.workshops if ws.is_city_owned and ws.output_good_id == gid]
     assert max(ws.effective_capacity_ratio for ws in city_ws_after) == Fraction(4, 5)
 
-    # 重啟防乒乓：市價仍低於 0.68x 基準價（非 BAND_0_CRITICAL）時，即使過了冷卻期也不得重啟
+    # 重啟防乒乓：市價仍低於 0.58x 基準價（非 BAND_0_CRITICAL）時，即使過了冷卻期也不得重啟
     drain_raw = max(0, cwh.quantity_of(gid).raw - 300 * q_scale)
     if drain_raw > 0:
         cwh.withdraw(gid, Quantity(raw=drain_raw, scale=q_scale))
-    # 調整庫存到 Band 3（低於 0.68x 但非 BAND_4_GLUT 也非 BAND_0_CRITICAL）
+    # 調整庫存到 Band 3（低於 0.58x 但非 BAND_4_GLUT 也非 BAND_0_CRITICAL）
     while city.market.current_band(gid) is PriceBand.BAND_4_GLUT and cwh.quantity_of(gid).raw > 5 * q_scale:
         cwh.withdraw(gid, Quantity(raw=5 * q_scale, scale=q_scale))
     while (

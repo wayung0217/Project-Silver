@@ -281,10 +281,10 @@ def test_g36b_official_staple_emergency_canal_and_two_hop_hub_relay() -> None:
     # 21 線單沙船＋90,000 現金
     assert len(world.official_staple_trader_ids) == 21
     assert set(cfg.staple_relay_hub_ports) == set(STAPLE_HUBS) | {"dengzhou", "yuegang"}
-    assert set(cfg.staple_relay_goods) == {"rice", "salt"}
+    assert set(cfg.staple_relay_goods) == {"rice", "salt", "tea", "sugar"}
     assert cfg.min_dispatch_units == 20
-    assert cfg.emergency_stock_days == Fraction(8, 1)
-    assert cfg.emergency_target_stock_days == Fraction(14, 1)
+    assert cfg.emergency_stock_days == Fraction(5, 1)
+    assert cfg.emergency_target_stock_days == Fraction(8, 1)
     assert cfg.origin_min_reserve_days == Fraction(8, 1)
     for oid in world.official_staple_trader_ids:
         acct = built.trader_accounts[oid]
@@ -364,13 +364,13 @@ def test_g36b_official_staple_emergency_canal_and_two_hop_hub_relay() -> None:
     assert is_em_naha is True
     assert any(g == "rice" and u > 0 for g, u in picks_naha)
 
-    # 非米鹽（如 tea）在樞紐 7 天時不得越過 8 天底線放糧
+    # 非窄口民生品（如 cloth）在樞紐 7 天時不得越過 8 天底線放糧
     _set_city_stock_days(world, "nagasaki", "rice", Fraction(12, 1))
     _set_city_stock_days(world, "naha", "rice", Fraction(12, 1))
-    _set_city_stock_days(world, "nagasaki", "tea", Fraction(7, 1))
-    _set_city_stock_days(world, "naha", "tea", Fraction(2, 1))
-    picks_tea, _ = svc._plan_loads(world, "nagasaki", "naha", fl_nn)  # noqa: SLF001
-    assert picks_tea == []
+    _set_city_stock_days(world, "nagasaki", "cloth", Fraction(7, 1))
+    _set_city_stock_days(world, "naha", "cloth", Fraction(2, 1))
+    picks_cloth, _ = svc._plan_loads(world, "nagasaki", "naha", fl_nn)  # noqa: SLF001
+    assert picks_cloth == []
 
     # 汶萊二跳接力測試：馬尼拉（樞紐）先由會安補米（dest_days=9 介於 8..10, orig_days=15 > 11），再放糧給汶萊（dest_days=3, manila=7）
     for gid in cfg.allowed_goods:
@@ -392,11 +392,11 @@ def test_g36b_official_staple_emergency_canal_and_two_hop_hub_relay() -> None:
     assert is_em_brunei is True
     assert any(g == "rice" and u > 0 for g, u in picks_brunei)
 
-    # 非米鹽樞紐備糧禁令：tea 在馬尼拉（樞紐）7 天、會安 20 天也不得備糧
+    # 非窄口民生品樞紐備糧禁令：其餘 14 品在馬尼拉（樞紐）7 天、會安 20 天也不得備糧
     for gid in cfg.allowed_goods:
         _set_city_stock_days(world, "hoian", gid, Fraction(20, 1))
         _set_city_stock_days(world, "manila", gid, Fraction(7, 1))
-    picks_no_tea_relay, _ = svc._plan_loads(world, "hoian", "manila", fl_hm)  # noqa: SLF001
-    assert all(g in ("rice", "salt") for g, _ in picks_no_tea_relay)
+    picks_no_non_staple_relay, _ = svc._plan_loads(world, "hoian", "manila", fl_hm)  # noqa: SLF001
+    assert all(g in ("rice", "salt", "tea", "sugar") for g, _ in picks_no_non_staple_relay)
     # 確認會安 -> 馬尼拉仍正常以 0 diff 記帳（不需空改倉庫 raw 檢查，僅確認邏輯）
     assert q_scale > 0 and orig_rice_ref > 0 and manila is not None

@@ -5,7 +5,7 @@ extends SceneTree
 ##   2. 軍械「配發即核銷」補給（商棧免稅優先＋市場補買含稅與 EVENT_MARKET_BUY 套用＋pending_armory 守恆 0 raw＋OpEx.armory_supply_raw）。
 ##   3. 1D 海戰對壘軸、雙邊同刻互沉零先手偏袒、三種彈藥（solid/chain/grape）效果、anti_boarding 鐵甲龜船（資料驅動）、
 ##      ESCAPED_STANDBY 不拆隊護航突圍與隨船貨物按艙容核銷、接舷耗械、生擒（capturable 且 < 8 艘）vs 擊沉鑿沉獎金、
-##      破財議和（PIRATE_RANSOM -> MARS_POOL、40% 貨艙占比、24 時免劫護航）、GOV 零印鈔實支剿匪賞銀與聲望貢獻。
+##      破財議和（PIRATE_RANSOM -> MARS_POOL、40% 貨艙占比、48 時免劫護航）、GOV 零印鈔實支剿匪賞銀與聲望貢獻。
 ##   4. PirateDirector 威懾退避與剿滅後重生冷卻。
 ##   5. 戰中＋補械後 WorldSave 存讀檔（五大紅線 0 raw）、讀檔續跑 10 天與不中斷世界 0 誤差對照，
 ##      以及 "enabled": false 存讀檔往返保持測試。
@@ -282,7 +282,7 @@ func _test_naval_combat_mechanics() -> void:
 		_assert_true(int(rw["standing_points_awarded"]) > 0, "剿匪勝仗須獎勵通商聲望")
 		_assert_true(fl_e.pirate_immunity_until_tick > 0, "戰後須賦予免劫護航保護期")
 
-	# C. 驗證破財議和（PIRATE_RANSOM -> MARS_POOL、40% 貨艙占比、24 時免劫）
+	# C. 驗證破財議和（PIRATE_RANSOM -> MARS_POOL、40% 貨艙占比、48 時免劫）
 	var s_ran: Dictionary = Fleet.make_ship("ran_m_1", st_unarmed, int(st_unarmed["standard_crew"]), HULL_SCALE)["ship"]
 	fl_reg.create_fleet("pf_ransom", p_idx, p_acct, HOME_PORT, [s_ran], world.sea_chart(), 0, HOME_PORT)
 	var fl_r: Fleet.FleetInstance = fl_reg.get_fleet("pf_ransom")
@@ -297,7 +297,8 @@ func _test_naval_combat_mechanics() -> void:
 	_assert_eq_str(String(rep_ran["outcome"]), "ransomed", "結果應為 ransomed")
 	_assert_eq_int(int((rep_ran["cargo_lost_raw_by_good"] as Dictionary).get(SILK_GOOD, 0)), 4 * q_scale, "議和應獻出 40% 絲綢")
 	_assert_eq_int(led.balance_of(mars_idx) - mars_b, int(rep_ran["ransom_cash_raw"]), "買路銀須轉入 MARS_POOL")
-	_assert_eq_int(fl_r.pirate_immunity_until_tick, 21 + 24, "議和後須獲 24 時免劫")
+	var expected_imm_ticks: int = int(nc.config()["post_battle_immunity_ticks"])
+	_assert_eq_int(fl_r.pirate_immunity_until_tick, 21 + expected_imm_ticks, "議和後須獲 %d 時免劫" % expected_imm_ticks)
 	_assert_true(int(nc.pending_combat_lost_goods_raw().get(SILK_GOOD, 0)) == 4 * q_scale, "戰損貨物須記入 pending_combat_lost_goods_raw")
 	_pass("test_naval_combat_mechanics")
 

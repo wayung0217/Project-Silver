@@ -51,8 +51,8 @@ const QTY_LOAD_SALT_RAW: int = 1000
 const QTY_SELL_SALT_RAW: int = 1000
 const QTY_TRANSFER_SALT_RAW: int = 1000
 const QTY_ROUTE_TIMBER_RAW: int = 4000
-const QTY_BUY_TOOLS_RAW: int = 5000
-const QTY_SELL_TOOLS_RAW: int = 5000
+const QTY_BUY_TOOLS_RAW: int = 3000
+const QTY_SELL_TOOLS_RAW: int = 3000
 
 const FRAC_NUM_POS: int = 0
 const FRAC_DEN_POS: int = 1

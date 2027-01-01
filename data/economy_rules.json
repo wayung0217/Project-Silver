@@ -80,7 +80,7 @@
   },
   "population_flow": {
     "daily_upgrade_rate_cap": "0.008",
-    "daily_unemployed_demote_ratio": "0.10",
+    "daily_unemployed_demote_ratio": "0.03",
     "migration_speed_per_point": "0.20",
     "unemployed_poor_migration_threshold": 25,
     "leave_speed_per_point": "0.01",
@@ -326,12 +326,12 @@
       "tung_oil"
     ],
     "price_floor_stop_bleed_enabled": true,
-    "price_floor_stop_bleed_ratio_of_base": "0.42",
-    "price_floor_stop_bleed_days_trigger": 7,
+    "price_floor_stop_bleed_ratio_of_base": "0.30",
+    "price_floor_stop_bleed_days_trigger": 21,
     "price_floor_stop_bleed_min_stock_days": "16",
     "price_floor_stop_bleed_grace_days": 7,
     "price_floor_stop_bleed_cooldown_days": 7,
-    "price_floor_reopen_min_price_ratio_of_base": "0.68",
+    "price_floor_reopen_min_price_ratio_of_base": "0.58",
     "workshop_rebuild_enabled": true,
     "workshop_rebuild_cash_cost_multiplier": "1.00",
     "workshop_rebuild_cooldown_days": 90,
@@ -583,10 +583,10 @@
       "source": "docs/design/economy_v8.md §6"
     },
     "population_flow": {
-      "purpose": "升級上限、失業降級比（L3B v4 診斷暫關 daily_unemployed_demote_ratio=0，保留滿意度低離城與富人降級）、遷入與離城速度、貧民保底比例及封存權重",
+      "purpose": "升級上限、失業降級比（G43-P5 由 0.10 調降至 0.03 防人口雪崩降級，保留滿意度低離城與富人降級）、遷入與離城速度、貧民保底比例及封存權重",
       "unit": "比率 / 人 / 天",
-      "status": "待定",
-      "source": "docs/design/economy_v9.md §6, D4"
+      "status": "規格已定",
+      "source": "docs/design/economy_v9.md §6, D4; G43-P5"
     },
     "trader_ai": {
       "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、Mode B 正式零透支（allow_negative_buy=false）、停泊計分、到港淨消耗預估及防扎堆工具 1/2/3",
@@ -2359,22 +2359,22 @@
       "source": "G26B"
     },
     "official_staple_service.emergency_goods": {
-      "purpose": "極限斷貨救急適用之民生與工料品項（G36B 涵蓋全 18 種非軍火品項，僅於目的港 < 6 天時啟動）",
+      "purpose": "極限斷貨救急適用之窄口民生品項（G43-P5 B_Plus_NarrowOfficial 擴為 rice、salt、tea、sugar 四品，僅於目的港 < 5 天時啟動）",
       "unit": "商品 ID 清單",
       "status": "規格已定",
-      "source": "G36B REQ-B4"
+      "source": "G36B REQ-B4; G43-P5"
     },
     "official_staple_service.emergency_stock_days": {
-      "purpose": "一般極限斷貨救急觸發水位：目的港有實耗且庫存可撐天數低於此值（6 天）才啟動官船救急",
+      "purpose": "一般極限斷貨救急觸發水位：目的港有實耗且庫存可撐天數低於此值（5 天）才啟動官船救急",
       "unit": "天（十進位字串）",
       "status": "規格已定",
-      "source": "G36B REQ-B4"
+      "source": "G36B REQ-B4; G43-P5"
     },
     "official_staple_service.emergency_target_stock_days": {
-      "purpose": "一般極限斷貨救急補貨目標水位（9 天）",
+      "purpose": "一般極限斷貨救急補貨目標水位（8 天）",
       "unit": "天（十進位字串）",
       "status": "規格已定",
-      "source": "G36B REQ-B4"
+      "source": "G36B REQ-B4; G43-P5"
     },
     "official_staple_service.origin_min_reserve_days": {
       "purpose": "一般救急外調時起運港至少須保留之最低庫存天數（8 天）",
@@ -2827,16 +2827,16 @@
       "source": "G43-P2 施工指令"
     },
     "city_expansion.price_floor_stop_bleed_ratio_of_base": {
-      "purpose": "價格貼地止血判定之基準價比例上限（<= 此倍率視為極低價貼地）",
+      "purpose": "價格貼地止血判定之基準價比例上限（G43-P5 由 0.42 調降至 0.30；<= 此倍率視為極低價貼地）",
       "unit": "倍率（十進位字串）",
-      "status": "待定",
-      "source": "G43-P2 施工指令"
+      "status": "規格已定",
+      "source": "G43-P2 施工指令; G43-P5"
     },
     "city_expansion.price_floor_stop_bleed_days_trigger": {
-      "purpose": "近視窗內市價維持於貼地門檻以下達此天數時觸發提早降檔",
+      "purpose": "近視窗內市價維持於貼地門檻以下達此天數時觸發提早降檔（G43-P5 由 7 調升至 21；現行 loss_window_days=14 下形同停用提早貼地降檔，回歸常規虧損判定）",
       "unit": "天",
-      "status": "待定",
-      "source": "G43-P2 施工指令"
+      "status": "規格已定",
+      "source": "G43-P2 施工指令; G43-P5"
     },
     "city_expansion.price_floor_stop_bleed_min_stock_days": {
       "purpose": "觸發貼地止血所需之最低庫存天數門檻（避免低庫存短期跌價誤封存）",
@@ -2857,10 +2857,10 @@
       "source": "G43-P2 施工指令"
     },
     "city_expansion.price_floor_reopen_min_price_ratio_of_base": {
-      "purpose": "防乒乓重啟門檻：開啟貼地止血時須市價回升至此基準價比例以上才准升檔重啟",
+      "purpose": "防乒乓重啟門檻：開啟貼地止血時須市價回升至此基準價比例以上才准升檔重啟（G43-P5 由 0.68 調降至 0.58）",
       "unit": "倍率（十進位字串）",
-      "status": "待定",
-      "source": "G43-P2 施工指令"
+      "status": "規格已定",
+      "source": "G43-P2 施工指令; G43-P5"
     },
     "trader_ai.shipbuilding_ordnance_urgent_priority_mult": {
       "purpose": "AI 跑商對跨港造船軍械急單（cannons/weapons）之路線評分倍率",
@@ -2917,10 +2917,10 @@
       "source": "G36B REQ-B4"
     },
     "official_staple_service.staple_relay_goods": {
-      "purpose": "允許在樞紐港進行備糧與放糧中繼的活命品清單（G36B 僅限 rice 與 salt，其餘 16 品嚴禁中繼與排澇）",
+      "purpose": "允許在樞紐港進行備糧與放糧中繼的窄口民生品清單（G43-P5 B_Plus_NarrowOfficial 擴為 rice、salt、tea、sugar 四品，其餘 14 品嚴禁中繼與排澇）",
       "unit": "商品 ID 清單",
       "status": "規格已定",
-      "source": "G36B REQ-B4"
+      "source": "G36B REQ-B4; G43-P5"
     },
     "official_staple_service.staple_relay_hub_ports": {
       "purpose": "米鹽雙品防斷糧中繼之 8 大樞紐港（覆蓋那霸、汶萊、巴達維亞等二跳無米離島轉運）",
@@ -3611,10 +3611,12 @@
     ],
     "emergency_goods": [
       "rice",
-      "salt"
+      "salt",
+      "tea",
+      "sugar"
     ],
-    "emergency_stock_days": "8",
-    "emergency_target_stock_days": "14",
+    "emergency_stock_days": "5",
+    "emergency_target_stock_days": "8",
     "dest_safety_stock_days": "6",
     "origin_min_reserve_days": "8",
     "construction_goods": [
@@ -3654,8 +3656,8 @@
     "hub_industrial_relay_cap_days": "12",
     "min_safe_cash": "3000",
     "corridor_min_trigger_gap_days": "1.5",
-    "low_relief_trigger_days": "7.5",
-    "low_relief_target_days": "11",
+    "low_relief_trigger_days": "5",
+    "low_relief_target_days": "8",
     "low_relief_origin_min_days": "5",
     "low_relief_origin_gap_days": "2",
     "hub_non_industrial_relief_days": "6.5",
@@ -3667,7 +3669,7 @@
     "glut_relay_gap_ratio": "0.50",
     "glut_loss_absorption_cash": "65000",
     "glut_max_loss_ratio_bps": 9400,
-    "mid_corridor_gap_days": "12",
+    "mid_corridor_gap_days": "25",
     "mid_corridor_smooth_ratio": "0.35",
     "first_pass_max_cargo_ratio": "0.35",
     "intel_relay_enabled": false,
@@ -3675,7 +3677,9 @@
     "critical_staple_exempt_days": "4",
     "staple_relay_goods": [
       "rice",
-      "salt"
+      "salt",
+      "tea",
+      "sugar"
     ],
     "staple_relay_hub_ports": [
       "ningbo",

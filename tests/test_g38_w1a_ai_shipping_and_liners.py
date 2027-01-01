@@ -123,7 +123,7 @@ def test_g38_w1a_config_defaults_and_mna_guard() -> None:
     assert rt_cfg.max_industrial_liner_fleets_wealthy == 2
 
     os_cfg = w.official_staple_service.config
-    assert set(os_cfg.emergency_goods) == {"rice", "salt"}
+    assert set(os_cfg.emergency_goods) == {"rice", "salt", "tea", "sugar"}
     assert os_cfg.commercial_emergency_stock_days == Fraction(2, 1)
     assert os_cfg.commercial_emergency_target_stock_days == Fraction(4, 1)
     assert os_cfg.commercial_origin_min_reserve_days == Fraction(12, 1)
