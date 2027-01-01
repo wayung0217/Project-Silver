@@ -5,11 +5,11 @@
       "top_level_key_count": 8
     },
     "consumption.json": {
-      "sha256": "037fb719a53ab4d7ffde43202f517505c1a834ac5f3d9b13956fe59b1beec363",
+      "sha256": "7bcd09ca6d60df9c9602f81c7013023c43c20926ece62c40e1149b62a7bf6fc0",
       "top_level_key_count": 6
     },
     "economy_rules.json": {
-      "sha256": "314984015e67ea49c8fb037a7df13292f30706d3b31f88266a99f5b19a37eb4b",
+      "sha256": "9a0318da2078127a1de99ade89b9cb2d1c54cb58b75998cef78ec7585251c055",
       "top_level_key_count": 39
     },
     "goods.json": {
@@ -17,7 +17,7 @@
       "top_level_key_count": 4
     },
     "recipes.json": {
-      "sha256": "d0dc0e4e4ecb888094dc3668696b74c20766b82efd5c3bb86732553860de05d3",
+      "sha256": "0a120d5d8a4c0e012545e6252558dab88e9a6f7b27e5a4bcd7db2bf017a92f26",
       "top_level_key_count": 3
     },
     "ships.json": {

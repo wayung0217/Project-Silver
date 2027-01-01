@@ -204,13 +204,22 @@ def test_g36b_workshop_payback_and_breakeven_ranges() -> None:
         assert net > 0, f"{rec.recipe_id} 基準日淨利應 > 0: {net}"
         ufc_pct = (cost / rev) * 100
         payback = capex_by_tier[tier] / net
-        assert Fraction(160, 1) <= payback <= Fraction(245, 1), (
-            f"{rec.recipe_id} payback={float(payback):.1f}d 越出 160~245"
-        )
-        if gid in CIVILIAN_18_GOODS:
-            assert Fraction(58, 1) <= ufc_pct <= Fraction(72, 1), (
-                f"{rec.recipe_id} UFC%={float(ufc_pct):.1f}% 越出 58~72%"
+        # G43-P6 P2_RegionalBoom_4Tier 刻意將 ws_rice 由 0.33 調升至 0.37 以壓制饑荒（payback ~125.7d, UFC ~51.8%）
+        if rec.recipe_id == "ws_rice":
+            assert Fraction(120, 1) <= payback <= Fraction(135, 1), (
+                f"{rec.recipe_id} payback={float(payback):.1f}d 越出 120~135"
             )
+            assert Fraction(50, 1) <= ufc_pct <= Fraction(55, 1), (
+                f"{rec.recipe_id} UFC%={float(ufc_pct):.1f}% 越出 50~55%"
+            )
+        else:
+            assert Fraction(160, 1) <= payback <= Fraction(245, 1), (
+                f"{rec.recipe_id} payback={float(payback):.1f}d 越出 160~245"
+            )
+            if gid in CIVILIAN_18_GOODS:
+                assert Fraction(58, 1) <= ufc_pct <= Fraction(72, 1), (
+                    f"{rec.recipe_id} UFC%={float(ufc_pct):.1f}% 越出 58~72%"
+                )
 
 
 def test_g36b_day0_pop_relocation_and_no_surplus() -> None:
@@ -280,11 +289,18 @@ def test_g36b_official_staple_emergency_canal_and_two_hop_hub_relay() -> None:
 
     # 21 線單沙船＋90,000 現金
     assert len(world.official_staple_trader_ids) == 21
-    assert set(cfg.staple_relay_hub_ports) == set(STAPLE_HUBS) | {"dengzhou", "yuegang"}
+    assert set(cfg.staple_relay_hub_ports) == set(STAPLE_HUBS) | {
+        "dengzhou",
+        "yuegang",
+        "busan",
+        "ayutthaya",
+        "batavia",
+        "naha",
+    }
     assert set(cfg.staple_relay_goods) == {"rice", "salt", "tea", "sugar"}
     assert cfg.min_dispatch_units == 20
-    assert cfg.emergency_stock_days == Fraction(5, 1)
-    assert cfg.emergency_target_stock_days == Fraction(8, 1)
+    assert cfg.emergency_stock_days == Fraction(9, 1)
+    assert cfg.emergency_target_stock_days == Fraction(15, 1)
     assert cfg.origin_min_reserve_days == Fraction(8, 1)
     for oid in world.official_staple_trader_ids:
         acct = built.trader_accounts[oid]
@@ -294,11 +310,11 @@ def test_g36b_official_staple_emergency_canal_and_two_hop_hub_relay() -> None:
         assert len(fleets[0].ships) == 1
         assert fleets[0].ships[0].ship_type.ship_type_id == "shachuan"
 
-    # (1) 兩港所有 18 品皆在安全水位（20 天 vs 10 天，未達洩洪門檻 25/33 天）亦絕不搶貨
+    # (1) 兩港所有 18 品皆在安全水位（20 天 vs 12 天，高於樞紐備糧門檻 12 天且未達洩洪門檻 25/33 天）亦絕不搶貨
     fl_hm = world.fleet_registry.get_fleet("official_staple_09_fleet")  # hoian <-> manila
     for gid in cfg.allowed_goods:
         _set_city_stock_days(world, "hoian", gid, Fraction(20, 1))
-        _set_city_stock_days(world, "manila", gid, Fraction(10, 1))
+        _set_city_stock_days(world, "manila", gid, Fraction(12, 1))
     picks_idle, is_em_idle = svc._plan_loads(world, "hoian", "manila", fl_hm)  # noqa: SLF001
     assert picks_idle == []
     assert not is_em_idle
@@ -372,12 +388,12 @@ def test_g36b_official_staple_emergency_canal_and_two_hop_hub_relay() -> None:
     picks_cloth, _ = svc._plan_loads(world, "nagasaki", "naha", fl_nn)  # noqa: SLF001
     assert picks_cloth == []
 
-    # 汶萊二跳接力測試：馬尼拉（樞紐）先由會安補米（dest_days=9 介於 8..10, orig_days=15 > 11），再放糧給汶萊（dest_days=3, manila=7）
+    # 汶萊二跳接力測試：馬尼拉（樞紐）先由會安補米（dest_days=10 介於 9..12, orig_days=15 > 11），再放糧給汶萊（dest_days=3, manila=7）
     for gid in cfg.allowed_goods:
         _set_city_stock_days(world, "hoian", gid, Fraction(15, 1))
         _set_city_stock_days(world, "manila", gid, Fraction(15, 1))
     _set_city_stock_days(world, "hoian", "rice", Fraction(15, 1))
-    _set_city_stock_days(world, "manila", "rice", Fraction(9, 1))
+    _set_city_stock_days(world, "manila", "rice", Fraction(10, 1))
     picks_hub_restock, is_em_restock = svc._plan_loads(world, "hoian", "manila", fl_hm)  # noqa: SLF001
     assert is_em_restock is False
     assert any(g == "rice" and u > 0 for g, u in picks_hub_restock)

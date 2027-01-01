@@ -59,8 +59,8 @@ def test_g27_config_tiers_and_working_capital_guardrail() -> None:
     assert d is not None
     cfg = d.config
     # G38 W1A 預設宿敵難度為 standard（steady 實業 + standard 跑商）
-    assert cfg.max_warehouses_general == 1
-    assert cfg.max_warehouses_wealthy == 2
+    assert cfg.max_warehouses_general == 2
+    assert cfg.max_warehouses_wealthy == 4
     assert cfg.max_fleets_general == 4
     assert cfg.max_fleets_wealthy == 5
     assert cfg.max_industrial_liner_fleets_general == 1

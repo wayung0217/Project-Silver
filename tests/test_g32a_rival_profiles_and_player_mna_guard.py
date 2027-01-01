@@ -119,7 +119,7 @@ def test_g32a_difficulty_presets_and_custom_3d_combinations() -> None:
     assert standard.trade_fleet.max_fleets_wealthy == 5
     assert standard.trade_fleet.max_tramp_fleets == 2
     assert standard.industry.industrial_expansion_enabled is True
-    assert standard.industry.max_warehouses_general == 1
+    assert standard.industry.max_warehouses_general == 2
     assert standard.politics.ai_governor_max_workshop_land_rent_mult == Fraction(5, 4)
 
     cutthroat = resolve_rival_profile(cfg, difficulty_preset="cutthroat")

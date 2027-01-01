@@ -116,8 +116,8 @@ def test_g38_w1a_config_defaults_and_mna_guard() -> None:
     assert rt_cfg.max_ships_per_fleet == 3
     assert rt_cfg.max_fleets_general == 4
     assert rt_cfg.max_fleets_wealthy == 5
-    assert rt_cfg.max_warehouses_general == 1
-    assert rt_cfg.max_warehouses_wealthy == 2
+    assert rt_cfg.max_warehouses_general == 2
+    assert rt_cfg.max_warehouses_wealthy == 4
     assert rt_cfg.greenfield_max_workshops_per_city == 1
     assert rt_cfg.max_industrial_liner_fleets_general == 1
     assert rt_cfg.max_industrial_liner_fleets_wealthy == 2

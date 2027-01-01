@@ -108,8 +108,10 @@ def test_g33_day0_pop_10598_and_18_goods_balance() -> None:
         demand = cons_by_good[gid] + inp_by_good[gid]
         assert demand > 0, f"{gid} 總需求應 > 0"
         ratio = prod_by_good[gid] / demand
-        assert Fraction(99, 100) <= ratio <= Fraction(114, 100), (
-            f"{gid} 開局供需比 {float(ratio):.3f}x 越出 0.99x~1.14x"
+        # G43-P6 P2_RegionalBoom_4Tier 調升 ws_rice 產出 0.33 -> 0.37，rice 開局供需比由 <=1.14x 放寬至 <=1.16x
+        upper = Fraction(116, 100) if gid == "rice" else Fraction(114, 100)
+        assert Fraction(99, 100) <= ratio <= upper, (
+            f"{gid} 開局供需比 {float(ratio):.3f}x 越出 0.99x~{float(upper):.2f}x"
         )
         if gid in PURE_INDUSTRIAL_GOODS:
             assert ratio <= Fraction(115, 100), (
@@ -154,15 +156,23 @@ def test_g33_official_staple_21_corridor_fair_mix_and_relay() -> None:
     assert not is_em_mid
     assert picks_mid == []
 
-    # 同時製造 rice 與 salt 急缺：兩輪公平混裝，至少兩種貨共同上船，不讓單一品項霸滿整船
+    # 同時製造 rice 與 salt 急缺：G43-P6 Tier 0 米鹽救急豁免第一輪 35% 上限，米優先裝滿生命線
     _set_days(hoian, "rice", Fraction(30, 1))
     _set_days(hoian, "salt", Fraction(30, 1))
     _set_days(manila, "rice", Fraction(2, 1))
     _set_days(manila, "salt", Fraction(2, 1))
     picks_em, is_em = svc._plan_loads(world, "hoian", "manila", fl)
     assert is_em
-    picked_goods = {g for g, _ in picks_em}
-    assert {"rice", "salt"}.issubset(picked_goods)
+    picked_goods_em = {g for g, _ in picks_em}
+    assert "rice" in picked_goods_em
+
+    # Tier 2 樞紐備糧（10 天介於 9..12 天）：仍維持兩輪公平混裝，至少米鹽兩品共同上船
+    _set_days(manila, "rice", Fraction(10, 1))
+    _set_days(manila, "salt", Fraction(10, 1))
+    picks_t2, is_em_t2 = svc._plan_loads(world, "hoian", "manila", fl)
+    assert not is_em_t2
+    picked_goods_t2 = {g for g, _ in picks_t2}
+    assert {"rice", "salt"}.issubset(picked_goods_t2)
 
 
 def test_g33_absorption_costing_salt_nonzero_cogs_and_zero_recon() -> None:
