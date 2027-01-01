@@ -319,6 +319,11 @@ static func _parse_auto_route_rules(raw_ar: Variant) -> Dictionary:
 		if not iv_r["ok"]:
 			return iv_r
 		out[k_s] = int(iv_r["value"])
+	if d.has("default_stalled_loops_stop_loss_threshold"):
+		var sl_r: Dictionary = parse_strict_int(d["default_stalled_loops_stop_loss_threshold"], "auto_route.default_stalled_loops_stop_loss_threshold")
+		if not sl_r["ok"]:
+			return sl_r
+		out["default_stalled_loops_stop_loss_threshold"] = int(sl_r["value"])
 	return _ok(out)
 
 
@@ -996,6 +1001,31 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 			if not os_ir["ok"]:
 				return os_ir
 
+	var er_raw_v: Variant = raw.get("emergency_relief", null)
+	if er_raw_v != null:
+		if not (er_raw_v is Dictionary):
+			return _err("rules.emergency_relief 須為 JSON 物件")
+		var er_d: Dictionary = er_raw_v as Dictionary
+		if er_d.has("enabled") and typeof(er_d["enabled"]) != TYPE_BOOL:
+			return _err("rules.emergency_relief.enabled 須為布林值")
+		for er_fk in ["low_cash_threshold_taels", "relief_stipend_taels"]:
+			if er_d.has(er_fk):
+				var er_fr: Dictionary = parse_exact_fraction(er_d[er_fk], "rules.emergency_relief.%s" % er_fk)
+				if not er_fr["ok"]:
+					return er_fr
+		for er_ik in [
+			"cooldown_days",
+			"max_grants_per_player",
+			"standing_floor_points",
+			"permit_relief_standing_grant_points",
+			"permit_relief_cooldown_days",
+			"max_permit_grants_per_circle",
+		]:
+			if er_d.has(er_ik):
+				var er_ir: Dictionary = parse_strict_int(er_d[er_ik], "rules.emergency_relief.%s" % er_ik)
+				if not er_ir["ok"]:
+					return er_ir
+
 	var out: Dictionary = {
 		"schema_version": sv_r["value"],
 		"wages_by_class": wages,
@@ -1023,6 +1053,7 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		"official_staple_service_raw": raw.get("official_staple_service", null),
 		"rival_tycoon_raw": raw.get("rival_tycoon", null),
 		"property_acquisition_raw": raw.get("property_acquisition", null),
+		"emergency_relief_raw": er_raw_v,
 		"warehouse_keeper_raw": raw.get("warehouse_keeper", null),
 		"steward_comms_raw": raw.get("steward_comms", null),
 	}

@@ -321,7 +321,7 @@ func _test_world_map_suite(save_mgr: SaveSlotManager) -> void:
 	var tcp_texts: Array[String] = []
 	_collect_label_text(tcp_m, tcp_texts)
 	var tcp_joined: String = "\n".join(tcp_texts)
-	_assert_true("跨港成交納稅、交付港口急單、自動航線結算皆可累積商引" in tcp_joined and "350" in tcp_joined, "3.4 商引總覽應清楚標示取得途徑與 350 門檻")
+	_assert_true("跨港納稅" in tcp_joined and "官府急單" in tcp_joined and "自動航線" in tcp_joined and "剿寇懸賞" in tcp_joined and "350" in tcp_joined, "3.4 商引總覽應清楚標示四大取得途徑與 350 門檻")
 	tcp_m.call("close_modal")
 	await _wait_frames(1)
 

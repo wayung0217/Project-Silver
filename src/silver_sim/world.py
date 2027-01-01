@@ -263,6 +263,7 @@ class MultiCityWorld:
         market_share_engine=None,
         trader_display_names: Mapping[str, str] | None = None,
         property_acquisition_config=None,
+        emergency_relief_raw: Mapping[str, Any] | None = None,
         housing_cash_cost_ratio: Fraction | None = None,
         workshop_cash_cost_ratio: Fraction | None = None,
         workshop_cash_cost_ratio_by_tier: Mapping[int, Fraction] | None = None,
@@ -333,6 +334,16 @@ class MultiCityWorld:
             if property_acquisition_config is not None
             else PropertyAcquisitionConfig()
         )
+        self._emergency_relief_rules: dict[str, Any] = _parse_emergency_relief_rules_py(
+            emergency_relief_raw
+        )
+        self._emergency_relief_state: dict[str, Any] = {
+            "grants_used": 0,
+            "last_grant_day": -1,
+            "total_relief_paid_raw": 0,
+            "permit_grants_by_circle": {},
+            "last_permit_grant_day_by_circle": {},
+        }
         self._housing_cash_cost_ratio = housing_cash_cost_ratio
         self._workshop_cash_cost_ratio = workshop_cash_cost_ratio
         self._workshop_cash_cost_ratio_by_tier: dict[int, Fraction] | None = (
@@ -3320,3 +3331,341 @@ class MultiCityWorld:
             tick_reports=tuple(ticks),
             settlement=settlement,
         )
+
+    def emergency_relief_rules(self) -> dict[str, Any]:
+        return dict(self._emergency_relief_rules)
+
+    def export_emergency_relief_state(self) -> dict[str, Any]:
+        return {
+            "grants_used": int(self._emergency_relief_state.get("grants_used", 0)),
+            "last_grant_day": int(self._emergency_relief_state.get("last_grant_day", -1)),
+            "total_relief_paid_raw": int(self._emergency_relief_state.get("total_relief_paid_raw", 0)),
+            "permit_grants_by_circle": {
+                str(k): int(v)
+                for k, v in (self._emergency_relief_state.get("permit_grants_by_circle", {}) or {}).items()
+            },
+            "last_permit_grant_day_by_circle": {
+                str(k): int(v)
+                for k, v in (self._emergency_relief_state.get("last_permit_grant_day_by_circle", {}) or {}).items()
+            },
+        }
+
+    def restore_emergency_relief_state(self, state: Mapping[str, Any] | None) -> None:
+        if not isinstance(state, Mapping):
+            self._emergency_relief_state = {
+                "grants_used": 0,
+                "last_grant_day": -1,
+                "total_relief_paid_raw": 0,
+                "permit_grants_by_circle": {},
+                "last_permit_grant_day_by_circle": {},
+            }
+            return
+        pg_in = state.get("permit_grants_by_circle", {})
+        lp_in = state.get("last_permit_grant_day_by_circle", {})
+        self._emergency_relief_state = {
+            "grants_used": max(0, int(state.get("grants_used", 0))),
+            "last_grant_day": int(state.get("last_grant_day", -1)),
+            "total_relief_paid_raw": max(0, int(state.get("total_relief_paid_raw", 0))),
+            "permit_grants_by_circle": {
+                str(k): max(0, int(v)) for k, v in (pg_in.items() if isinstance(pg_in, Mapping) else ())
+            },
+            "last_permit_grant_day_by_circle": {
+                str(k): int(v) for k, v in (lp_in.items() if isinstance(lp_in, Mapping) else ())
+            },
+        }
+
+    def _count_player_ships(self, player_account: AccountId) -> int:
+        total = 0
+        for fl in self._fleet_registry.list_fleets():
+            if fl.owner_account == player_account:
+                total += len(fl.ships)
+        return total
+
+    def get_emergency_relief_status(
+        self, player_account: AccountId, city_id: str = ""
+    ) -> dict[str, Any]:
+        """唯讀查詢玩家破產／商引死鎖緊急救濟資格（嚴守不憑空印銀）。"""
+        rules = self._emergency_relief_rules
+        enabled = bool(rules.get("enabled", True))
+        m_scale = self._config.money_scale
+        low_thr_f: Fraction = rules["low_cash_threshold_taels"]
+        stipend_f: Fraction = rules["relief_stipend_taels"]
+        low_thr_raw = (low_thr_f.numerator * m_scale) // low_thr_f.denominator
+        stipend_raw = (stipend_f.numerator * m_scale) // stipend_f.denominator
+        cooldown_days = max(0, int(rules.get("cooldown_days", 30)))
+        max_grants = max(0, int(rules.get("max_grants_per_player", 3)))
+        standing_floor = max(0, int(rules.get("standing_floor_points", 50)))
+        permit_grant_pts = max(0, int(rules.get("permit_relief_standing_grant_points", 15)))
+        permit_cd = max(0, int(rules.get("permit_relief_cooldown_days", 30)))
+        max_permit_grants = max(0, int(rules.get("max_permit_grants_per_circle", 3)))
+
+        cash_raw = int(self._ledger.balance_of(player_account).raw)
+        ship_count = self._count_player_ships(player_account)
+        is_neg_cash = cash_raw < 0
+        in_crisis = is_neg_cash or (ship_count == 0 and cash_raw < low_thr_raw)
+
+        cur_day = int(self._current_day)
+        grants_used = int(self._emergency_relief_state.get("grants_used", 0))
+        last_grant_day = int(self._emergency_relief_state.get("last_grant_day", -1))
+        cd_rem = (
+            max(0, cooldown_days - (cur_day - last_grant_day))
+            if last_grant_day >= 0
+            else 0
+        )
+
+        # 依確定性順序盤點合法公庫可動用餘額（絕不透支公庫、絕不印銀）
+        target_cid = city_id if (city_id and city_id in self._cities) else self._city_ids[0]
+        circle_id = (
+            str(self._polity_governance.circle_of_city(target_cid) or "")
+            if self._polity_governance is not None
+            else ""
+        )
+        known_accts = set(self._ledger.list_accounts())
+        available_pool_raw = 0
+        seen_accts: set[AccountId] = set()
+        if circle_id:
+            g_acct = AccountId(AccountType.GOV, circle_id)
+            if g_acct in known_accts:
+                seen_accts.add(g_acct)
+                available_pool_raw += max(0, self._ledger.balance_of(g_acct).raw)
+        sim_t = self._cities.get(target_cid)
+        if sim_t is not None:
+            for c_acct in (
+                AccountId(AccountType.CITY_TREASURY, target_cid),
+                AccountId(AccountType.CITY, target_cid),
+            ):
+                if c_acct not in seen_accts and c_acct in known_accts:
+                    seen_accts.add(c_acct)
+                    available_pool_raw += max(0, self._ledger.balance_of(c_acct).raw)
+        if self._polity_governance is not None:
+            for cir_other in self._polity_governance.circle_ids:
+                g_other = AccountId(AccountType.GOV, cir_other)
+                if g_other not in seen_accts and g_other in known_accts:
+                    seen_accts.add(g_other)
+                    available_pool_raw += max(0, self._ledger.balance_of(g_other).raw)
+
+        est_payout_raw = min(stipend_raw, available_pool_raw)
+        can_claim_cash = (
+            enabled
+            and in_crisis
+            and grants_used < max_grants
+            and cd_rem == 0
+            and est_payout_raw > 0
+        )
+
+        # 商引卡死救濟資格
+        standing_pts = 0
+        standing_tier = 0
+        pg_enabled = self._polity_governance is not None and self._polity_governance.enabled
+        if pg_enabled and circle_id:
+            standing_pts = int(self._polity_governance.standing_points(player_account, circle_id))
+            standing_tier = int(self._polity_governance.standing_tier(player_account, circle_id))
+        pg_map = self._emergency_relief_state.get("permit_grants_by_circle", {})
+        lp_map = self._emergency_relief_state.get("last_permit_grant_day_by_circle", {})
+        p_used = int(pg_map.get(circle_id, 0)) if circle_id else 0
+        p_last = int(lp_map.get(circle_id, -1)) if circle_id else -1
+        p_cd_rem = max(0, permit_cd - (cur_day - p_last)) if p_last >= 0 else 0
+        permit_deadlocked = (
+            pg_enabled
+            and bool(circle_id)
+            and standing_pts < standing_floor
+            and (ship_count == 0 or cash_raw < low_thr_raw)
+        )
+        can_claim_permit = (
+            enabled
+            and permit_deadlocked
+            and p_used < max_permit_grants
+            and p_cd_rem == 0
+            and permit_grant_pts > 0
+        )
+
+        return {
+            "enabled": enabled,
+            "city_id": target_cid,
+            "circle_id": circle_id,
+            "in_crisis": in_crisis,
+            "is_negative_cash": is_neg_cash,
+            "cash_raw": cash_raw,
+            "ship_count": ship_count,
+            "low_cash_threshold_raw": low_thr_raw,
+            "relief_stipend_raw": stipend_raw,
+            "available_pool_raw": available_pool_raw,
+            "estimated_payout_raw": est_payout_raw,
+            "grants_used": grants_used,
+            "max_grants": max_grants,
+            "cooldown_days_remaining": cd_rem,
+            "total_relief_paid_raw": int(self._emergency_relief_state.get("total_relief_paid_raw", 0)),
+            "can_claim_cash": can_claim_cash,
+            "standing_points": standing_pts,
+            "standing_tier": standing_tier,
+            "standing_floor_points": standing_floor,
+            "permit_grant_points": permit_grant_pts,
+            "permit_grants_used": p_used,
+            "max_permit_grants": max_permit_grants,
+            "permit_cooldown_days_remaining": p_cd_rem,
+            "can_claim_permit": can_claim_permit,
+        }
+
+    def execute_emergency_cash_relief(
+        self, player_account: AccountId, city_id: str = ""
+    ) -> dict[str, Any]:
+        """從既有合法公庫（GOV -> CITY_TREASURY -> CITY -> 其他 GOV）雙邊撥付急難週轉款，嚴禁印銀。"""
+        if player_account.account_type is not AccountType.PLAYER:
+            return {"ok": False, "error": "player_only", "message": "僅限玩家商號申領急難週轉"}
+        st = self.get_emergency_relief_status(player_account, city_id)
+        if not st["enabled"]:
+            return {"ok": False, "error": "disabled", "message": "急難週轉救濟未啟用"}
+        if not st["in_crisis"]:
+            return {"ok": False, "error": "not_in_crisis", "message": "目前未達財政危機門檻"}
+        if int(st["grants_used"]) >= int(st["max_grants"]):
+            return {"ok": False, "error": "max_grants_reached", "message": "已達本局急難週轉次數上限"}
+        if int(st["cooldown_days_remaining"]) > 0:
+            return {
+                "ok": False,
+                "error": "cooldown_active",
+                "message": f"尚須冷卻 {int(st['cooldown_days_remaining'])} 日方可再領",
+            }
+        target_cid = str(st["city_id"])
+        circle_id = str(st["circle_id"])
+        remaining_raw = int(st["relief_stipend_raw"])
+        if remaining_raw <= 0:
+            return {"ok": False, "error": "zero_stipend", "message": "週轉額度為零"}
+
+        known_accts = set(self._ledger.list_accounts())
+        candidates: list[tuple[AccountId, MoneyFlowCategory, str]] = []
+        seen: set[AccountId] = set()
+        if circle_id:
+            g_acct = AccountId(AccountType.GOV, circle_id)
+            if g_acct in known_accts:
+                candidates.append((g_acct, MoneyFlowCategory.NAVAL_BOUNTY, "gov"))
+                seen.add(g_acct)
+        for c_acct in (
+            AccountId(AccountType.CITY_TREASURY, target_cid),
+            AccountId(AccountType.CITY, target_cid),
+        ):
+            if c_acct not in seen and c_acct in known_accts:
+                candidates.append((c_acct, MoneyFlowCategory.GOVERNOR_DIVIDEND, "treasury"))
+                seen.add(c_acct)
+        if self._polity_governance is not None:
+            for cir_other in self._polity_governance.circle_ids:
+                g_other = AccountId(AccountType.GOV, cir_other)
+                if g_other not in seen and g_other in known_accts:
+                    candidates.append((g_other, MoneyFlowCategory.NAVAL_BOUNTY, "gov"))
+                    seen.add(g_other)
+
+        from silver_sim.ledger import TransferSpec
+
+        m_scale = self._config.money_scale
+        paid_total_raw = 0
+        transfers: list[dict[str, Any]] = []
+        day_no = int(self._current_day)
+        round_idx = self.active_round_index
+
+        for src_acct, cat, kind_tag in candidates:
+            if remaining_raw <= 0:
+                break
+            avail = max(0, int(self._ledger.balance_of(src_acct).raw))
+            if avail <= 0:
+                continue
+            chunk_raw = min(remaining_raw, avail)
+            memo = f"emergency_relief:{kind_tag}:{target_cid}:{day_no}"
+            self._ledger.transfer(
+                round_idx,
+                TransferSpec(
+                    category=cat,
+                    from_account=src_acct,
+                    to_account=player_account,
+                    amount=Money(raw=chunk_raw, scale=m_scale),
+                    nature=ExpenseNature.PASSIVE,
+                    memo=memo,
+                ),
+            )
+            if self._accounting_engine is not None:
+                if cat is MoneyFlowCategory.NAVAL_BOUNTY:
+                    self._accounting_engine.record_naval_bounty(
+                        gov_account=src_acct,
+                        recipient_account=player_account,
+                        fleet_id="emergency_relief",
+                        amount_raw=chunk_raw,
+                        city_id=target_cid,
+                    )
+                else:
+                    self._accounting_engine.record_governor_dividend(
+                        treasury_account=src_acct,
+                        governor_account=player_account,
+                        amount_raw=chunk_raw,
+                        city_id=target_cid,
+                    )
+            paid_total_raw += chunk_raw
+            remaining_raw -= chunk_raw
+            transfers.append({
+                "from_account": f"{src_acct.account_type.value}:{src_acct.entity_id}",
+                "category": cat.value,
+                "amount_raw": chunk_raw,
+            })
+
+        if paid_total_raw <= 0:
+            return {"ok": False, "error": "official_funds_empty", "message": "官府海事公庫目前無可用週轉銀兩"}
+
+        self._emergency_relief_state["grants_used"] = int(self._emergency_relief_state.get("grants_used", 0)) + 1
+        self._emergency_relief_state["last_grant_day"] = day_no
+        self._emergency_relief_state["total_relief_paid_raw"] = (
+            int(self._emergency_relief_state.get("total_relief_paid_raw", 0)) + paid_total_raw
+        )
+        return {
+            "ok": True,
+            "paid_raw": paid_total_raw,
+            "transfers": transfers,
+            "status": self.get_emergency_relief_status(player_account, target_cid),
+        }
+
+    def execute_emergency_permit_relief(
+        self, player_account: AccountId, city_id: str = ""
+    ) -> dict[str, Any]:
+        """當玩家 0 船或低現金且商引聲望低於 Tier 1 門檻時，透過緊急官運護航委任發放基礎商引聲望。"""
+        if player_account.account_type is not AccountType.PLAYER:
+            return {"ok": False, "error": "player_only", "message": "僅限玩家商號申領商引救濟"}
+        st = self.get_emergency_relief_status(player_account, city_id)
+        if not st["enabled"]:
+            return {"ok": False, "error": "disabled", "message": "緊急商引救濟未啟用"}
+        if not st["can_claim_permit"]:
+            return {"ok": False, "error": "not_eligible", "message": "目前不符合緊急商引救濟條件"}
+        circle_id = str(st["circle_id"])
+        target_cid = str(st["city_id"])
+        pg = self._polity_governance
+        assert pg is not None
+        cur_pts = int(pg.standing_points(player_account, circle_id))
+        floor_pts = int(st["standing_floor_points"])
+        grant_pts = min(int(st["permit_grant_points"]), max(0, floor_pts - cur_pts))
+        if grant_pts <= 0:
+            return {"ok": False, "error": "already_above_floor", "message": "商引聲望已達基礎門檻"}
+        # 以無折扣基礎稅額等值呼叫既有 record_contribution（權重 1.0）
+        base_equiv_raw = grant_pts * int(pg._divisor_raw)
+        pg.record_contribution(target_cid, player_account, base_equiv_raw, "market_trade")
+        pg_map = self._emergency_relief_state.setdefault("permit_grants_by_circle", {})
+        lp_map = self._emergency_relief_state.setdefault("last_permit_grant_day_by_circle", {})
+        pg_map[circle_id] = int(pg_map.get(circle_id, 0)) + 1
+        lp_map[circle_id] = int(self._current_day)
+        return {
+            "ok": True,
+            "circle_id": circle_id,
+            "granted_points": grant_pts,
+            "new_standing_points": int(pg.standing_points(player_account, circle_id)),
+            "new_standing_tier": int(pg.standing_tier(player_account, circle_id)),
+            "status": self.get_emergency_relief_status(player_account, target_cid),
+        }
+
+
+def _parse_emergency_relief_rules_py(raw: Mapping[str, Any] | None) -> dict[str, Any]:
+    src = raw if isinstance(raw, Mapping) else {}
+    return {
+        "enabled": bool(src.get("enabled", True)),
+        "low_cash_threshold_taels": Fraction(str(src.get("low_cash_threshold_taels", "3000"))),
+        "relief_stipend_taels": Fraction(str(src.get("relief_stipend_taels", "2000"))),
+        "cooldown_days": max(0, int(src.get("cooldown_days", 30))),
+        "max_grants_per_player": max(0, int(src.get("max_grants_per_player", 3))),
+        "standing_floor_points": max(0, int(src.get("standing_floor_points", 50))),
+        "permit_relief_standing_grant_points": max(0, int(src.get("permit_relief_standing_grant_points", 15))),
+        "permit_relief_cooldown_days": max(0, int(src.get("permit_relief_cooldown_days", 30))),
+        "max_permit_grants_per_circle": max(0, int(src.get("max_permit_grants_per_circle", 3))),
+    }

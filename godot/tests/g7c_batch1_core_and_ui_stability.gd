@@ -519,8 +519,13 @@ func _suite_1_ui_anti_click_swallow_and_stability() -> void:
 	if spices_btn != null:
 		spices_btn.pressed.emit()
 		await process_frame
+		# G43-P3 高造價工坊（>= 30% 現金或 >= 5,000 兩）首擊立即彈出二次確認框，確認後即完成立項（仍嚴守首擊必響應、零吞點擊）
+		if pw_modal.has_method("is_build_confirm_open") and bool(pw_modal.is_build_confirm_open()):
+			var c_res: Dictionary = pw_modal.confirm_pending_build()
+			_assert_true(bool(c_res.get("ok", false)), "Suite 1 高造價工坊確認框送出應成功立項")
+			await process_frame
 	var sites_after_ws: int = (pw_modal.last_data().get("construction_sites", []) as Array).size()
-	_assert_eq_int(sites_after_ws, sites_before_ws + 1, "Suite 1 跨 tick 後點擊建造工坊按鈕應在首擊即成功立項（禁止吞點擊）")
+	_assert_eq_int(sites_after_ws, sites_before_ws + 1, "Suite 1 跨 tick 後點擊建造工坊按鈕應在首擊即響應並完成立項（禁止吞點擊）")
 
 	var cap_dict: Dictionary = pw_modal.get_controls().get("capacity_buttons", {}) as Dictionary
 	var tung_caps: Variant = cap_dict.get("tung_oil", null)

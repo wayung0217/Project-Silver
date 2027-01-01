@@ -1713,6 +1713,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"player_industry_rules": pir_cfg,
 		"player_build_catalog": player_build_catalog,
 		"property_acquisition_raw": rules.get("property_acquisition_raw", null),
+		"emergency_relief_raw": rules.get("emergency_relief_raw", null),
 		"auto_route_rules": rules.get("auto_route", null),
 		"world_seed": effective_seed,
 	})

@@ -286,6 +286,15 @@ PAUSE_REASON_EMPTY_LOOPS = "empty_loops"
 PAUSE_REASON_STUCK_HULL = "stuck_hull"
 PAUSE_REASON_STUCK_CREW = "stuck_crew"
 
+DEFAULT_STALLED_LOOPS_STOP_LOSS_THRESHOLD = 0
+STALLED_ACTION_DROP_COST_FLOOR = "drop_cost_floor"
+STALLED_ACTION_UNLOAD_TO_WAREHOUSE = "unload_to_warehouse"
+VALID_STALLED_ACTIONS: tuple[str, ...] = (
+    STALLED_ACTION_DROP_COST_FLOOR,
+    STALLED_ACTION_UNLOAD_TO_WAREHOUSE,
+)
+DEFAULT_STALLED_ACTION = STALLED_ACTION_DROP_COST_FLOOR
+
 # G15 三態動態自動貿易模式（空字串保留既有舊版／黃金測試語意）
 ACTION_MODE_LEGACY = ""
 ACTION_MODE_AUTO = "AUTO"
@@ -661,6 +670,8 @@ class PlayerAutoRoute:
         combat_doctrine: str = DEFAULT_COMBAT_DOCTRINE,
         smart_hold_reserve: bool = True,
         route_name: str = "",
+        stalled_loops_stop_loss_threshold: int = DEFAULT_STALLED_LOOPS_STOP_LOSS_THRESHOLD,
+        stalled_loops_action: str = DEFAULT_STALLED_ACTION,
     ) -> None:
         if len(stops) < 2:
             raise ValueError("PlayerAutoRoute requires at least 2 stops")
@@ -707,6 +718,10 @@ class PlayerAutoRoute:
             raise ValueError("account_cash_reserve_floor_raw must be >= 0")
         if empty_loop_pause_threshold < 1:
             raise ValueError("empty_loop_pause_threshold must be >= 1")
+        if stalled_loops_stop_loss_threshold < 0:
+            raise ValueError("stalled_loops_stop_loss_threshold must be >= 0")
+        if stalled_loops_action not in VALID_STALLED_ACTIONS:
+            raise ValueError(f"Invalid stalled_loops_action: {stalled_loops_action!r}")
         if combat_doctrine not in VALID_COMBAT_DOCTRINES:
             raise ValueError(f"Invalid combat_doctrine: {combat_doctrine!r}")
 
@@ -722,6 +737,8 @@ class PlayerAutoRoute:
         self._account_cash_reserve_floor_raw = account_cash_reserve_floor_raw
         self._auto_pause_on_empty_loops = auto_pause_on_empty_loops
         self._empty_loop_pause_threshold = empty_loop_pause_threshold
+        self._stalled_loops_stop_loss_threshold = stalled_loops_stop_loss_threshold
+        self._stalled_loops_action = stalled_loops_action
         self._combat_doctrine = combat_doctrine
         self._smart_hold_reserve = bool(smart_hold_reserve)
         self._route_name: str = str(route_name).strip()
@@ -731,6 +748,10 @@ class PlayerAutoRoute:
         self._last_loop_checked_arrived_tick: int | None = None
         self._current_loop_trade_qty_raw: int = 0
         self._consecutive_empty_loops: int = 0
+        self._current_loop_sell_qty_raw: int = 0
+        self._consecutive_stalled_sell_loops: int = 0
+        self._stop_loss_active: bool = False
+        self._stop_loss_triggered_count: int = 0
         self._last_pause_reason: str = ""
         self._last_pause_tick: int = -1
         self._pause_alert_seq: int = 0
@@ -802,6 +823,30 @@ class PlayerAutoRoute:
         return self._empty_loop_pause_threshold
 
     @property
+    def stalled_loops_stop_loss_threshold(self) -> int:
+        return self._stalled_loops_stop_loss_threshold
+
+    @property
+    def stalled_loops_action(self) -> str:
+        return self._stalled_loops_action
+
+    @property
+    def current_loop_sell_qty_raw(self) -> int:
+        return self._current_loop_sell_qty_raw
+
+    @property
+    def consecutive_stalled_sell_loops(self) -> int:
+        return self._consecutive_stalled_sell_loops
+
+    @property
+    def stop_loss_active(self) -> bool:
+        return self._stop_loss_active
+
+    @property
+    def stop_loss_triggered_count(self) -> int:
+        return self._stop_loss_triggered_count
+
+    @property
     def combat_doctrine(self) -> str:
         return self._combat_doctrine
 
@@ -850,6 +895,7 @@ class PlayerAutoRoute:
             or self._auto_refill_armory
             or self._account_cash_reserve_floor_raw > 0
             or self._auto_pause_on_empty_loops
+            or self._stalled_loops_stop_loss_threshold > 0
         ):
             return True
         for stop in self._stops:
@@ -911,6 +957,9 @@ class PlayerAutoRoute:
                 self._last_buy_executed_arrived_tick
             )
         self._consecutive_empty_loops = 0
+        self._current_loop_sell_qty_raw = 0
+        self._consecutive_stalled_sell_loops = 0
+        self._stop_loss_active = False
         self._last_pause_reason = ""
         self._enabled = True
 
@@ -918,8 +967,19 @@ class PlayerAutoRoute:
         if qty_raw > 0:
             self._current_loop_trade_qty_raw += qty_raw
 
-    def complete_loop_check(self, port_id: str, tick: int, day_index: int) -> bool:
-        """於末站離港前結算整圈成交量；若觸發連空暫停則回傳 True。"""
+    def record_loop_sell_qty(self, qty_raw: int) -> None:
+        if qty_raw > 0:
+            self._current_loop_sell_qty_raw += qty_raw
+
+    def clear_stop_loss_after_unload(self) -> None:
+        self._consecutive_stalled_sell_loops = 0
+        self._current_loop_sell_qty_raw = 0
+        self._stop_loss_active = False
+
+    def complete_loop_check(
+        self, port_id: str, tick: int, day_index: int, *, has_cargo: bool = False
+    ) -> bool:
+        """於末站離港前結算整圈成交量；若觸發連空暫停則回傳 True，若連滯未賣則啟動止損旗標。"""
         self._route_pnl_bucket["completed_loops"] += 1
         _recompute_route_pnl_totals(self._route_pnl_bucket)
         if self._current_loop_trade_qty_raw <= 0:
@@ -927,6 +987,20 @@ class PlayerAutoRoute:
         else:
             self._consecutive_empty_loops = 0
         self._current_loop_trade_qty_raw = 0
+        if has_cargo and self._current_loop_sell_qty_raw <= 0:
+            self._consecutive_stalled_sell_loops += 1
+        else:
+            self._consecutive_stalled_sell_loops = 0
+        self._current_loop_sell_qty_raw = 0
+        if (
+            self._stalled_loops_stop_loss_threshold > 0
+            and self._consecutive_stalled_sell_loops
+            >= self._stalled_loops_stop_loss_threshold
+        ):
+            self._stop_loss_active = True
+            self._stop_loss_triggered_count += 1
+        else:
+            self._stop_loss_active = False
         if (
             self._auto_pause_on_empty_loops
             and self._consecutive_empty_loops >= self._empty_loop_pause_threshold
@@ -2860,18 +2934,49 @@ def execute_player_auto_route_at_port(
             in_hold = fleet.cargo_hold.quantity_of(action.good_id)
             res_raw = reserved_for_wh.get(action.good_id, 0) if reserved_for_wh is not None else 0
             avail_sell_raw = max(0, in_hold.raw - res_raw) if eff_mode != ACTION_MODE_LEGACY else in_hold.raw
-            eff_price_limit = action.price_limit
+            stop_loss_on = auto_route.stop_loss_active
+            if (
+                stop_loss_on
+                and auto_route.stalled_loops_action == STALLED_ACTION_UNLOAD_TO_WAREHOUSE
+                and player_warehouse is not None
+                and avail_sell_raw > 0
+            ):
+                sl_unload_raw = (
+                    (avail_sell_raw // qty_scale) * qty_scale
+                    if avail_sell_raw >= qty_scale
+                    else avail_sell_raw
+                )
+                if sl_unload_raw > 0:
+                    transfer_fleet_to_warehouse(
+                        fleet=fleet,
+                        warehouse=player_warehouse,
+                        good_id=action.good_id,
+                        quantity=Quantity(raw=sl_unload_raw, scale=qty_scale),
+                    )
+                    auto_route.record_loop_trade_qty(sl_unload_raw)
+                    auto_route.clear_stop_loss_after_unload()
+                    records.append(
+                        AutoRouteActionRecord(
+                            stop_port_id=port_id,
+                            action_type=AutoRouteActionType.UNLOAD_TO_WAREHOUSE,
+                            good_id=action.good_id,
+                            executed_qty=Quantity(raw=sl_unload_raw, scale=qty_scale),
+                            net_cash_delta=zero_money,
+                        )
+                    )
+                    return
+            eff_price_limit = None if stop_loss_on else action.price_limit
             if eff_mode == ACTION_MODE_AUTO:
-                if market.is_specialty(action.good_id) and action.price_limit is None:
+                if market.is_specialty(action.good_id) and action.price_limit is None and not stop_loss_on:
                     desired_raw = 0
                 else:
                     sell_max_v = plan.get("sell_max_raw", None) if plan is not None else None
                     desired_raw = (
                         avail_sell_raw
-                        if sell_max_v is None
+                        if (stop_loss_on or sell_max_v is None)
                         else min(avail_sell_raw, int(sell_max_v))
                     )
-                    if desired_raw > 0 and action.protect_cost_basis:
+                    if desired_raw > 0 and (not stop_loss_on) and action.protect_cost_basis:
                         eff_price_limit = _compute_cost_basis_sell_floor(
                             fleet=fleet,
                             market=market,
@@ -2880,15 +2985,26 @@ def execute_player_auto_route_at_port(
                             base_price_limit=action.price_limit,
                         )
             elif eff_mode == ACTION_MODE_FIXED:
-                desired_raw = min(avail_sell_raw, action.effective_fixed_qty_raw())
+                desired_raw = (
+                    avail_sell_raw
+                    if stop_loss_on
+                    else min(avail_sell_raw, action.effective_fixed_qty_raw())
+                )
             elif eff_mode == ACTION_MODE_FULL:
                 desired_raw = avail_sell_raw
             else:
                 desired_raw = (
-                    in_hold.raw if action.quantity is None else action.quantity.raw
+                    avail_sell_raw
+                    if stop_loss_on
+                    else (in_hold.raw if action.quantity is None else action.quantity.raw)
                 )
             cap_qty = Quantity(raw=min(avail_sell_raw, desired_raw), scale=qty_scale)
-            if eff_mode != ACTION_MODE_AUTO and action.protect_cost_basis and cap_qty.raw > 0:
+            if (
+                eff_mode != ACTION_MODE_AUTO
+                and (not stop_loss_on)
+                and action.protect_cost_basis
+                and cap_qty.raw > 0
+            ):
                 eff_price_limit = _compute_cost_basis_sell_floor(
                     fleet=fleet,
                     market=market,
@@ -2902,6 +3018,7 @@ def execute_player_auto_route_at_port(
                 )
                 if exec_qty.raw > 0:
                     sold_goods_this_call.add(action.good_id)
+                    auto_route.record_loop_sell_qty(exec_qty.raw)
                 auto_route.record_loop_trade_qty(exec_qty.raw)
                 records.append(
                     AutoRouteActionRecord(
@@ -2932,6 +3049,7 @@ def execute_player_auto_route_at_port(
                     )
                     sold_goods_this_call.add(action.good_id)
                     auto_route.record_loop_trade_qty(cap_qty.raw)
+                    auto_route.record_loop_sell_qty(cap_qty.raw)
                     records.append(
                         AutoRouteActionRecord(
                             stop_port_id=port_id,
@@ -3294,7 +3412,10 @@ def execute_player_auto_route_at_port(
             is_loop_end = (auto_route.current_stop_index + 1) % len(auto_route.stops) == 0
             if is_loop_end and auto_route.last_loop_checked_arrived_tick != fleet.arrived_tick:
                 auto_route.mark_loop_checked_for_arrival(fleet.arrived_tick)
-                paused = auto_route.complete_loop_check(port_id, current_tick, round_index)
+                has_cargo_end = bool(fleet.cargo_hold.list_active_goods())
+                paused = auto_route.complete_loop_check(
+                    port_id, current_tick, round_index, has_cargo=has_cargo_end
+                )
                 if paused:
                     return (tuple(records), None)
             next_port = auto_route.advance_to_next_stop()

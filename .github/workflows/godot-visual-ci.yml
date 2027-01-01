@@ -235,14 +235,21 @@ jobs:
               g38_w1a_dualcore_and_audit_smoke.gd
               g38_w1b_city_v3_render_smoke.gd
               g38_w1c_naval_spectacle_smoke.gd
+              g38_w1d_ux_stopbleeding_smoke.gd
+              g38_w2a_bridges_smoke.gd
+              g38_w2b_market_share_ui_smoke.gd
+              g38_w2c_workshop_ui_smoke.gd
               g39_w1a_ai_difficulty_tuning_smoke.gd
               g39_w1b_intel_demographics_demand_smoke.gd
+              g39_w2a_market_broker_ui_smoke.gd
               g39_w2b_gazetteer_autoroute_ui_smoke.gd
+              g39_w2c_citycard_seamap_demo_smoke.gd
               g40_founding_booklet_and_fixes_smoke.gd
               g41_balance_telemetry_v3_smoke.gd
               g42_p2_playtester_ux_smoke.gd
               g43_p1_ux_stopbleeding_smoke.gd
               g43_p2_economy_and_ai_balance_smoke.gd
+              g43_p3_ux_polish_and_safeguards_smoke.gd
     steps:
       - uses: actions/checkout@v4
       - name: 快取 Godot 4.8 執行檔

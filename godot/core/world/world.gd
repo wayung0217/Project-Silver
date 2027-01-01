@@ -275,6 +275,14 @@ var _official_staple_trader_ids_map: Dictionary = {}
 var _player_industry_rules: Dictionary = {}
 var _player_build_catalog: Dictionary = {}
 var _property_acquisition_config: Dictionary = {}
+var _emergency_relief_rules: Dictionary = {}
+var _emergency_relief_state: Dictionary = {
+	"grants_used": 0,
+	"last_grant_day": -1,
+	"total_relief_paid_raw": 0,
+	"permit_grants_by_circle": {},
+	"last_permit_grant_day_by_circle": {},
+}
 var _auto_route_rules: Dictionary = {}
 var _city_grid_catalog: CityGrid.CityGridCatalog = null
 var _city_grid_rules: Dictionary = {}
@@ -423,6 +431,7 @@ static func create(params: Dictionary) -> Dictionary:
 		world._property_acquisition_config = (params["property_acquisition_config"] as Dictionary).duplicate(true)
 	else:
 		world._property_acquisition_config = PropertyAcquisition.parse_config(params.get("property_acquisition_raw", null))
+	world._emergency_relief_rules = _parse_emergency_relief_rules(params.get("emergency_relief_raw", null))
 
 	var op_v: Variant = params.get("official_procurement_engine", null)
 	if op_v != null:
@@ -2142,6 +2151,7 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 	var def_armory_px: int = int(ar_cfg.get("default_armory_max_price_raw", AutoRoute.DEFAULT_ARMORY_MAX_PRICE_RAW))
 	var def_empty_thr: int = int(ar_cfg.get("default_empty_loop_pause_threshold", AutoRoute.DEFAULT_EMPTY_LOOP_PAUSE_THRESHOLD))
 	var def_auto_pause_empty: bool = bool(ar_cfg.get("default_auto_pause_on_empty_loops", false))
+	var def_stalled_thr: int = int(ar_cfg.get("default_stalled_loops_stop_loss_threshold", AutoRoute.DEFAULT_STALLED_LOOPS_STOP_LOSS_THRESHOLD))
 	var def_doctrine: String = String(ar_cfg.get("default_combat_doctrine", AutoRoute.DEFAULT_COMBAT_DOCTRINE))
 	var def_cash_floor: int = int(ar_cfg.get("default_account_cash_reserve_floor_raw", 0))
 
@@ -2175,6 +2185,10 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 	var cash_floor_raw: int = int(spec.get("account_cash_reserve_floor_raw", def_cash_floor))
 	var auto_pause_empty: bool = bool(spec.get("auto_pause_on_empty_loops", def_auto_pause_empty))
 	var empty_thr: int = int(spec.get("empty_loop_pause_threshold", def_empty_thr))
+	var stalled_thr: int = maxi(0, int(spec.get("stalled_loops_stop_loss_threshold", def_stalled_thr)))
+	var stalled_act: String = String(spec.get("stalled_loops_action", AutoRoute.DEFAULT_STALLED_ACTION))
+	if AutoRoute.VALID_STALLED_ACTIONS.find(stalled_act) < 0:
+		stalled_act = AutoRoute.DEFAULT_STALLED_ACTION
 	var doctrine: String = String(spec.get("combat_doctrine", def_doctrine))
 	var smart_hold: bool = bool(spec.get("smart_hold_reserve", true))
 	var preserve_pnl: bool = bool(spec.get("preserve_pnl", true))
@@ -2197,7 +2211,9 @@ func configure_player_auto_route(fleet_id: String, spec: Dictionary) -> Dictiona
 		auto_pause_empty,
 		empty_thr,
 		doctrine,
-		smart_hold
+		smart_hold,
+		stalled_thr,
+		stalled_act
 	)
 	if ctrl_v == null:
 		return _fail_from_state()
@@ -2255,6 +2271,11 @@ func inspect_player_auto_route(fleet_id: String) -> Dictionary:
 			"account_cash_reserve_floor_raw": ctrl.account_cash_reserve_floor_raw(),
 			"auto_pause_on_empty_loops": ctrl.auto_pause_on_empty_loops(),
 			"empty_loop_pause_threshold": ctrl.empty_loop_pause_threshold(),
+			"stalled_loops_stop_loss_threshold": ctrl.stalled_loops_stop_loss_threshold(),
+			"stalled_loops_action": ctrl.stalled_loops_action(),
+			"consecutive_stalled_sell_loops": ctrl.consecutive_stalled_sell_loops(),
+			"stop_loss_active": ctrl.stop_loss_active(),
+			"stop_loss_triggered_count": ctrl.stop_loss_triggered_count(),
 			"combat_doctrine": ctrl.combat_doctrine(),
 			"smart_hold_reserve": ctrl.smart_hold_reserve(),
 			"consecutive_empty_loops": ctrl.consecutive_empty_loops(),
@@ -4573,6 +4594,7 @@ func export_save_state() -> Dictionary:
 		"trader_actor_tiers": _trader_actor_tiers.duplicate(),
 		"world_seed": _world_seed,
 		"fleet_dwell_until_tick": _export_non_zero_dwell_map(),
+		"emergency_relief_state": _emergency_relief_state.duplicate(true),
 	}
 
 
@@ -4743,6 +4765,34 @@ func restore_save_state(st: Dictionary, ship_type_specs: Dictionary, price_model
 	_init_reusable_world_ctx()
 	_sync_world_ctx_clock()
 	_sync_chokepoint_docked_buckets()
+	var er_in_v: Variant = st.get("emergency_relief_state", null)
+	if er_in_v is Dictionary:
+		var er_in: Dictionary = er_in_v as Dictionary
+		var pg_out: Dictionary = {}
+		var pg_raw_v: Variant = er_in.get("permit_grants_by_circle", {})
+		if pg_raw_v is Dictionary:
+			for k_v in (pg_raw_v as Dictionary):
+				pg_out[String(k_v)] = maxi(0, int((pg_raw_v as Dictionary)[k_v]))
+		var lp_out: Dictionary = {}
+		var lp_raw_v: Variant = er_in.get("last_permit_grant_day_by_circle", {})
+		if lp_raw_v is Dictionary:
+			for k_v in (lp_raw_v as Dictionary):
+				lp_out[String(k_v)] = int((lp_raw_v as Dictionary)[k_v])
+		_emergency_relief_state = {
+			"grants_used": maxi(0, int(er_in.get("grants_used", 0))),
+			"last_grant_day": int(er_in.get("last_grant_day", -1)),
+			"total_relief_paid_raw": maxi(0, int(er_in.get("total_relief_paid_raw", 0))),
+			"permit_grants_by_circle": pg_out,
+			"last_permit_grant_day_by_circle": lp_out,
+		}
+	else:
+		_emergency_relief_state = {
+			"grants_used": 0,
+			"last_grant_day": -1,
+			"total_relief_paid_raw": 0,
+			"permit_grants_by_circle": {},
+			"last_permit_grant_day_by_circle": {},
+		}
 	_phase_timings_usec = null
 	return {"ok": true}
 
@@ -5274,6 +5324,281 @@ func rebuild_workshop(
 		"cash_cost_raw": int(q["cash_cost_raw"]),
 		"quote": q,
 	}
+
+
+static func _parse_emergency_relief_rules(raw_v: Variant) -> Dictionary:
+	var src: Dictionary = (raw_v as Dictionary) if raw_v is Dictionary else {}
+	var low_if: PackedInt64Array = FixedPoint.parse_decimal(String(src.get("low_cash_threshold_taels", "3000")))
+	if low_if.is_empty():
+		low_if = IntFrac.from_int(3000)
+	var stip_if: PackedInt64Array = FixedPoint.parse_decimal(String(src.get("relief_stipend_taels", "2000")))
+	if stip_if.is_empty():
+		stip_if = IntFrac.from_int(2000)
+	return {
+		"enabled": bool(src.get("enabled", true)),
+		"low_cash_threshold_taels": low_if,
+		"relief_stipend_taels": stip_if,
+		"cooldown_days": maxi(0, int(src.get("cooldown_days", 30))),
+		"max_grants_per_player": maxi(0, int(src.get("max_grants_per_player", 3))),
+		"standing_floor_points": maxi(0, int(src.get("standing_floor_points", 50))),
+		"permit_relief_standing_grant_points": maxi(0, int(src.get("permit_relief_standing_grant_points", 15))),
+		"permit_relief_cooldown_days": maxi(0, int(src.get("permit_relief_cooldown_days", 30))),
+		"max_permit_grants_per_circle": maxi(0, int(src.get("max_permit_grants_per_circle", 3))),
+	}
+
+
+static func _taels_frac_to_raw(frac_if: PackedInt64Array, money_scale: int) -> int:
+	if frac_if.is_empty() or money_scale <= 0:
+		return 0
+	var num_bi: PackedInt64Array = BigInt.mul_i64(frac_if[FRAC_NUM_POS], money_scale)
+	var q_bi: PackedInt64Array = BigInt.floor_div(num_bi, BigInt.from_int(frac_if[FRAC_DEN_POS]))
+	return BigInt.to_int(q_bi)
+
+
+func emergency_relief_rules() -> Dictionary:
+	return _emergency_relief_rules.duplicate(true)
+
+
+func _count_player_ships_for_relief(player_acct_ref: Array) -> int:
+	if _fleet_registry == null:
+		return 0
+	var total: int = 0
+	for fl_v in _fleet_registry.list_fleets():
+		var fl: Fleet.FleetInstance = fl_v as Fleet.FleetInstance
+		if fl != null and fl.owner_account_ref.size() == ACCT_PAIR_SIZE and String(fl.owner_account_ref[0]) == String(player_acct_ref[0]) and String(fl.owner_account_ref[1]) == String(player_acct_ref[1]):
+			total += fl.ships.size()
+	return total
+
+
+func get_emergency_relief_status(player_account_ref: Variant, city_id: String = "") -> Dictionary:
+	var rules: Dictionary = _emergency_relief_rules if not _emergency_relief_rules.is_empty() else _parse_emergency_relief_rules(null)
+	var enabled_b: bool = bool(rules.get("enabled", true))
+	var m_scale: int = maxi(1, int(_config.get("money_scale", 10000)))
+	var low_thr_raw: int = _taels_frac_to_raw(rules["low_cash_threshold_taels"] as PackedInt64Array, m_scale)
+	var stipend_raw: int = _taels_frac_to_raw(rules["relief_stipend_taels"] as PackedInt64Array, m_scale)
+	var cooldown_days: int = maxi(0, int(rules.get("cooldown_days", 30)))
+	var max_grants: int = maxi(0, int(rules.get("max_grants_per_player", 3)))
+	var standing_floor: int = maxi(0, int(rules.get("standing_floor_points", 50)))
+	var permit_grant_pts: int = maxi(0, int(rules.get("permit_relief_standing_grant_points", 15)))
+	var permit_cd: int = maxi(0, int(rules.get("permit_relief_cooldown_days", 30)))
+	var max_permit_grants: int = maxi(0, int(rules.get("max_permit_grants_per_circle", 3)))
+
+	var acct: Array = _normalize_acct_ref(player_account_ref)
+	var p_idx: int = -1
+	if acct.size() == ACCT_PAIR_SIZE and _ledger != null:
+		p_idx = _ledger.find_account(Ledger.AccountType.PLAYER, String(acct[ACCT_ENTITY_POS]))
+	var cash_raw: int = _ledger.balance_of(p_idx) if (p_idx >= 0 and _ledger != null) else 0
+	var ship_count: int = _count_player_ships_for_relief(acct) if acct.size() == ACCT_PAIR_SIZE else 0
+	var is_neg_cash: bool = cash_raw < 0
+	var in_crisis: bool = is_neg_cash or (ship_count == 0 and cash_raw < low_thr_raw)
+
+	var cur_day: int = _current_day
+	var grants_used: int = int(_emergency_relief_state.get("grants_used", 0))
+	var last_grant_day: int = int(_emergency_relief_state.get("last_grant_day", -1))
+	var cd_rem: int = maxi(0, cooldown_days - (cur_day - last_grant_day)) if last_grant_day >= 0 else 0
+
+	var target_cid: String = city_id if (not city_id.is_empty() and _cities.has(city_id)) else (String(_city_ids[0]) if _city_ids.size() > 0 else "")
+	var circle_id: String = _polity_governance.circle_of_city(target_cid) if (_polity_governance != null and not target_cid.is_empty()) else ""
+
+	var available_pool_raw: int = 0
+	var seen_idx: Dictionary = {}
+	if _ledger != null:
+		if not circle_id.is_empty():
+			var gi: int = _ledger.find_account(Ledger.AccountType.GOV, circle_id)
+			if gi >= 0 and not seen_idx.has(gi):
+				seen_idx[gi] = true
+				available_pool_raw += maxi(0, _ledger.balance_of(gi))
+		if not target_cid.is_empty():
+			var ti: int = _ledger.find_account(Ledger.AccountType.CITY_TREASURY, target_cid)
+			if ti >= 0 and not seen_idx.has(ti):
+				seen_idx[ti] = true
+				available_pool_raw += maxi(0, _ledger.balance_of(ti))
+			var ci: int = _ledger.find_account(Ledger.AccountType.CITY, target_cid)
+			if ci >= 0 and not seen_idx.has(ci):
+				seen_idx[ci] = true
+				available_pool_raw += maxi(0, _ledger.balance_of(ci))
+		if _polity_governance != null:
+			for cir_v in _polity_governance.circle_ids():
+				var go: int = _ledger.find_account(Ledger.AccountType.GOV, String(cir_v))
+				if go >= 0 and not seen_idx.has(go):
+					seen_idx[go] = true
+					available_pool_raw += maxi(0, _ledger.balance_of(go))
+
+	var est_payout_raw: int = mini(stipend_raw, available_pool_raw)
+	var can_claim_cash: bool = enabled_b and p_idx >= 0 and in_crisis and grants_used < max_grants and cd_rem == 0 and est_payout_raw > 0
+
+	var standing_pts: int = 0
+	var standing_tier_v: int = 0
+	var pg_enabled: bool = _polity_governance != null and _polity_governance.enabled()
+	if pg_enabled and not circle_id.is_empty() and acct.size() == ACCT_PAIR_SIZE:
+		standing_pts = _polity_governance.standing_points(acct, circle_id)
+		standing_tier_v = _polity_governance.standing_tier(acct, circle_id)
+	var pg_map: Dictionary = _emergency_relief_state.get("permit_grants_by_circle", {}) as Dictionary
+	var lp_map: Dictionary = _emergency_relief_state.get("last_permit_grant_day_by_circle", {}) as Dictionary
+	var p_used: int = int(pg_map.get(circle_id, 0)) if not circle_id.is_empty() else 0
+	var p_last: int = int(lp_map.get(circle_id, -1)) if not circle_id.is_empty() else -1
+	var p_cd_rem: int = maxi(0, permit_cd - (cur_day - p_last)) if p_last >= 0 else 0
+	var permit_deadlocked: bool = pg_enabled and (not circle_id.is_empty()) and standing_pts < standing_floor and (ship_count == 0 or cash_raw < low_thr_raw)
+	var can_claim_permit: bool = enabled_b and p_idx >= 0 and permit_deadlocked and p_used < max_permit_grants and p_cd_rem == 0 and permit_grant_pts > 0
+
+	return {
+		"enabled": enabled_b,
+		"city_id": target_cid,
+		"circle_id": circle_id,
+		"in_crisis": in_crisis,
+		"is_negative_cash": is_neg_cash,
+		"cash_raw": cash_raw,
+		"ship_count": ship_count,
+		"low_cash_threshold_raw": low_thr_raw,
+		"relief_stipend_raw": stipend_raw,
+		"available_pool_raw": available_pool_raw,
+		"estimated_payout_raw": est_payout_raw,
+		"grants_used": grants_used,
+		"max_grants": max_grants,
+		"cooldown_days_remaining": cd_rem,
+		"total_relief_paid_raw": int(_emergency_relief_state.get("total_relief_paid_raw", 0)),
+		"can_claim_cash": can_claim_cash,
+		"standing_points": standing_pts,
+		"standing_tier": standing_tier_v,
+		"standing_floor_points": standing_floor,
+		"permit_grant_points": permit_grant_pts,
+		"permit_grants_used": p_used,
+		"max_permit_grants": max_permit_grants,
+		"permit_cooldown_days_remaining": p_cd_rem,
+		"can_claim_permit": can_claim_permit,
+	}
+
+
+func execute_emergency_cash_relief(player_account_ref: Variant, city_id: String = "") -> Dictionary:
+	Int128Math.clear_error()
+	var acct: Array = _normalize_acct_ref(player_account_ref)
+	if acct.size() != ACCT_PAIR_SIZE or String(acct[ACCT_TYPE_POS]) != Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+		return {"ok": false, "error": "player_only", "message": "僅限玩家商號申領急難週轉"}
+	var p_idx: int = _ledger.find_account(Ledger.AccountType.PLAYER, String(acct[ACCT_ENTITY_POS]))
+	if p_idx < 0:
+		return {"ok": false, "error": ERR_KEY, "message": "找不到玩家資金帳戶"}
+	var st: Dictionary = get_emergency_relief_status(acct, city_id)
+	if not bool(st["enabled"]):
+		return {"ok": false, "error": "disabled", "message": "急難週轉救濟未啟用"}
+	if not bool(st["in_crisis"]):
+		return {"ok": false, "error": "not_in_crisis", "message": "目前未達財政危機門檻"}
+	if int(st["grants_used"]) >= int(st["max_grants"]):
+		return {"ok": false, "error": "max_grants_reached", "message": "已達本局急難週轉次數上限"}
+	if int(st["cooldown_days_remaining"]) > 0:
+		return {"ok": false, "error": "cooldown_active", "message": "尚須冷卻 %d 日方可再領" % int(st["cooldown_days_remaining"])}
+
+	var target_cid: String = String(st["city_id"])
+	var circle_id: String = String(st["circle_id"])
+	var remaining_raw: int = int(st["relief_stipend_raw"])
+	if remaining_raw <= 0:
+		return {"ok": false, "error": "zero_stipend", "message": "週轉額度為零"}
+
+	var candidates: Array = []
+	var seen_idx: Dictionary = {}
+	if not circle_id.is_empty():
+		var gi: int = _ledger.find_account(Ledger.AccountType.GOV, circle_id)
+		if gi >= 0 and not seen_idx.has(gi):
+			seen_idx[gi] = true
+			candidates.append([gi, [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.GOV], circle_id], Ledger.MoneyFlowCategory.NAVAL_BOUNTY, "gov"])
+	if not target_cid.is_empty():
+		var ti: int = _ledger.find_account(Ledger.AccountType.CITY_TREASURY, target_cid)
+		if ti >= 0 and not seen_idx.has(ti):
+			seen_idx[ti] = true
+			candidates.append([ti, [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY], target_cid], Ledger.MoneyFlowCategory.GOVERNOR_DIVIDEND, "treasury"])
+		var ci: int = _ledger.find_account(Ledger.AccountType.CITY, target_cid)
+		if ci >= 0 and not seen_idx.has(ci):
+			seen_idx[ci] = true
+			candidates.append([ci, [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY], target_cid], Ledger.MoneyFlowCategory.GOVERNOR_DIVIDEND, "treasury"])
+	if _polity_governance != null:
+		for cir_v in _polity_governance.circle_ids():
+			var cir_s: String = String(cir_v)
+			var go: int = _ledger.find_account(Ledger.AccountType.GOV, cir_s)
+			if go >= 0 and not seen_idx.has(go):
+				seen_idx[go] = true
+				candidates.append([go, [Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.GOV], cir_s], Ledger.MoneyFlowCategory.NAVAL_BOUNTY, "gov"])
+
+	var paid_total_raw: int = 0
+	var transfers: Array = []
+	var day_no: int = _current_day
+	var round_idx: int = active_round_index()
+	for cand_v in candidates:
+		if remaining_raw <= 0:
+			break
+		var cand: Array = cand_v as Array
+		var src_idx: int = int(cand[0])
+		var src_ref: Array = cand[1] as Array
+		var cat: int = int(cand[2])
+		var kind_tag: String = String(cand[3])
+		var avail: int = maxi(0, _ledger.balance_of(src_idx))
+		if avail <= 0:
+			continue
+		var chunk_raw: int = mini(remaining_raw, avail)
+		var memo: String = "emergency_relief:%s:%s:%d" % [kind_tag, target_cid, day_no]
+		var spec: Array = Ledger.make_spec(cat, src_idx, p_idx, chunk_raw, Ledger.ExpenseNature.PASSIVE, memo)
+		var tr_id: int = _ledger.transfer(round_idx, spec)
+		if tr_id < 0:
+			return _fail_from_state()
+		if _accounting_engine != null:
+			if cat == Ledger.MoneyFlowCategory.NAVAL_BOUNTY:
+				_accounting_engine.record_naval_bounty(src_ref, acct, "emergency_relief", chunk_raw, target_cid)
+			else:
+				_accounting_engine.record_governor_dividend(src_ref, acct, chunk_raw, target_cid)
+		paid_total_raw += chunk_raw
+		remaining_raw -= chunk_raw
+		transfers.append({
+			"from_account": "%s:%s" % [String(src_ref[0]), String(src_ref[1])],
+			"category": Ledger.category_name(cat),
+			"amount_raw": chunk_raw,
+		})
+
+	if paid_total_raw <= 0:
+		return {"ok": false, "error": "official_funds_empty", "message": "官府海事公庫目前無可用週轉銀兩"}
+
+	_emergency_relief_state["grants_used"] = int(_emergency_relief_state.get("grants_used", 0)) + 1
+	_emergency_relief_state["last_grant_day"] = day_no
+	_emergency_relief_state["total_relief_paid_raw"] = int(_emergency_relief_state.get("total_relief_paid_raw", 0)) + paid_total_raw
+	return {
+		"ok": true,
+		"paid_raw": paid_total_raw,
+		"transfers": transfers,
+		"status": get_emergency_relief_status(acct, target_cid),
+	}
+
+
+func execute_emergency_permit_relief(player_account_ref: Variant, city_id: String = "") -> Dictionary:
+	Int128Math.clear_error()
+	var acct: Array = _normalize_acct_ref(player_account_ref)
+	if acct.size() != ACCT_PAIR_SIZE or String(acct[ACCT_TYPE_POS]) != Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+		return {"ok": false, "error": "player_only", "message": "僅限玩家商號申領商引救濟"}
+	var st: Dictionary = get_emergency_relief_status(acct, city_id)
+	if not bool(st["enabled"]):
+		return {"ok": false, "error": "disabled", "message": "緊急商引救濟未啟用"}
+	if not bool(st["can_claim_permit"]):
+		return {"ok": false, "error": "not_eligible", "message": "目前不符合緊急商引救濟條件"}
+	var circle_id: String = String(st["circle_id"])
+	var target_cid: String = String(st["city_id"])
+	if _polity_governance == null:
+		return {"ok": false, "error": "pg_missing", "message": "通商圈商引系統未啟用"}
+	var cur_pts: int = _polity_governance.standing_points(acct, circle_id)
+	var floor_pts: int = int(st["standing_floor_points"])
+	var grant_pts: int = mini(int(st["permit_grant_points"]), maxi(0, floor_pts - cur_pts))
+	if grant_pts <= 0:
+		return {"ok": false, "error": "already_above_floor", "message": "商引聲望已達基礎門檻"}
+	var base_equiv_raw: int = grant_pts * _polity_governance.divisor_raw()
+	_polity_governance.record_contribution(target_cid, acct, base_equiv_raw, "market_trade")
+	var pg_map: Dictionary = _emergency_relief_state["permit_grants_by_circle"] as Dictionary
+	var lp_map: Dictionary = _emergency_relief_state["last_permit_grant_day_by_circle"] as Dictionary
+	pg_map[circle_id] = int(pg_map.get(circle_id, 0)) + 1
+	lp_map[circle_id] = _current_day
+	return {
+		"ok": true,
+		"circle_id": circle_id,
+		"granted_points": grant_pts,
+		"new_standing_points": _polity_governance.standing_points(acct, circle_id),
+		"new_standing_tier": _polity_governance.standing_tier(acct, circle_id),
+		"status": get_emergency_relief_status(acct, target_cid),
+	}
+
 
 
 
