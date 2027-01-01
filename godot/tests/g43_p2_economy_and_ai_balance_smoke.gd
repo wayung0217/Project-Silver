@@ -90,8 +90,8 @@ func _test_1_config_tiers_and_price_floor_params() -> void:
 			var rtd: Object = w.rival_tycoon_director()
 			var ind: Dictionary = rtd.call("resolved_industry_profile") as Dictionary
 			_assert_eq(int(ind.get("industrial_review_interval_days", -1)), 75, "steady industrial_review_interval_days")
-			_assert_eq(int(ind.get("max_warehouses_general", -1)), 1, "steady max_warehouses_general")
-			_assert_eq(int(ind.get("max_warehouses_wealthy", -1)), 2, "steady max_warehouses_wealthy")
+			_assert_eq(int(ind.get("max_warehouses_general", -1)), 2, "steady max_warehouses_general")
+			_assert_eq(int(ind.get("max_warehouses_wealthy", -1)), 4, "steady max_warehouses_wealthy")
 			_assert_eq(int(ind.get("greenfield_max_workshops_per_city", -1)), 1, "steady greenfield_max_workshops_per_city")
 			_assert_eq(int(ind.get("max_industrial_liner_fleets_general", -1)), 1, "steady max_industrial_liner_fleets_general")
 			_assert_eq(int(ind.get("max_industrial_liner_fleets_wealthy", -1)), 2, "steady max_industrial_liner_fleets_wealthy")
