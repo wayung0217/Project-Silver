@@ -6,9 +6,9 @@
       "recipe_id": "ws_rice",
       "output_good_id": "rice",
       "worker_class": "poor",
-      "output_per_worker_per_day": "0.33",
+      "output_per_worker_per_day": "0.37",
       "inputs_per_worker_per_day": {},
-      "status": "G36B 結構性稀缺與回本期重校"
+      "status": "G43-P6 P2_RegionalBoom_4Tier 稻米產出調參"
     },
     {
       "recipe_id": "ws_salt",

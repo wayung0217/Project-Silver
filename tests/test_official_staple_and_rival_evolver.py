@@ -235,8 +235,8 @@ def test_official_staple_g26b_water_levels_and_idle_turnaround() -> None:
     world = built.world
     svc = world.official_staple_service
     assert svc is not None
-    assert svc.config.emergency_stock_days == Fraction(5, 1)
-    assert svc.config.emergency_target_stock_days == Fraction(8, 1)
+    assert svc.config.emergency_stock_days == Fraction(9, 1)
+    assert svc.config.emergency_target_stock_days == Fraction(15, 1)
     assert svc.config.origin_min_reserve_days == Fraction(8, 1)
     assert svc.config.idle_recheck_ticks == 6
 

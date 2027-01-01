@@ -585,11 +585,11 @@ def test_g29b_rich_quorum_and_no_direct_leave() -> None:
         config=sat_on,
     )
     assert up[ResidentClass.RICH] == Fraction(60) + rules.rise_step
-    # 4 選 2 T3 → 仍扣分
+    # 4 選 1 T3（G43-P6 base_cap=86 後，86+7*2=100 已達標；僅剩 1 項 86+7=93 < 100 仍扣分）
     dn_lux = update_class_satisfactions(
         populations={ResidentClass.RICH: 10},
         current_satisfactions={ResidentClass.RICH: Fraction(60)},
-        consumption_records=_recs({"lacquerware", "porcelain"}),
+        consumption_records=_recs({"lacquerware", "porcelain", "silk"}),
         necessity_shortage_penalties=cons.necessity_shortage_penalties,
         consumer_good_bonuses=cons.consumer_good_bonuses,
         config=sat_on,

@@ -94,8 +94,8 @@
   },
   "consumer_good_bonuses": {
     "poor": {
-      "tea": "10",
-      "sugar": "10"
+      "tea": "14",
+      "sugar": "14"
     },
     "middle": {
       "meat": "7",

@@ -64,6 +64,10 @@ const DEFAULT_STAPLE_RELAY_HUB_PORTS: Array[String] = [
 	"makassar",
 	"dengzhou",
 	"yuegang",
+	"busan",
+	"ayutthaya",
+	"batavia",
+	"naha",
 ]
 const DEFAULT_HUB_RELAY_PORTS: Array[String] = [
 	"ningbo",
@@ -718,17 +722,23 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 		var pb: int = int(b["priority_tier"])
 		if pa != pb:
 			return pa < pb
+		var ga: String = String(a["good_id"])
+		var gb: String = String(b["good_id"])
+		var sa: int = 0 if (ga == "rice" or ga == "salt") else 1
+		var sb: int = 0 if (gb == "rice" or gb == "salt") else 1
+		if sa != sb:
+			return sa < sb
 		var uc: int = BigFrac.cmp(a["urgency"] as Array, b["urgency"] as Array)
 		if uc != 0:
 			return uc > 0
-		return String(a["good_id"]) < String(b["good_id"])
+		return ga < gb
 	)
 
 	var rem_space_bf: Array = free_space_bf
 	var rem_cash_raw: int = cash_raw
 	var planned: Dictionary = {} # good_id -> [units, cost_raw]
 
-	# 第一輪：候選 >= 2 項時單品上限 35% 艙容
+	# 第一輪：候選 >= 2 項時單品上限 35% 艙容（Tier 0 米鹽救急豁免）
 	if candidates.size() >= 2:
 		var pass1_space_cap_bf: Array = BigFrac.mul(free_space_bf, _first_pass_max_cargo_ratio)
 		for cand_v in candidates:
@@ -737,7 +747,7 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 			var cand: Dictionary = cand_v
 			var c_gid: String = String(cand["good_id"])
 			var c_sp: Array = cand["unit_space"] as Array
-			var eff_sp_bf: Array = BigFrac.min_val(rem_space_bf, pass1_space_cap_bf)
+			var eff_sp_bf: Array = rem_space_bf if (int(cand["priority_tier"]) == 0 and (c_gid == "rice" or c_gid == "salt")) else BigFrac.min_val(rem_space_bf, pass1_space_cap_bf)
 			var cap_p1: int = mini(int(cand["max_units"]), BigFrac.floor_int(BigFrac.div(eff_sp_bf, c_sp)))
 			var buy_p1: int = _max_affordable_units(orig_mkt, c_gid, cap_p1, rem_cash_raw, qty_scale, acct_ref)
 			if buy_p1 <= 0:

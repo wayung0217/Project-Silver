@@ -69,7 +69,7 @@
   },
   "satisfaction": {
     "sat_max": "100",
-    "base_cap": "80",
+    "base_cap": "86",
     "migration_threshold": "60",
     "leave_threshold": "30",
     "rich_demote_threshold": "40",
@@ -311,7 +311,7 @@
     "separate_city_treasury_enabled": true,
     "workshop_cash_distress_stop_loss_enabled": true,
     "workshop_chronic_loss_bypass_glut_days": 14,
-    "lord_allow_higher_tier_workshops": false,
+    "lord_allow_higher_tier_workshops": true,
     "lord_fallback_housing_occupancy_ratio": "0.90",
     "excess_market_direct_buy_enabled": true,
     "excess_market_direct_buy_max_base_ratio": "1.00",
@@ -1819,10 +1819,10 @@
       "source": "Batch 1 壓測校準"
     },
     "city_expansion.lord_allow_higher_tier_workshops": {
-      "purpose": "坊廂產籍（CITY_LORD）是否允許自動新建二、三級高階加工工坊（關閉後僅保底一級基礎農林鹽礦原料）",
+      "purpose": "坊廂產籍（CITY_LORD）是否允許自動新建二、三級高階加工工坊（G43-P6 P2_RegionalBoom_4Tier 開啟以支援全區域貧民 → 中產 → 精英 → 富戶四階繁榮擴張）",
       "unit": "布林開關",
-      "status": "G26 規格已定",
-      "source": "G26 三層海貿底座校準"
+      "status": "G43-P6 規格已定",
+      "source": "G43-P6 P2_RegionalBoom_4Tier"
     },
     "city_expansion.lord_fallback_housing_occupancy_ratio": {
       "purpose": "坊廂產籍（CITY_LORD）自動補蓋慢速公屋安全網之佔床率觸發門檻（行商有在建住宅時暫緩，且優先補外城／郊區）",
@@ -2359,22 +2359,22 @@
       "source": "G26B"
     },
     "official_staple_service.emergency_goods": {
-      "purpose": "極限斷貨救急適用之窄口民生品項（G43-P5 B_Plus_NarrowOfficial 擴為 rice、salt、tea、sugar 四品，僅於目的港 < 5 天時啟動）",
+      "purpose": "極限斷貨救急適用之窄口民生品項（rice、salt、tea、sugar 四品，僅於目的港 < 9 天時啟動；同一層級米鹽優先並於 Tier 0 豁免 35% 混裝上限）",
       "unit": "商品 ID 清單",
       "status": "規格已定",
-      "source": "G36B REQ-B4; G43-P5"
+      "source": "G36B REQ-B4; G43-P5; G43-P6"
     },
     "official_staple_service.emergency_stock_days": {
-      "purpose": "一般極限斷貨救急觸發水位：目的港有實耗且庫存可撐天數低於此值（5 天）才啟動官船救急",
+      "purpose": "一般極限斷貨救急觸發水位：目的港有實耗且庫存可撐天數低於此值（9 天）才啟動官船救急",
       "unit": "天（十進位字串）",
       "status": "規格已定",
-      "source": "G36B REQ-B4; G43-P5"
+      "source": "G36B REQ-B4; G43-P5; G43-P6"
     },
     "official_staple_service.emergency_target_stock_days": {
-      "purpose": "一般極限斷貨救急補貨目標水位（8 天）",
+      "purpose": "一般極限斷貨救急補貨目標水位（15 天）",
       "unit": "天（十進位字串）",
       "status": "規格已定",
-      "source": "G36B REQ-B4; G43-P5"
+      "source": "G36B REQ-B4; G43-P5; G43-P6"
     },
     "official_staple_service.origin_min_reserve_days": {
       "purpose": "一般救急外調時起運港至少須保留之最低庫存天數（8 天）",
@@ -2923,22 +2923,22 @@
       "source": "G36B REQ-B4; G43-P5"
     },
     "official_staple_service.staple_relay_hub_ports": {
-      "purpose": "米鹽雙品防斷糧中繼之 8 大樞紐港（覆蓋那霸、汶萊、巴達維亞等二跳無米離島轉運）",
+      "purpose": "米鹽茶糖四品防斷糧中繼之 14 大樞紐港（補齊北方釜山與南洋大城、巴達維亞、那霸等二跳轉運）",
       "unit": "港口 ID 清單",
       "status": "規格已定",
-      "source": "G36B REQ-B4"
+      "source": "G36B REQ-B4; G43-P6"
     },
     "official_staple_service.staple_relay_hub_trigger_days": {
-      "purpose": "樞紐港米鹽備糧觸發水位（低於 9 天且起運港高於 11 天時啟動備糧）",
+      "purpose": "樞紐港備糧觸發水位（低於 12 天且起運港高於 11 天時啟動備糧）",
       "unit": "天（十進位字串）",
       "status": "規格已定",
-      "source": "G36B REQ-B4"
+      "source": "G36B REQ-B4; G43-P6"
     },
     "official_staple_service.staple_relay_hub_target_days": {
-      "purpose": "樞紐港米鹽備糧目標水位（補至 12 天）",
+      "purpose": "樞紐港備糧目標水位（補至 18 天）",
       "unit": "天（十進位字串）",
       "status": "規格已定",
-      "source": "G36B REQ-B4"
+      "source": "G36B REQ-B4; G43-P6"
     },
     "official_staple_service.staple_relay_hub_release_floor_days": {
       "purpose": "樞紐港向二跳缺糧港放糧救急時允許釋放至之最低自身庫存天數（5 天）",
@@ -3615,8 +3615,8 @@
       "tea",
       "sugar"
     ],
-    "emergency_stock_days": "5",
-    "emergency_target_stock_days": "8",
+    "emergency_stock_days": "9",
+    "emergency_target_stock_days": "15",
     "dest_safety_stock_days": "6",
     "origin_min_reserve_days": "8",
     "construction_goods": [
@@ -3691,10 +3691,14 @@
       "manila",
       "makassar",
       "dengzhou",
-      "yuegang"
+      "yuegang",
+      "busan",
+      "ayutthaya",
+      "batavia",
+      "naha"
     ],
-    "staple_relay_hub_trigger_days": "10",
-    "staple_relay_hub_target_days": "16",
+    "staple_relay_hub_trigger_days": "12",
+    "staple_relay_hub_target_days": "18",
     "staple_relay_hub_release_floor_days": "5",
     "staple_relay_hub_origin_min_days": "11",
     "staple_relay_hub_origin_reserve_days": "9",
@@ -3907,8 +3911,8 @@
       "steady": {
         "industrial_expansion_enabled": true,
         "industrial_review_interval_days": 75,
-        "max_warehouses_general": 1,
-        "max_warehouses_wealthy": 2,
+        "max_warehouses_general": 2,
+        "max_warehouses_wealthy": 4,
         "greenfield_max_workshops_per_city": 1,
         "max_industrial_liner_fleets_general": 1,
         "max_industrial_liner_fleets_wealthy": 2,

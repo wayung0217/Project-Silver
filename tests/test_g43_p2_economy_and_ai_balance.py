@@ -84,8 +84,8 @@ def test_g43_p2_three_tier_fleet_and_industry_caps_and_intel_relay_off() -> None
 
     steady = cfg.industry_profiles["steady"]
     tycoon = cfg.industry_profiles["tycoon"]
-    assert steady.max_warehouses_general == 1
-    assert steady.max_warehouses_wealthy == 2
+    assert steady.max_warehouses_general == 2
+    assert steady.max_warehouses_wealthy == 4
     assert steady.greenfield_max_workshops_per_city == 1
     assert steady.industrial_review_interval_days == 75
     assert steady.max_industrial_liner_fleets_general == 1

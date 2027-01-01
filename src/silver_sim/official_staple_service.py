@@ -80,6 +80,10 @@ DEFAULT_STAPLE_RELAY_HUB_PORTS: tuple[str, ...] = (
     "makassar",
     "dengzhou",
     "yuegang",
+    "busan",
+    "ayutthaya",
+    "batavia",
+    "naha",
 )
 DEFAULT_HUB_RELAY_PORTS: tuple[str, ...] = (
     "ningbo",
@@ -921,19 +925,31 @@ class OfficialStapleService:
         if not candidates:
             return [], False
 
-        candidates.sort(key=lambda c: (c.priority_tier, -c.urgency_score, c.good_id))
+        candidates.sort(
+            key=lambda c: (
+                c.priority_tier,
+                0 if c.good_id in ("rice", "salt") else 1,
+                -c.urgency_score,
+                c.good_id,
+            )
+        )
 
         rem_space = free_space
         rem_cash_raw = cash_raw
         planned: dict[str, tuple[int, int]] = {}
 
-        # 第一輪：候選 >= 2 項時，單品上限 35% 艙容防止單貨壟斷
+        # 第一輪：候選 >= 2 項時，單品上限 35% 艙容防止單貨壟斷（Tier 0 米鹽救急豁免）
         if len(candidates) >= 2:
             pass1_space_cap = free_space * cfg.first_pass_max_cargo_ratio
             for cand in candidates:
                 if rem_space <= 0 or rem_cash_raw <= 0:
                     break
-                eff_space = rem_space if rem_space < pass1_space_cap else pass1_space_cap
+                eff_space = (
+                    rem_space
+                    if (cand.priority_tier == 0 and cand.good_id in ("rice", "salt"))
+                    or rem_space < pass1_space_cap
+                    else pass1_space_cap
+                )
                 cap_u = min(cand.max_units, int(eff_space // cand.unit_space))
                 buy_u = self._max_affordable_units(
                     orig_city.market,
