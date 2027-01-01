@@ -47,8 +47,8 @@ const HS_CLASS_ORDER: Array[int] = [
 const HS_CLASS_LABELS_ZH: Dictionary = {
 	Settlement.ResidentClass.POOR: "貧民",
 	Settlement.ResidentClass.MIDDLE: "中產",
-	Settlement.ResidentClass.ELITE: "士紳",
-	Settlement.ResidentClass.RICH: "富豪",
+	Settlement.ResidentClass.ELITE: "精英",
+	Settlement.ResidentClass.RICH: "富戶",
 }
 
 var _session: GameSession = null
@@ -116,6 +116,7 @@ var _rent_sched_box: HBoxContainer = null
 var _build_summary_lbl: Label = null
 var _build_mats_lbl: Label = null
 var _btn_build_housing: Button = null
+var _btn_build_housing_grid: Button = null
 
 var _opt_supply_fleet: OptionButton = null
 var _fleet_hint_lbl: Label = null
@@ -584,7 +585,7 @@ func _build_tab_single() -> void:
 	var cls_hdr := Label.new()
 	cls_hdr.text = "本棟住戶階層明細"
 	cls_hdr.mouse_filter = Control.MOUSE_FILTER_PASS
-	cls_hdr.tooltip_text = "住戶按富豪、士紳、中產、貧民順序優先入駐高地段院落"
+	cls_hdr.tooltip_text = "住戶按富戶、精英、中產、貧民順序優先入駐高地段院落"
 	cls_hdr.add_theme_font_override("font", _tb.bold_font())
 	cls_hdr.add_theme_font_size_override("font_size", 15)
 	cls_hdr.add_theme_color_override("font_color", INK_DARK)
@@ -608,7 +609,7 @@ func _build_tab_single() -> void:
 	var pnl_hdr := Label.new()
 	pnl_hdr.text = "本棟每日損益"
 	pnl_hdr.mouse_filter = Control.MOUSE_FILTER_PASS
-	pnl_hdr.tooltip_text = "定額地租按圈層每日扣繳，空置床位仍須照繳地租；住戶按富豪、士紳、中產、貧民順序優先入駐高地段院落"
+	pnl_hdr.tooltip_text = "定額地租按圈層每日扣繳，空置床位仍須照繳地租；住戶按富戶、精英、中產、貧民順序優先入駐高地段院落"
 	pnl_hdr.add_theme_font_override("font", _tb.bold_font())
 	pnl_hdr.add_theme_font_size_override("font_size", 15)
 	pnl_hdr.add_theme_color_override("font_color", INK_DARK)
@@ -841,16 +842,16 @@ func _build_tab_citywide() -> void:
 	_btn_build_housing.pressed.connect(_on_build_housing_pressed)
 	b_btn_hb.add_child(_btn_build_housing)
 
-	var btn_grid_h := Button.new()
-	btn_grid_h.name = "BtnBuildHousingOnGrid"
-	btn_grid_h.text = "城內選址"
-	btn_grid_h.tooltip_text = "返回城內景並進入營建模式親自選定宅基地"
-	btn_grid_h.custom_minimum_size = Vector2(96.0, 36.0)
-	btn_grid_h.add_theme_font_size_override("font_size", 14)
-	_tb.style_secondary_button(btn_grid_h, [10, 4], "full")
-	UIMotion.attach_button_feedback(btn_grid_h)
-	btn_grid_h.pressed.connect(func() -> void: city_build_requested.emit(_city_id, "housing", ""))
-	b_btn_hb.add_child(btn_grid_h)
+	_btn_build_housing_grid = Button.new()
+	_btn_build_housing_grid.name = "BtnBuildHousingOnGrid"
+	_btn_build_housing_grid.text = "城內選址"
+	_btn_build_housing_grid.tooltip_text = "返回城內景並進入營建模式親自選定宅基地"
+	_btn_build_housing_grid.custom_minimum_size = Vector2(96.0, 36.0)
+	_btn_build_housing_grid.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_btn_build_housing_grid, [10, 4], "full")
+	UIMotion.attach_button_feedback(_btn_build_housing_grid)
+	_btn_build_housing_grid.pressed.connect(func() -> void: city_build_requested.emit(_city_id, "housing", ""))
+	b_btn_hb.add_child(_btn_build_housing_grid)
 
 	var sites_frame := UIPaperGridFrame.new()
 	sites_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1402,6 +1403,9 @@ func _render_quota_and_build_quote() -> void:
 	var bq: Dictionary = d.get("build_quote", {}) as Dictionary
 	if bq.is_empty():
 		_btn_build_housing.disabled = true
+		if _btn_build_housing_grid != null:
+			_btn_build_housing_grid.disabled = true
+			UIMotion.sync_button_state(_btn_build_housing_grid)
 		UIMotion.sync_button_state(_btn_build_housing)
 		return
 	_build_summary_lbl.text = "標準住宅（%d 床　將配 %s）規費 %s　工期 %d 天　地租 %s" % [
@@ -1417,6 +1421,10 @@ func _render_quota_and_build_quote() -> void:
 	_btn_build_housing.disabled = not can_bld
 	_btn_build_housing.tooltip_text = reason_s if not can_bld else "立項興建標準住宅"
 	UIMotion.sync_button_state(_btn_build_housing)
+	if _btn_build_housing_grid != null:
+		_btn_build_housing_grid.disabled = not can_bld
+		_btn_build_housing_grid.tooltip_text = reason_s if not can_bld else "返回城內景並進入營建模式親自選定宅基地"
+		UIMotion.sync_button_state(_btn_build_housing_grid)
 	if not can_bld and not reason_s.is_empty():
 		_set_status(reason_s, false)
 

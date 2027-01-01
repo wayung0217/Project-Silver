@@ -4788,6 +4788,20 @@ func _refresh_site_procure_panel() -> void:
 	var ok_opts: bool = bool(opts.get("ok", false))
 	var sel_valid: bool = _site_procure_fleet_opt.selected >= 0 and (not _site_procure_fleet_opt.disabled) and (not _site_procure_fleet_opt.is_item_disabled(_site_procure_fleet_opt.selected))
 	_site_procure_confirm_btn.disabled = (not ok_opts) or (not has_assignable) or (not sel_valid)
+	if _site_procure_confirm_btn.disabled:
+		var blk_r: String = String(opts.get("block_reason", opts.get("error", opts.get("message", "")))).strip_edges()
+		if blk_r.is_empty():
+			blk_r = "目前無可指派之船隊" if not has_assignable else "請先選擇一艘可用船隊"
+		_site_procure_confirm_btn.tooltip_text = blk_r
+		if _site_feedback_lbl != null:
+			_site_feedback_lbl.add_theme_color_override("font_color", Color("#8E261E"))
+			_site_feedback_lbl.text = blk_r
+	else:
+		_site_procure_confirm_btn.tooltip_text = "指派所選船隊前往來源港採購缺料"
+		var wh_note: String = String(opts.get("warehouse_note", "")).strip_edges()
+		if not wh_note.is_empty() and _site_feedback_lbl != null:
+			_site_feedback_lbl.add_theme_color_override("font_color", Color("#7A5A28"))
+			_site_feedback_lbl.text = wh_note
 	UIMotion.sync_button_state(_site_procure_confirm_btn)
 
 
@@ -4962,7 +4976,11 @@ func is_build_mode() -> bool:
 
 
 func set_build_tab(tab_idx: int) -> void:
-	_build_tab = clampi(tab_idx, 0, 3)
+	var next_tab: int = clampi(tab_idx, 0, 3)
+	var changed: bool = (next_tab != _build_tab)
+	_build_tab = next_tab
+	if changed and not _armed_kind.is_empty():
+		clear_build_selection()
 	_sync_build_tab_visibility()
 	if _build_mode:
 		_refresh_build_toolbar()
@@ -5018,7 +5036,7 @@ func enter_build_mode_with_selection(kind: String, sub_id: String = "") -> void:
 		set_build_tab(1)
 	elif kind == "workshop":
 		set_build_tab(2)
-	select_build_item(kind, sub_id)
+	_on_build_card_clicked(kind, sub_id)
 
 
 func handle_escape() -> bool:
@@ -5063,10 +5081,18 @@ func confirm_build_placement_at_grid(gx: int, gy: int) -> Dictionary:
 		else:
 			_last_hover_cell = Vector2i(-999, -999)
 		refresh()
+		if not _armed_kind.is_empty():
+			_refresh_valid_placements_overlay()
 		world_state_mutated.emit(String(res.get("message", "已定點落位營建")))
 	else:
+		var fail_msg: String = String(res.get("message", res.get("error", "此處不可營建")))
+		if _ghost_tip_line1 != null:
+			_ghost_tip_line1.text = fail_msg
+			_ghost_tip_line1.add_theme_color_override("font_color", Color("#9E2F26"))
+		if _ghost_tooltip_card != null and _last_hover_cell.x > -900:
+			_ghost_tooltip_card.visible = true
 		AudioSvc.play_sfx_static("SFX_UI_BlockedWood")
-		world_state_mutated.emit(String(res.get("message", res.get("error", "此處不可營建"))))
+		world_state_mutated.emit(fail_msg)
 	return res
 
 

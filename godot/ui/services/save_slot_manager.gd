@@ -735,6 +735,18 @@ func get_latest_valid_save(data_dir: String = "") -> Dictionary:
 	return best
 
 
+func count_incompatible_or_corrupt_saves(data_dir: String = "") -> int:
+	var all_slots: Array = list_all_slots(data_dir)
+	var cnt: int = 0
+	for sv in all_slots:
+		var rec: Dictionary = sv as Dictionary
+		if not bool(rec.get("exists", false)):
+			continue
+		if not bool(rec.get("compatible", false)) or bool(rec.get("corrupt", false)):
+			cnt += 1
+	return cnt
+
+
 func load_from_slot(session: GameSession, slot_id: String, data_dir: String = "") -> Dictionary:
 	wait_for_pending_autosave()
 	if session == null:

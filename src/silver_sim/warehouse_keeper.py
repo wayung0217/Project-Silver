@@ -47,6 +47,9 @@ DEFAULT_AUTO_SELL_CONSIGNMENT_MIN_MARGIN_RATIO: Fraction = Fraction("0.05")  # �
 DEFAULT_AUTO_ENABLE_ON_PLAYER_WORKSHOP_START: bool = True  # 玩家取得／開辦工坊時自動啟用對應規則（規格已定）
 DEFAULT_AUTO_SUPPLY_LOCAL_SHIPBUILDING_FROM_WAREHOUSE: bool = True  # 商棧自動交料本地造船單開關（規格已定）
 DEFAULT_MAX_STOCK_CAP: int = 200  # 商棧自動補貨單品庫存硬上限預設值（單位：件，0=不限；來源：data/economy_rules.json，規格已定）
+DEFAULT_AUTO_SELL_GLUT_LIQUIDATION_ENABLED: bool = True  # 超量積壓消化開關（規格已定）
+DEFAULT_AUTO_SELL_GLUT_CAP_MULTIPLIER: int = 2  # 超量積壓門檻倍率（規格已定）
+DEFAULT_AUTO_SELL_GLUT_MIN_BASE_RATIO: Fraction = Fraction("0.60")  # 超量積壓最低賣價基準比率（無因次；規格已定）
 
 DEFAULT_MONEY_SCALE: int = 100  # 貨幣定點精度分母（最小單位 / 元；規格已定）
 DEFAULT_QTY_SCALE: int = 1000  # 貨物數量定點精度分母（最小單位 / 件；規格已定）
@@ -172,6 +175,9 @@ class WarehouseKeeperConfig:
         DEFAULT_AUTO_SUPPLY_LOCAL_SHIPBUILDING_FROM_WAREHOUSE
     )
     default_max_stock_cap: int = DEFAULT_MAX_STOCK_CAP
+    auto_sell_glut_liquidation_enabled: bool = DEFAULT_AUTO_SELL_GLUT_LIQUIDATION_ENABLED
+    auto_sell_glut_cap_multiplier: int = DEFAULT_AUTO_SELL_GLUT_CAP_MULTIPLIER
+    auto_sell_glut_min_base_ratio: Fraction = DEFAULT_AUTO_SELL_GLUT_MIN_BASE_RATIO
 
     def __post_init__(self) -> None:
         if isinstance(self.auto_input_buffer_days, bool) or self.auto_input_buffer_days < 0:
@@ -181,6 +187,10 @@ class WarehouseKeeperConfig:
         if isinstance(self.default_max_stock_cap, bool) or self.default_max_stock_cap < 0:
             raise ValueError(
                 f"default_max_stock_cap must be >= 0 int, got {self.default_max_stock_cap!r}"
+            )
+        if isinstance(self.auto_sell_glut_cap_multiplier, bool) or self.auto_sell_glut_cap_multiplier < 1:
+            raise ValueError(
+                f"auto_sell_glut_cap_multiplier must be >= 1 int, got {self.auto_sell_glut_cap_multiplier!r}"
             )
         if self.default_cash_reserve_floor < 0:
             raise ValueError("default_cash_reserve_floor must be >= 0")
@@ -192,6 +202,8 @@ class WarehouseKeeperConfig:
             raise ValueError("auto_buy_stockpile_max_base_ratio must be >= 0")
         if self.auto_sell_consignment_min_margin_ratio < 0:
             raise ValueError("auto_sell_consignment_min_margin_ratio must be >= 0")
+        if self.auto_sell_glut_min_base_ratio < 0:
+            raise ValueError("auto_sell_glut_min_base_ratio must be >= 0")
 
 
 def parse_warehouse_keeper_config(
@@ -271,6 +283,26 @@ def parse_warehouse_keeper_config(
         )
         if "default_max_stock_cap" in raw
         else DEFAULT_MAX_STOCK_CAP,
+        auto_sell_glut_liquidation_enabled=_parse_bool(
+            raw["auto_sell_glut_liquidation_enabled"],
+            "auto_sell_glut_liquidation_enabled",
+        )
+        if "auto_sell_glut_liquidation_enabled" in raw
+        else DEFAULT_AUTO_SELL_GLUT_LIQUIDATION_ENABLED,
+        auto_sell_glut_cap_multiplier=_parse_int(
+            raw["auto_sell_glut_cap_multiplier"],
+            "auto_sell_glut_cap_multiplier",
+            min_value=1,
+        )
+        if "auto_sell_glut_cap_multiplier" in raw
+        else DEFAULT_AUTO_SELL_GLUT_CAP_MULTIPLIER,
+        auto_sell_glut_min_base_ratio=_parse_fraction(
+            raw["auto_sell_glut_min_base_ratio"],
+            "auto_sell_glut_min_base_ratio",
+            min_value=zero,
+        )
+        if "auto_sell_glut_min_base_ratio" in raw
+        else DEFAULT_AUTO_SELL_GLUT_MIN_BASE_RATIO,
     )
 
 
@@ -743,12 +775,8 @@ class WarehouseKeeper:
             else:
                 out_qty_frac = Fraction(daily_output_raw, qty_scale)
                 unit_wr = sum_out_wr / out_qty_frac
-                if wh_qty_raw > 0 and wh_acct_cost_raw > 0:
-                    unit_mat = Fraction(wh_acct_cost_raw, money_scale) / Fraction(
-                        wh_qty_raw, qty_scale
-                    )
-                else:
-                    unit_mat = sum_out_recipe_mat_with_tax / out_qty_frac
+                # 避免對無投入或已資本化之自家工坊成品雙重計入倉庫均價成本
+                unit_mat = sum_out_recipe_mat_with_tax / out_qty_frac
                 raw_min = (unit_mat + unit_wr) / sell_tax_denom
                 auto_min_sell_price = (
                     _ceil_price_fraction(raw_min, money_scale) if raw_min > 0 else zero
@@ -768,6 +796,31 @@ class WarehouseKeeper:
                 )
             else:
                 auto_min_sell_price = zero
+
+        # 超量積壓消化：當庫存嚴重超過上限時，放寬保本/毛利下限至基準價指定比率
+        if (
+            self.config.auto_sell_glut_liquidation_enabled
+            and sell_tax_denom > 0
+            and wh_qty_raw > 0
+            and base_price > 0
+        ):
+            eff_cap_units = self.get_rule(city_id, good_id).max_stock_cap
+            if eff_cap_units <= 0:
+                eff_cap_units = self.config.default_max_stock_cap
+            glut_thr_raw = (
+                eff_cap_units
+                * self.config.auto_sell_glut_cap_multiplier
+                * qty_scale
+            )
+            if eff_cap_units > 0 and wh_qty_raw > glut_thr_raw:
+                glut_raw_min = (
+                    base_price * self.config.auto_sell_glut_min_base_ratio
+                ) / sell_tax_denom
+                glut_floor = _ceil_price_fraction(glut_raw_min, money_scale)
+                if glut_floor > 0 and (
+                    auto_min_sell_price <= 0 or glut_floor < auto_min_sell_price
+                ):
+                    auto_min_sell_price = glut_floor
 
         return {
             "city_id": city_id,

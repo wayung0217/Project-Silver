@@ -712,6 +712,7 @@ class Fleet:
         self._auto_armory_max_unit_price_raw: int = 0
         self._active_battle_id: str | None = None
         self._pirate_immunity_until_tick: int = 0
+        self._pirate_intercept_cooldown_until_tick: int = 0
         self._effective_speed_cache: tuple[HullRepairConfig, Fraction] | None = None
         self._refresh_ship_caches()
         self._status = FleetStatus.DOCKED
@@ -942,6 +943,13 @@ class Fleet:
 
     def set_pirate_immunity_until_tick(self, tick: int) -> None:
         self._pirate_immunity_until_tick = max(0, int(tick))
+
+    @property
+    def pirate_intercept_cooldown_until_tick(self) -> int:
+        return self._pirate_intercept_cooldown_until_tick
+
+    def set_pirate_intercept_cooldown_until_tick(self, tick: int) -> None:
+        self._pirate_intercept_cooldown_until_tick = max(0, int(tick))
 
     def crew_speed_multiplier(
         self, floor_ratio: Fraction = Fraction(1, 2)
@@ -1188,6 +1196,7 @@ class Fleet:
             "auto_armory_max_unit_price_raw": self._auto_armory_max_unit_price_raw,
             "active_battle_id": self._active_battle_id,
             "pirate_immunity_until_tick": self._pirate_immunity_until_tick,
+            "pirate_intercept_cooldown_until_tick": self._pirate_intercept_cooldown_until_tick,
         }
 
     def export_save_state(self) -> dict[str, Any]:
@@ -1208,6 +1217,12 @@ class Fleet:
             self._queued_waypoints = tuple(str(wp) for wp in raw_wps if str(wp))
         else:
             self._queued_waypoints = ()
+        self._pirate_immunity_until_tick = int(
+            data.get("pirate_immunity_until_tick", 0)
+        )
+        self._pirate_intercept_cooldown_until_tick = int(
+            data.get("pirate_intercept_cooldown_until_tick", 0)
+        )
 
 
 def _ensure_docked_at_port(fleet: Fleet, port_id: str) -> None:

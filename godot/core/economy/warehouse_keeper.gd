@@ -38,6 +38,8 @@ const DEFAULT_BUY_STOCKPILE_RATIO_NUM: int = 85
 const DEFAULT_SELL_CONSIGNMENT_MARGIN_NUM: int = 5
 const DEFAULT_RATIO_DEN: int = 100
 const DEFAULT_MAX_STOCK_CAP: int = 200
+const DEFAULT_GLUT_CAP_MULT: int = 2
+const DEFAULT_GLUT_MIN_BASE_NUM: int = 60
 
 var _enabled: bool = true
 var _default_cash_reserve_floor_bf: Array = []
@@ -50,6 +52,9 @@ var _auto_sell_consignment_min_margin_ratio: Array = []
 var _auto_enable_on_player_workshop_start: bool = true
 var _auto_supply_local_shipbuilding_from_warehouse: bool = true
 var _default_max_stock_cap: int = DEFAULT_MAX_STOCK_CAP
+var _auto_sell_glut_liquidation_enabled: bool = true
+var _auto_sell_glut_cap_multiplier: int = DEFAULT_GLUT_CAP_MULT
+var _auto_sell_glut_min_base_ratio: Array = []
 
 var _money_scale: int = DEFAULT_MONEY_SCALE
 var _qty_scale: int = DEFAULT_QTY_SCALE
@@ -97,6 +102,13 @@ func _init(
 	_auto_enable_on_player_workshop_start = bool(cfg.get("auto_enable_on_player_workshop_start", true))
 	_auto_supply_local_shipbuilding_from_warehouse = bool(cfg.get("auto_supply_local_shipbuilding_from_warehouse", true))
 	_default_max_stock_cap = maxi(0, int(cfg.get("default_max_stock_cap", DEFAULT_MAX_STOCK_CAP)))
+	_auto_sell_glut_liquidation_enabled = bool(cfg.get("auto_sell_glut_liquidation_enabled", true))
+	_auto_sell_glut_cap_multiplier = maxi(1, int(cfg.get("auto_sell_glut_cap_multiplier", DEFAULT_GLUT_CAP_MULT)))
+	_auto_sell_glut_min_base_ratio = _parse_bf_safe(
+		cfg.get("auto_sell_glut_min_base_ratio", "0.60"),
+		DEFAULT_GLUT_MIN_BASE_NUM,
+		DEFAULT_RATIO_DEN
+	)
 
 	_cash_reserve_floor_raw = maxi(
 		0,
@@ -563,14 +575,8 @@ func _compute_city_good_metrics_for_player(
 		if daily_output_raw > 0:
 			var out_qty_frac: Array = BigFrac.make_ints(daily_output_raw, _qty_scale)
 			var unit_wr: Array = BigFrac.div(sum_out_wr, out_qty_frac)
-			var unit_mat: Array
-			if stock_raw > 0 and wh_acct_cost_raw > 0:
-				unit_mat = BigFrac.make(
-					BigInt.mul_ints([wh_acct_cost_raw, _qty_scale]),
-					BigInt.mul_ints([stock_raw, _money_scale])
-				)
-			else:
-				unit_mat = BigFrac.div(sum_out_recipe_mat_with_tax, out_qty_frac)
+			# 避免對無投入或已資本化之自家工坊成品雙重計入倉庫均價成本
+			var unit_mat: Array = BigFrac.div(sum_out_recipe_mat_with_tax, out_qty_frac)
 			var raw_min_out: Array = BigFrac.div(BigFrac.add(unit_mat, unit_wr), one_minus_t)
 			if BigFrac.sign_of(raw_min_out) > 0:
 				min_sell_bf = raw_min_out
@@ -583,6 +589,19 @@ func _compute_city_good_metrics_for_player(
 			var raw_min_cons: Array = BigFrac.div(BigFrac.mul(wh_unit_cost, margin_mult), one_minus_t)
 			if BigFrac.sign_of(raw_min_cons) > 0:
 				min_sell_bf = raw_min_cons
+
+		# 超量積壓消化：當庫存嚴重超過上限時，放寬保本／毛利下限至基準價指定比率
+		if _auto_sell_glut_liquidation_enabled and stock_raw > 0 and BigFrac.sign_of(base_px_bf) > 0:
+			var rule_d: Dictionary = get_rule(city_id, good_id)
+			var eff_cap_units: int = int(rule_d.get("max_stock_cap", _default_max_stock_cap))
+			if eff_cap_units <= 0:
+				eff_cap_units = _default_max_stock_cap
+			var glut_thr_raw: int = eff_cap_units * _auto_sell_glut_cap_multiplier * _qty_scale
+			if eff_cap_units > 0 and stock_raw > glut_thr_raw:
+				var glut_raw_min_bf: Array = BigFrac.div(BigFrac.mul(base_px_bf, _auto_sell_glut_min_base_ratio), one_minus_t)
+				if BigFrac.sign_of(glut_raw_min_bf) > 0:
+					if BigFrac.sign_of(min_sell_bf) <= 0 or BigFrac.cmp(glut_raw_min_bf, min_sell_bf) < 0:
+						min_sell_bf = glut_raw_min_bf
 
 	var auto_min_sell_price_raw: int = 0
 	if BigFrac.sign_of(min_sell_bf) > 0:

@@ -506,13 +506,20 @@ func _input(event: InputEvent) -> void:
 			vp.set_input_as_handled()
 		cancel_pending_action()
 		return
-	if ke.keycode == KEY_ENTER or ke.keycode == KEY_KP_ENTER or event.is_action_pressed("ui_accept"):
+	var kc: int = ke.keycode if ke.keycode != 0 else ke.physical_keycode
+	if kc == KEY_ENTER or kc == KEY_KP_ENTER or event.is_action_pressed("ui_accept"):
 		if vp != null:
 			vp.set_input_as_handled()
 		if cur == _confirm_ok_btn:
 			confirm_pending_action()
 		elif cur == _confirm_cancel_btn:
 			cancel_pending_action()
+		elif _pending_action == ACTION_DELETE or _pending_action == ACTION_CLEANUP_INVALID:
+			var def_btn: Button = _default_confirm_focus_btn()
+			if def_btn != null and is_instance_valid(def_btn):
+				def_btn.grab_focus()
+		elif _pending_action == ACTION_LOAD_INGAME or _pending_action == ACTION_OVERWRITE:
+			confirm_pending_action()
 		return
 
 
@@ -880,7 +887,7 @@ func _center_and_clamp_confirm_card(force_resize: bool = false) -> void:
 
 
 func _default_confirm_focus_btn() -> Button:
-	if _pending_action == ACTION_DELETE:
+	if _pending_action == ACTION_DELETE or _pending_action == ACTION_CLEANUP_INVALID:
 		return _confirm_cancel_btn
 	return _confirm_ok_btn
 

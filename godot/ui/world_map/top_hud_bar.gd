@@ -413,9 +413,30 @@ func _sync_reputation_btn_size() -> void:
 	_btn_reputation.custom_minimum_size = Vector2(maxf(REP_BTN_MIN_W, min_x), BTN_HEIGHT)
 
 
+var _combat_paused_prev_speed: int = -1
+
+
+func set_combat_paused_prev_speed(prev_speed: int) -> void:
+	_combat_paused_prev_speed = prev_speed
+
+
+func _speed_label_zh(speed_lvl: int) -> String:
+	match speed_lvl:
+		1:
+			return "常速"
+		2:
+			return "倍速"
+		3:
+			return "疾行"
+		_:
+			return "暫停"
+
+
 func _refresh_speed_highlight(active_speed: int) -> void:
+	var combat_paused: bool = (active_speed == 0 and _combat_paused_prev_speed > 0)
 	var act_sb: StyleBoxTexture = _assets.build_configured_stylebox(TAB_ACTIVE_KEY, [10, 10, 2, 2], Color(0.98, 0.96, 0.94, 1.0))
 	var act_hov: StyleBoxTexture = _assets.build_configured_stylebox(TAB_ACTIVE_KEY, [10, 10, 2, 2], Color(1.05, 1.03, 1.0, 1.0))
+	var combat_sb: StyleBoxTexture = _assets.build_configured_stylebox(TAB_ACTIVE_KEY, [10, 10, 2, 2], Color(1.08, 0.72, 0.64, 1.0))
 	var inact_sb: StyleBoxTexture = _assets.build_configured_stylebox(TAB_INACTIVE_KEY, [10, 10, 2, 2], Color(1.0, 1.0, 1.0, 1.0))
 	var inact_hov: StyleBoxTexture = _assets.build_configured_stylebox(TAB_INACTIVE_KEY, [10, 10, 2, 2], Color(1.12, 1.10, 1.05, 1.0))
 	var act_fg: Color = _assets.color_of("bronze_tab_ink", Color("#FFF8EB"))
@@ -424,9 +445,22 @@ func _refresh_speed_highlight(active_speed: int) -> void:
 		var lvl: int = int(lvl_v)
 		var btn: Button = _speed_buttons[lvl_v] as Button
 		var is_act: bool = (lvl == active_speed)
-		btn.add_theme_stylebox_override("normal", act_sb if is_act else inact_sb)
-		btn.add_theme_stylebox_override("hover", act_hov if is_act else inact_hov)
-		btn.add_theme_stylebox_override("pressed", act_sb)
+		if lvl == 0:
+			btn.text = "交戰暫停" if combat_paused else "暫停"
+			btn.custom_minimum_size = Vector2(78.0 if combat_paused else SPEED_BTN_MIN_W, SPEED_BTN_HEIGHT)
+			btn.tooltip_text = (
+				"船隊遇敵交戰自動暫停（待戰畢恢復%s；點擊或按空白鍵可手動續行）" % _speed_label_zh(_combat_paused_prev_speed)
+				if combat_paused
+				else "暫停航行與商貿結算（空白鍵）"
+			)
+		elif combat_paused and lvl == _combat_paused_prev_speed:
+			btn.tooltip_text = "%s航行（交戰暫停中，戰畢將自動恢復）" % _speed_label_zh(lvl)
+		else:
+			btn.tooltip_text = "%s航行（%d）" % [_speed_label_zh(lvl), lvl]
+		var use_combat_sb: bool = (combat_paused and lvl == 0)
+		btn.add_theme_stylebox_override("normal", combat_sb if use_combat_sb else (act_sb if is_act else inact_sb))
+		btn.add_theme_stylebox_override("hover", combat_sb if use_combat_sb else (act_hov if is_act else inact_hov))
+		btn.add_theme_stylebox_override("pressed", combat_sb if use_combat_sb else act_sb)
 		btn.add_theme_font_override("font", _tb.bold_font() if is_act else _tb.body_font())
 		btn.add_theme_color_override("font_color", act_fg if is_act else inact_fg)
 		btn.add_theme_color_override("font_hover_color", act_fg)

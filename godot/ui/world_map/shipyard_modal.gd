@@ -1594,7 +1594,8 @@ func _render_page_build(ov: Dictionary) -> void:
 
 		(oc["ttl_lbl"] as Label).text = "第 %d 單　%s" % [o_i2 + 1, String(o2.get("ship_type_name_zh", "")).replace("／", "、").replace("/", "、")]
 		var st_seal2: UISealBadge = oc["st_seal"]
-		st_seal2.set_seal_text("待領" if can_claim2 else ("在建" if o_status2 == Shipbuilding.STATUS_BUILDING else "備料"))
+		var is_pending2: bool = (o_status2 == Shipbuilding.STATUS_PENDING)
+		st_seal2.set_seal_text("待領" if can_claim2 else ("在建" if o_status2 == Shipbuilding.STATUS_BUILDING else ("待啟" if is_pending2 else "備料")))
 		var st_lbl2: Label = oc["st_lbl"]
 		st_lbl2.text = String(o2.get("status_label", o_status2))
 		st_lbl2.add_theme_color_override("font_color", INK_PROFIT if can_claim2 else INK_BRONZE)
@@ -1631,8 +1632,13 @@ func _render_page_build(ov: Dictionary) -> void:
 			var rem_raw2: int = int(mr2.get("remaining_raw", 0))
 			if is_pending_or_gathering2 and rem_raw2 > 0:
 				var sp_ports_txt: String = String(mr2.get("specialty_ports_text", "")).strip_edges()
-				if not sp_ports_txt.is_empty():
-					m_hint_lbl2.text = "缺料提示：船塢已於本港掛出收購單，自特產港（%s）購回賣入本港市場即可自動撥入開工" % sp_ports_txt
+				if is_pending2:
+					if not sp_ports_txt.is_empty():
+						m_hint_lbl2.text = "已收訂金排隊中，次日結算後即掛出收購單；建議來源港：%s" % sp_ports_txt
+					else:
+						m_hint_lbl2.text = "已收訂金排隊中，推進至次日結算後即掛出收購單並開工備料"
+				elif not sp_ports_txt.is_empty():
+					m_hint_lbl2.text = "缺料提示：建議來源港（%s）；購回賣入本港市場即可自動撥入開工" % sp_ports_txt
 				else:
 					m_hint_lbl2.text = "缺料提示：船塢已於本港掛出收購單，購回缺料賣入本港市場即可自動撥入開工"
 				m_hint_lbl2.visible = true
@@ -2542,6 +2548,14 @@ func _snap_project_scrolls() -> void:
 			_snap_scroll_height(sc, pc["mats_vb"] as VBoxContainer, PROJ_MATS_MAX_H)
 
 
+func _scroll_orders_to_bottom() -> void:
+	if _orders_scroll == null:
+		return
+	var vb: ScrollBar = _orders_scroll.get_v_scroll_bar()
+	if vb != null:
+		_orders_scroll.scroll_vertical = int(vb.max_value)
+
+
 func order_ship(ship_type_id: String) -> Dictionary:
 	if _session == null or _city_id.is_empty():
 		return {"ok": false, "error": "NotReady"}
@@ -2551,6 +2565,8 @@ func order_ship(ship_type_id: String) -> Dictionary:
 	AudioSvc.play_sfx_static("SFX_Stamp_Seal" if ok else "SFX_UI_BlockedWood")
 	_set_status_banner(msg, not ok)
 	refresh()
+	if ok:
+		call_deferred("_scroll_orders_to_bottom")
 	world_state_mutated.emit(msg)
 	return res
 
@@ -2788,13 +2804,28 @@ func _refresh_order_procure_panel(order_id: String, oc: Dictionary) -> void:
 	if opt_fl.selected >= 0 and not opt_fl.disabled:
 		sel_valid = not opt_fl.is_item_disabled(opt_fl.selected)
 	btn_cfm.disabled = (not ok_opts) or (not has_assignable) or (not sel_valid)
-	UIMotion.sync_button_state(btn_cfm)
-	if not ok_opts:
-		var err_txt: String = String(opts.get("error", opts.get("message", "")))
-		if not err_txt.is_empty():
-			msg_lbl.text = err_txt
+	var block_reason: String = String(opts.get("block_reason", opts.get("error", opts.get("message", "")))).strip_edges()
+	var wh_note: String = String(opts.get("warehouse_note", "")).strip_edges()
+	if btn_cfm.disabled:
+		if block_reason.is_empty():
+			if not has_assignable:
+				block_reason = "目前無可指派之船隊（請確認有船隊且非維修中）"
+			elif not sel_valid:
+				block_reason = "請先選擇一支可指派之船隊"
+		btn_cfm.tooltip_text = block_reason
+		if not block_reason.is_empty():
+			msg_lbl.text = block_reason
 			msg_lbl.add_theme_color_override("font_color", INK_LOSS)
 			msg_lbl.visible = true
+	else:
+		btn_cfm.tooltip_text = "指派所選船隊自動前往建議來源港採購缺料"
+		if not wh_note.is_empty():
+			msg_lbl.text = wh_note
+			msg_lbl.add_theme_color_override("font_color", INK_BRONZE)
+			msg_lbl.visible = true
+		else:
+			msg_lbl.visible = false
+	UIMotion.sync_button_state(btn_cfm)
 
 
 func _confirm_order_procure_dispatch(order_id: String) -> Dictionary:

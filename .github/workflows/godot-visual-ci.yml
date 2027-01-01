@@ -250,6 +250,7 @@ jobs:
               g43_p1_ux_stopbleeding_smoke.gd
               g43_p2_economy_and_ai_balance_smoke.gd
               g43_p3_ux_polish_and_safeguards_smoke.gd
+              g43_p4_combat_autoroute_ui_smoke.gd
     steps:
       - uses: actions/checkout@v4
       - name: 快取 Godot 4.8 執行檔

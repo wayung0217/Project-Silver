@@ -347,7 +347,8 @@ static func make_config(raw: Dictionary, enabled_override: Variant = null) -> Di
 		"ransom_cash_ratio_of_cargo_value": _parse_bf(raw.get("ransom_cash_ratio_of_cargo_value", null), BigFrac.make_ints(1, 4)),
 		"ransom_cash_min_taels": _parse_bf(raw.get("ransom_cash_min_taels", null), BigFrac.from_int(200)),
 		"ransom_cash_max_taels": _parse_bf(raw.get("ransom_cash_max_taels", null), BigFrac.from_int(5000)),
-		"post_battle_immunity_ticks": int(raw.get("post_battle_immunity_ticks", DEFAULT_IMMUNITY_TICKS)),
+		"post_battle_immunity_ticks": int(raw.get("post_battle_immunity_ticks", 48)),
+		"convoy_outgunned_retreat_enabled": bool(raw.get("convoy_outgunned_retreat_enabled", true)),
 		"bounty_per_pirate_ship_taels": _parse_bf(raw.get("bounty_per_pirate_ship_taels", null), BigFrac.from_int(1200)),
 		"scuttle_prize_per_ship_taels": _parse_bf(raw.get("scuttle_prize_per_ship_taels", null), BigFrac.from_int(600)),
 		"bounty_standing_points_per_ship": int(raw.get("bounty_standing_points_per_ship", DEFAULT_STANDING_PER_SHIP)),
@@ -900,6 +901,13 @@ func _apply_motive_ai_for_ship(
 	var cfg: Dictionary = _config
 	if motive == MOTIVE_CONVOY:
 		if int(actor.ship_type["cannons"]) <= 0:
+			actor.order = ORDER_RETREAT
+			return
+		if (
+			bool(cfg.get("convoy_outgunned_retreat_enabled", true))
+			and String(actor.ship_type.get("ship_role", "")) != "warship"
+			and BigFrac.cmp(own_firepower, enemy_firepower) < 0
+		):
 			actor.order = ORDER_RETREAT
 			return
 		actor.order = ORDER_SKIRMISH
@@ -1606,7 +1614,9 @@ func _resolve_ransom(b: BattleState, world: Object, fleet: Fleet.FleetInstance, 
 	if not updated_ships.is_empty():
 		fleet.replace_ships(updated_ships)
 		fleet.set_active_battle_id("")
-		fleet.set_pirate_immunity_until_tick(current_tick + imm_ticks)
+		var imm_end: int = current_tick + imm_ticks
+		fleet.set_pirate_immunity_until_tick(imm_end)
+		fleet.set_pirate_intercept_cooldown_until_tick(maxi(fleet.pirate_intercept_cooldown_until_tick, imm_end))
 	else:
 		var mn: Object = world.call("maritime_network")
 		if mn != null:
@@ -1818,7 +1828,9 @@ func _finalize_battle(b: BattleState, world: Object, fleet: Fleet.FleetInstance,
 		for cid_v in captured_ids:
 			fl_reg.reserve_ship_id(String(cid_v))
 		fleet.set_active_battle_id("")
-		fleet.set_pirate_immunity_until_tick(current_tick + int(cfg["post_battle_immunity_ticks"]))
+		var imm_end2: int = current_tick + int(cfg["post_battle_immunity_ticks"])
+		fleet.set_pirate_immunity_until_tick(imm_end2)
+		fleet.set_pirate_intercept_cooldown_until_tick(maxi(fleet.pirate_intercept_cooldown_until_tick, imm_end2))
 		if pirate_defeated:
 			outcome = "victory"
 		elif not m_lost_ships.is_empty():
