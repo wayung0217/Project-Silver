@@ -1978,6 +1978,158 @@ class CityGhostOverlay extends Control:
 			_src_canvas.draw_ghost_on(self)
 
 
+class CityOwnershipOverlay extends Control:
+	const COL_PLAYER := Color("#9A2B22")
+	const COL_OFFICIAL := Color("#6E5229")
+	const COL_RIVAL := Color("#2B2623")
+	const COL_CIVIC := Color("#26593C")
+	const COL_GOLD := Color("#C7A366")
+	const COL_SEAL_INK := Color("#FFF8EB")
+
+	var _src_canvas: CityWorldCanvas = null
+	var _buildings: Array = []
+	var _hovered_id: String = ""
+	var _ownership_view: bool = false
+	var _seal_char: String = "本"
+	var _seal_font: Font = null
+
+	func setup(p_canvas: CityWorldCanvas, p_font: Font) -> void:
+		_src_canvas = p_canvas
+		_seal_font = p_font
+		size = Vector2(WORLD_W, WORLD_H)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_to_group("ui_decorative")
+
+	func set_state(buildings: Array, hovered_id: String, ownership_view: bool, seal_char: String) -> void:
+		_buildings = buildings
+		_hovered_id = hovered_id
+		_ownership_view = ownership_view
+		_seal_char = seal_char if not seal_char.is_empty() else "本"
+		queue_redraw()
+
+	func set_hovered_id(bid: String) -> void:
+		if _hovered_id != bid:
+			_hovered_id = bid
+			queue_redraw()
+
+	func set_ownership_view(enabled: bool) -> void:
+		if _ownership_view != enabled:
+			_ownership_view = enabled
+			queue_redraw()
+
+	func is_ownership_view() -> bool:
+		return _ownership_view
+
+	static func classify_building_ownership(b: Dictionary) -> String:
+		var lbl: String = String(b.get("owner_label_zh", ""))
+		if lbl == "本號產業":
+			return "player"
+		var kind: String = String(b.get("kind", "")).to_lower()
+		if lbl == "官府公署" or kind in ["yamen", "market", "dock", "shipyard", "wall_gate", "city_wall", "wall", "fort", "city_gate", "lighterage", "broker", "tavern"]:
+			return "official"
+		if lbl.is_empty() or lbl == "地方坊肆" or lbl == "民間坊廂產籍":
+			return "civic"
+		return "rival"
+
+	func _draw_dashed_poly(pts: PackedVector2Array, col: Color, width: float, dash_len: float, gap_len: float) -> void:
+		var n: int = pts.size()
+		for i in range(n):
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[(i + 1) % n]
+			var delta: Vector2 = b - a
+			var seg_len: float = delta.length()
+			if seg_len <= 0.1:
+				continue
+			var dir: Vector2 = delta / seg_len
+			var t: float = 0.0
+			while t < seg_len:
+				var t_end: float = minf(t + dash_len, seg_len)
+				draw_line(a + dir * t, a + dir * t_end, col, width, true)
+				t += dash_len + gap_len
+
+	func _draw_ownership_outline(pts: PackedVector2Array, cat: String) -> void:
+		var closed := PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]])
+		if cat == "player":
+			draw_polyline(closed, COL_PLAYER, 3.6, true)
+		elif cat == "official":
+			draw_polyline(closed, COL_OFFICIAL, 2.8, true)
+			var center: Vector2 = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
+			var inner := PackedVector2Array()
+			for p in pts:
+				inner.append(center + (p - center) * 0.88)
+			inner.append(inner[0])
+			draw_polyline(inner, COL_OFFICIAL, 1.6, true)
+		elif cat == "rival":
+			_draw_dashed_poly(pts, COL_RIVAL, 2.8, 9.0, 5.0)
+		else:
+			_draw_dashed_poly(pts, COL_CIVIC, 2.1, 7.0, 5.0)
+
+	func _draw() -> void:
+		if _src_canvas == null or _buildings.is_empty():
+			return
+		var tpl: Dictionary = _src_canvas.get_snapshot_template()
+		var g_scale: float = float(tpl.get("sprite_scale_permille", 625)) / 1000.0
+		for b_v in _buildings:
+			if not (b_v is Dictionary):
+				continue
+			var b: Dictionary = b_v as Dictionary
+			var kind: String = String(b.get("kind", ""))
+			if kind == "tree" or kind == "well" or kind == "willow" or kind == "pine" or kind == "prop" or kind == "road":
+				continue
+			var bw: int = maxi(1, int(b.get("w", 1)))
+			var bh: int = maxi(1, int(b.get("h", 1)))
+			var gx: int = int(b.get("gx", 0))
+			var gy: int = int(b.get("gy", 0))
+			var bid: String = String(b.get("building_id", ""))
+			var cat: String = classify_building_ownership(b)
+			var p0: Vector2 = _src_canvas.grid_to_world(float(gx), float(gy))
+			var p1: Vector2 = _src_canvas.grid_to_world(float(gx + bw), float(gy))
+			var p2: Vector2 = _src_canvas.grid_to_world(float(gx + bw), float(gy + bh))
+			var p3: Vector2 = _src_canvas.grid_to_world(float(gx), float(gy + bh))
+			var pts := PackedVector2Array([p0, p1, p2, p3])
+			if _ownership_view or (not _hovered_id.is_empty() and bid == _hovered_id):
+				_draw_ownership_outline(pts, cat)
+			if cat == "player":
+				var top_pt: Vector2 = (p0 + p1) * 0.5
+				var roof_h: float = float(maxi(bw, bh)) * 34.0 * g_scale + 20.0
+				var seal_c: Vector2 = top_pt - Vector2(0.0, roof_h)
+				var s_half: float = 11.0
+				var s_rect := Rect2(seal_c - Vector2(s_half, s_half), Vector2(s_half * 2.0, s_half * 2.0))
+				draw_rect(s_rect, COL_PLAYER, true)
+				draw_rect(s_rect, COL_GOLD, false, 1.8)
+				if _seal_font != null:
+					var fsize: int = 14
+					var txt_sz: Vector2 = _seal_font.get_string_size(_seal_char, HORIZONTAL_ALIGNMENT_CENTER, -1, fsize)
+					var txt_pos := Vector2(seal_c.x - txt_sz.x * 0.5, seal_c.y + fsize * 0.36)
+					draw_string(_seal_font, txt_pos, _seal_char, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, COL_SEAL_INK)
+
+
+class OwnershipLegendSwatch extends Control:
+	var _cat: String = "player"
+
+	func setup(cat: String) -> void:
+		_cat = cat
+		custom_minimum_size = Vector2(22.0, 14.0)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_to_group("ui_decorative")
+
+	func _draw() -> void:
+		var y: float = size.y * 0.5
+		if _cat == "player":
+			draw_line(Vector2(1.0, y), Vector2(size.x - 1.0, y), CityOwnershipOverlay.COL_PLAYER, 2.6, true)
+		elif _cat == "official":
+			draw_line(Vector2(1.0, y - 2.2), Vector2(size.x - 1.0, y - 2.2), CityOwnershipOverlay.COL_OFFICIAL, 1.6, true)
+			draw_line(Vector2(1.0, y + 2.2), Vector2(size.x - 1.0, y + 2.2), CityOwnershipOverlay.COL_OFFICIAL, 1.4, true)
+		elif _cat == "rival":
+			draw_line(Vector2(1.0, y), Vector2(7.0, y), CityOwnershipOverlay.COL_RIVAL, 2.2, true)
+			draw_line(Vector2(11.0, y), Vector2(17.0, y), CityOwnershipOverlay.COL_RIVAL, 2.2, true)
+		else:
+			draw_line(Vector2(1.0, y), Vector2(6.0, y), CityOwnershipOverlay.COL_CIVIC, 1.6, true)
+			draw_line(Vector2(9.0, y), Vector2(14.0, y), CityOwnershipOverlay.COL_CIVIC, 1.6, true)
+			draw_line(Vector2(17.0, y), Vector2(21.0, y), CityOwnershipOverlay.COL_CIVIC, 1.6, true)
+
+
 class BuildingOverlayController extends RefCounted:
 	## G35A 原位烘焙 4×1 建築微動態影格控制器：
 	## 追蹤 CityLifeLayer 之 4×1 建築 Sprite2D（優先呼叫 get_anim_building_sprites()，
@@ -2203,6 +2355,10 @@ var _moored_ship_layer: Control = null
 var _ysort_host: Control = null
 var _smoke_host: Control = null
 var _ghost_overlay: CityGhostOverlay = null
+var _ownership_overlay: CityOwnershipOverlay = null
+var _ownership_view_enabled: bool = false
+var _ownership_toggle_btn: Button = null
+var _ownership_legend: PanelContainer = null
 var _life: CityLifeLayer = null
 var _overlay_ctrl: BuildingOverlayController = null
 var _moored_ship_sprites: Dictionary = {}
@@ -2464,6 +2620,11 @@ func _build_ui() -> void:
 	_ghost_overlay.setup(_world_canvas)
 	_world_stage.add_child(_ghost_overlay)
 
+	_ownership_overlay = CityOwnershipOverlay.new()
+	_ownership_overlay.name = "CityOwnershipOverlay"
+	_ownership_overlay.setup(_world_canvas, _tb.bold_font())
+	_world_stage.add_child(_ownership_overlay)
+
 	_life = CityLifeLayer.new()
 	_life.setup(_assets, _water_host, _ysort_host, _smoke_host, sampan_host)
 	var vfx_wcfg: Dictionary = (_life.get_vfx_config().get("water", {}) as Dictionary)
@@ -2723,7 +2884,60 @@ func _build_ui() -> void:
 	_banner_rich_pair = r_pair["pair"] as HBoxContainer
 	_banner_rich_lbl = r_pair["label"] as Label
 
-	# 右上角營建切換鈕（複用 UI_Icon_Stat_Build）與視角回正小鈕
+	# 右上角產籍視角鈕、營建切換鈕與視角回正小鈕
+	_ownership_toggle_btn = Button.new()
+	_ownership_toggle_btn.name = "BtnToggleOwnershipView"
+	_ownership_toggle_btn.text = "產籍"
+	_ownership_toggle_btn.tooltip_text = "切換產籍視角（快捷鍵 O）"
+	_ownership_toggle_btn.anchor_left = 1.0
+	_ownership_toggle_btn.anchor_right = 1.0
+	_ownership_toggle_btn.anchor_top = 0.0
+	_ownership_toggle_btn.offset_left = -332.0
+	_ownership_toggle_btn.offset_right = -246.0
+	_ownership_toggle_btn.offset_top = 18.0
+	_ownership_toggle_btn.offset_bottom = 52.0
+	_ownership_toggle_btn.add_theme_font_size_override("font_size", 14)
+	_tb.style_secondary_button(_ownership_toggle_btn, [10, 4], "full")
+	_ownership_toggle_btn.add_theme_color_override("font_color", Color(0.97, 0.94, 0.87))
+	_ownership_toggle_btn.pressed.connect(func() -> void: toggle_ownership_view())
+	UIMotion.attach_button_feedback(_ownership_toggle_btn)
+	add_child(_ownership_toggle_btn)
+
+	_ownership_legend = PanelContainer.new()
+	_ownership_legend.name = "CityOwnershipLegend"
+	_ownership_legend.visible = false
+	_ownership_legend.anchor_left = 1.0
+	_ownership_legend.anchor_right = 1.0
+	_ownership_legend.anchor_top = 0.0
+	_ownership_legend.offset_left = -332.0
+	_ownership_legend.offset_right = -20.0
+	_ownership_legend.offset_top = 60.0
+	_ownership_legend.offset_bottom = 92.0
+	_ownership_legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ownership_legend.add_theme_stylebox_override(
+		"panel",
+		_assets.build_configured_stylebox("UI_Frame_Paper_Plain_Ruled", [10, 10, 5, 5])
+	)
+	var leg_hb := HBoxContainer.new()
+	leg_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	leg_hb.add_theme_constant_override("separation", 12)
+	_ownership_legend.add_child(leg_hb)
+	for pair_v in [["player", "本號"], ["official", "官府"], ["rival", "他號"], ["civic", "民間"]]:
+		var pair_arr: Array = pair_v as Array
+		var item_hb := HBoxContainer.new()
+		item_hb.add_theme_constant_override("separation", 4)
+		var sw := OwnershipLegendSwatch.new()
+		sw.setup(String(pair_arr[0]))
+		item_hb.add_child(sw)
+		var lb := Label.new()
+		lb.text = String(pair_arr[1])
+		lb.add_theme_font_override("font", _tb.bold_font())
+		lb.add_theme_font_size_override("font_size", 12)
+		lb.add_theme_color_override("font_color", Color("#2B2623"))
+		item_hb.add_child(lb)
+		leg_hb.add_child(item_hb)
+	add_child(_ownership_legend)
+
 	_build_toggle_btn = Button.new()
 	_build_toggle_btn.name = "BtnToggleCityBuildMode"
 	_build_toggle_btn.text = "營建"
@@ -2965,6 +3179,12 @@ func _layout_floating_panels(vw: float, vh: float, usable_w_in: float = -1.0) ->
 		_banner_panel.offset_top = 16.0
 		_banner_panel.offset_right = 20.0 + bw
 		_banner_panel.reset_size()
+	if _ownership_toggle_btn != null:
+		_ownership_toggle_btn.offset_left = -(right_ins + 332.0)
+		_ownership_toggle_btn.offset_right = -(right_ins + 246.0)
+	if _ownership_legend != null:
+		_ownership_legend.offset_left = -(right_ins + 332.0)
+		_ownership_legend.offset_right = -(right_ins + 20.0)
 	if _build_toggle_btn != null:
 		_build_toggle_btn.offset_left = -(right_ins + 236.0)
 		_build_toggle_btn.offset_right = -(right_ins + 134.0)
@@ -3133,6 +3353,14 @@ func refresh() -> void:
 		_world_canvas.apply_snapshot(_last_snapshot)
 	if _ghost_overlay != null:
 		_ghost_overlay.queue_redraw()
+	if _ownership_overlay != null:
+		var seal_ch: String = _resolve_player_seal_char()
+		_ownership_overlay.set_state(
+			_last_snapshot.get("buildings", []) as Array,
+			String(_hovered_building.get("building_id", "")),
+			_ownership_view_enabled,
+			seal_ch
+		)
 	if _life != null and _world_canvas != null and not tpl_r.is_empty():
 		if _life.has_method("set_port_tier"):
 			_life.call("set_port_tier", port_tier)
@@ -3595,17 +3823,59 @@ func _make_bronze_close_button(btn_name: String, on_pressed: Callable) -> Textur
 	return btn
 
 
+func _resolve_player_seal_char() -> String:
+	if _session != null and _session.has_method("player_display_name"):
+		var nm: String = String(_session.call("player_display_name")).strip_edges()
+		if not nm.is_empty():
+			return nm.substr(0, 1)
+	return "本"
+
+
+func is_ownership_view_enabled() -> bool:
+	return _ownership_view_enabled
+
+
+func set_ownership_view_enabled(enabled: bool) -> void:
+	_ownership_view_enabled = enabled
+	if _ownership_overlay != null:
+		_ownership_overlay.set_state(
+			_last_snapshot.get("buildings", []) as Array,
+			String(_hovered_building.get("building_id", "")),
+			_ownership_view_enabled,
+			_resolve_player_seal_char()
+		)
+	if _ownership_legend != null:
+		_ownership_legend.visible = _ownership_view_enabled
+	if _ownership_toggle_btn != null:
+		if _ownership_view_enabled:
+			_ownership_toggle_btn.text = "產籍中"
+			_tb.style_primary_button(_ownership_toggle_btn, [10, 4], "full")
+		else:
+			_ownership_toggle_btn.text = "產籍"
+			_tb.style_secondary_button(_ownership_toggle_btn, [10, 4], "full")
+			_ownership_toggle_btn.add_theme_color_override("font_color", Color(0.97, 0.94, 0.87))
+
+
+func toggle_ownership_view() -> void:
+	set_ownership_view_enabled(not _ownership_view_enabled)
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible or not _build_mode:
+	if not visible:
 		return
 	if event is InputEventKey:
 		var ke := event as InputEventKey
-		if ke.pressed and not ke.echo and ke.keycode == KEY_R:
+		if ke.pressed and not ke.echo:
 			var fo: Control = get_viewport().gui_get_focus_owner() if get_viewport() != null else null
 			if fo is LineEdit or fo is TextEdit:
 				return
-			rotate_build_facing()
-			get_viewport().set_input_as_handled()
+			if ke.keycode == KEY_O:
+				toggle_ownership_view()
+				get_viewport().set_input_as_handled()
+				return
+			if _build_mode and ke.keycode == KEY_R:
+				rotate_build_facing()
+				get_viewport().set_input_as_handled()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -3685,6 +3955,8 @@ func _gui_input(event: InputEvent) -> void:
 				_hovered_building = {}
 				if _world_canvas != null:
 					_world_canvas.set_hovered_building("")
+				if _ownership_overlay != null:
+					_ownership_overlay.set_hovered_id("")
 				if _life != null:
 					_life.update_hovered_building("")
 				if bool(ship_hv.get("is_npc", false)):
@@ -3701,6 +3973,8 @@ func _gui_input(event: InputEvent) -> void:
 				var hbid: String = String(hit.get("building_id", ""))
 				if _world_canvas != null:
 					_world_canvas.set_hovered_building(hbid)
+				if _ownership_overlay != null:
+					_ownership_overlay.set_hovered_id(hbid)
 				if _life != null:
 					_life.update_hovered_building(hbid)
 				if hit.is_empty():
@@ -4934,6 +5208,14 @@ func _refresh_valid_placements_overlay(force: bool = false) -> void:
 	_world_canvas.set_valid_placements(valid_list)
 	if _ghost_overlay != null:
 		_ghost_overlay.queue_redraw()
+	if _ownership_overlay != null:
+		var seal_ch: String = _resolve_player_seal_char()
+		_ownership_overlay.set_state(
+			_last_snapshot.get("buildings", []) as Array,
+			String(_hovered_building.get("building_id", "")),
+			_ownership_view_enabled,
+			seal_ch
+		)
 
 
 func set_build_mode(enabled: bool) -> void:
@@ -5509,6 +5791,14 @@ func preview_placement(plan: Dictionary) -> void:
 		_world_canvas.set_preview_plan(plan)
 	if _ghost_overlay != null:
 		_ghost_overlay.queue_redraw()
+	if _ownership_overlay != null:
+		var seal_ch: String = _resolve_player_seal_char()
+		_ownership_overlay.set_state(
+			_last_snapshot.get("buildings", []) as Array,
+			String(_hovered_building.get("building_id", "")),
+			_ownership_view_enabled,
+			seal_ch
+		)
 
 
 func clear_preview_placement() -> void:
@@ -5516,6 +5806,14 @@ func clear_preview_placement() -> void:
 		_world_canvas.set_preview_plan({})
 	if _ghost_overlay != null:
 		_ghost_overlay.queue_redraw()
+	if _ownership_overlay != null:
+		var seal_ch: String = _resolve_player_seal_char()
+		_ownership_overlay.set_state(
+			_last_snapshot.get("buildings", []) as Array,
+			String(_hovered_building.get("building_id", "")),
+			_ownership_view_enabled,
+			seal_ch
+		)
 
 
 func get_building_buttons() -> Dictionary:
@@ -5699,4 +5997,7 @@ func get_build_controls() -> Dictionary:
 		"site_supply_fl_btn": _site_btn_supply_fl,
 		"site_supply_hint_lbl": _site_supply_hint_lbl,
 		"site_procure_btn": _site_btn_procure,
+		"ownership_btn": _ownership_toggle_btn,
+		"ownership_legend": _ownership_legend,
+		"ownership_overlay": _ownership_overlay,
 	}

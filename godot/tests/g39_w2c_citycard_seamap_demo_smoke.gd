@@ -195,7 +195,8 @@ func _run_all() -> void:
 			var grid_n: Node = ci_modal.find_child("PopulationClassCards", true, false)
 			if grid_n != null:
 				for gl_v in grid_n.find_children("*", "Label", true, false):
-					if "人（" in (gl_v as Label).text:
+					var gtxt: String = (gl_v as Label).text.strip_edges()
+					if gtxt.ends_with(" 人") and gtxt.length() > 2:
 						found_snap_cnt = true
 						break
 			_assert_true(found_snap_cnt, "CityInfoModal 市舶舊錄港 aceh 應顯示各階層人數")

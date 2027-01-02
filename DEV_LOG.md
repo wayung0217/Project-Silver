@@ -2705,3 +2705,37 @@
 ### 待驗證／未完成工作
 - 按派工單要求僅做本地 `git commit`，**未執行 `git push`**；Linux CI 與全庫回歸待後續 push 時交由 GitHub Actions 把關。
 - AI 跨圈專線即時存續數需另以正確 `auto_route` 查詢介面量測；麻六甲工具外運瓶頸可於後續批次持續觀察。
+
+
+---
+
+## 2027-01-02｜G43-P8 第三批：試玩 UI/UX 去 AI Slop 與城內產籍辨識（#4、#5、#6、#10）
+
+### 本階段改動摘要（純 Godot UI/UX 與城內覆蓋層，零改動核心模擬與 PNG 資產）
+- **任務 1（#10：城市卡人口結構與民生說明去 AI Slop）**：
+  - `godot/ui/components/ui_physical_bar.gd`：新增 `_ThresholdMarkerOverlay` 與 `set_threshold_markers()`，於民心條上繪製細墨色保級線／晉升線刻度。
+  - `godot/ui/services/livelihood_ui_helper.gd`：全面清除 `Quorum`、`滿分`、`［足`、`［缺`、`［未供`、`（共 `、`門檻規則`、`警戒規則` 與所有斜線／管道符；改產出 `hold_line_pct`、`promote_line_pct`、白話短狀態 `short_status_zh` 與僅含當下實際供需缺口之懸停說明；新增 `build_livelihood_rules_tooltip()`。
+  - `godot/ui/world_map/city_info_modal.gd`：於標題列右側新增低調青銅字徽 **`民生法則`**（純懸停說明），四階層改為緊湊單行（圖示＋名稱＋純整數人數＋含刻度 `UIPhysicalBar`＋白話短狀態），去除重複百分比與第二行贅述。
+- **任務 2（#4：工坊與居民院落彈窗整理＋修復第 5 張卡裁切）**：
+  - `godot/ui/world_map/player_workshop_modal.gd`：頂部下拉選單套用宣紙青銅樣式；6+1 開工檔位壓縮為單一步進器（`－` ＋ `十成／八成／六成／四成／二成` ＋ `＋`）與唯一動態單一動詞鈕（`封存停工`／`啟用復工`）；移除頁籤 0 底部重複跳轉鈕並重整為三段式 `UIInkDivider` 無框結構；頁籤 1 扁平化為單一 `UIPaperGridFrame` 外殼、頂部一行總覽＋`新增營建` 折疊入口、空在建工地自動隱藏、`可收購坊肆` 預設收合（標題列＋右側精簡 `展開／收合` 鈕）、底部加 `24px` 緩衝徹底消除裁切。
+  - `godot/ui/world_map/player_housing_modal.gd`：頂部下拉套用宣紙青銅樣式；移除重複橫排 `_switcher_box` 與頁籤 0 底部跳轉鈕；頁籤 1 同構扁平化，並將內層 `HousingCityPopFrame` 改名為 `HousingCityPopSection` 消除 11 項誤判 `safe_inset` 越界。
+- **任務 3（#5：城內視圖建築歸屬一眼辨識）**：
+  - `godot/ui/world_map/city_interior_view.gd`：新增世界座標 `CityOwnershipOverlay`，常駐僅於本號產業屋脊上方繪製朱紅鎏金小方印（優先取玩家商號首字，未命名顯示 `本`），懸停時浮現地基外緣描邊；右上角新增 **`產籍`** 切換鈕與 `O` 鍵聯動（嚴禁綁定 `Tab`），開啟後依四類歸屬繪製外緣描邊（無大面積實心覆蓋）並顯示極簡 4 色圖例，隨 `_layout_floating_panels` 扣除右側船隊欄寬避免重疊。
+- **任務 4（#6：自動航線靠港裝卸排程精簡視覺化重構）**：
+  - `godot/ui/world_map/auto_route_modal.gd`：新增單字印章 `ActionStampGlyph`（`買`/`賣`/`取`/`存`）；將 `暫停航線轉手動` 移回頂部狀態列；快捷加貨條壓平為單行「圖示＋短名」＋`加選貨品`（可讀象牙字色與 `14px` 互動字級）；清艙區 `卸入本港商棧` 與凶色 **`市價出清`** 分離 `24px` 間距；裝卸指令列全面統一為等高單行古籍帳列（含行內 `市價` 限價框正規化兩位小數 `0.00`、`UIBeadGauge` 價格熱度點與單字 `刪` 鈕）；空區僅保留單行新增按鈕。
+
+### 踩坑與實機目視修補
+- 首次視覺快照目視抽檢發現 4 項問題，已於同批修復並重拍重驗：（1）`city_interior_view` 之 `產籍` 鈕與圖例未扣除右側船隊欄寬而被遮擋，已移入 `_layout_floating_panels` 修正；（2）`auto_route_schedule` 新建互動元件字級為 `13px` 觸發 Q3 門檻且深木底色搭暗字低對比，已全數升至 `14px` 並改暖象牙字色；（3）`player_housing_modal` 扁平化容器仍命名 `*Frame` 觸發 X 光 `safe_inset` 誤判（11 breaches），已改名 `HousingCityPopSection` 歸零；（4）`可收購坊肆` 滿版深木長條過重，已改為宣紙標題列配右側精簡 `展開／收合` 鈕。
+- `g39_w2c_citycard_seamap_demo_smoke.gd` 原斷言 `"人（"` 舊格式（因任務 1 明令移除重複百分比），已同步改驗 `" 人"` 純整數格式後通過。
+
+### 已執行並通過的測試
+- StrictJson：`tools/visual/check_strict_json.gd` PASS（`47/47` 檔）；`godot/assets/` PNG 總數維持 **`519`** 張。
+- 新增與既有 Godot smoke（**13/13 PASS**）：`g43_p8_batch3`、`g43_p8_batch1`、`g43_p8_batch2`、`g43_p2`（4/4）、`g43_p4`（7/7）、`g24`（88/88）、`g29`（44/44）、`g39_w1a`（214/214）、`g39_w1b`、`g39_w2a`、`g39_w2b`、`g39_w2c`、`g27b`（49/49）。
+- 跨核黃金對照：`godot/tests/golden_runner.gd` **全部 416,994 項檢查 0 diff 通過**。
+- 實機視覺門禁（`1920×1080` × `empty/normal/stress` × 7 場景 = **21 張**，`artifacts/g43_p8_batch3/ui_snapshots/`）：
+  - `ui_xray_overlay.py`：`breaches=0`、`overlaps=0`、`clips=0`、`vp_overflows=0`
+  - `aesthetic_linter.py`：**`21/21 PASS`**（`fail=0`、`flat=0`、`dark_hdr=0`、`blacklist=0`、`kv_gt3=0`）
+  - 倉庫地圖：已重跑 `PYTHONPATH=src python scripts/gen_repo_map.py` 同步 `docs/REPO_MAP.md`。
+
+### 待驗證／未完成工作
+- 按派工單要求僅於本機 `git commit`，**未執行 `git push`**；`2560×1440` 雙解析度與全庫 22 場景回歸待後續收官 push 時交由 GitHub Actions CI 執行。

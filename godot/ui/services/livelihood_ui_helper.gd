@@ -272,9 +272,10 @@ static func build_class_livelihood_rows(
 		var bon_ok_cnt: int = 0
 		var bon_tot: int = bon_keys.size()
 		var missing_nec_names: PackedStringArray = PackedStringArray()
+		var met_nec_names: PackedStringArray = PackedStringArray()
+		var met_bon_names: PackedStringArray = PackedStringArray()
+		var missing_bon_names: PackedStringArray = PackedStringArray()
 		var target_cap: int = base_cap
-		var tip_nec_lines: PackedStringArray = PackedStringArray()
-		var tip_bon_lines: PackedStringArray = PackedStringArray()
 
 		if fog_tier == 1:
 			var sv_v: Variant = sats_live.get(cls_i, null)
@@ -288,10 +289,9 @@ static func build_class_livelihood_rows(
 				var gzh: String = good_name_fallback(session, gid)
 				if ok_g:
 					nec_ok_cnt += 1
-					tip_nec_lines.append("%s［足］" % gzh)
+					met_nec_names.append(gzh)
 				else:
 					missing_nec_names.append(gzh)
-					tip_nec_lines.append("%s［缺］" % gzh)
 			if cnt > 0 and not missing_nec_names.is_empty() and cls_i != Settlement.ResidentClass.ELITE and cls_i != Settlement.ResidentClass.RICH:
 				any_live_shortage = true
 			for bkv in bon_keys:
@@ -302,9 +302,9 @@ static func build_class_livelihood_rows(
 				if ok_b:
 					bon_ok_cnt += 1
 					target_cap += b_bonus
-					tip_bon_lines.append("%s［足 +%d上限］" % [bgzh, b_bonus])
+					met_bon_names.append(bgzh)
 				else:
-					tip_bon_lines.append("%s［未供］" % bgzh)
+					missing_bon_names.append(bgzh)
 			target_cap = mini(sat_max, target_cap)
 		elif fog_tier == 2:
 			if intel_sats.has(ck):
@@ -321,7 +321,7 @@ static func build_class_livelihood_rows(
 
 		var status_tag: String = snap_age_label
 		var status_tone: String = "muted"
-		var line3_text: String = "暫無快照資料（駐船或設棧後取得即時明細）"
+		var line3_text: String = "暫無快照"
 		var line3_alert: bool = false
 		var rich_guard_active: bool = false
 		var use_quorum_cls: bool = (
@@ -329,39 +329,70 @@ static func build_class_livelihood_rows(
 			and (cls_i == Settlement.ResidentClass.ELITE or cls_i == Settlement.ResidentClass.RICH)
 			and not t2_keys.is_empty()
 		)
+		var q_met_goods: PackedStringArray = PackedStringArray()
+		var q_miss_goods: PackedStringArray = PackedStringArray()
+		var hold_line_score: int = rich_dem if cls_i == Settlement.ResidentClass.RICH else leave_th
+		var hold_line_pct: int = clampi((hold_line_score * 100) / maxi(1, sat_max), 0, 100)
+		var promote_line_pct: int = clampi((mig_th * 100) / maxi(1, sat_max), 0, 100)
 
 		if fog_tier == 1:
 			if cnt <= 0:
 				status_tag = "暫無居民"
 				status_tone = "muted"
-				line3_text = "必需（%d） · 消費（%d） · 暫無入住" % [nec_tot, bon_tot]
+				line3_text = "暫無居民"
 			elif use_quorum_cls:
 				var cls_sat_q: Dictionary = sat_snap.get(ck, {}) as Dictionary
 				var t1_miss_q: PackedStringArray = PackedStringArray()
+				var t1_met_q: PackedStringArray = PackedStringArray()
 				for t1k in t1_keys:
 					var t1_id: String = String(t1k)
-					if not bool(cls_sat_q.get(t1_id, false)):
-						t1_miss_q.append(good_name_fallback(session, t1_id))
+					var t1_zh: String = good_name_fallback(session, t1_id)
+					if bool(cls_sat_q.get(t1_id, false)):
+						t1_met_q.append(t1_zh)
+					else:
+						t1_miss_q.append(t1_zh)
 				var t2_met_q: int = 0
+				var t2_met_names: PackedStringArray = PackedStringArray()
+				var t2_miss_names: PackedStringArray = PackedStringArray()
 				for t2k in t2_keys:
-					if bool(cls_sat_q.get(String(t2k), false)):
+					var t2_id: String = String(t2k)
+					var t2_zh: String = good_name_fallback(session, t2_id)
+					if bool(cls_sat_q.get(t2_id, false)):
 						t2_met_q += 1
+						t2_met_names.append(t2_zh)
+					else:
+						t2_miss_names.append(t2_zh)
 				var t3_met_q: int = 0
 				var t3_bonus_q: int = 0
+				var t3_met_names: PackedStringArray = PackedStringArray()
+				var t3_miss_names: PackedStringArray = PackedStringArray()
 				for t3k in t3_keys:
-					if bool(cls_sat_q.get(String(t3k), false)):
+					var t3_id: String = String(t3k)
+					var t3_zh: String = good_name_fallback(session, t3_id)
+					if bool(cls_sat_q.get(t3_id, false)):
 						t3_met_q += 1
 						t3_bonus_q += _bf_to_int(t3_bon_d[t3k], 0)
+						t3_met_names.append(t3_zh)
+					else:
+						t3_miss_names.append(t3_zh)
+				q_met_goods.append_array(t1_met_q)
+				q_met_goods.append_array(t2_met_names)
+				q_met_goods.append_array(t3_met_names)
+				q_miss_goods.append_array(t1_miss_q)
+				q_miss_goods.append_array(t2_miss_names)
+				q_miss_goods.append_array(t3_miss_names)
 				if cls_i == Settlement.ResidentClass.ELITE:
 					if (not t1_miss_q.is_empty()) or t2_met_q < e_t2_hold:
 						any_live_shortage = true
 						line3_alert = true
 						status_tone = "danger"
-						status_tag = "外逃警戒" if sat_score < leave_th else "匱乏下滑"
-						if not t1_miss_q.is_empty():
-							line3_text = "基礎缺：%s · 民生 %d（保級需 %d）" % ["、".join(t1_miss_q), t2_met_q, e_t2_hold]
+						if sat_score < leave_th:
+							status_tag = "外逃警戒"
+						elif not t1_miss_q.is_empty():
+							status_tag = _format_short_missing(t1_miss_q)
 						else:
-							line3_text = "基礎已足 · 民生 %d（保級需 %d） · 奢品 %d（共 %d）" % [t2_met_q, e_t2_hold, t3_met_q, t3_keys.size()]
+							status_tag = _format_short_missing(t2_miss_names)
+						line3_text = status_tag
 					elif t2_met_q >= e_t2_prom:
 						target_cap = mini(sat_max, base_cap + t3_bonus_q)
 						rich_guard_active = (
@@ -373,31 +404,29 @@ static func build_class_livelihood_rows(
 						if rich_guard_active:
 							status_tag = "滿員緩升"
 							status_tone = "amber"
-							line3_text = "工坊滿員暫緩升富戶（增建民居納流民即可解鎖）"
 						elif sat_score >= mig_th:
-							status_tag = "遷入晉升"
+							status_tag = "可望晉升"
 							status_tone = "good"
-							line3_text = "基礎已足 · 民生 %d（共 %d） · 奢品 %d（共 %d） · 上限 %d" % [t2_met_q, t2_keys.size(), t3_met_q, t3_keys.size(), target_cap]
 						else:
-							status_tag = "安穩"
+							status_tag = "溫飽安居"
 							status_tone = "normal"
-							line3_text = "基礎已足 · 民生 %d（共 %d） · 奢品 %d（共 %d） · 上限 %d" % [t2_met_q, t2_keys.size(), t3_met_q, t3_keys.size(), target_cap]
+						line3_text = status_tag
 					else:
 						target_cap = e_t2_hold_cap
-						status_tag = "安穩保級"
+						status_tag = "尚稱安穩"
 						status_tone = "normal"
-						line3_text = "基礎已足 · 民生 %d 品保級 · 上限 %d" % [t2_met_q, target_cap]
+						line3_text = status_tag
 				else:  # RICH
 					if t1_miss_q.is_empty() and t2_met_q >= r_t2_prom and t3_met_q >= r_t3_prom:
 						target_cap = sat_max
-						status_tag = "遷入晉升" if sat_score >= mig_th else "安穩"
+						status_tag = "溫飽安居"
 						status_tone = "good" if sat_score >= mig_th else "normal"
-						line3_text = "基礎已足 · 民生 %d（共 %d） · 奢品 %d（共 %d） · 上限 %d" % [t2_met_q, t2_keys.size(), t3_met_q, t3_keys.size(), target_cap]
+						line3_text = status_tag
 					elif t1_miss_q.is_empty() and t2_met_q >= r_t2_hold and t3_met_q >= r_t3_hold:
 						target_cap = r_hold_cap
-						status_tag = "安穩保級"
+						status_tag = "尚稱安穩"
 						status_tone = "normal"
-						line3_text = "基礎已足 · 民生 %d 奢品 %d 保級 · 上限 %d" % [t2_met_q, t3_met_q, target_cap]
+						line3_text = status_tag
 					else:
 						any_live_shortage = true
 						line3_alert = true
@@ -406,12 +435,13 @@ static func build_class_livelihood_rows(
 							status_tag = "降級警戒"
 						elif sat_score < leave_th:
 							status_tag = "外逃警戒"
+						elif not t1_miss_q.is_empty():
+							status_tag = _format_short_missing(t1_miss_q)
+						elif t2_met_q < r_t2_hold:
+							status_tag = _format_short_missing(t2_miss_names)
 						else:
-							status_tag = "匱乏下滑"
-						if not t1_miss_q.is_empty():
-							line3_text = "基礎缺：%s · 民生 %d · 奢品 %d" % ["、".join(t1_miss_q), t2_met_q, t3_met_q]
-						else:
-							line3_text = "民生 %d（保級需 %d） · 奢品 %d（保級需 %d）" % [t2_met_q, r_t2_hold, t3_met_q, r_t3_hold]
+							status_tag = _format_short_missing(t3_miss_names)
+						line3_text = status_tag
 			elif not missing_nec_names.is_empty():
 				any_live_shortage = true
 				line3_alert = true
@@ -420,39 +450,59 @@ static func build_class_livelihood_rows(
 				elif sat_score < leave_th:
 					status_tag = "外逃警戒"
 				else:
-					status_tag = "匱乏下滑"
+					status_tag = _format_short_missing(missing_nec_names)
 				status_tone = "danger"
-				line3_text = "必需缺：%s · 消費 %d（共 %d）" % ["、".join(missing_nec_names), bon_ok_cnt, bon_tot]
+				line3_text = status_tag
 			elif sat_score >= mig_th:
-				status_tag = "遷入晉升"
+				status_tag = "可望晉升"
 				status_tone = "good"
-				line3_text = "必需已足（%d 件） · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, bon_ok_cnt, bon_tot, target_cap]
+				line3_text = status_tag
 			else:
-				status_tag = "安穩"
+				status_tag = "溫飽安居"
 				status_tone = "normal"
-				line3_text = "必需已足（%d 件） · 消費 %d（共 %d） · 上限 %d" % [nec_ok_cnt, bon_ok_cnt, bon_tot, target_cap]
+				line3_text = status_tag
 		elif fog_tier == 2:
 			status_tag = snap_age_label
 			status_tone = "muted"
-			line3_text = "即時供需須駐船或設棧更新"
+			line3_text = snap_age_label
 
 		var tooltip_lines: PackedStringArray = PackedStringArray()
 		if fog_tier == 1:
-			tooltip_lines.append("%s 必需品：%s" % [nm, "、".join(tip_nec_lines) if not tip_nec_lines.is_empty() else "無"])
-			tooltip_lines.append("%s 消費品：%s" % [nm, "、".join(tip_bon_lines) if not tip_bon_lines.is_empty() else "無（齊全可直達滿分）"])
-			if cls_i == Settlement.ResidentClass.ELITE:
-				tooltip_lines.append("Quorum 門檻：民生四選 %d 晉升、四選 %d 保級（上限 %d）" % [e_t2_prom, e_t2_hold, e_t2_hold_cap])
-				if rich_guard_active:
-					tooltip_lines.append("滿員緩升：全城可就業人口（%d）未高於在職人數（%d），工坊滿員暫緩升富戶（增建民居納流民即可解鎖）" % [live_employable, live_employed])
-			elif cls_i == Settlement.ResidentClass.RICH:
-				tooltip_lines.append("Quorum 門檻：民生四選 %d 且奢品四選 %d 滿分 %d，民生 %d 且奢品 %d 保級（上限 %d）" % [r_t2_prom, r_t3_prom, sat_max, r_t2_hold, r_t3_hold, r_hold_cap])
+			if cnt <= 0:
+				tooltip_lines.append("本港暫無%s居民入住" % nm)
+			elif use_quorum_cls:
+				var ok_part: String = "、".join(q_met_goods) if not q_met_goods.is_empty() else "無"
+				var miss_part: String = "、".join(q_miss_goods) if not q_miss_goods.is_empty() else "無"
+				if cls_i == Settlement.ResidentClass.ELITE:
+					if q_miss_goods.is_empty():
+						tooltip_lines.append("日需齊備：%s，已足晉升所需" % ok_part)
+					else:
+						tooltip_lines.append("日需齊備：%s；尚缺：%s，補足後可升至富戶" % [ok_part, miss_part])
+					if rich_guard_active:
+						tooltip_lines.append("工坊匠人已滿編，暫緩晉升富戶；增建民居納流民即可解鎖")
+				else:
+					if q_miss_goods.is_empty():
+						tooltip_lines.append("日需齊備：%s，衣食豐足" % ok_part)
+					else:
+						tooltip_lines.append("日需齊備：%s；尚缺：%s" % [ok_part, miss_part])
+			else:
+				var ok_all: PackedStringArray = PackedStringArray()
+				ok_all.append_array(met_nec_names)
+				ok_all.append_array(met_bon_names)
+				var miss_all: PackedStringArray = PackedStringArray()
+				miss_all.append_array(missing_nec_names)
+				miss_all.append_array(missing_bon_names)
+				var next_cls_zh: String = "中產" if cls_i == Settlement.ResidentClass.POOR else "精英"
+				var ok_s: String = "、".join(ok_all) if not ok_all.is_empty() else "無"
+				if miss_all.is_empty():
+					tooltip_lines.append("日需齊備：%s，可穩步升至%s" % [ok_s, next_cls_zh])
+				else:
+					tooltip_lines.append("日需齊備：%s；尚缺：%s，補足後可升至%s" % [ok_s, "、".join(miss_all), next_cls_zh])
 		elif fog_tier == 2:
-			tooltip_lines.append("情報時效：%s（快照民心分數僅供參考）" % snap_age_label)
-			tooltip_lines.append("即時供需與當日缺貨須派駐船隊或開立本號商棧方可更新")
+			tooltip_lines.append("情報時效：%s" % snap_age_label)
+			tooltip_lines.append("親訪停泊或設棧後，方可取得當日供需明細")
 		else:
-			tooltip_lines.append("暫無本港民心快照，派駐船隊或設棧後取得即時明細")
-		tooltip_lines.append("門檻規則：遷入線 %d 分、基礎上限 %d 分（滿分 %d 分）" % [mig_th, base_cap, sat_max])
-		tooltip_lines.append("警戒規則：外逃線 %d 分、富戶降級線 %d 分" % [leave_th, rich_dem])
+			tooltip_lines.append("尚無本港民心紀錄，派船停泊或設棧後取得明細")
 
 		rows.append({
 			"class_id": cls_i,
@@ -462,6 +512,8 @@ static func build_class_livelihood_rows(
 			"pct_int": pct_int,
 			"sat_score": sat_score,
 			"sat_max": sat_max,
+			"hold_line_pct": hold_line_pct,
+			"promote_line_pct": promote_line_pct,
 			"target_cap": target_cap,
 			"nec_ok": nec_ok_cnt,
 			"nec_total": nec_tot,
@@ -470,6 +522,7 @@ static func build_class_livelihood_rows(
 			"missing_necessities": missing_nec_names,
 			"rich_labor_guard_active": rich_guard_active,
 			"status_tag": status_tag,
+			"short_status_zh": status_tag,
 			"status_tone": status_tone,
 			"line3_text": line3_text,
 			"line3_alert": line3_alert,
@@ -523,6 +576,33 @@ static func build_class_livelihood_rows(
 	}
 
 
+static func _format_short_missing(names: PackedStringArray) -> String:
+	if names.is_empty():
+		return "尚稱安穩"
+	if names.size() == 1:
+		return "缺%s" % names[0]
+	if names.size() == 2:
+		return "缺%s與%s" % [names[0], names[1]]
+	return "缺%s等" % names[0]
+
+
+static func build_livelihood_rules_tooltip(th: Dictionary) -> String:
+	var mig_th: int = int(th.get("migration_threshold", 60))
+	var leave_th: int = int(th.get("leave_threshold", 30))
+	var rich_dem: int = int(th.get("rich_demote_threshold", 40))
+	var base_cap: int = int(th.get("base_cap", 86))
+	var e_prom: int = int(th.get("elite_t2_quorum_promote", 3))
+	var e_hold: int = int(th.get("elite_t2_quorum_hold", 2))
+	var r_t2_prom: int = int(th.get("rich_t2_quorum_promote", 3))
+	var r_t3_prom: int = int(th.get("rich_t3_quorum_promote", 2))
+	return (
+		"民生法則\n"
+		+ "遷入與外逃：民心達 %d 且有空床時流民遷入；低於 %d 則居民外逃，富戶低於 %d 將回降為精英。\n" % [mig_th, leave_th, rich_dem]
+		+ "逐級晉升：貧民衣食足則升中產，中產供足民生貨則升精英，精英需民生四項備齊 %d 項方穩步升富戶（僅備 %d 項僅能保級）。\n" % [e_prom, e_hold]
+		+ "奢品增益：基礎日需僅能支撐民心至 %d 左右，欲推高富戶比例並令全城富足，須額外備齊民生 %d 項與奢品 %d 項。" % [base_cap, r_t2_prom, r_t3_prom]
+	)
+
+
 static func good_industry_role_text(bundle: Dictionary, session: Object, good_id: String) -> String:
 	var recipes_v: Variant = bundle.get("recipes", [])
 	var cons_root: Dictionary = bundle.get("consumption", {}) as Dictionary
@@ -572,9 +652,9 @@ static func good_industry_role_text(bundle: Dictionary, session: Object, good_id
 	elif nec_mid and bon_poor:
 		role_head = "中產以上必需品・貧民消費品"
 	elif nec_elite and bon_mid:
-		role_head = "中產消費品 · 精英與富戶民生組（四選三晉升、二品保級）"
+		role_head = "中產消費品　精英與富戶民生貨"
 	elif nec_rich and bon_elite:
-		role_head = "精英消費品 · 富戶奢品組（四選二滿分、一品保級）"
+		role_head = "精英消費品　富戶奢品貨"
 	elif nec_poor:
 		role_head = "貧民必需品"
 	elif nec_mid:
@@ -904,12 +984,12 @@ static func build_city_growth_action_guide(
 			headline = "%s　%s" % [headline, pend_txt]
 	elif t_beds > 0 and t_pop * 100 >= t_beds * BED_SATURATION_WARN_PCT:
 		tone = "amber"
-		headline = "床位趨近飽和：進城開啟「營建 → 立民居」（需二階商引，備齊磚瓦與木材竣工後生效）即可擴增床位上限、吸納外埠移民"
+		headline = "床位趨近飽和：進城營建立民居即可擴增床位上限、吸納外埠移民"
 		if not pend_txt.is_empty():
 			headline = "%s　%s" % [headline, pend_txt]
 	else:
 		tone = "good"
-		headline = "民生安穩遷入中：持續供應高階消費品（滿意度達 %d）並興建高階工坊提供職缺，即可帶動居民階層晉升" % sat_max
+		headline = "民生安穩遷入中：持續供應高階貨物並興建工坊提供職缺，即可帶動階層晉升"
 		if not pend_txt.is_empty():
 			headline = "%s　%s" % [headline, pend_txt]
 

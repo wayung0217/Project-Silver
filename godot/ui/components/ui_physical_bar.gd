@@ -32,12 +32,46 @@ const ICON_KEYS: Dictionary = {
 const HULL_COLOR_SAFE := Color(1.0, 1.0, 1.0, 1.0)
 const HULL_COLOR_WARN := Color(1.06, 0.84, 0.46, 1.0)
 const HULL_COLOR_DANGER := Color(0.95, 0.38, 0.32, 1.0)
+const DEFAULT_MARKER_COLOR := Color("#2B2623")
+
+
+class _ThresholdMarkerOverlay extends Control:
+	var _markers: Array = []
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		add_to_group("ui_decorative")
+
+	func set_markers(markers: Array) -> void:
+		_markers = markers.duplicate(true)
+		queue_redraw()
+
+	func _draw() -> void:
+		if _markers.is_empty() or size.x <= 2.0 or size.y <= 2.0:
+			return
+		for m_v in _markers:
+			var pct: int = 0
+			var col: Color = DEFAULT_MARKER_COLOR
+			if m_v is Dictionary:
+				var md: Dictionary = m_v as Dictionary
+				pct = clampi(int(md.get("pct", 0)), 0, 100)
+				var cv: Variant = md.get("color", null)
+				if cv is Color:
+					col = cv as Color
+			else:
+				pct = clampi(int(m_v), 0, 100)
+			if pct <= 0 or pct >= 100:
+				continue
+			var x: float = clampf(roundf(size.x * float(pct) / 100.0), 1.0, size.x - 1.0)
+			draw_line(Vector2(x, 0.0), Vector2(x, size.y), col, 1.5, false)
 
 var _mode: int = MODE_HULL
 var _assets: AssetProvider = null
 var _icon_rect: TextureRect = null
 var _trough: PanelContainer = null
 var _fill_rect: TextureRect = null
+var _marker_overlay: _ThresholdMarkerOverlay = null
 var _value_lbl: Label = null
 var _interactive: bool = false
 var _interactive_step_pct: int = 5
@@ -119,6 +153,10 @@ func setup(
 	_fill_rect.add_to_group("ui_decorative")
 	track.add_child(_fill_rect)
 
+	_marker_overlay = _ThresholdMarkerOverlay.new()
+	_marker_overlay.name = "BarThresholdMarkers"
+	track.add_child(_marker_overlay)
+
 	_value_lbl = Label.new()
 	_value_lbl.name = "BarValueLabel"
 	_value_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -174,6 +212,15 @@ func set_cargo_ints(used_int: int, cap_int: int, exact_used_text: String = "") -
 		else "已用艙容：%d 格（總容 %d 格）" % [used_int, cap_int]
 	)
 	set_value(pct, disp, tip)
+
+
+func set_threshold_markers(markers: Array) -> void:
+	if _marker_overlay != null:
+		_marker_overlay.set_markers(markers)
+
+
+func get_threshold_markers_overlay() -> Control:
+	return _marker_overlay
 
 
 func get_value_label() -> Label:

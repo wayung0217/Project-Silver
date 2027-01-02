@@ -17,6 +17,7 @@ const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
 const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
 const UIPhysicalBar = preload("res://ui/components/ui_physical_bar.gd")
 const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
+const LivelihoodUIHelper = preload("res://ui/services/livelihood_ui_helper.gd")
 
 const FRAME_MARGIN_PX: int = 36
 const SCROLL_GUTTER_PX: int = 16
@@ -117,6 +118,7 @@ var _tax_badge_lbl: Label = null
 # 中段：民生與商力（左：四階層人口結構與住宅承載；右：核心特產與供需熱度）
 var _pop_badge_lbl: Label = null
 var _beds_badge_lbl: Label = null
+var _livelihood_rules_badge: PanelContainer = null
 var _demo_bar: ThreeTierPopBar = null
 var _demo_pct_lbl: Label = null
 var _demo_counts_lbl: Label = null
@@ -298,6 +300,30 @@ func _build_ui() -> void:
 	l_hdr.add_theme_font_size_override("font_size", 15)
 	l_hdr.add_theme_color_override("font_color", INK_DARK)
 	l_hdr_row.add_child(l_hdr)
+
+	_livelihood_rules_badge = PanelContainer.new()
+	_livelihood_rules_badge.name = "CityLivelihoodRulesBadge"
+	_livelihood_rules_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_livelihood_rules_badge.mouse_filter = Control.MOUSE_FILTER_PASS
+	var rules_sb := StyleBoxFlat.new()
+	rules_sb.bg_color = Color(0.93, 0.89, 0.81, 0.55)
+	rules_sb.border_color = INK_BRONZE
+	rules_sb.set_border_width_all(1)
+	rules_sb.set_corner_radius_all(2)
+	rules_sb.content_margin_left = 6.0
+	rules_sb.content_margin_right = 6.0
+	rules_sb.content_margin_top = 1.0
+	rules_sb.content_margin_bottom = 1.0
+	_livelihood_rules_badge.add_theme_stylebox_override("panel", rules_sb)
+	var rules_lbl := Label.new()
+	rules_lbl.text = "民生法則"
+	rules_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	rules_lbl.add_theme_font_override("font", _tb.bold_font())
+	rules_lbl.add_theme_font_size_override("font_size", 12)
+	rules_lbl.add_theme_color_override("font_color", INK_BRONZE)
+	_livelihood_rules_badge.add_child(rules_lbl)
+	_livelihood_rules_badge.tooltip_text = LivelihoodUIHelper.build_livelihood_rules_tooltip({})
+	l_hdr_row.add_child(_livelihood_rules_badge)
 
 	var l_sp := Control.new()
 	l_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -484,18 +510,13 @@ func _class_icon_key(cr: Dictionary) -> String:
 
 func _ensure_pop_row_pool(needed: int) -> void:
 	while _pop_row_pool.size() < needed:
-		var row_vb := VBoxContainer.new()
-		row_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		row_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-		row_vb.mouse_filter = Control.MOUSE_FILTER_PASS
-		row_vb.add_theme_constant_override("separation", 4)
-		_pop_cards_grid.add_child(row_vb)
-
-		var chb := HBoxContainer.new()
-		chb.mouse_filter = Control.MOUSE_FILTER_PASS
-		chb.add_theme_constant_override("separation", 6)
-		row_vb.add_child(chb)
+		var row_hb := HBoxContainer.new()
+		row_hb.custom_minimum_size = Vector2(0.0, 32.0)
+		row_hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		row_hb.mouse_filter = Control.MOUSE_FILTER_PASS
+		row_hb.add_theme_constant_override("separation", 8)
+		_pop_cards_grid.add_child(row_hb)
 
 		var c_icon := TextureRect.new()
 		c_icon.name = "PopClassIcon"
@@ -505,43 +526,51 @@ func _ensure_pop_row_pool(needed: int) -> void:
 		c_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		c_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		c_icon.add_to_group("ui_decorative")
-		chb.add_child(c_icon)
+		row_hb.add_child(c_icon)
 
 		var c_nm := Label.new()
-		c_nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		c_nm.clip_text = true
-		c_nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		c_nm.custom_minimum_size = Vector2(36.0, 0.0)
+		c_nm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		c_nm.mouse_filter = Control.MOUSE_FILTER_PASS
 		c_nm.add_theme_font_override("font", _tb.bold_font())
 		c_nm.add_theme_font_size_override("font_size", 14)
 		c_nm.add_theme_color_override("font_color", INK_DARK)
-		chb.add_child(c_nm)
+		row_hb.add_child(c_nm)
+
+		var c_cnt := Label.new()
+		c_cnt.custom_minimum_size = Vector2(72.0, 0.0)
+		c_cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		c_cnt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		c_cnt.mouse_filter = Control.MOUSE_FILTER_PASS
+		c_cnt.add_theme_font_size_override("font_size", 13)
+		c_cnt.add_theme_color_override("font_color", INK_SUB)
+		_tb.apply_numeric_font(c_cnt)
+		row_hb.add_child(c_cnt)
+
+		var sat_bar := UIPhysicalBar.new()
+		sat_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sat_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sat_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, 0, "", "", 16, false, 60)
+		row_hb.add_child(sat_bar)
 
 		var c_tag := Label.new()
+		c_tag.custom_minimum_size = Vector2(88.0, 0.0)
 		c_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		c_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		c_tag.clip_text = true
+		c_tag.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		c_tag.mouse_filter = Control.MOUSE_FILTER_PASS
 		c_tag.add_theme_font_override("font", _tb.bold_font())
 		c_tag.add_theme_font_size_override("font_size", 12)
-		chb.add_child(c_tag)
-
-		var sat_bar := UIPhysicalBar.new()
-		sat_bar.setup(_assets, _tb, UIPhysicalBar.MODE_RATIO, 0, "", "", 16, false, 82)
-		row_vb.add_child(sat_bar)
-
-		var c_l3 := Label.new()
-		c_l3.clip_text = true
-		c_l3.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		c_l3.mouse_filter = Control.MOUSE_FILTER_PASS
-		c_l3.add_theme_font_size_override("font_size", 12)
-		row_vb.add_child(c_l3)
+		row_hb.add_child(c_tag)
 
 		_pop_row_pool.append({
-			"root": row_vb,
+			"root": row_hb,
 			"icon": c_icon,
 			"name": c_nm,
+			"count": c_cnt,
 			"tag": c_tag,
 			"bar": sat_bar,
-			"line3": c_l3,
 		})
 
 
@@ -816,31 +845,34 @@ func refresh() -> void:
 		_demo_pct_lbl.tooltip_text = demo_tip_d
 		_demo_pct_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 
-	# 中段左欄：四階層人口結構（M7-3 物件池原地更新＋階層水彩圖標，零灰底套框、零斜線）
+	# 中段左欄：四階層人口結構（單行精簡＋民心條保級線／晉升線刻度）
+	if _livelihood_rules_badge != null:
+		_livelihood_rules_badge.tooltip_text = LivelihoodUIHelper.build_livelihood_rules_tooltip(liv.get("thresholds", {}) as Dictionary)
 	var liv_rows: Array = liv.get("class_rows", []) as Array
 	if liv_rows.is_empty():
 		liv_rows = d.get("class_rows", []) as Array
+	var liv_th: Dictionary = liv.get("thresholds", {}) as Dictionary
+	var th_sat_max: int = maxi(1, int(liv_th.get("sat_max", 100)))
+	var th_leave: int = int(liv_th.get("leave_threshold", 30))
+	var th_mig: int = int(liv_th.get("migration_threshold", 60))
 	_ensure_pop_row_pool(liv_rows.size())
 	for p_i in range(_pop_row_pool.size()):
 		var slot: Dictionary = _pop_row_pool[p_i]
-		var row_vb: VBoxContainer = slot["root"] as VBoxContainer
+		var row_hb: HBoxContainer = slot["root"] as HBoxContainer
 		if p_i >= liv_rows.size():
-			row_vb.visible = false
+			row_hb.visible = false
 			continue
-		row_vb.visible = true
+		row_hb.visible = true
 		var cr: Dictionary = liv_rows[p_i]
-		var sat_max: int = maxi(1, int(cr.get("sat_max", 100)))
+		var sat_max: int = maxi(1, int(cr.get("sat_max", th_sat_max)))
 		var sat_score: int = int(cr.get("sat_score", -1))
-		var status_tag: String = _clean_text(String(cr.get("status_tag", "基準快照")))
+		var status_tag: String = _clean_text(String(cr.get("short_status_zh", cr.get("status_tag", "市舶舊錄"))))
 		var status_tone: String = String(cr.get("status_tone", "muted"))
-		var line3_txt: String = _clean_text(String(cr.get("line3_text", "開局基準快照")))
-		var line3_alert: bool = bool(cr.get("line3_alert", false))
 		var tip_txt: String = _clean_text(String(cr.get("tooltip_text", "")))
-		var proc_lines: PackedStringArray = cr.get("procurement_lines", PackedStringArray()) as PackedStringArray
-		if line3_alert and not proc_lines.is_empty():
-			line3_txt = _clean_text(String(proc_lines[0]))
+		var hold_pct: int = int(cr.get("hold_line_pct", clampi((th_leave * 100) / sat_max, 0, 100)))
+		var prom_pct: int = int(cr.get("promote_line_pct", clampi((th_mig * 100) / sat_max, 0, 100)))
 
-		row_vb.tooltip_text = tip_txt
+		row_hb.tooltip_text = tip_txt
 
 		var c_icon: TextureRect = slot["icon"] as TextureRect
 		var icon_key: String = _class_icon_key(cr)
@@ -852,24 +884,27 @@ func refresh() -> void:
 			c_icon.visible = false
 
 		var c_nm: Label = slot["name"] as Label
+		c_nm.text = String(cr.get("name_zh", "居民"))
+		c_nm.tooltip_text = tip_txt
+
+		var c_cnt: Label = slot["count"] as Label
 		var cnt_val: int = int(cr.get("count", -1))
-		if cnt_val >= 0:
-			c_nm.text = "%s %s 人（%d%%）" % [String(cr.get("name_zh", "居民")), _session.format_int_comma(cnt_val), int(cr.get("pct_int", 0))]
-		else:
-			c_nm.text = String(cr.get("name_zh", "居民"))
+		c_cnt.text = ("%s 人" % _session.format_int_comma(cnt_val)) if cnt_val >= 0 else "—"
+		c_cnt.tooltip_text = tip_txt
+
+		var bar_pct: int = clampi((sat_score * 100) / sat_max, 0, 100) if sat_score >= 0 else 0
+		var bar_txt: String = ("民心 %d" % sat_score) if sat_score >= 0 else "—"
+		var sat_bar: UIPhysicalBar = slot["bar"] as UIPhysicalBar
+		sat_bar.set_value(bar_pct, bar_txt, tip_txt)
+		sat_bar.set_threshold_markers([
+			{"pct": hold_pct, "color": Color(0.169, 0.149, 0.137, 0.85)},
+			{"pct": prom_pct, "color": Color(0.169, 0.149, 0.137, 0.85)},
+		])
 
 		var c_tag: Label = slot["tag"] as Label
 		c_tag.text = status_tag
+		c_tag.tooltip_text = tip_txt
 		c_tag.add_theme_color_override("font_color", _tone_color_parchment(status_tone))
-
-		var bar_pct: int = clampi((sat_score * 100) / sat_max, 0, 100) if sat_score >= 0 else 0
-		var bar_txt: String = ("民心 %d" % sat_score) if sat_score >= 0 else ("暫無即時值" if (freshness_txt == "市舶舊錄" or freshness_txt == "舊錄") else freshness_txt)
-		var sat_bar: UIPhysicalBar = slot["bar"] as UIPhysicalBar
-		sat_bar.set_value(bar_pct, bar_txt, tip_txt)
-
-		var c_l3: Label = slot["line3"] as Label
-		c_l3.text = line3_txt
-		c_l3.add_theme_color_override("font_color", INK_DANGER if line3_alert else INK_SUB)
 
 	# 中段右欄：核心特產圖示與供需熱度（唯一合法 UIBeadGauge，零灰底套框、銀兩固定兩位小數）
 	_clear_children(_specialty_box)
@@ -1020,6 +1055,7 @@ func get_controls() -> Dictionary:
 		"tax_badge_label": _tax_badge_lbl,
 		"port_tier_seal": _tier_seal,
 		"pop_cards_grid": _pop_cards_grid,
+		"livelihood_rules_badge": _livelihood_rules_badge,
 		"specialties_box": _specialty_box,
 		"bldg_tiles_box": _bldg_tiles_box,
 	}

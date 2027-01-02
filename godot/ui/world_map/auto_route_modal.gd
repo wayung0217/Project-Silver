@@ -55,6 +55,32 @@ const INK_LOSS := Color("#8E261E")
 const INK_AMBER := Color("#8A5418")
 const INK_WARN_DARK := Color("#4A2B09")
 const INK_BRONZE := Color("#6E5229")
+const INK_DANGER := Color("#9A2B22")
+
+
+class ActionStampGlyph extends Control:
+	var _ch: String = "買"
+	var _col: Color = Color("#26593C")
+	var _font: Font = null
+
+	func setup(ch: String, col: Color, p_font: Font) -> void:
+		_ch = ch
+		_col = col
+		_font = p_font
+		custom_minimum_size = Vector2(24.0, 24.0)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		add_to_group("ui_decorative")
+
+	func _draw() -> void:
+		var r := Rect2(Vector2(0.5, 0.5), Vector2(size.x - 1.0, size.y - 1.0))
+		draw_rect(r, Color(0.95, 0.92, 0.85, 0.90), true)
+		draw_rect(r, _col, false, 1.3)
+		if _font != null:
+			var fsz: int = 13
+			var ts: Vector2 = _font.get_string_size(_ch, HORIZONTAL_ALIGNMENT_CENTER, -1, fsz)
+			var pos := Vector2((size.x - ts.x) * 0.5, size.y * 0.5 + fsz * 0.36)
+			draw_string(_font, pos, _ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, _col)
 const CARD_BAMBOO_TINT := Color(0.95, 0.93, 0.89, 1.0)
 const CARD_SELECTED_TINT := Color(0.88, 0.80, 0.65, 1.0)
 const CARD_ZONE_TINT := Color(0.93, 0.90, 0.84, 1.0)
@@ -150,8 +176,11 @@ var _btn_map_remove_stop: Button = null
 # 分頁二：靠港裝卸排程
 var _lbl_stop_title: Label = null
 var _lbl_stop_meta: Label = null
+var _chips_quick_row: HBoxContainer = null
 var _chips_incoming_row: HFlowContainer = null
 var _chips_specialty_row: HFlowContainer = null
+var _quick_chip_buttons: Array = []
+var _last_quick_chip_key: String = ""
 var _btn_quick_sell_non_spec: Button = null
 var _btn_quick_buy_spec: Button = null
 var _lbl_quick_buy_feedback: Label = null
@@ -459,6 +488,20 @@ func _build_ui() -> void:
 	hdr_row.add_child(_opt_fleet)
 	if _btn_close != null:
 		hdr_row.move_child(_opt_fleet, _btn_close.get_index())
+
+	_btn_pause_manual = _make_btn(
+		"BtnPauseRouteToManual",
+		"暫停航線轉手動",
+		126.0, 30.0, false,
+		_on_pause_to_manual_pressed
+	)
+	_btn_pause_manual.visible = false
+	_btn_pause_manual.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_btn_pause_manual.add_theme_font_size_override("font_size", 14)
+	_btn_pause_manual.tooltip_text = "暫停自動循環巡航，改由玩家手動派船調度"
+	hdr_row.add_child(_btn_pause_manual)
+	if _btn_close != null:
+		hdr_row.move_child(_btn_pause_manual, _btn_close.get_index())
 
 	var edit_ar_ren := LineEdit.new()
 	edit_ar_ren.name = "EditAutoRouteRenameFleet"
@@ -1026,42 +1069,44 @@ func _build_tab_schedule(host: Control) -> void:
 	_btn_quick_buy_spec.tooltip_text = "將本站所有特產加入自動買入，並為對端站自動配對賣出排程（若有多站）"
 	st_hdr.add_child(_btn_quick_buy_spec)
 
-	_lbl_quick_buy_feedback = _make_label("", 13, INK_SUB, false)
+	_lbl_quick_buy_feedback = _make_label("", 12, INK_SUB, false)
 	_lbl_quick_buy_feedback.name = "LblQuickBuyFeedback"
-	_lbl_quick_buy_feedback.custom_minimum_size = Vector2(0.0, 22.0)
 	_lbl_quick_buy_feedback.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_lbl_quick_buy_feedback.clip_text = true
 	_lbl_quick_buy_feedback.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_lbl_quick_buy_feedback.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lbl_quick_buy_feedback.visible = true
+	_lbl_quick_buy_feedback.visible = false
 	ch_vb.add_child(_lbl_quick_buy_feedback)
 
-	var inc_row := HBoxContainer.new()
-	inc_row.add_theme_constant_override("separation", 6)
-	ch_vb.add_child(inc_row)
-	inc_row.add_child(_make_label("上站來貨", 12, INK_BRONZE, true))
-	_chips_incoming_row = HFlowContainer.new()
-	_chips_incoming_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_chips_incoming_row.add_theme_constant_override("h_separation", 6)
-	_chips_incoming_row.add_theme_constant_override("v_separation", 4)
-	inc_row.add_child(_chips_incoming_row)
+	# 單行「小圖示＋短名」快捷加貨條 ＋ 右側加選貨品
+	var quick_strip := HBoxContainer.new()
+	quick_strip.name = "QuickAddGoodsStrip"
+	quick_strip.add_theme_constant_override("separation", 6)
+	ch_vb.add_child(quick_strip)
 
-	var spec_row := HBoxContainer.new()
-	spec_row.add_theme_constant_override("separation", 6)
-	ch_vb.add_child(spec_row)
-	spec_row.add_child(_make_label("本站特產", 12, INK_BRONZE, true))
-	_chips_specialty_row = HFlowContainer.new()
-	_chips_specialty_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_chips_specialty_row.add_theme_constant_override("h_separation", 6)
-	_chips_specialty_row.add_theme_constant_override("v_separation", 4)
-	spec_row.add_child(_chips_specialty_row)
+	var quick_scroll := ScrollContainer.new()
+	quick_scroll.name = "QuickAddChipsScroll"
+	quick_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quick_scroll.custom_minimum_size = Vector2(0.0, 32.0)
+	quick_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	quick_scroll.clip_contents = true
+	quick_strip.add_child(quick_scroll)
+
+	_chips_quick_row = HBoxContainer.new()
+	_chips_quick_row.name = "QuickAddChipsRow"
+	_chips_quick_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_chips_quick_row.add_theme_constant_override("separation", 6)
+	quick_scroll.add_child(_chips_quick_row)
+
 	_opt_other_good = OptionButton.new()
-	_opt_other_good.custom_minimum_size = Vector2(118.0, 30.0)
+	_opt_other_good.custom_minimum_size = Vector2(108.0, 28.0)
+	_opt_other_good.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_opt_other_good.add_theme_font_size_override("font_size", 14)
 	_tb.apply_numeric_font(_opt_other_good)
-	spec_row.add_child(_opt_other_good)
-	_btn_other_good_add = _make_btn("BtnAddOtherGood", "其他貨品", 82.0, 28.0, false, _on_add_other_good_buy)
-	spec_row.add_child(_btn_other_good_add)
+	quick_strip.add_child(_opt_other_good)
+	_btn_other_good_add = _make_btn("BtnAddOtherGood", "加選貨品", 82.0, 28.0, false, _on_add_other_good_buy)
+	_btn_other_good_add.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	quick_strip.add_child(_btn_other_good_add)
 
 	_ballast_warn_bar = PanelContainer.new()
 	_ballast_warn_bar.name = "BallastWarnBar"
@@ -1075,7 +1120,7 @@ func _build_tab_schedule(host: Control) -> void:
 	bw_hb.add_theme_constant_override("separation", 10)
 	_ballast_warn_bar.add_child(bw_hb)
 
-	_lbl_ballast_warn = _make_label("", 14, INK_WARN_DARK, true)
+	_lbl_ballast_warn = _make_label("", 13, INK_WARN_DARK, true)
 	_lbl_ballast_warn.name = "LblBallastWarn"
 	_lbl_ballast_warn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lbl_ballast_warn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1085,7 +1130,7 @@ func _build_tab_schedule(host: Control) -> void:
 	_btn_fill_unsold_sell = _make_btn(
 		"BtnFillUnsoldSell",
 		"補齊賣出項",
-		122.0, 30.0, false,
+		112.0, 28.0, false,
 		_on_fill_unsold_sell_pressed
 	)
 	_btn_fill_unsold_sell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1094,38 +1139,37 @@ func _build_tab_schedule(host: Control) -> void:
 
 	var ballast_act_hb := HBoxContainer.new()
 	ballast_act_hb.name = "BallastQuickActionsRow"
-	ballast_act_hb.add_theme_constant_override("separation", 8)
+	ballast_act_hb.add_theme_constant_override("separation", 0)
 	ch_vb.add_child(ballast_act_hb)
 
 	_btn_unload_ballast = _make_btn(
 		"BtnUnloadBallastToWarehouse",
 		"卸入本港商棧",
-		160.0, 30.0, false,
+		132.0, 30.0, false,
 		_on_unload_ballast_to_warehouse_pressed
 	)
 	_btn_unload_ballast.visible = false
+	_tb.style_compact_secondary_button(_btn_unload_ballast, [10, 4])
 	_btn_unload_ballast.tooltip_text = "本隊停泊於設有本號商棧之港口，可將非本航線排程之餘貨一次免稅卸入商棧"
 	ballast_act_hb.add_child(_btn_unload_ballast)
 
+	var ballast_sep := Control.new()
+	ballast_sep.name = "BallastSafeDangerSpacer"
+	ballast_sep.custom_minimum_size = Vector2(24.0, 0.0)
+	ballast_sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ballast_sep.add_to_group("ui_decorative")
+	ballast_act_hb.add_child(ballast_sep)
+
 	_btn_sell_ballast = _make_btn(
 		"BtnSellBallastToMarket",
-		"市價出清非排程餘貨",
-		186.0, 30.0, false,
+		"市價出清",
+		96.0, 30.0, false,
 		_on_sell_ballast_to_market_pressed
 	)
 	_btn_sell_ballast.visible = false
+	_tb.style_compact_danger_button(_btn_sell_ballast, [10, 4])
 	_btn_sell_ballast.tooltip_text = "於本港市集一次賣出非本航線排程之壓艙餘貨，騰出艙位恢復周轉"
 	ballast_act_hb.add_child(_btn_sell_ballast)
-
-	_btn_pause_manual = _make_btn(
-		"BtnPauseRouteToManual",
-		"暫停航線轉手動",
-		160.0, 30.0, false,
-		_on_pause_to_manual_pressed
-	)
-	_btn_pause_manual.visible = false
-	_btn_pause_manual.tooltip_text = "暫停自動循環巡航，改由玩家手動派船調度"
-	ballast_act_hb.add_child(_btn_pause_manual)
 
 	var top_sched_div := UIInkDivider.new()
 	top_sched_div.setup(_assets, 8, 2)
@@ -2200,17 +2244,16 @@ func _clear_container(box: Node) -> void:
 func _refresh_quote_ref_bindings() -> void:
 	for b_v in _quote_ref_bindings:
 		var b: Dictionary = b_v as Dictionary
-		var lbl: Label = b.get("label", null) as Label
-		if lbl == null or not is_instance_valid(lbl):
+		var bg: UIBeadGauge = b.get("bead", null) as UIBeadGauge
+		if bg == null or not is_instance_valid(bg):
 			continue
 		var qref: Dictionary = _session.auto_route_quote_reference(String(b["port_id"]), String(b["good_id"]))
-		lbl.text = _clean_sep(String(qref.get("label", "")))
-		var bg: UIBeadGauge = b.get("bead", null) as UIBeadGauge
 		var has_b: bool = bool(qref.get("has_bead", false))
-		if bg != null and is_instance_valid(bg):
-			bg.visible = has_b
-			if has_b:
-				bg.set_value_pct(int(qref.get("bead_pct", 50)), "")
+		bg.visible = has_b
+		if has_b:
+			var tip_txt: String = _clean_sep(String(qref.get("label", "")))
+			bg.set_value_pct(int(qref.get("bead_pct", 50)), "")
+			bg.tooltip_text = tip_txt
 
 
 func _action_mode_of(act: Dictionary) -> String:
@@ -2299,9 +2342,8 @@ func _refresh_estimate_bindings() -> void:
 			continue
 		var pd: Dictionary = plans[ai] as Dictionary
 		var est_q: int = int(pd.get("estimated_qty", 0))
-		var est_s: int = int(pd.get("estimated_slots", 0))
-		var tip: String = String(pd.get("reason_tooltip", ""))
-		lbl.text = "預估 %d 件（%d 格）" % [est_q, est_s]
+		var tip: String = _clean_sep(String(pd.get("reason_tooltip", "")))
+		lbl.text = "預估 %d 件" % est_q
 		lbl.tooltip_text = tip
 	# 同步更新上區「預估裝艙」與固定槽位提醒（嚴守 0 px 縱向零跳動）
 	if _lbl_cargo_est != null:
@@ -2564,7 +2606,7 @@ func _update_ballast_warning() -> void:
 				_btn_sell_ballast.tooltip_text = "本隊現正航行中，靠泊港口後即可一鍵出清非排程餘貨"
 		UIMotion.sync_button_state(_btn_sell_ballast)
 	if _btn_pause_manual != null:
-		_btn_pause_manual.visible = bool(_last_data.get("enabled", false)) and needs_rescue
+		_btn_pause_manual.visible = bool(_last_data.get("enabled", false))
 	if _ballast_warn_bar == null or _lbl_ballast_warn == null or _btn_fill_unsold_sell == null:
 		return
 	if _draft_stops.is_empty():
@@ -2744,12 +2786,14 @@ func _render_schedule_tab() -> void:
 	_est_bindings.clear()
 
 	if _draft_stops.is_empty():
+		_last_quick_chip_key = ""
 		_last_incoming_chip_key = ""
 		_last_specialty_chip_key = ""
+		_quick_chip_buttons.clear()
 		_incoming_chip_buttons.clear()
 		_specialty_chip_buttons.clear()
-		_clear_container(_chips_incoming_row)
-		_clear_container(_chips_specialty_row)
+		if _chips_quick_row != null:
+			_clear_container(_chips_quick_row)
 		_clear_container(_upper_zone_vbox)
 		_clear_container(_lower_zone_vbox)
 		_upper_zone_vbox.custom_minimum_size.y = 0.0
@@ -2774,68 +2818,60 @@ func _render_schedule_tab() -> void:
 	_btn_add_load.disabled = not has_wh
 	_btn_add_load.tooltip_text = "" if has_wh else "本港未設自家商棧，無法裝船"
 
-	# 上站來貨快捷晶片（M7-3 鍵值未變時原地更新，禁拆毀重建導致單幀塌陷跳動）
+	# 單行「小圖示＋短名」快捷加貨條（整合上站來貨＋本站特產）
 	var incoming_gids: Array = _collect_incoming_goods_for_stop(_selected_stop_idx)
+	var specs: Array = (p_opt.get("specialty_goods", []) as Array).slice(0, 6)
 	var inc_id_parts: PackedStringArray = PackedStringArray()
 	for g_in0 in incoming_gids:
 		inc_id_parts.append(String(g_in0))
-	var inc_chip_key: String = "%s|%s" % [pid, ",".join(inc_id_parts)]
-	var used_now: Dictionary = _stop_existing_goods_set()
-	if inc_chip_key != _last_incoming_chip_key:
-		_last_incoming_chip_key = inc_chip_key
-		_incoming_chip_buttons.clear()
-		_clear_container(_chips_incoming_row)
-		if not incoming_gids.is_empty():
-			var btn_all := _make_btn("ChipSellAllIncoming", "全數自動賣出上站來貨", 176.0, 26.0, false, func() -> void:
-				var live_in: Array = _collect_incoming_goods_for_stop(_selected_stop_idx)
-				_quick_sell_goods(live_in))
-			btn_all.add_theme_font_size_override("font_size", 14)
-			btn_all.tooltip_text = "一次加入全航線其他站點來貨與船艙現存非特產貨品之自動賣出排程"
-			_chips_incoming_row.add_child(btn_all)
-			_incoming_chip_buttons.append({"kind": "all", "good_id": "", "btn": btn_all})
-			for g_in in incoming_gids:
-				var g_s: String = String(g_in)
-				var cb := _make_btn("ChipSell_%s" % g_s, "賣：%s" % _session.good_name_zh(g_s), 76.0, 26.0, false, func() -> void: _quick_sell_goods([g_s]))
-				cb.add_theme_font_size_override("font_size", 14)
-				_chips_incoming_row.add_child(cb)
-				_incoming_chip_buttons.append({"kind": "good", "good_id": g_s, "btn": cb})
-		else:
-			_chips_incoming_row.add_child(_make_label("前序各站與船艙尚無待售來貨", 12, INK_SUB))
-	# 原地同步來貨晶片狀態
-	for entry_v in _incoming_chip_buttons:
-		var entry: Dictionary = entry_v as Dictionary
-		var e_btn: Button = entry.get("btn", null) as Button
-		if e_btn == null or not is_instance_valid(e_btn):
-			continue
-		if String(entry.get("kind", "")) == "good":
-			var e_gid: String = String(entry.get("good_id", ""))
-			e_btn.tooltip_text = ("此貨已在本站排程中" if used_now.has(e_gid) else "點擊加入本站自動賣出排程")
-		UIMotion.sync_button_state(e_btn)
-
-	# 本站特產快捷晶片（M7-3 鍵值未變時原地更新，避免 HFlowContainer 單幀塌陷跳動）
-	var specs: Array = (p_opt.get("specialty_goods", []) as Array).slice(0, 6)
 	var spec_id_parts: PackedStringArray = PackedStringArray()
 	for sp_k in specs:
 		spec_id_parts.append(String((sp_k as Dictionary).get("good_id", "")))
-	var spec_chip_key: String = "%s|%s" % [pid, ",".join(spec_id_parts)]
-	if spec_chip_key != _last_specialty_chip_key:
-		_last_specialty_chip_key = spec_chip_key
+	var quick_key: String = "%s|%s|%s" % [pid, ",".join(inc_id_parts), ",".join(spec_id_parts)]
+	var used_now: Dictionary = _stop_existing_goods_set()
+	if quick_key != _last_quick_chip_key and _chips_quick_row != null:
+		_last_quick_chip_key = quick_key
+		_quick_chip_buttons.clear()
+		_incoming_chip_buttons.clear()
 		_specialty_chip_buttons.clear()
-		_clear_container(_chips_specialty_row)
+		_clear_container(_chips_quick_row)
+		for g_in in incoming_gids:
+			var g_s: String = String(g_in)
+			var g_nm: String = _session.good_name_zh(g_s)
+			var cb := _make_btn("ChipSell_%s" % g_s, g_nm, 0.0, 26.0, false, func() -> void: _quick_sell_goods([g_s]))
+			cb.icon = _assets.get_good_texture(g_s)
+			cb.expand_icon = true
+			cb.add_theme_font_size_override("font_size", 14)
+			_tb.style_compact_secondary_button(cb, [6, 2])
+			cb.add_theme_color_override("font_color", Color("#F8DFD6"))
+			_chips_quick_row.add_child(cb)
+			_quick_chip_buttons.append({"kind": "sell", "good_id": g_s, "btn": cb})
 		for sp_v in specs:
 			var sp: Dictionary = sp_v as Dictionary
 			var sp_gid: String = String(sp.get("good_id", ""))
 			var sp_nm: String = String(sp.get("name_zh", sp_gid))
-			var sb := _make_btn("ChipBuy_%s" % sp_gid, "買：%s" % sp_nm, 78.0, 26.0, false, func() -> void: _quick_buy_good(sp_gid))
+			var sb := _make_btn("ChipBuy_%s" % sp_gid, sp_nm, 0.0, 26.0, false, func() -> void: _quick_buy_good(sp_gid))
+			sb.icon = _assets.get_good_texture(sp_gid)
+			sb.expand_icon = true
 			sb.add_theme_font_size_override("font_size", 14)
-			_chips_specialty_row.add_child(sb)
-			_specialty_chip_buttons[sp_gid] = sb
-	for sp_gid_k in _specialty_chip_buttons.keys():
-		var sb_e: Button = _specialty_chip_buttons[sp_gid_k] as Button
-		if sb_e == null or not is_instance_valid(sb_e):
+			_tb.style_compact_secondary_button(sb, [6, 2])
+			sb.add_theme_color_override("font_color", Color("#EDF5E8"))
+			_chips_quick_row.add_child(sb)
+			_quick_chip_buttons.append({"kind": "buy", "good_id": sp_gid, "btn": sb})
+	for q_entry_v in _quick_chip_buttons:
+		var q_entry: Dictionary = q_entry_v as Dictionary
+		var q_btn: Button = q_entry.get("btn", null) as Button
+		if q_btn == null or not is_instance_valid(q_btn):
 			continue
-		sb_e.tooltip_text = ("此貨已在本站排程中" if used_now.has(String(sp_gid_k)) else "點擊加入本站自動買入排程")
-		UIMotion.sync_button_state(sb_e)
+		var q_gid: String = String(q_entry.get("good_id", ""))
+		var q_kind: String = String(q_entry.get("kind", "buy"))
+		if used_now.has(q_gid):
+			q_btn.tooltip_text = "此貨已在本站排程中"
+		elif q_kind == "sell":
+			q_btn.tooltip_text = "上站來貨：點擊加入自動賣出排程"
+		else:
+			q_btn.tooltip_text = "本站特產：點擊加入自動買入排程"
+		UIMotion.sync_button_state(q_btn)
 
 	# 暫鎖上下區高度避免 _clear_container 導致單幀塌陷與捲軸跳動
 	_zone_min_hold_gen += 1
@@ -2871,9 +2907,17 @@ func _render_schedule_tab() -> void:
 		if atype == AutoRoute.ACTION_BUY_FROM_MARKET or atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
 			est_load_cells += int(plan_d.get("estimated_slots", 0))
 	if mkt_cnt == 0:
-		_upper_zone_vbox.add_child(_make_label("本區尚無市集買賣排程（可點選上方特產或來貨晶片加入）", 12, INK_SUB))
+		var empty_mkt_btn := _make_btn("BtnEmptyAddMarket", "+ 新增市集買賣", 148.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_BUY_FROM_MARKET))
+		empty_mkt_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_tb.style_compact_secondary_button(empty_mkt_btn, [8, 3])
+		_upper_zone_vbox.add_child(empty_mkt_btn)
 	if wh_cnt == 0:
-		_lower_zone_vbox.add_child(_make_label("本區尚無棧房調撥排程（僅讀取本號商棧與自家工坊）", 12, INK_SUB))
+		var empty_wh_btn := _make_btn("BtnEmptyAddWarehouse", "+ 新增棧房調撥", 148.0, 28.0, false, func() -> void: _add_typed_action(AutoRoute.ACTION_LOAD_FROM_WAREHOUSE))
+		empty_wh_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		empty_wh_btn.disabled = not has_wh
+		empty_wh_btn.tooltip_text = "" if has_wh else "本港未設自家商棧，無法調撥"
+		_tb.style_compact_secondary_button(empty_wh_btn, [8, 3])
+		_lower_zone_vbox.add_child(empty_wh_btn)
 
 	call_deferred("_release_zone_min_heights", my_zone_gen)
 	_update_cargo_est_bar(est_load_cells, cap_int, est_res)
@@ -2908,7 +2952,7 @@ func _build_mode_capsule(stop_idx: int, action_idx: int, atype: String, cur_mode
 		btn.name = "BtnMode_%s_%d_%d" % [m_code, stop_idx, action_idx]
 		btn.text = m_lbl
 		btn.tooltip_text = m_tip
-		btn.custom_minimum_size = Vector2(56.0, 28.0)
+		btn.custom_minimum_size = Vector2(46.0, 26.0)
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", 14)
 		btn.add_theme_constant_override("outline_size", 0)
@@ -2940,46 +2984,87 @@ func _build_mode_capsule(stop_idx: int, action_idx: int, atype: String, cur_mode
 	return cap
 
 
+func _format_limit_price_2dec(raw_txt: String) -> String:
+	var s: String = raw_txt.strip_edges()
+	if s.is_empty():
+		return ""
+	if not s.is_valid_float():
+		return s
+	var neg: bool = s.begins_with("-")
+	if neg:
+		s = s.substr(1)
+	var dot: int = s.find(".")
+	if dot < 0:
+		return ("%s%s.00" % ["-" if neg else "", s])
+	var int_part: String = s.substr(0, dot)
+	var frac_part: String = s.substr(dot + 1)
+	if int_part.is_empty():
+		int_part = "0"
+	if frac_part.length() == 0:
+		frac_part = "00"
+	elif frac_part.length() == 1:
+		frac_part += "0"
+	else:
+		frac_part = frac_part.substr(0, 2)
+	return "%s%s.%s" % ["-" if neg else "", int_part, frac_part]
+
+
 func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id: String, has_wh: bool, plan_d: Dictionary = {}) -> PanelContainer:
 	var atype: String = String(act.get("action_type", AutoRoute.ACTION_BUY_FROM_MARKET))
 	var gid: String = String(act.get("good_id", ""))
 	var mode: String = _action_mode_of(act)
 	var is_market: bool = (atype == AutoRoute.ACTION_BUY_FROM_MARKET or atype == AutoRoute.ACTION_SELL_TO_MARKET)
 	var is_wh: bool = not is_market
-	var is_load_or_buy: bool = (atype == AutoRoute.ACTION_BUY_FROM_MARKET or atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE)
 
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _make_empty_pad_style(6, 6))
+	card.name = "ActionRow_%d_%d" % [stop_idx, action_idx]
+	card.custom_minimum_size = Vector2(0.0, 34.0)
+	card.add_theme_stylebox_override("panel", _make_empty_pad_style(4, 3))
 	if is_wh and not has_wh:
 		card.modulate = Color(1.0, 1.0, 1.0, 0.45)
 		card.tooltip_text = "本港未設自家商棧，執行時將安全略過"
 
-	var outer_vb := VBoxContainer.new()
-	outer_vb.add_theme_constant_override("separation", 4)
-	card.add_child(outer_vb)
-
 	var hb := HBoxContainer.new()
+	hb.custom_minimum_size = Vector2(0.0, 28.0)
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hb.add_theme_constant_override("separation", 6)
-	outer_vb.add_child(hb)
+	card.add_child(hb)
 
-	var icon_key: String = "UI_Icon_Trade_Buy"
-	var type_lbl: String = "市場買入"
+	# 1. 單字朱文／墨印動作章（買／賣／取／存）
+	var stamp_ch: String = "買"
+	var stamp_col: Color = Color("#26593C")
+	var stamp_tip: String = "市集買入"
 	if atype == AutoRoute.ACTION_SELL_TO_MARKET:
-		icon_key = "UI_Icon_Trade_Sell"
-		type_lbl = "市場賣出"
-	elif atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
-		icon_key = "UI_Icon_Cargo_Unload"
-		type_lbl = "卸入商棧"
+		stamp_ch = "賣"
+		stamp_col = INK_DANGER
+		stamp_tip = "市集賣出"
 	elif atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE:
-		icon_key = "UI_Icon_Cargo_Load"
-		type_lbl = "商棧裝船"
-	hb.add_child(_make_icon_rect(icon_key, 20.0))
-	var tl := _make_label(type_lbl, 13, INK_BRONZE, true)
-	tl.custom_minimum_size = Vector2(58.0, 0.0)
-	hb.add_child(tl)
+		stamp_ch = "取"
+		stamp_col = INK_BRONZE
+		stamp_tip = "商棧裝船"
+	elif atype == AutoRoute.ACTION_UNLOAD_TO_WAREHOUSE:
+		stamp_ch = "存"
+		stamp_col = INK_SUB
+		stamp_tip = "卸入商棧"
+	var stamp := ActionStampGlyph.new()
+	stamp.name = "Stamp_%d_%d" % [stop_idx, action_idx]
+	stamp.setup(stamp_ch, stamp_col, _tb.bold_font())
+	stamp.tooltip_text = stamp_tip
+	hb.add_child(stamp)
+
+	# 2. 貨品 24px 圖示＋短名下拉
+	var good_ico := TextureRect.new()
+	good_ico.texture = _assets.get_good_texture(gid)
+	good_ico.custom_minimum_size = Vector2(24.0, 24.0)
+	good_ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	good_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	good_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	good_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	good_ico.add_to_group("ui_decorative")
+	hb.add_child(good_ico)
 
 	var opt_good := OptionButton.new()
-	opt_good.custom_minimum_size = Vector2(102.0, 26.0)
+	opt_good.custom_minimum_size = Vector2(92.0, 26.0)
 	opt_good.add_theme_font_size_override("font_size", 14)
 	_tb.apply_numeric_font(opt_good)
 	var g_opts: Array = _last_data.get("good_options", []) as Array
@@ -2988,7 +3073,7 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 		var gd: Dictionary = g_opts[gi] as Dictionary
 		var gg_id: String = String(gd["good_id"])
 		var dup_in_stop: bool = used_other.has(gg_id)
-		opt_good.add_item(("%s（已加入）" % String(gd["name_zh"])) if dup_in_stop else String(gd["name_zh"]))
+		opt_good.add_item(("%s（已加）" % String(gd["name_zh"])) if dup_in_stop else String(gd["name_zh"]))
 		opt_good.set_item_metadata(gi, gg_id)
 		opt_good.set_item_disabled(gi, dup_in_stop)
 		if gg_id == gid:
@@ -3002,42 +3087,13 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 		_render_schedule_tab())
 	hb.add_child(opt_good)
 
-	# 三態切換膠囊：自動 / 定量 / 裝滿(全賣|全卸)
+	# 3. 精簡模式切換（自動、定量、裝滿/全賣/全卸）＋ 定量同行輸入框
 	hb.add_child(_build_mode_capsule(stop_idx, action_idx, atype, mode))
 
-	if mode == AutoRoute.ACTION_MODE_AUTO:
-		var est_q: int = int(plan_d.get("estimated_qty", 0))
-		var est_s: int = int(plan_d.get("estimated_slots", 0))
-		var est_txt: String = "預估 %d 件（%d 格）" % [est_q, est_s]
-		if est_q <= 0:
-			var r_tip: String = String(plan_d.get("reason_tooltip", ""))
-			var short_why: String = ""
-			if "限價" in r_tip:
-				short_why = "高於限價" if atype == AutoRoute.ACTION_BUY_FROM_MARKET else "低於限價"
-			elif "利差" in r_tip or "毛利" in r_tip or "倒掛" in r_tip or "划算" in r_tip or "低於" in r_tip or "高於" in r_tip:
-				short_why = "無利差"
-			elif "缺貨" in r_tip or "無現貨" in r_tip or "庫存不足" in r_tip or "港存" in r_tip:
-				short_why = "港存不足"
-			elif "無待售" in r_tip or "艙內無" in r_tip or "無此貨" in r_tip:
-				short_why = "艙內無貨"
-			elif "滿艙" in r_tip or "剩餘 0" in r_tip:
-				short_why = "無空艙"
-			elif atype == AutoRoute.ACTION_BUY_FROM_MARKET:
-				short_why = "無利差"
-			elif atype == AutoRoute.ACTION_SELL_TO_MARKET:
-				short_why = "艙內無貨"
-			if not short_why.is_empty():
-				est_txt = "%s（%s）" % [est_txt, short_why]
-		var est_lbl := _make_label(est_txt, 12, INK_SUB if est_q <= 0 else INK_DARK, true)
-		est_lbl.name = "EstLabel_%d_%d" % [stop_idx, action_idx]
-		est_lbl.tooltip_text = String(plan_d.get("reason_tooltip", ""))
-		est_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
-		hb.add_child(est_lbl)
-		_est_bindings.append({"action_idx": action_idx, "label": est_lbl})
-	elif mode == AutoRoute.ACTION_MODE_FIXED:
+	if mode == AutoRoute.ACTION_MODE_FIXED:
 		var e_qty := LineEdit.new()
 		e_qty.name = "EditFixedQty_%d_%d" % [stop_idx, action_idx]
-		e_qty.custom_minimum_size = Vector2(62.0, 26.0)
+		e_qty.custom_minimum_size = Vector2(52.0, 26.0)
 		e_qty.max_length = QTY_INPUT_MAX_CHARS
 		e_qty.text = str(maxi(1, int(act.get("qty_units", DEFAULT_STOP_ACTION_QTY_UNITS))))
 		_tb.apply_numeric_font(e_qty)
@@ -3045,77 +3101,92 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 			(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["qty_units"] = clampi(int(t), 1, MAX_ACTION_QTY_UNITS)
 			_dirty = true)
 		hb.add_child(e_qty)
-		hb.add_child(_make_label("件", 12, INK_SUB))
-	else:
-		var full_hint: String = "可能佔滿後續站點艙位" if (is_load_or_buy and _draft_stops.size() >= 2) else ("全賣可售" if atype == AutoRoute.ACTION_SELL_TO_MARKET else "全卸現貨")
-		var fh_lbl := _make_label(full_hint, 12, INK_AMBER if (is_load_or_buy and _draft_stops.size() >= 2) else INK_SUB)
-		fh_lbl.tooltip_text = String(plan_d.get("reason_tooltip", ""))
-		hb.add_child(fh_lbl)
+
+	# 4. 精簡預估（嚴格零斜線、零 ×N）
+	var est_lbl: Label = null
+	if mode == AutoRoute.ACTION_MODE_AUTO:
+		var est_q: int = int(plan_d.get("estimated_qty", 0))
+		est_lbl = _make_label("預估 %d 件" % est_q, 12, INK_SUB if est_q <= 0 else INK_DARK, true)
+		est_lbl.name = "EstLabel_%d_%d" % [stop_idx, action_idx]
+		est_lbl.custom_minimum_size = Vector2(76.0, 0.0)
+		est_lbl.tooltip_text = _clean_sep(String(plan_d.get("reason_tooltip", "")))
+		est_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+		hb.add_child(est_lbl)
+		_est_bindings.append({"action_idx": action_idx, "label": est_lbl})
+	elif mode == AutoRoute.ACTION_MODE_FULL:
+		var full_hint: String = "裝滿餘艙" if (atype == AutoRoute.ACTION_BUY_FROM_MARKET or atype == AutoRoute.ACTION_LOAD_FROM_WAREHOUSE) else ("全賣可售" if atype == AutoRoute.ACTION_SELL_TO_MARKET else "全卸現貨")
+		est_lbl = _make_label(full_hint, 12, INK_SUB)
+		est_lbl.custom_minimum_size = Vector2(64.0, 0.0)
+		est_lbl.tooltip_text = _clean_sep(String(plan_d.get("reason_tooltip", "")))
+		est_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+		hb.add_child(est_lbl)
 
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(sp)
-	var btn_rm := _make_btn("BtnRmAct_%d_%d" % [stop_idx, action_idx], "刪", 34.0, 26.0, false, func() -> void: remove_action(stop_idx, action_idx))
-	hb.add_child(btn_rm)
 
-	# 次列：市集限價／保本微調，或棧房工坊目標與底倉提示
+	# 5. 行內限價框（市集買賣適用，空值顯示淡墨「市價」，有值固定 0.00）＋ UIBeadGauge
 	if is_market:
-		var q_row := HBoxContainer.new()
-		q_row.add_theme_constant_override("separation", 6)
-		outer_vb.add_child(q_row)
 		var e_px := LineEdit.new()
-		e_px.custom_minimum_size = Vector2(92.0, 26.0)
+		e_px.name = "EditLimitPx_%d_%d" % [stop_idx, action_idx]
+		e_px.custom_minimum_size = Vector2(74.0, 26.0)
 		e_px.max_length = PRICE_INPUT_MAX_CHARS
-		e_px.placeholder_text = "限價選填"
-		e_px.text = String(act.get("price_limit_text", ""))
+		e_px.placeholder_text = "市價"
+		var init_px: String = String(act.get("price_limit_text", ""))
+		e_px.text = _format_limit_price_2dec(init_px) if not init_px.strip_edges().is_empty() else ""
 		var px_sb := StyleBoxFlat.new()
-		px_sb.bg_color = Color(0.91, 0.87, 0.79, 1.0)
-		px_sb.border_color = Color(0.55, 0.45, 0.34, 0.90)
+		px_sb.bg_color = Color(0.93, 0.89, 0.82, 1.0)
+		px_sb.border_color = Color(0.55, 0.45, 0.34, 0.85)
 		px_sb.set_border_width_all(1)
-		px_sb.set_corner_radius_all(3)
-		px_sb.content_margin_left = 6.0
-		px_sb.content_margin_right = 6.0
-		px_sb.content_margin_top = 2.0
-		px_sb.content_margin_bottom = 2.0
+		px_sb.set_corner_radius_all(2)
+		px_sb.content_margin_left = 5.0
+		px_sb.content_margin_right = 5.0
+		px_sb.content_margin_top = 1.0
+		px_sb.content_margin_bottom = 1.0
 		e_px.add_theme_stylebox_override("normal", px_sb)
 		var px_f := px_sb.duplicate() as StyleBoxFlat
-		px_f.bg_color = Color(0.96, 0.93, 0.87, 1.0)
-		px_f.border_color = Color(0.43, 0.32, 0.16, 1.0)
+		px_f.bg_color = Color(0.97, 0.94, 0.89, 1.0)
+		px_f.border_color = INK_BRONZE
 		e_px.add_theme_stylebox_override("focus", px_f)
 		e_px.add_theme_color_override("font_color", INK_DARK)
-		e_px.add_theme_color_override("font_placeholder_color", Color("#6B5B4B"))
+		e_px.add_theme_color_override("font_placeholder_color", Color("#7C6D5E"))
+		e_px.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_tb.apply_numeric_font(e_px)
 		e_px.text_changed.connect(func(t: String) -> void:
 			(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["price_limit_text"] = t
 			_dirty = true)
-		q_row.add_child(e_px)
-		if atype == AutoRoute.ACTION_BUY_FROM_MARKET:
-			var bm := _make_btn("BtnPxDown_%d_%d" % [stop_idx, action_idx], "-10%", 54.0, 26.0, false, func() -> void: _nudge_action_price(stop_idx, action_idx, -10))
-			bm.add_theme_font_size_override("font_size", 14)
-			q_row.add_child(bm)
-			var bp := _make_btn("BtnPxUp_%d_%d" % [stop_idx, action_idx], "+10%", 54.0, 26.0, false, func() -> void: _nudge_action_price(stop_idx, action_idx, 10))
-			bp.add_theme_font_size_override("font_size", 14)
-			q_row.add_child(bp)
+		var commit_px: Callable = func() -> void:
+			var fmt: String = _format_limit_price_2dec(e_px.text)
+			if fmt != e_px.text:
+				e_px.text = fmt
+				(_draft_stops[stop_idx]["actions"][action_idx] as Dictionary)["price_limit_text"] = fmt
+		e_px.focus_exited.connect(commit_px)
+		e_px.text_submitted.connect(func(_t: String) -> void: commit_px.call())
+		hb.add_child(e_px)
+
 		var qref: Dictionary = _session.auto_route_quote_reference(port_id, gid)
 		var bg: UIBeadGauge = null
 		if bool(qref.get("has_bead", false)):
 			bg = UIBeadGauge.new()
-			bg.setup(_assets, _tb, int(qref.get("bead_pct", 50)))
+			bg.setup(_assets, _tb, int(qref.get("bead_pct", 50)), 4, 12)
 			bg.set_value_pct(int(qref.get("bead_pct", 50)), "")
-			q_row.add_child(bg)
-		var q_lbl: Label = _make_label(_clean_sep(String(qref.get("label", ""))), 12, INK_SUB)
-		q_row.add_child(q_lbl)
+			bg.tooltip_text = _clean_sep(String(qref.get("label", "")))
+			bg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			hb.add_child(bg)
 		_quote_ref_bindings.append({
 			"port_id": port_id,
 			"good_id": gid,
-			"label": q_lbl,
 			"bead": bg,
 		})
-	elif _session != null:
-		var wh_tip: String = _clean_sep(String(plan_d.get("reason_tooltip", "")))
-		if not wh_tip.is_empty():
-			var wh_lbl := _make_label(wh_tip, 12, INK_SUB)
-			outer_vb.add_child(wh_lbl)
+	else:
+		var wh_tip_s: String = _clean_sep(String(plan_d.get("reason_tooltip", "")))
+		if not wh_tip_s.is_empty():
+			card.tooltip_text = wh_tip_s
+
+	# 6. 古風單字刪除鈕「刪」
+	var btn_rm := _make_btn("BtnRmAct_%d_%d" % [stop_idx, action_idx], "刪", 34.0, 26.0, false, func() -> void: remove_action(stop_idx, action_idx))
+	btn_rm.add_theme_font_size_override("font_size", 14)
+	hb.add_child(btn_rm)
 
 	return card
 
@@ -3881,10 +3952,11 @@ func _set_error_banner_visible(should_show: bool) -> void:
 func _set_quick_buy_feedback(msg: String, col: Color) -> void:
 	if _lbl_quick_buy_feedback == null:
 		return
-	_lbl_quick_buy_feedback.text = msg
-	_lbl_quick_buy_feedback.tooltip_text = msg
+	var clean_m: String = _clean_sep(msg)
+	_lbl_quick_buy_feedback.text = clean_m
+	_lbl_quick_buy_feedback.tooltip_text = clean_m
 	_lbl_quick_buy_feedback.add_theme_color_override("font_color", col)
-	_lbl_quick_buy_feedback.visible = true
+	_lbl_quick_buy_feedback.visible = not clean_m.is_empty()
 
 
 func _clear_quick_buy_feedback() -> void:
@@ -3892,7 +3964,7 @@ func _clear_quick_buy_feedback() -> void:
 		return
 	_lbl_quick_buy_feedback.text = ""
 	_lbl_quick_buy_feedback.tooltip_text = ""
-	_lbl_quick_buy_feedback.visible = true
+	_lbl_quick_buy_feedback.visible = false
 
 
 func _set_status(msg: String, is_err: bool, force_show: bool = false) -> void:

@@ -824,6 +824,15 @@ func _prepare_and_capture(scene_key: String, res: Vector2i, state_tag: String) -
 								best_gy = fb_gy
 							if best_gx >= 0:
 								civ_s.call("preview_grid_cell", best_gx, best_gy)
+		"city_interior_ownership":
+			if sb != null:
+				sb.call("set_list_filter", "all")
+				sb.call("set_active_tab", 0)
+			ws.call("enter_city_view", home_port)
+			if ws.has_method("get_city_interior"):
+				var civ_own = ws.call("get_city_interior")
+				if civ_own != null and civ_own.has_method("set_ownership_view_enabled"):
+					civ_own.call("set_ownership_view_enabled", true)
 		"fleet_sidebar":
 			if sb != null:
 				if state_tag == "empty":
