@@ -25,7 +25,7 @@ const FRAME_SPECS_PATH: String = "res://ui/config/ui_frame_specs.json"
 const NEW_GAME_DEFAULTS_PATH: String = "res://ui/config/new_game_defaults.json"
 const ART_ROOT_PATH: String = "res://assets/art"
 
-const EXPECTED_ASSET_COUNT: int = 519
+const EXPECTED_ASSET_COUNT: int = 521
 const EXPECTED_PORT_MARKER_SIZE: int = 512
 const EXPECTED_OFFICIAL_STAPLE_FLEETS: int = 21
 

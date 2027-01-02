@@ -2739,3 +2739,41 @@
 
 ### 待驗證／未完成工作
 - 按派工單要求僅於本機 `git commit`，**未執行 `git push`**；`2560×1440` 雙解析度與全庫 22 場景回歸待後續收官 push 時交由 GitHub Actions CI 執行。
+
+## 2027-01-02｜G43-P8 第四批（等角城景美術重製與 3×3 城門重構 #3、#14、#15）＋ 第三批 Review 補丁
+
+### 實際進度
+- **第三批 Review 補丁（4 P1＋2 P2）**：
+  - `godot/ui/world_map/city_interior_view.gd`：產籍圖例開啟時 `_site_card_panel`／`_acq_card_panel` `y` 下移至 `100.0`（關閉回 `68.0`）並於 `set_ownership_view_enabled()` 結尾觸發 `_layout_floating_panels()`；`CityOwnershipOverlay._draw()` 朱紅方印改用 `Vector2((p0.x + p2.x) * 0.5, p0.y)` 置中對齊屋脊；`_unhandled_input` 處理 `KEY_O` 前檢查 `_has_blocking_upper_modal()` 防上層彈窗穿透；`_ownership_legend` 微調 `offset_top=62, offset_bottom=94`。
+  - `godot/ui/world_map/world_map_screen.gd`：新增 `is_any_upper_modal_open()` 並綁定予 `_city_interior`；進城時將 `_toast_panel` 下移至 `top_h + 112.0` 防覆蓋右上角 `產籍中／營建` 按鈕。
+  - `godot/ui/world_map/player_workshop_modal.gd`：頁籤 1 `_acq_panel`（`WorkshopAcquisitionPanel`）由 `UIPaperGridFrame` 改為 `VBoxContainer` 拆除紙框套紙框（保留節點名稱與子結構相容）；`empty_wrap.custom_minimum_size` 調為 `1080`。
+  - `godot/ui/config/ui_theme_palette.json` & `godot/ui/world_map/city_info_modal.gd`：收緊 `city_info_modal`（`940×660, y=194`）與 `player_workshop_modal`（`1280×700, x=140, y=110`），消除 4 張過空 WARN 並確保 `empty` 態無視口溢位。
+  - `godot/ui/world_map/auto_route_modal.gd`：`EditLimitPx` 補買入（「留空依市價成交；填入銀兩即為最高買價」）與賣出（「留空依市價成交；填入銀兩即為最低賣價」）`tooltip_text`。
+- **第四批美術去背與 3×3 城門重構（#3、#14、#15）**：
+  - 新增 `tools/visual/process_g43_p8_batch4_art.py`：四邊外緣啟動之 BFS 連通洪水去背＋半透明邊緣去白暈（保護白牆／淺石材，建築禁 `Auto-Trim`），並產出雙底板（`#F2ECE0`／`#2B2623`）與 UV／門洞對齊驗收圖至 `artifacts/g43_p8_batch4/matting_verify/`。
+  - **#3 海堤**：由 `quay_timber_2k_raw.png`／`quay_stone_2k_raw.png` 輸出 `1024×1024 RGBA` `quay_01..04.png`（100.0% opaque 平行四邊形 UV），更新 `city_regional_biomes.json`（純整數 `quay_face_uv_px`）與 `city_v2_manifest.json`；修正 `city_interior_view.gd` 之 `SE` 側海堤 `deck_pts2`/`wall_pts2` 頂點順序消除橫向拉伸。
+  - **#14 3×3 城門**：輸出 `City_Ming_Wall_Gate_3x3_SE/SW.png`（`1024×1024 RGBA`），移除舊 `2×2` PNG、`.import` 與舊 meta JSON，同步 `ui_theme_palette.json`、`city_v2_manifest.json`、`city_v3_meta/City_Ming_Wall_Gate_3x3_SE/SW_v3_meta.json` 與 `all_52_buildings_v3_sockets.json`（移除舊 8 處燈籠掛點，總 sockets `310→302`）。
+  - 升級 `scripts/gen_city_grid_templates.py` 重產 `data/city_grid_templates.json` 與 `godot/config/city_grid_templates.json`（sha256=`f2e113c3129162c30b79526750c3d710dc8c51d0694407453e48a59e15b3606b`），同步更新 `godot/tests/golden/m0_smoke.json` 之模板 sha256。
+  - 雙核 `src/silver_sim/city_grid.py` ⇄ `godot/core/world/city_grid.gd` 1:1 同步預建 `gate_footprint_cells` / `gate_wing_cells`，阻擋建築與道路翼牆穿越。
+  - `city_interior_view.gd` 切換 `City_Ming_Wall_Gate_3x3`、`wall_gate_sw`/`wall_gate_se` 雙朝向錨點（`scale_num=384, scale_den=1280, anchor_y=1080, SW anchor_x=445, SE anchor_x=579`）、`City_Ming_Core_Construct_Large_3x3` 鷹架、城牆迴圈跳過 `gate_cover`。
+  - **#15 土路與廣場過渡磚**：輸出無綠草邊 `road_dirt_01..06.png`（`512×512 RGBA`）與 `plaza_edge_01..02.png`（`512×512 RGBA`），於 `city_interior_view.gd` 新增 `_draw_plaza_edge_bridges(tpl)`；`ui_theme_palette.json` 與 `g32a` 資產總數契約由 **`519 → 521`**（淨增 `+2`：`plaza_edge_01/02`）。
+
+### 踩坑與修復
+- **實機雙核發現 `city_grid.gd` Pass 1 漏檢 `gate_footprint_cells`**：首次跑 `g27b` 與 `g38_w1b` 時分別缺少 `h_yuegang_outer_01` 與 `g38_lumber`/`g38_forge`。追查後發現 `city_grid.gd` 之 `choose_ward_placement` Pass 1 內聯檢查未納入 `gate_footprint_cells`，選出撞門座標後被 `plan_building_placement` 拒收。已於 `city_grid.gd`（Pass 1、填滿度統計、`verify_integrity`）與 `city_grid.py`（填滿度統計、`verify_integrity`）1:1 補齊，重跑後全部轉綠。
+- **視覺門禁抓出兩處小問題並當場修完**：（1）`city_interior_ownership_empty` 中開局歡迎 `_toast_panel` 蓋到右上角 `產籍中` 按鈕導致低對比（`1.51:1`），已於進城時將 `_toast_panel` 下移至 `top_h + 112.0` 解決；（2）`player_workshop_modal` 收緊為 `1280×700, y=200` 後雖消除 `ws_warn=0`，但 `empty` 態最小高度 `908px` 造成 `200+908>1080` 溢位，將 `y` 調至 `110` 後全 42 張歸零。
+- **`all_52_buildings_v3_sockets.json` 與 `m0_smoke.json`**：因 `2×2` 城門升格為 `3×3` 城門移除 8 處舊燈籠掛點，同步將 `g38_w1b` 斷言更新為 `302`；因 `city_grid_templates.json` 升級，同步更新 `m0_smoke.json` 內該檔 sha256，其餘經濟／航運黃金檢查 0 diff。
+
+### 已執行並通過的測試
+- StrictJson：`tools/visual/check_strict_json.gd` **47/47 PASS**（零浮點）。
+- 資產稽核：`tools/visual/ui_asset_and_code_audit.py` PASS（PNG 總數 **521** 張，缺失 `.import` **0** 張）。
+- Python `pytest`：`test_city_grid`、`test_g38_w1a_grid_and_rebuild`、`test_g43_p8_batch1`、`test_g43_p8_batch2`、`test_world_data`（46 passed）＋ 修復後重跑 `test_city_grid`／`test_g38_w1a_grid_and_rebuild`（13 passed）。
+- Godot smoke：新增 `g43_p8_batch4_smoke.gd`（**6151/6151 PASS**）；`g43_p8_batch1`（5/5）、`g43_p8_batch2`（3/3）、`g43_p8_batch3`、`g17b`、`g27b`（49/49）、`g32a`（111/111）、`g38_w1b`（3517/3517）、`g39_w1a`（214/214）、`g39_w1b`、`g39_w2a`、`g39_w2b`、`g39_w2c`。
+- 跨核黃金對照：`godot/tests/golden_runner.gd` **416,994/416,994 PASS（0 diff）**。
+- 雙解析度視覺門禁（`1920×1080` 與 `2560×1440` × `empty/normal/stress` × 7 場景 = **42 張**，`artifacts/g43_p8_batch4/`）：
+  - `ui_xray_overlay.py`：`breaches=0`、`overlaps=0`、`clips=0`、`vp_overflows=0`
+  - `aesthetic_linter.py`：**`42/42 PASS`**（全部 **`6/6`**、`fail=0`、`ws_warn=0`、`flat=0`、`dark_hdr=0`、`blacklist=0`、`kv_gt3=0`）
+  - 4 張原 WARN 快照終測留白率：`city_info_normal/stress` **`69.7%` / `69.9%`**、`player_workshop_normal` **`70.4%` / `70.7%`**、`player_workshop_stress` **`63.8%` / `64.0%`**。
+- 倉庫地圖：已重跑 `PYTHONPATH=src python scripts/gen_repo_map.py` 同步 `docs/REPO_MAP.md`（506 行）。
+
+### 待驗證／未完成工作
+- 依派工單要求僅做本地 `git commit`，**未執行 `git push`**，待最終 review 後推送並交由 GitHub Actions CI 執行全庫 22 場景回歸。

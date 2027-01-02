@@ -197,7 +197,7 @@ var _supply_fleet_buttons: Dictionary = {}
 var _sites_keys: Array = []
 var _site_cards: Dictionary = {}
 
-var _acq_panel: UIPaperGridFrame = null
+var _acq_panel: VBoxContainer = null
 var _acq_hdr_lbl: Label = null
 var _acq_toggle_btn: Button = null
 var _acq_body_wrap: VBoxContainer = null
@@ -395,7 +395,7 @@ func _build_tab_single() -> void:
 	host.add_child(_empty_container)
 
 	var empty_wrap := VBoxContainer.new()
-	empty_wrap.custom_minimum_size = Vector2(1240.0, 0.0)
+	empty_wrap.custom_minimum_size = Vector2(1080.0, 0.0)
 	empty_wrap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	empty_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
 	empty_wrap.add_theme_constant_override("separation", 20)
@@ -1040,14 +1040,13 @@ func _build_tab_group() -> void:
 	acq_top_div.setup(_assets, 8, 2)
 	_group_outer_vbox.add_child(acq_top_div)
 
-	# 第三區：可收購坊肆（預設收合折疊，點擊展開，保持外層節點 visible 相容既有測試）
-	_acq_panel = UIPaperGridFrame.new()
+	# 第三區：可收購坊肆（素宣落墨無嵌套紙框，預設收合折疊，保持外層節點 visible 相容既有測試）
+	_acq_panel = VBoxContainer.new()
 	_acq_panel.name = "WorkshopAcquisitionPanel"
 	_acq_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_acq_panel.setup(_assets, _tb, [])
+	_acq_panel.add_theme_constant_override("separation", 8)
 	_group_outer_vbox.add_child(_acq_panel)
-	var acq_body: VBoxContainer = _acq_panel.body_container()
-	acq_body.add_theme_constant_override("separation", 8)
+	var acq_body: VBoxContainer = _acq_panel
 
 	var acq_hdr_hb := HBoxContainer.new()
 	acq_hdr_hb.add_theme_constant_override("separation", 12)

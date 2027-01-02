@@ -70,7 +70,7 @@ const PLAZA_LANDMARK_T0_KEY: String = "City_Ming_Plaza_Landmark_T0_1x1_SW"
 const PLAZA_LANDMARK_T1T2_PREFIX: String = "City_Ming_Plaza_Landmark_T1T2_1x1"
 const TOOLBAR_ICON_WAREHOUSE_SW: String = "City_Ming_Core_Warehouse_2x2_SW"
 const TOOLBAR_ICON_HOUSING_SW: String = "City_Ming_Res_Inner_v1_2x2_SW"
-const TOOLBAR_ICON_WALL_GATE_SW: String = "City_Ming_Wall_Gate_2x2_SW"
+const TOOLBAR_ICON_WALL_GATE_SW: String = "City_Ming_Wall_Gate_3x3_SW"
 const TOOLBAR_ICON_CONSTRUCT_MED_SW: String = "City_Ming_Core_Construct_Med_2x2_SW"
 const TOOLTIP_CLOSE_ZH: String = "關閉（Esc 或右鍵）"
 
@@ -160,7 +160,9 @@ const SPRITE_DRAW_CFG: Dictionary = {
 	"wall_construct": {"scale_num": 128.0, "scale_den": 644.0, "anchor_x": 512.0, "anchor_y": 821.0},
 	"wall_construct_straight": {"scale_num": 128.0, "scale_den": 644.0, "anchor_x": 512.0, "anchor_y": 821.0},
 	"wall_construct_corner": {"scale_num": 128.0, "scale_den": 644.0, "anchor_x": 512.0, "anchor_y": 821.0},
-	"wall_gate": {"scale_num": 256.0, "scale_den": 644.0, "anchor_x": 512.0, "anchor_y": 831.0},
+	"wall_gate": {"scale_num": 384.0, "scale_den": 1280.0, "anchor_x": 445.0, "anchor_y": 1080.0},
+	"wall_gate_sw": {"scale_num": 384.0, "scale_den": 1280.0, "anchor_x": 445.0, "anchor_y": 1080.0},
+	"wall_gate_se": {"scale_num": 384.0, "scale_den": 1280.0, "anchor_x": 579.0, "anchor_y": 1080.0},
 	"bldg_2x2": {"scale_num": 256.0, "scale_den": 724.0, "anchor_x": 512.0, "anchor_y": 837.0},
 	"bldg_3x3": {"scale_num": 384.0, "scale_den": 724.0, "anchor_x": 512.0, "anchor_y": 833.0},
 	"market_3x3": {"scale_num": 384.0, "scale_den": 724.0, "anchor_x": 512.0, "anchor_y": 833.0},
@@ -277,7 +279,9 @@ static func _sprite_cfg_for(kind: String, w: int, h: int, asset_key: String) -> 
 			return SPRITE_DRAW_CFG["willow_1x1"]
 		return SPRITE_DRAW_CFG["pine_1x1"]
 	if kind == "wall_gate":
-		return SPRITE_DRAW_CFG["wall_gate"]
+		if asset_key.ends_with("_SE"):
+			return SPRITE_DRAW_CFG["wall_gate_se"]
+		return SPRITE_DRAW_CFG["wall_gate_sw"]
 	if kind == "wall" or kind == "wall_construct" or kind == "plaza_landmark":
 		return SPRITE_DRAW_CFG["unit_1x1"]
 	if kind == "market":
@@ -962,6 +966,70 @@ class CityWorldCanvas extends Control:
 			var rot_v: int = 0
 			_draw_diamond_tile_uv(pkey, gx, gy, rot_v)
 
+	func _draw_plaza_edge_bridges(tpl: Dictionary) -> void:
+		var plaza_pts: Array = tpl.get("plaza_pts", []) as Array
+		if plaza_pts.is_empty():
+			return
+		var tex_01: Texture2D = _tex("plaza_edge_01")
+		var tex_02: Texture2D = _tex("plaza_edge_02")
+		if tex_01 == null and tex_02 == null:
+			return
+		var d_map: Dictionary = _biomes_cfg.get("tile_top_diamonds_px", {}) as Dictionary
+		var s01: Dictionary = d_map.get("plaza_edge_01", {}) as Dictionary
+		var s02: Dictionary = d_map.get("plaza_edge_02", {}) as Dictionary
+		var uv_for: Callable = func(spec: Dictionary) -> Array:
+			var out: Array = []
+			if spec.has("pts") and spec.has("w") and spec.has("h"):
+				var tw: float = maxf(1.0, float(int(spec["w"])))
+				var th: float = maxf(1.0, float(int(spec["h"])))
+				for p_v in (spec["pts"] as Array):
+					var p: Array = p_v as Array
+					out.append(Vector2(float(int(p[0])) / tw, float(int(p[1])) / th))
+			if out.size() != 4:
+				out = [Vector2(0.5, 0.27), Vector2(0.91, 0.50), Vector2(0.5, 0.75), Vector2(0.08, 0.50)]
+			return out
+		var u01: Array = uv_for.call(s01)
+		var u02: Array = uv_for.call(s02)
+		var mod_col := Color(1.0, 1.0, 1.0, 0.90)
+		var cols := PackedColorArray([mod_col, mod_col, mod_col, mod_col])
+		var band_frac: float = 0.42
+		for p_v in plaza_pts:
+			var p: Array = p_v as Array
+			var gx: int = int(p[0])
+			var gy: int = int(p[1])
+			var pn: Vector2 = grid_to_world(float(gx), float(gy))
+			var pe: Vector2 = grid_to_world(float(gx + 1), float(gy))
+			var ps: Vector2 = grid_to_world(float(gx + 1), float(gy + 1))
+			var pw: Vector2 = grid_to_world(float(gx), float(gy + 1))
+			# NE 邊界（鄰格 gx, gy-1 非廣場）→ plaza_edge_02 柔邊石緣帶
+			if tex_02 != null and not _plaza_map.has(((gy - 1) << 16) | (gx & 0xFFFF)):
+				var p_ne_in_n: Vector2 = pn.lerp(pw, band_frac)
+				var p_ne_in_e: Vector2 = pe.lerp(ps, band_frac)
+				var poly_ne := PackedVector2Array([pn, pe, p_ne_in_e, p_ne_in_n])
+				var uv_ne := PackedVector2Array([u02[0], u02[1], u02[1].lerp(u02[2], 0.36), u02[0].lerp(u02[3], 0.36)])
+				draw_polygon(poly_ne, cols, uv_ne, tex_02)
+			# SW 邊界（鄰格 gx, gy+1 非廣場）→ plaza_edge_02 柔邊石緣帶
+			if tex_02 != null and not _plaza_map.has(((gy + 1) << 16) | (gx & 0xFFFF)):
+				var p_sw_in_s: Vector2 = ps.lerp(pe, band_frac)
+				var p_sw_in_w: Vector2 = pw.lerp(pn, band_frac)
+				var poly_sw := PackedVector2Array([p_sw_in_w, p_sw_in_s, ps, pw])
+				var uv_sw := PackedVector2Array([u02[2].lerp(u02[1], 0.36), u02[3].lerp(u02[0], 0.36), u02[3], u02[2]])
+				draw_polygon(poly_sw, cols, uv_sw, tex_02)
+			# NW 邊界（鄰格 gx-1, gy 非廣場）→ plaza_edge_01 柔邊石緣帶
+			if tex_01 != null and not _plaza_map.has((gy << 16) | ((gx - 1) & 0xFFFF)):
+				var p_nw_in_n: Vector2 = pn.lerp(pe, band_frac)
+				var p_nw_in_w: Vector2 = pw.lerp(ps, band_frac)
+				var poly_nw := PackedVector2Array([pn, p_nw_in_n, p_nw_in_w, pw])
+				var uv_nw := PackedVector2Array([u01[0], u01[0].lerp(u01[1], 0.36), u01[3].lerp(u01[2], 0.36), u01[3]])
+				draw_polygon(poly_nw, cols, uv_nw, tex_01)
+			# SE 邊界（鄰格 gx+1, gy 非廣場）→ plaza_edge_01 柔邊石緣帶
+			if tex_01 != null and not _plaza_map.has((gy << 16) | ((gx + 1) & 0xFFFF)):
+				var p_se_in_e: Vector2 = pe.lerp(pn, band_frac)
+				var p_se_in_s: Vector2 = ps.lerp(pw, band_frac)
+				var poly_se := PackedVector2Array([p_se_in_e, pe, ps, p_se_in_s])
+				var uv_se := PackedVector2Array([u01[1].lerp(u01[0], 0.36), u01[1], u01[2], u01[2].lerp(u01[3], 0.36)])
+				draw_polygon(poly_se, cols, uv_se, tex_01)
+
 	func _draw_quay_segment(quay_key: String, deck_pts: PackedVector2Array, wall_pts: PackedVector2Array, frac_start: float, frac_end: float, flip_x: bool) -> void:
 		var tex: Texture2D = _tex(quay_key)
 		if tex == null:
@@ -1088,15 +1156,15 @@ class CityWorldCanvas extends Control:
 				var g0: float = float(gy_cur)
 				var g1: float = float(gy_cur + span2)
 				var deck_pts2 := PackedVector2Array([
+					grid_to_world(float(qx), g1),
 					grid_to_world(float(qx), g0),
 					grid_to_world(float(qx + 1), g0),
 					grid_to_world(float(qx + 1), g1),
-					grid_to_world(float(qx), g1),
 				])
 				var wall_pts2 := PackedVector2Array()
 				if side == "SE":
-					var fl2: Vector2 = grid_to_world(float(qx + 1), g0)
-					var fr2: Vector2 = grid_to_world(float(qx + 1), g1)
+					var fl2: Vector2 = grid_to_world(float(qx + 1), g1)
+					var fr2: Vector2 = grid_to_world(float(qx + 1), g0)
 					wall_pts2 = PackedVector2Array([fl2, fr2, fr2 + Vector2(0.0, wall_h), fl2 + Vector2(0.0, wall_h)])
 				_draw_quay_segment(qkey_se, deck_pts2, wall_pts2, 0.0, float(span2) / float(seg_len), flip_nw)
 				gy_cur += span2
@@ -1195,7 +1263,9 @@ class CityWorldCanvas extends Control:
 				return SPRITE_DRAW_CFG["willow_1x1"]
 			return SPRITE_DRAW_CFG["pine_1x1"]
 		if kind == "wall_gate":
-			return SPRITE_DRAW_CFG["wall_gate"]
+			if asset_key.ends_with("_SE"):
+				return SPRITE_DRAW_CFG["wall_gate_se"]
+			return SPRITE_DRAW_CFG["wall_gate_sw"]
 		if kind == "wall" or kind == "wall_construct" or kind == "plaza_landmark":
 			return SPRITE_DRAW_CFG["unit_1x1"]
 		if kind == "market":
@@ -1664,12 +1734,16 @@ class CityWorldCanvas extends Control:
 			var rk: int = (int(rc[1]) << 16) | (int(rc[0]) & 0xFFFF)
 			idx_by_key[rk] = i
 
+		var gate_cover: Dictionary = {}
 		for gs_v in gates:
 			var gs: Dictionary = gs_v
 			var gx: int = int(gs["gx"])
 			var gy: int = int(gs["gy"])
 			var gw: int = int(gs["w"])
 			var gh: int = int(gs["h"])
+			for cdy in range(gh):
+				for cdx in range(gw):
+					gate_cover[((gy + cdy) << 16) | ((gx + cdx) & 0xFFFF)] = true
 			var axis: String = String(gs.get("axis", "NW_SE"))
 			var g_facing: String = "SE" if axis == "SW_NE" else "SW"
 			var min_idx: int = ring_cells.size()
@@ -1680,11 +1754,12 @@ class CityWorldCanvas extends Control:
 					min_idx = mini(min_idx, int(idx_by_key[pk]))
 			if min_idx < built_count:
 				_draw_items_cache.append(_make_v2_draw_item(
-					gx, gy, gw, gh, "wall_gate", 14, "City_Ming_Wall_Gate_2x2", g_facing, SPRITE_DRAW_CFG["wall_gate"], ""
+					gx, gy, gw, gh, "wall_gate", 14, "City_Ming_Wall_Gate_3x3", g_facing,
+					SPRITE_DRAW_CFG["wall_gate_se"] if g_facing == "SE" else SPRITE_DRAW_CFG["wall_gate_sw"], ""
 				))
 			elif min_idx < vanguard_end:
 				_draw_items_cache.append(_make_v2_draw_item(
-					gx, gy, gw, gh, "construction", 15, "City_Ming_Core_Construct_Med_2x2", g_facing, SPRITE_DRAW_CFG["bldg_2x2"], ""
+					gx, gy, gw, gh, "construction", 15, "City_Ming_Core_Construct_Large_3x3", g_facing, SPRITE_DRAW_CFG["construct_3x3"], ""
 				))
 
 		for i in range(ring_cells.size()):
@@ -1692,7 +1767,7 @@ class CityWorldCanvas extends Control:
 			var gx2: int = int(rc2[0])
 			var gy2: int = int(rc2[1])
 			var wk: int = (gy2 << 16) | (gx2 & 0xFFFF)
-			if gate_pass.has(wk):
+			if gate_pass.has(wk) or gate_cover.has(wk):
 				continue
 			var is_corner: bool = corners.has(wk)
 			var w_facing: String = _resolve_wall_piece_facing(gx2, gy2, is_corner, wall_set, ring_center.x, ring_center.y)
@@ -1731,27 +1806,32 @@ class CityWorldCanvas extends Control:
 			var gh: int = int(gs["h"])
 			var g_facing: String = "SE" if String(gs.get("axis", "NW_SE")) == "SW_NE" else "SW"
 			_draw_items_cache.append(_make_v2_draw_item(
-				gx, gy, gw, gh, "construction", 15, "City_Ming_Core_Construct_Med_2x2", g_facing, SPRITE_DRAW_CFG["bldg_2x2"], ""
+				gx, gy, gw, gh, "construction", 15, "City_Ming_Core_Construct_Large_3x3", g_facing, SPRITE_DRAW_CFG["construct_3x3"], ""
 			))
 
 	func _append_wall_ring(wall_set: Dictionary, corners: Dictionary, gates: Array, gate_pass: Dictionary, _wf_side: String) -> void:
 		var ring_center: Vector2 = _compute_wall_bbox_center(wall_set)
+		var gate_cover: Dictionary = {}
 		for gs_v in gates:
 			var gs: Dictionary = gs_v
 			var gx: int = int(gs["gx"])
 			var gy: int = int(gs["gy"])
 			var gw: int = int(gs["w"])
 			var gh: int = int(gs["h"])
+			for cdy in range(gh):
+				for cdx in range(gw):
+					gate_cover[((gy + cdy) << 16) | ((gx + cdx) & 0xFFFF)] = true
 			var axis: String = String(gs.get("axis", "NW_SE"))
 			var g_facing: String = "SE" if axis == "SW_NE" else "SW"
 			_draw_items_cache.append(_make_v2_draw_item(
-				gx, gy, gw, gh, "wall_gate", 14, "City_Ming_Wall_Gate_2x2", g_facing, SPRITE_DRAW_CFG["wall_gate"], ""
+				gx, gy, gw, gh, "wall_gate", 14, "City_Ming_Wall_Gate_3x3", g_facing,
+				SPRITE_DRAW_CFG["wall_gate_se"] if g_facing == "SE" else SPRITE_DRAW_CFG["wall_gate_sw"], ""
 			))
 		var wkeys: Array = wall_set.keys()
 		wkeys.sort()
 		for wk_v in wkeys:
 			var wk: int = int(wk_v)
-			if gate_pass.has(wk):
+			if gate_pass.has(wk) or gate_cover.has(wk):
 				continue
 			var gx: int = wk & 0xFFFF
 			var gy: int = wk >> 16
@@ -1786,8 +1866,9 @@ class CityWorldCanvas extends Control:
 		# 2b. 孤立死角空地之自然泥草石坪過渡（純視覺層，絕不影響建地與點擊）
 		_draw_dead_pocket_ground()
 
-		# 3. 中央廣場（T0 夯土碎石 plaza_01；T1/T2 青石與雕花中心磚 plaza_02/03/04）
+		# 3. 中央廣場（T0 夯土碎石 plaza_01；T1/T2 青石與雕花中心磚 plaza_02/03/04）＋ 廣場外緣過渡橋接磚
 		_draw_plaza_cells(tpl)
+		_draw_plaza_edge_bridges(tpl)
 
 		# 4. 全城道路網（G35A 等距菱形 UV 蒙版拼接，嚴防直角露邊）
 		var rkeys: Array = _road_map.keys()
@@ -2090,7 +2171,7 @@ class CityOwnershipOverlay extends Control:
 			if _ownership_view or (not _hovered_id.is_empty() and bid == _hovered_id):
 				_draw_ownership_outline(pts, cat)
 			if cat == "player":
-				var top_pt: Vector2 = (p0 + p1) * 0.5
+				var top_pt := Vector2((p0.x + p2.x) * 0.5, p0.y)
 				var roof_h: float = float(maxi(bw, bh)) * 34.0 * g_scale + 20.0
 				var seal_c: Vector2 = top_pt - Vector2(0.0, roof_h)
 				var s_half: float = 11.0
@@ -2357,6 +2438,7 @@ var _smoke_host: Control = null
 var _ghost_overlay: CityGhostOverlay = null
 var _ownership_overlay: CityOwnershipOverlay = null
 var _ownership_view_enabled: bool = false
+var _modal_open_checker: Callable = Callable()
 var _ownership_toggle_btn: Button = null
 var _ownership_legend: PanelContainer = null
 var _life: CityLifeLayer = null
@@ -2911,12 +2993,12 @@ func _build_ui() -> void:
 	_ownership_legend.anchor_top = 0.0
 	_ownership_legend.offset_left = -332.0
 	_ownership_legend.offset_right = -20.0
-	_ownership_legend.offset_top = 60.0
-	_ownership_legend.offset_bottom = 92.0
+	_ownership_legend.offset_top = 62.0
+	_ownership_legend.offset_bottom = 94.0
 	_ownership_legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ownership_legend.add_theme_stylebox_override(
 		"panel",
-		_assets.build_configured_stylebox("UI_Frame_Paper_Plain_Ruled", [10, 10, 5, 5])
+		_assets.build_configured_stylebox("UI_Frame_Paper_Plain_Ruled", [8, 8, 2, 2])
 	)
 	var leg_hb := HBoxContainer.new()
 	leg_hb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -3198,10 +3280,11 @@ func _layout_floating_panels(vw: float, vh: float, usable_w_in: float = -1.0) ->
 		_build_toolbar_panel.position = Vector2(20.0, maxf(80.0, vh - tb_h - 16.0))
 		_build_toolbar_panel.size = Vector2(tb_w, tb_h)
 		_build_toolbar_panel.remove_meta(UIMotion.META_BASE_POS)
+	var card_top_y: float = 100.0 if _ownership_view_enabled else 68.0
 	if _site_card_panel != null:
 		var sc_w: float = 368.0
 		_site_card_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		_site_card_panel.position = Vector2(maxf(20.0, usable_w - sc_w - 20.0), 68.0)
+		_site_card_panel.position = Vector2(maxf(20.0, usable_w - sc_w - 20.0), card_top_y)
 		_site_card_panel.custom_minimum_size = Vector2(sc_w, 0.0)
 		_site_card_panel.size = Vector2(sc_w, 0.0)
 		_site_card_panel.reset_size()
@@ -3209,7 +3292,7 @@ func _layout_floating_panels(vw: float, vh: float, usable_w_in: float = -1.0) ->
 	if _acq_card_panel != null:
 		var ac_w: float = 432.0
 		_acq_card_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		_acq_card_panel.position = Vector2(maxf(20.0, usable_w - ac_w - 20.0), 68.0)
+		_acq_card_panel.position = Vector2(maxf(20.0, usable_w - ac_w - 20.0), card_top_y)
 		_acq_card_panel.custom_minimum_size = Vector2(ac_w, 0.0)
 		_acq_card_panel.size = Vector2(ac_w, 0.0)
 		_acq_card_panel.reset_size()
@@ -3739,8 +3822,8 @@ func _building_at_local_pos(local_pos: Vector2) -> Dictionary:
 				var gs: Dictionary = gs_v
 				var gx: int = int(gs.get("gx", 0))
 				var gy: int = int(gs.get("gy", 0))
-				var gw: int = int(gs.get("w", 2))
-				var gh: int = int(gs.get("h", 2))
+				var gw: int = int(gs.get("w", 3))
+				var gh: int = int(gs.get("h", 3))
 				if gp.x >= gx and gp.x < gx + gw and gp.y >= gy and gp.y < gy + gh:
 					return {
 						"building_id": String(aw.get("project_id", "wall_gate_inner" if aw_pt == "wall_to_inner" else "wall_gate_outer")),
@@ -3835,6 +3918,21 @@ func is_ownership_view_enabled() -> bool:
 	return _ownership_view_enabled
 
 
+func set_modal_open_checker(cb: Callable) -> void:
+	_modal_open_checker = cb
+
+
+func _has_blocking_upper_modal() -> bool:
+	if _modal_open_checker.is_valid():
+		return bool(_modal_open_checker.call())
+	var cur: Node = get_parent()
+	while cur != null:
+		if cur.has_method("is_any_upper_modal_open"):
+			return bool(cur.call("is_any_upper_modal_open"))
+		cur = cur.get_parent()
+	return false
+
+
 func set_ownership_view_enabled(enabled: bool) -> void:
 	_ownership_view_enabled = enabled
 	if _ownership_overlay != null:
@@ -3854,6 +3952,9 @@ func set_ownership_view_enabled(enabled: bool) -> void:
 			_ownership_toggle_btn.text = "產籍"
 			_tb.style_secondary_button(_ownership_toggle_btn, [10, 4], "full")
 			_ownership_toggle_btn.add_theme_color_override("font_color", Color(0.97, 0.94, 0.87))
+	var vw: float = size.x if size.x > 100.0 else 1560.0
+	var vh: float = size.y if size.y > 100.0 else 1016.0
+	_layout_floating_panels(vw, vh)
 
 
 func toggle_ownership_view() -> void:
@@ -3870,6 +3971,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if fo is LineEdit or fo is TextEdit:
 				return
 			if ke.keycode == KEY_O:
+				if _has_blocking_upper_modal():
+					return
 				toggle_ownership_view()
 				get_viewport().set_input_as_handled()
 				return

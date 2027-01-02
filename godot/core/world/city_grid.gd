@@ -226,6 +226,33 @@ class CityGridCatalog extends RefCounted:
 			for p_v in gs.get("pass_cells", []):
 				var p: Array = p_v
 				gp_out[(int(p[1]) << 16) | (int(p[0]) & 0xFFFF)] = true
+		var gate_footprint: Dictionary = {}
+		var gate_channel: Dictionary = {}
+		for gs_list_v in [td.get("gate_slots_inner", []), td.get("gate_slots_outer", [])]:
+			for gs_v in (gs_list_v as Array):
+				var gs: Dictionary = gs_v
+				var gx0: int = int(gs.get("gx", 0))
+				var gy0: int = int(gs.get("gy", 0))
+				var gw: int = int(gs.get("w", 3))
+				var gh: int = int(gs.get("h", 3))
+				var axis: String = String(gs.get("axis", "NW_SE"))
+				for dy in range(gh):
+					for dx in range(gw):
+						gate_footprint[((gy0 + dy) << 16) | ((gx0 + dx) & 0xFFFF)] = true
+				for p_v in gs.get("pass_cells", []):
+					var p: Array = p_v
+					var px: int = int(p[0])
+					var py: int = int(p[1])
+					if axis == "NW_SE":
+						for dy in range(gh):
+							gate_channel[((gy0 + dy) << 16) | (px & 0xFFFF)] = true
+					else:
+						for dx in range(gw):
+							gate_channel[(py << 16) | ((gx0 + dx) & 0xFFFF)] = true
+		var gate_wings: Dictionary = {}
+		for fk_v in gate_footprint.keys():
+			if not gate_channel.has(fk_v):
+				gate_wings[fk_v] = true
 		var plaza_set: Dictionary = {}
 		var plaza_pts: Array = []
 		var sum_x: int = 0
@@ -299,6 +326,8 @@ class CityGridCatalog extends RefCounted:
 			"gate_pass_inner": gp_in,
 			"gate_pass_inner_pts": gp_in_pts,
 			"gate_pass_outer": gp_out,
+			"gate_footprint_cells": gate_footprint,
+			"gate_wing_cells": gate_wings,
 			"plaza_reserved": plaza_set,
 			"plaza_pts": plaza_pts,
 			"plaza_cx": p_cx,
@@ -780,7 +809,7 @@ class PortCityGridState extends RefCounted:
 			return "quay"
 		if (template["plaza_reserved"] as Dictionary).has(ck):
 			return "plaza_reserved"
-		if (template["wall_inner"] as Dictionary).has(ck) or (template["wall_outer"] as Dictionary).has(ck):
+		if (template["wall_inner"] as Dictionary).has(ck) or (template["wall_outer"] as Dictionary).has(ck) or (template.get("gate_footprint_cells", {}) as Dictionary).has(ck):
 			return "wall_corridor"
 		if roads.has(ck):
 			return "road"
@@ -797,6 +826,8 @@ class PortCityGridState extends RefCounted:
 		if (template["plaza_reserved"] as Dictionary).has(ck):
 			return false
 		if _occupied.has(ck):
+			return false
+		if (template.get("gate_wing_cells", {}) as Dictionary).has(ck):
 			return false
 		if (template["wall_inner"] as Dictionary).has(ck) or (template["wall_outer"] as Dictionary).has(ck):
 			return (template["gate_pass_inner"] as Dictionary).has(ck) or (template["gate_pass_outer"] as Dictionary).has(ck)
@@ -1468,6 +1499,7 @@ class PortCityGridState extends RefCounted:
 		var plaza_d: Dictionary = template["plaza_reserved"]
 		var wi_d: Dictionary = template["wall_inner"]
 		var wo_d: Dictionary = template["wall_outer"]
+		var gf_d: Dictionary = template.get("gate_footprint_cells", {})
 		var plaza_cx: int = int(template["plaza_cx"])
 		var plaza_cy: int = int(template["plaza_cy"])
 		var px: int = int(template["ward_period_x"])
@@ -1517,7 +1549,7 @@ class PortCityGridState extends RefCounted:
 									blocked = true
 									break
 								var ck: int = (cy << 16) | (cx & 0xFFFF)
-								if _occupied.has(ck) or roads.has(ck) or water_d.has(ck) or quay_d.has(ck) or plaza_d.has(ck) or wi_d.has(ck) or wo_d.has(ck):
+								if _occupied.has(ck) or roads.has(ck) or water_d.has(ck) or quay_d.has(ck) or plaza_d.has(ck) or wi_d.has(ck) or wo_d.has(ck) or gf_d.has(ck):
 									blocked = true
 									break
 							if blocked:
@@ -1722,7 +1754,7 @@ class PortCityGridState extends RefCounted:
 				var ck: int = (gy << 16) | (gx & 0xFFFF)
 				if (template["water_cells"] as Dictionary).has(ck) or (template["quay_cells"] as Dictionary).has(ck) or (template["plaza_reserved"] as Dictionary).has(ck):
 					continue
-				if (template["wall_inner"] as Dictionary).has(ck) or (template["wall_outer"] as Dictionary).has(ck):
+				if (template["wall_inner"] as Dictionary).has(ck) or (template["wall_outer"] as Dictionary).has(ck) or (template.get("gate_footprint_cells", {}) as Dictionary).has(ck):
 					continue
 				total += 1
 				if _occupied.has(ck) or roads.has(ck):
@@ -1816,7 +1848,7 @@ class PortCityGridState extends RefCounted:
 						errors.append("%s: in_quay (%d,%d)" % [String(bid_v), cx, cy])
 					if (template["plaza_reserved"] as Dictionary).has(ck):
 						errors.append("%s: in_plaza (%d,%d)" % [String(bid_v), cx, cy])
-					if (template["wall_inner"] as Dictionary).has(ck) or (template["wall_outer"] as Dictionary).has(ck):
+					if (template["wall_inner"] as Dictionary).has(ck) or (template["wall_outer"] as Dictionary).has(ck) or (template.get("gate_footprint_cells", {}) as Dictionary).has(ck):
 						errors.append("%s: in_wall (%d,%d)" % [String(bid_v), cx, cy])
 					if roads.has(ck):
 						errors.append("%s: overlaps_road (%d,%d)" % [String(bid_v), cx, cy])

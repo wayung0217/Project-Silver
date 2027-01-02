@@ -153,9 +153,9 @@ func _build_ui() -> void:
 	var rcfg: Dictionary = _assets.city_info_modal_rect_cfg()
 	var top_h: int = _assets.hud_topbar_height()
 	var fx: float = float(int(rcfg.get("x", 300)))
-	var fy: float = float(maxi(4, int(rcfg.get("y", 168)) - top_h))
+	var fy: float = float(maxi(4, int(rcfg.get("y", 194)) - top_h))
 	var fw: float = float(int(rcfg.get("w", 940)))
-	var fh: float = float(int(rcfg.get("h", 704)))
+	var fh: float = float(int(rcfg.get("h", 660)))
 
 	_frame_panel = PanelContainer.new()
 	_frame_panel.name = "CityInfoModalFrame"

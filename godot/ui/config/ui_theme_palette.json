@@ -155,17 +155,17 @@
     100
   ],
   "city_info_modal_x": 300,
-  "city_info_modal_y": 116,
+  "city_info_modal_y": 194,
   "city_info_modal_width": 940,
-  "city_info_modal_height": 816,
+  "city_info_modal_height": 660,
   "player_housing_modal_x": 40,
   "player_housing_modal_y": 80,
   "player_housing_modal_width": 1480,
   "player_housing_modal_height": 960,
-  "player_workshop_modal_x": 40,
-  "player_workshop_modal_y": 80,
-  "player_workshop_modal_width": 1480,
-  "player_workshop_modal_height": 960,
+  "player_workshop_modal_x": 140,
+  "player_workshop_modal_y": 110,
+  "player_workshop_modal_width": 1280,
+  "player_workshop_modal_height": 700,
   "yamen_treasury_modal_x": 40,
   "yamen_treasury_modal_y": 80,
   "yamen_treasury_modal_width": 1480,
@@ -4531,24 +4531,24 @@
       "label": "城景建築 City_Ming_Wall_Construct_1x1_SW"
     },
     {
-      "key": "City_Ming_Wall_Gate_2x2_SE",
+      "key": "City_Ming_Wall_Gate_3x3_SE",
       "category": "city_iso",
       "subdir": "City",
-      "filename": "City_Ming_Wall_Gate_2x2_SE.png",
+      "filename": "City_Ming_Wall_Gate_3x3_SE.png",
       "aliases": [],
       "width": 1024,
       "height": 1024,
-      "label": "城景建築 City_Ming_Wall_Gate_2x2_SE"
+      "label": "城景建築 City_Ming_Wall_Gate_3x3_SE"
     },
     {
-      "key": "City_Ming_Wall_Gate_2x2_SW",
+      "key": "City_Ming_Wall_Gate_3x3_SW",
       "category": "city_iso",
       "subdir": "City",
-      "filename": "City_Ming_Wall_Gate_2x2_SW.png",
+      "filename": "City_Ming_Wall_Gate_3x3_SW.png",
       "aliases": [],
       "width": 1024,
       "height": 1024,
-      "label": "城景建築 City_Ming_Wall_Gate_2x2_SW"
+      "label": "城景建築 City_Ming_Wall_Gate_3x3_SW"
     },
     {
       "key": "City_Ming_Wall_Straight_1x1_SE",
@@ -5181,13 +5181,33 @@
       "label": "廣場青石地磚 plaza_04"
     },
     {
+      "key": "plaza_edge_01",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "plaza_edge_01.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "廣場邊緣過渡磚 plaza_edge_01"
+    },
+    {
+      "key": "plaza_edge_02",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "plaza_edge_02.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "廣場邊緣過渡磚 plaza_edge_02"
+    },
+    {
       "key": "quay_01",
       "category": "city_iso",
       "subdir": "City",
       "filename": "quay_01.png",
       "aliases": [],
-      "width": 512,
-      "height": 512,
+      "width": 1024,
+      "height": 1024,
       "label": "石砌駁岸磚 quay_01"
     },
     {
@@ -5196,8 +5216,8 @@
       "subdir": "City",
       "filename": "quay_02.png",
       "aliases": [],
-      "width": 512,
-      "height": 512,
+      "width": 1024,
+      "height": 1024,
       "label": "石砌駁岸磚 quay_02"
     },
     {
@@ -5206,8 +5226,8 @@
       "subdir": "City",
       "filename": "quay_03.png",
       "aliases": [],
-      "width": 512,
-      "height": 512,
+      "width": 1024,
+      "height": 1024,
       "label": "石砌駁岸磚 quay_03"
     },
     {
@@ -5216,8 +5236,8 @@
       "subdir": "City",
       "filename": "quay_04.png",
       "aliases": [],
-      "width": 512,
-      "height": 512,
+      "width": 1024,
+      "height": 1024,
       "label": "石砌駁岸磚 quay_04"
     },
     {
@@ -5286,7 +5306,7 @@
       "subdir": "City",
       "filename": "road_dirt_01.png",
       "aliases": [],
-      "width": 341,
+      "width": 512,
       "height": 512,
       "label": "夯土碎石路磚 road_dirt_01"
     },
@@ -5296,7 +5316,7 @@
       "subdir": "City",
       "filename": "road_dirt_02.png",
       "aliases": [],
-      "width": 341,
+      "width": 512,
       "height": 512,
       "label": "夯土碎石路磚 road_dirt_02"
     },
@@ -5306,7 +5326,7 @@
       "subdir": "City",
       "filename": "road_dirt_03.png",
       "aliases": [],
-      "width": 341,
+      "width": 512,
       "height": 512,
       "label": "夯土碎石路磚 road_dirt_03"
     },
@@ -5316,7 +5336,7 @@
       "subdir": "City",
       "filename": "road_dirt_04.png",
       "aliases": [],
-      "width": 341,
+      "width": 512,
       "height": 512,
       "label": "夯土碎石路磚 road_dirt_04"
     },
@@ -5326,7 +5346,7 @@
       "subdir": "City",
       "filename": "road_dirt_05.png",
       "aliases": [],
-      "width": 341,
+      "width": 512,
       "height": 512,
       "label": "夯土碎石路磚 road_dirt_05"
     },
@@ -5336,7 +5356,7 @@
       "subdir": "City",
       "filename": "road_dirt_06.png",
       "aliases": [],
-      "width": 341,
+      "width": 512,
       "height": 512,
       "label": "夯土碎石路磚 road_dirt_06"
     },

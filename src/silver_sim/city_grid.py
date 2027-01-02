@@ -196,6 +196,8 @@ class CityGridTemplate:
     gate_slots_outer: tuple[dict[str, Any], ...]
     gate_pass_inner: frozenset[tuple[int, int]]
     gate_pass_outer: frozenset[tuple[int, int]]
+    gate_footprint_cells: frozenset[tuple[int, int]]
+    gate_wing_cells: frozenset[tuple[int, int]]
     plaza_reserved: frozenset[tuple[int, int]]
     civic_buildings: tuple[dict[str, Any], ...]
     plaza_props: tuple[dict[str, Any], ...]
@@ -282,6 +284,24 @@ class CityGridCatalog:
             go = tuple(td["gate_slots_outer"])
             gp_in = frozenset((int(p[0]), int(p[1])) for gs in gi for p in gs["pass_cells"])
             gp_out = frozenset((int(p[0]), int(p[1])) for gs in go for p in gs["pass_cells"])
+            g_foot: set[tuple[int, int]] = set()
+            g_channel: set[tuple[int, int]] = set()
+            for gs in gi + go:
+                gx0, gy0, gw, gh = int(gs["gx"]), int(gs["gy"]), int(gs["w"]), int(gs["h"])
+                axis = str(gs.get("axis", "NW_SE"))
+                for dy in range(gh):
+                    for dx in range(gw):
+                        g_foot.add((gx0 + dx, gy0 + dy))
+                for p in gs.get("pass_cells", []):
+                    px, py = int(p[0]), int(p[1])
+                    if axis == "NW_SE":
+                        for dy in range(gh):
+                            g_channel.add((px, gy0 + dy))
+                    else:
+                        for dx in range(gw):
+                            g_channel.add((gx0 + dx, py))
+            gate_footprint = frozenset(g_foot)
+            gate_wings = frozenset(g_foot - g_channel)
             fc = td.get("focus_center_xy", [1600, 1280])
             wr = td.get("wall_rings", {})
             raw_ring_in = wr.get("inner", td["wall_corridor_inner"])
@@ -312,6 +332,8 @@ class CityGridCatalog:
                 gate_slots_outer=go,
                 gate_pass_inner=gp_in,
                 gate_pass_outer=gp_out,
+                gate_footprint_cells=gate_footprint,
+                gate_wing_cells=gate_wings,
                 plaza_reserved=frozenset((int(c[0]), int(c[1])) for c in td["plaza_reserved"]),
                 civic_buildings=tuple(dict(cb) for cb in td["civic_buildings"]),
                 plaza_props=tuple(dict(pp) for pp in td.get("plaza_props", [])),
@@ -640,7 +662,7 @@ class PortCityGridState:
             return "quay"
         if c in self.template.plaza_reserved:
             return "plaza_reserved"
-        if c in self.template.wall_inner or c in self.template.wall_outer:
+        if c in self.template.wall_inner or c in self.template.wall_outer or c in self.template.gate_footprint_cells:
             return "wall_corridor"
         if c in self.roads:
             return "road"
@@ -657,6 +679,8 @@ class PortCityGridState:
         if c in self.template.plaza_reserved:
             return False
         if c in self._occupied:
+            return False
+        if c in self.template.gate_wing_cells:
             return False
         if c in self.template.wall_inner or c in self.template.wall_outer:
             return c in self.template.gate_pass_cells()
@@ -1487,7 +1511,7 @@ class PortCityGridState:
                 c = (gx, gy)
                 if c in tpl.water_cells or c in tpl.quay_cells or c in tpl.plaza_reserved:
                     continue
-                if c in tpl.wall_inner or c in tpl.wall_outer:
+                if c in tpl.wall_inner or c in tpl.wall_outer or c in tpl.gate_footprint_cells:
                     continue
                 total += 1
                 if c in self._occupied or c in self.roads:
@@ -1568,7 +1592,7 @@ class PortCityGridState:
                         errors.append(f"{bid}: in_quay {c}")
                     if c in tpl.plaza_reserved:
                         errors.append(f"{bid}: in_plaza {c}")
-                    if c in tpl.wall_inner or c in tpl.wall_outer:
+                    if c in tpl.wall_inner or c in tpl.wall_outer or c in tpl.gate_footprint_cells:
                         errors.append(f"{bid}: in_wall {c}")
                     if c in self.roads:
                         errors.append(f"{bid}: overlaps_road {c}")

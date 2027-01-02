@@ -1715,8 +1715,8 @@
       "hframes": 1,
       "vframes": 1
     },
-    "City_Ming_Wall_Gate_2x2_SE": {
-      "static_png": "buildings/static/City_Ming_Wall_Gate_2x2_SE.png",
+    "City_Ming_Wall_Gate_3x3_SE": {
+      "static_png": "buildings/static/City_Ming_Wall_Gate_3x3_SE.png",
       "anim_frames": 1,
       "anim_track": "static",
       "canvas_px": [
@@ -1724,17 +1724,17 @@
         1024
       ],
       "anchor_px": [
-        512,
-        831
+        579,
+        1080
       ],
       "south_anchor_px": [
-        512,
-        831
+        579,
+        1080
       ],
-      "lot_width_px": 644,
+      "lot_width_px": 1280,
       "footprint_tiles": [
-        2,
-        2
+        3,
+        3
       ],
       "strip_px": [
         1024,
@@ -1743,8 +1743,8 @@
       "hframes": 1,
       "vframes": 1
     },
-    "City_Ming_Wall_Gate_2x2_SW": {
-      "static_png": "buildings/static/City_Ming_Wall_Gate_2x2_SW.png",
+    "City_Ming_Wall_Gate_3x3_SW": {
+      "static_png": "buildings/static/City_Ming_Wall_Gate_3x3_SW.png",
       "anim_frames": 1,
       "anim_track": "static",
       "canvas_px": [
@@ -1752,17 +1752,17 @@
         1024
       ],
       "anchor_px": [
-        512,
-        831
+        445,
+        1080
       ],
       "south_anchor_px": [
-        512,
-        831
+        445,
+        1080
       ],
-      "lot_width_px": 644,
+      "lot_width_px": 1280,
       "footprint_tiles": [
-        2,
-        2
+        3,
+        3
       ],
       "strip_px": [
         1024,
@@ -3099,7 +3099,7 @@
       {
         "file": "basemap_and_tiles/road_dirt/road_dirt_01.png",
         "size_px": [
-          341,
+          512,
           512
         ],
         "grid_pos": [
@@ -3110,7 +3110,7 @@
       {
         "file": "basemap_and_tiles/road_dirt/road_dirt_02.png",
         "size_px": [
-          341,
+          512,
           512
         ],
         "grid_pos": [
@@ -3121,7 +3121,7 @@
       {
         "file": "basemap_and_tiles/road_dirt/road_dirt_03.png",
         "size_px": [
-          341,
+          512,
           512
         ],
         "grid_pos": [
@@ -3132,7 +3132,7 @@
       {
         "file": "basemap_and_tiles/road_dirt/road_dirt_04.png",
         "size_px": [
-          341,
+          512,
           512
         ],
         "grid_pos": [
@@ -3143,7 +3143,7 @@
       {
         "file": "basemap_and_tiles/road_dirt/road_dirt_05.png",
         "size_px": [
-          341,
+          512,
           512
         ],
         "grid_pos": [
@@ -3154,7 +3154,7 @@
       {
         "file": "basemap_and_tiles/road_dirt/road_dirt_06.png",
         "size_px": [
-          341,
+          512,
           512
         ],
         "grid_pos": [
@@ -3281,8 +3281,8 @@
       {
         "file": "basemap_and_tiles/quay_embankment/quay_01.png",
         "size_px": [
-          512,
-          512
+          1024,
+          1024
         ],
         "grid_pos": [
           0,
@@ -3292,8 +3292,8 @@
       {
         "file": "basemap_and_tiles/quay_embankment/quay_02.png",
         "size_px": [
-          512,
-          512
+          1024,
+          1024
         ],
         "grid_pos": [
           1,
@@ -3303,8 +3303,8 @@
       {
         "file": "basemap_and_tiles/quay_embankment/quay_03.png",
         "size_px": [
-          512,
-          512
+          1024,
+          1024
         ],
         "grid_pos": [
           0,
@@ -3314,12 +3314,36 @@
       {
         "file": "basemap_and_tiles/quay_embankment/quay_04.png",
         "size_px": [
+          1024,
+          1024
+        ],
+        "grid_pos": [
+          1,
+          1
+        ]
+      }
+    ],
+    "plaza_edge": [
+      {
+        "file": "basemap_and_tiles/plaza_edge/plaza_edge_01.png",
+        "size_px": [
+          512,
+          512
+        ],
+        "grid_pos": [
+          0,
+          0
+        ]
+      },
+      {
+        "file": "basemap_and_tiles/plaza_edge/plaza_edge_02.png",
+        "size_px": [
           512,
           512
         ],
         "grid_pos": [
           1,
-          1
+          0
         ]
       }
     ]

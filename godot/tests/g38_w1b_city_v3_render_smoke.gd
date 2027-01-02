@@ -339,7 +339,8 @@ func _check_v3_sockets_workers_smoke_and_idle() -> void:
 				var fv: Dictionary = facings[fk_v] as Dictionary
 				s_cnt += (fv.get("sockets", []) as Array).size()
 				sm_cnt += (fv.get("smoke_emitters", []) as Array).size()
-		_assert_eq_int(s_cnt, 310, "all_52_buildings_v3_sockets.json sockets 總數必須為 310")
+		# G43-P8 第四批：City_Ming_Wall_Gate_2x2 升格為 3×3 城門並移除舊版 8 處燈籠掛點（310 -> 302）
+		_assert_eq_int(s_cnt, 302, "all_52_buildings_v3_sockets.json sockets 總數必須為 302")
 		_assert_eq_int(sm_cnt, 36, "all_52_buildings_v3_sockets.json smoke_emitters 總數必須為 36")
 
 	# 2. 全部 11 張道具長條與 10 張工人長條可載入

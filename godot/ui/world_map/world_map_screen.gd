@@ -653,6 +653,7 @@ func _build_city_view_slot(hud_root: Control, top_h: float, sb_w: float) -> void
 	_city_view_slot.add_child(_city_interior)
 	_city_interior.setup(_session, _assets, _tb)
 	_city_interior.set_right_hud_inset(sb_w)
+	_city_interior.set_modal_open_checker(Callable(self, "is_any_upper_modal_open"))
 	_city_interior.building_route_requested.connect(_on_city_building_route_requested)
 	_city_interior.docked_fleet_clicked.connect(_on_city_docked_fleet_clicked)
 	_city_interior.world_state_mutated.connect(_on_drawer_world_mutated)
@@ -1467,6 +1468,10 @@ func enter_city_view(city_id: String) -> void:
 		_top_bar.refresh(_session)
 	if _guide_bar != null:
 		_guide_bar.visible = false
+	if _toast_panel != null:
+		var t_top: float = float(_assets.hud_topbar_height()) + 112.0
+		_toast_panel.offset_top = t_top
+		_toast_panel.offset_bottom = t_top
 
 
 func return_to_seamap() -> void:
@@ -1488,6 +1493,10 @@ func return_to_seamap() -> void:
 		_top_bar.refresh(_session)
 	if _guide_bar != null and _guide_active:
 		_guide_bar.visible = (_view_mode == VIEW_SEAMAP) and _active_modal_id.is_empty()
+	if _toast_panel != null:
+		var t_top: float = float(_assets.hud_topbar_height()) + 14.0
+		_toast_panel.offset_top = t_top
+		_toast_panel.offset_bottom = t_top
 	_refresh_first_voyage_guide()
 
 
@@ -1747,6 +1756,10 @@ func open_exclusive_modal(modal_id: String, opts: Dictionary = {}) -> void:
 	close_active_modal(keep_combat_spd)
 	if _guide_bar != null:
 		_guide_bar.visible = false
+	if _toast_panel != null:
+		var t_top: float = float(_assets.hud_topbar_height()) + 112.0
+		_toast_panel.offset_top = t_top
+		_toast_panel.offset_bottom = t_top
 	_hide_toast()
 	if _notice_feed != null and _notice_feed.has_method("close_drawer"):
 		_notice_feed.close_drawer()
@@ -2920,6 +2933,10 @@ func _is_system_overlay_open() -> bool:
 	var sm_open: bool = _system_menu_modal != null and _system_menu_modal.visible
 	var sl_open: bool = _save_load_modal != null and _save_load_modal.visible
 	return sm_open or sl_open
+
+
+func is_any_upper_modal_open() -> bool:
+	return _is_system_overlay_open() or (not _active_modal_id.is_empty()) or is_departure_confirm_open() or _is_auto_route_unsaved_open()
 
 
 func capture_ui_view_state() -> Dictionary:

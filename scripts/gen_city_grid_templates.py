@@ -117,16 +117,16 @@ def _build_sw_template(
     zone_a_rect = {"gx_min": 31, "gx_max": 54, "gy_min": 33, "gy_max": 60}
     zone_b_rect = {"gx_min": 23, "gx_max": 59, "gy_min": 23, "gy_max": 60}
 
-    # 內外城門各 3 座（北、西、東），通道對齊 4×6 坊格主幹 gx=40 與 gy=50
+    # 內外城門各 3 座（北、西、東）升級 3×3 全佔格，正中 1×1 門洞對齊主幹道 gx=40 與 gy=50
     gate_slots_inner = [
-        {"gx": 40, "gy": 31, "w": 2, "h": 2, "axis": "NW_SE", "pass_cells": [[40, 32], [41, 32]]},
-        {"gx": 29, "gy": 49, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[30, 49], [30, 50]]},
-        {"gx": 55, "gy": 49, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[55, 49], [55, 50]]},
+        {"gx": 39, "gy": 31, "w": 3, "h": 3, "axis": "NW_SE", "pass_cells": [[40, 32]]},
+        {"gx": 29, "gy": 49, "w": 3, "h": 3, "axis": "SW_NE", "pass_cells": [[30, 50]]},
+        {"gx": 54, "gy": 49, "w": 3, "h": 3, "axis": "SW_NE", "pass_cells": [[55, 50]]},
     ]
     gate_slots_outer = [
-        {"gx": 40, "gy": 21, "w": 2, "h": 2, "axis": "NW_SE", "pass_cells": [[40, 22], [41, 22]]},
-        {"gx": 21, "gy": 49, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[22, 49], [22, 50]]},
-        {"gx": 60, "gy": 49, "w": 2, "h": 2, "axis": "SW_NE", "pass_cells": [[60, 49], [60, 50]]},
+        {"gx": 39, "gy": 21, "w": 3, "h": 3, "axis": "NW_SE", "pass_cells": [[40, 22]]},
+        {"gx": 21, "gy": 49, "w": 3, "h": 3, "axis": "SW_NE", "pass_cells": [[22, 50]]},
+        {"gx": 59, "gy": 49, "w": 3, "h": 3, "axis": "SW_NE", "pass_cells": [[60, 50]]},
     ]
 
     # 6×8 中央石板大廣場（G25 延伸至衙門前庭 gx=40..45, gy=42..49，消滅門前沙地破洞）

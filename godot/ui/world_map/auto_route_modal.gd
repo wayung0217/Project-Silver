@@ -3132,6 +3132,7 @@ func _build_action_row(stop_idx: int, action_idx: int, act: Dictionary, port_id:
 		e_px.custom_minimum_size = Vector2(74.0, 26.0)
 		e_px.max_length = PRICE_INPUT_MAX_CHARS
 		e_px.placeholder_text = "市價"
+		e_px.tooltip_text = "留空依市價成交；填入銀兩即為最高買價" if atype == AutoRoute.ACTION_BUY_FROM_MARKET else "留空依市價成交；填入銀兩即為最低賣價"
 		var init_px: String = String(act.get("price_limit_text", ""))
 		e_px.text = _format_limit_price_2dec(init_px) if not init_px.strip_edges().is_empty() else ""
 		var px_sb := StyleBoxFlat.new()
