@@ -68,7 +68,7 @@ def test_g39_w1a_three_profiles_exact_values_and_no_json_floats() -> None:
 
     expected = {
         "relaxed": (54, 66, 1, 120, 150, 3, 4, 1),
-        "standard": (42, 54, 2, 60, 80, 4, 5, 2),
+        "standard": (24, 36, 3, 60, 80, 4, 5, 2),
         "cutthroat": (8, 14, 4, 25, 35, 10, 12, 3),
     }
     for pid, (dmin, dmax, mg, irmin, irmax, fg, fw, tramp) in expected.items():
@@ -230,7 +230,7 @@ def test_g39_w1a_plan_trade_route_caps_goods_both_fast_and_exact() -> None:
 
 def test_g39_w1a_max_goods_scoping_and_live_tramp_dispatch() -> None:
     bundle = load_world_data(DATA_DIR)
-    for preset, cap in (("relaxed", 1), ("standard", 2)):
+    for preset, cap in (("relaxed", 1), ("standard", 3)):
         built = build_world_from_data(
             bundle,
             seed_override=42,

@@ -2671,3 +2671,37 @@
 - 按派工單要求僅執行本地 `git commit`，**尚未執行 `git push`**，待使用者驗收後推進第二批。
 - 其餘未改動場景之全庫視覺回歸與長天期模擬 CI 將於後續 `git push` 時交由 GitHub Actions 把關。
 - `player_workshop` 捲動框內第 5 張特產卡片既有之 `scroll_bottom_half_clip` 留待後續 UI 批次一併處理。
+
+## 2027-01-02｜G43-P8 第二批 — 經濟供需與官船漕運、AI 商號智慧、海戰海盜兩階段戰術
+
+### 討論了什麼與實際進度
+- **任務 A（問題 11：開局稻米配平、官船漕運翻修與爆倉誘因）**：
+  - `data/world_map.json`：精簡 28 座過剩 `ws_rice`（`78 → 50`，日產 `600.00` 件，對 Day-0 總日耗 `560.40` 件為 `1.0707x`；大城 `17→8`、會安 `13→7`、釜山 `12→7`、望加錫 `8→5`、亞齊 `8→5`、大員 `5→4`、崖州 `5→4`，寧波與堺維持 `5`），並重算 7 座調整港 `initial_stocks["rice"]` 為 10 日緩衝（零開局爆倉）。
+  - `data/world_map.json`：維持 21 條官船固定線總數不變，將特產重疊卡死工具疏導的 `official_staple_21` 由 `hongkong <-> melaka` 改為 `yuegang <-> melaka`（0 重疊，海圖距離 `164.0`）。
+  - `data/economy_rules.json`：`official_staple_service.high_glut_specialty_trigger_days` 由 `"33"` 調降至 `"24"`；`trader_ai.band4_glut_export_priority_mult` 由 `"1.00"` 調升至 `"1.35"`。
+  - 雙核同步（`src/silver_sim/official_staple_service.py` ⇄ `godot/core/shipping/official_staple_service.gd`）：解除商業冷卻對 Tier 3 高庫存洩洪之誤傷；僅 Tier 1 商業救急受 `commercial_on_cooldown` 約束，純運載 Tier 3 洩洪貨亦不觸發商業冷卻。
+- **任務 B（問題 12：AI 巨商與散商對齊 G43 `C12 + T3B` 智慧修復）**：
+  - 雙核同步（`src/silver_sim/rival_tycoon_director.py` ⇄ `godot/core/shipping/rival_tycoon_director.gd`）：`PRIORITY_T2_T3_GOODS` 補入 `"meat"`；`DOCTRINE_GOOD_AFFINITY` 四大商幫補入 `"meat"`／`"spices"`／`"raw_silk"`；`LINER_MAX_ONE_WAY_HOLD` 由 `1/2` 放寬至 `2/3`（約 9.3 日）；Template B 選貨過濾出發港無貨與目的港 `<= 0.50x base_price`，評分改為純整數／`Fraction`／`BigFrac` **每單位艙容淨毛利額** `floor((px_dest - px_orig) / unit_space)` 疊加商幫偏好加分。
+  - 雙核同步（`src/silver_sim/trader_advisor.py` ⇄ `godot/core/shipping/trader_advisor.gd`）：`PortSupplyDemandProfile` 新增 `glut_specialty_goods` 並在 `generate_candidate_loops` 納入 Band 4 特產爆倉港；`data/economy_rules.json` `triangle_neighbor_pool_size` `8 → 12`；微調 `standard`（停留 `24~36` ticks、每次 `3` 貨）與 `steady`（評審 `45` 日、每城綠地 `2` 坊），不動 `relaxed` 與 `cutthroat`。
+- **任務 C（問題 1：海戰海盜伏擊距離、快船航速與兩階段戰術 AI）**：
+  - `data/economy_rules.json` `naval_combat` 新增 `raider_open_dist_range_mult_bps: 8500`、`retreat_axis_pad` `95 → 120`；`data/ships.json` 調整 `lancaran` 航速 `"1.55" → "1.65"`、`sekibune` `"1.60" → "1.70"`。
+  - 雙核同步（`src/silver_sim/naval_combat.py`、`src/silver_sim/world_data.py` ⇄ `godot/core/world/naval_combat.gd`）：`_compute_open_dist_and_axis` 依 `attacker_motive == "raider"` 切換 `8500` bps（開戰距 `51` 海丈）；實作海盜兩階段戰術 AI（階段一 `> 25` 海丈且敵帆 `> 40%` 強制鏈彈截帆，遇帶炮強敵改 `SKIRMISH` 控距消耗；階段二殘帆或 `<= 25` 海丈切 `BOARD` 並以葡萄彈清甲板），並寫入零斜線／零管道符之對齊中文戰報。
+
+### 踩坑與誠實紀錄
+- 原本 `test_armed_fuchuan_survives_pirate_luzon_convoy_ai` 驗證單艘慢速福船遇呂宋蘭查蘭存活率 `>= 9/10`；在海盜伏擊距離縮短、航速提升與鏈彈截帆後，單艘福船因 `convoy_outgunned_retreat_enabled` 轉向撤退且不反擊，10 場測試僅存活 4 場（種子 `100..109` 甚至 0/10 存活）。依規劃保留 Batch 2 新海戰平衡，將該測試改為同時驗證「劣勢福船仍下達 `RETREAT`」與「廣船＋福船護航編隊對呂宋海匪存活率 `>= 9/10`」。
+- `test_g38_w1a_official_staple_commercial_convergence_and_cooldown` 原設出發港庫存 40 天，在新規則下合法觸發 Tier 3 洩洪繞過冷卻；已將測試出發港改為 15 天（`> 12` 天且 `< 24` 天）以單獨隔離驗證 Tier 1 商業冷卻。
+- 5 年模擬臨時腳本讀取 `auto_route` 欄位名不符導致 `ai_cross_circle_liners` 印出 `0`（實際 `rtd_telemetry` 已記錄 `liners_assigned=799`、`liners_detached=640`、`liner_units_moved_raw=704,160,040`），誠實列為「未直接量測」項目；另麻六甲工具於 Y5 仍處 `45.48` 天 `BAND_4_GLUT`（大城工具已由 `51.05` 天降至 `4.11` 天）。
+
+### 已執行並通過的測試
+- StrictJson：`tools/visual/check_strict_json.gd` PASS（`47/47` 檔）；`data/*.json` 浮點數掃描 `0` 筆；`godot/assets/` PNG 維持 `519` 張。
+- 新增專項測試：`tests/test_g43_p8_batch2.py`（3/3 PASS）與 `godot/tests/g43_p8_batch2_smoke.gd`（3/3 suites PASS）。
+- 既有回歸：`pytest` 12 支相關測試檔 **102/102 PASSED**；Godot smoke（`g24` 88/88、`g29` 44/44、`g39` 214/214、`g43_p2` 4/4、`g43_p4` 7/7）全數 PASS。
+- 跨核黃金對照：重產 31 份黃金 JSON，執行 `godot/tests/golden_runner.gd` **全部 416,994 項檢查 0 diff 通過**。
+- 5 年模擬經濟健檢（`seed=42`, `R=12`, `standard / humble`, 1,800 天, 346.0s）：
+  - 稻米均價：Day-0 `17.14`（`1.071x`, 11 Band 1／7 Band 2）→ Y5 `19.93`（`1.246x`, 4 Band 0／5 Band 1／3 Band 2／3 Band 3／3 Band 4）。
+  - 工具（大城／麻六甲）：大城 `51.05d (Band 4)` → `4.11d (Band 1, 69.84)`；麻六甲 `40.78d (Band 4)` → `45.48d (Band 4, 13.00)`。
+  - AI 工坊：`52` 座（`0` 非特產違規），其中肉坊 `8` 座；Y5 總人口 `17,577`（貧民 `58.71%`／中產 `23.11%`／精英 `12.74%`／富戶 `5.44%`），精英港 `12`、富戶港 `9`，白銀五方守恆最大誤差 `0` raw；全圖 360 格缺貨撞頂價 `Band 0 = 102`（`28.33%`）。
+
+### 待驗證／未完成工作
+- 按派工單要求僅做本地 `git commit`，**未執行 `git push`**；Linux CI 與全庫回歸待後續 push 時交由 GitHub Actions 把關。
+- AI 跨圈專線即時存續數需另以正確 `auto_route` 查詢介面量測；麻六甲工具外運瓶頸可於後續批次持續觀察。

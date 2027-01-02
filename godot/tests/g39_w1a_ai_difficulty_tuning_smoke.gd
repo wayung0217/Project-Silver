@@ -89,7 +89,7 @@ func _fund_trader(w: Variant, trader_id: String, silver: int) -> void:
 func _test_1_profiles_loaded() -> void:
 	var expected: Dictionary = {
 		"relaxed": [54, 66, 1, 120, 150, 3, 4, 1],
-		"standard": [42, 54, 2, 60, 80, 4, 5, 2],
+		"standard": [24, 36, 3, 60, 80, 4, 5, 2],
 		"cutthroat": [8, 14, 4, 25, 35, 10, 12, 3],
 	}
 	for pid_v in expected:
@@ -137,7 +137,7 @@ func _test_2_fnv1a_initial_review_parity_vectors() -> void:
 
 
 func _test_3_tramp_cargo_goods_cap() -> void:
-	for pair in [["relaxed", 1], ["standard", 2]]:
+	for pair in [["relaxed", 1], ["standard", 3]]:
 		var preset: String = String(pair[0])
 		var cap: int = int(pair[1])
 		var built: Dictionary = _build_world(preset, 6, "wealthy")

@@ -7455,6 +7455,7 @@ def build_world_from_data(
             attacker_start_x=parse_strict_int(nc_raw.get("attacker_start_x", default_nc.attacker_start_x), field_name="naval_combat.attacker_start_x"),
             boarding_range=parse_strict_int(nc_raw.get("boarding_range", default_nc.boarding_range), field_name="naval_combat.boarding_range"),
             open_dist_range_mult_bps=parse_strict_int(nc_raw.get("open_dist_range_mult_bps", default_nc.open_dist_range_mult_bps), field_name="naval_combat.open_dist_range_mult_bps"),
+            raider_open_dist_range_mult_bps=parse_strict_int(nc_raw.get("raider_open_dist_range_mult_bps", default_nc.raider_open_dist_range_mult_bps), field_name="naval_combat.raider_open_dist_range_mult_bps"),
             open_dist_unarmed_fallback=parse_strict_int(nc_raw.get("open_dist_unarmed_fallback", default_nc.open_dist_unarmed_fallback), field_name="naval_combat.open_dist_unarmed_fallback"),
             retreat_axis_pad=parse_strict_int(nc_raw.get("retreat_axis_pad", default_nc.retreat_axis_pad), field_name="naval_combat.retreat_axis_pad"),
             mid_cannon_range=parse_strict_int(nc_raw.get("mid_cannon_range", default_nc.mid_cannon_range), field_name="naval_combat.mid_cannon_range"),

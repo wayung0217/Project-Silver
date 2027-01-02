@@ -697,6 +697,7 @@ static func extract_port_supply_demand_profiles(known_intels: Dictionary, config
 		var deficit_set: Dictionary = {}
 		var staple_deficit_set: Dictionary = {}
 		var urgent_orders_set: Dictionary = {}
+		var glut_specialty_set: Dictionary = {}
 		var spec_set: Dictionary = intel["specialty_set"]
 		var buy_orders: Dictionary = intel["buy_orders_by_good"]
 
@@ -718,6 +719,8 @@ static func extract_port_supply_demand_profiles(known_intels: Dictionary, config
 				band == Pricing.BAND_2_EQUILIBRIUM and (is_spec or BigFrac.cmp(local_prod, true_cons) > 0)
 			):
 				surplus_set[gid] = true
+			if band == Pricing.BAND_4_GLUT and is_spec:
+				glut_specialty_set[gid] = true
 
 			var has_orders: bool = buy_orders.has(gid) and not (buy_orders[gid] as Array).is_empty()
 			if has_orders:
@@ -737,20 +740,24 @@ static func extract_port_supply_demand_profiles(known_intels: Dictionary, config
 		var deficit: Array = deficit_set.keys()
 		var staple_deficit: Array = staple_deficit_set.keys()
 		var urgent_orders: Array = urgent_orders_set.keys()
+		var glut_specialty: Array = glut_specialty_set.keys()
 		surplus.sort()
 		deficit.sort()
 		staple_deficit.sort()
 		urgent_orders.sort()
+		glut_specialty.sort()
 		var built_prof: Dictionary = {
 			"city_id": cid,
 			"surplus_goods": surplus,
 			"deficit_goods": deficit,
 			"staple_deficit_goods": staple_deficit,
 			"urgent_buy_order_goods": urgent_orders,
+			"glut_specialty_goods": glut_specialty,
 			"surplus_set": surplus_set,
 			"deficit_set": deficit_set,
 			"staple_deficit_set": staple_deficit_set,
 			"urgent_buy_order_set": urgent_orders_set,
+			"glut_specialty_set": glut_specialty_set,
 		}
 		profiles[cid] = built_prof
 		if use_prof_cache and prof_key != 0:
@@ -802,7 +809,11 @@ static func generate_candidate_loops(anchor_port_id: String, known_port_ids: Arr
 	for p in valid_ports:
 		if profiles.has(p):
 			var prof: Dictionary = profiles[p]
-			if not (prof["staple_deficit_goods"] as Array).is_empty() or not (prof["urgent_buy_order_goods"] as Array).is_empty():
+			if (
+				not (prof["staple_deficit_goods"] as Array).is_empty()
+				or not (prof["urgent_buy_order_goods"] as Array).is_empty()
+				or not (prof.get("glut_specialty_goods", []) as Array).is_empty()
+			):
 				pool_set[p] = true
 	var pool: Array = pool_set.keys()
 	pool.sort()

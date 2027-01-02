@@ -52,8 +52,10 @@ const DEFAULT_DEFENDER_START_X: int = -38
 const DEFAULT_ATTACKER_START_X: int = 38
 const DEFAULT_BOARDING_RANGE: int = 15
 const DEFAULT_OPEN_DIST_MULT_BPS: int = 12000
+const DEFAULT_RAIDER_OPEN_DIST_MULT_BPS: int = 8500
 const DEFAULT_OPEN_DIST_UNARMED_FALLBACK: int = 40
-const DEFAULT_RETREAT_AXIS_PAD: int = 95
+const DEFAULT_RETREAT_AXIS_PAD: int = 120
+const RAIDER_STAGE1_INTERCEPT_DIST: int = 25  # G43-P8 海盜階段一截帆控距門檻（海丈）
 const DEFAULT_MID_CANNON_RANGE: int = 60
 const DEFAULT_LONG_CANNON_RANGE: int = 85
 const DEFAULT_SKIRMISH_HEAVY_MIN: int = 65
@@ -292,6 +294,7 @@ static func make_config(raw: Dictionary, enabled_override: Variant = null) -> Di
 		"attacker_start_x": int(raw.get("attacker_start_x", DEFAULT_ATTACKER_START_X)),
 		"boarding_range": int(raw.get("boarding_range", DEFAULT_BOARDING_RANGE)),
 		"open_dist_range_mult_bps": int(raw.get("open_dist_range_mult_bps", DEFAULT_OPEN_DIST_MULT_BPS)),
+		"raider_open_dist_range_mult_bps": int(raw.get("raider_open_dist_range_mult_bps", DEFAULT_RAIDER_OPEN_DIST_MULT_BPS)),
 		"open_dist_unarmed_fallback": int(raw.get("open_dist_unarmed_fallback", DEFAULT_OPEN_DIST_UNARMED_FALLBACK)),
 		"retreat_axis_pad": int(raw.get("retreat_axis_pad", DEFAULT_RETREAT_AXIS_PAD)),
 		"mid_cannon_range": int(raw.get("mid_cannon_range", DEFAULT_MID_CANNON_RANGE)),
@@ -531,7 +534,7 @@ func _ship_weapon_range_spec(spec: Dictionary) -> int:
 	return int(_config["mid_cannon_range"])
 
 
-func _compute_open_dist_and_axis(merchant_ships: Array, pirate_ships: Array) -> Array:
+func _compute_open_dist_and_axis(merchant_ships: Array, pirate_ships: Array, attacker_motive: String = "") -> Array:
 	var max_range: int = 0
 	for s_v in merchant_ships:
 		var sh: Dictionary = s_v as Dictionary
@@ -545,7 +548,11 @@ func _compute_open_dist_and_axis(merchant_ships: Array, pirate_ships: Array) -> 
 			max_range = r2
 	var open_dist: int = int(_config["open_dist_unarmed_fallback"])
 	if max_range > 0:
-		var mult_bps: int = int(_config["open_dist_range_mult_bps"])
+		var mult_bps: int = (
+			int(_config["raider_open_dist_range_mult_bps"])
+			if attacker_motive == MOTIVE_RAIDER
+			else int(_config["open_dist_range_mult_bps"])
+		)
 		open_dist = (max_range * mult_bps + (BPS_SCALE / HALF_DIV)) / BPS_SCALE
 	var half_dist: int = open_dist / HALF_DIV
 	var axis_limit: int = half_dist + int(_config["retreat_axis_pad"])
@@ -591,7 +598,7 @@ func start_battle(
 		defender_motive: String = MOTIVE_CONVOY) -> BattleState:
 	_battle_seq += 1
 	var bid: String = "battle_%d_%04d" % [current_tick, _battle_seq]
-	var geom: Array = _compute_open_dist_and_axis(merchant_fleet.ships, pirate_ships)
+	var geom: Array = _compute_open_dist_and_axis(merchant_fleet.ships, pirate_ships, attacker_motive)
 	var open_dist: int = int(geom[0])
 	var axis_limit: int = int(geom[1])
 	var def_x: int = int(geom[2])
@@ -895,7 +902,8 @@ func _apply_motive_ai_for_ship(
 		own_firepower: Array,
 		enemy_firepower: Array,
 		own_pool_pts: int,
-		enemy_pool_pts: int) -> void:
+		enemy_pool_pts: int,
+		logs: Array = []) -> void:
 	if enemies.is_empty():
 		return
 	var cfg: Dictionary = _config
@@ -946,42 +954,77 @@ func _apply_motive_ai_for_ship(
 	if target == null:
 		return
 
+	var prev_order: String = actor.order
+	var prev_ammo: String = actor.ammo
 	var my_pwr: Array = _calc_boarding_power(actor, own_pool_pts)
 	var t_pwr: Array = _calc_boarding_power(target, enemy_pool_pts)
 	var can_board_target: bool = target.melee_partner_id.is_empty() and not _is_reboard_immune_pair(actor, target)
 	var ratio_bps: int = int(cfg["raider_boarding_power_ratio_bps"])
-	var want_board: bool = (
-		int(target.ship_type["cannons"]) <= 0
-		or target.sail_hp <= 0
-		or BigFrac.sign_of(t_pwr) <= 0
+	var boarding_adv: bool = (
+		BigFrac.sign_of(t_pwr) <= 0
 		or BigFrac.cmp(BigFrac.mul(my_pwr, BigFrac.from_int(BPS_SCALE)), BigFrac.mul(t_pwr, BigFrac.from_int(ratio_bps))) >= 0
 	)
-	if not actor.melee_partner_id.is_empty():
-		actor.order = ORDER_BOARD if want_board else ORDER_SKIRMISH
-	elif want_board and can_board_target:
-		actor.order = ORDER_BOARD
-	else:
-		actor.order = ORDER_SKIRMISH
-
+	var target_unarmed: bool = int(target.ship_type["cannons"]) <= 0
+	var want_board: bool = target_unarmed or target.sail_hp <= 0 or boarding_adv
 	var sail_max: int = int(cfg["sail_max_hp"])
 	var t_sail_high: bool = target.sail_hp * PCT_MOD > sail_max * int(cfg["raider_chain_sail_threshold_pct"])
 	var t_hull_low: bool = target.hull_raw * PCT_MOD <= target.max_hull_raw * int(cfg["raider_hold_solid_hull_pct"])
 	var dist: Array = _bf_abs(BigFrac.sub(target.x, actor.x))
+	var stage1_dist_bf: Array = BigFrac.from_int(RAIDER_STAGE1_INTERCEPT_DIST)
 	var ammo_specs: Dictionary = cfg["ammo_specs"] as Dictionary
 	var grape_max_rng: int = int((ammo_specs[AMMO_GRAPE] as Dictionary)["max_range"])
 	var actor_bm: Array = BigFrac.from_int_frac(actor.ship_type["boarding_mult"] as PackedInt64Array)
-	if t_hull_low:
-		actor.ammo = AMMO_CHAIN if t_sail_high else AMMO_GRAPE
-	elif t_sail_high:
+
+	if not actor.melee_partner_id.is_empty():
+		actor.order = ORDER_BOARD if want_board else ORDER_SKIRMISH
+		if t_hull_low:
+			actor.ammo = AMMO_CHAIN if t_sail_high else AMMO_GRAPE
+		elif t_sail_high:
+			actor.ammo = AMMO_CHAIN
+		elif (
+			BigFrac.cmp(dist, BigFrac.from_int(grape_max_rng)) <= 0
+			and BigFrac.cmp(actor_bm, BigFrac.one()) > 0
+			and target.crew > 0
+		):
+			actor.ammo = AMMO_GRAPE
+		else:
+			actor.ammo = AMMO_SOLID
+	elif target.melee_partner_id.is_empty() and t_sail_high and BigFrac.cmp(dist, stage1_dist_bf) > 0:
+		# 階段一（斷帆攔截／控距消耗）：目標帆高且尚在 25 海丈外，強制鏈彈削帆；遇帶炮強敵改游鬥不盲衝
+		if target_unarmed:
+			actor.order = ORDER_BOARD if can_board_target else ORDER_SKIRMISH
+		elif not boarding_adv:
+			actor.order = ORDER_SKIRMISH
+		else:
+			actor.order = ORDER_BOARD if can_board_target else ORDER_SKIRMISH
 		actor.ammo = AMMO_CHAIN
-	elif (
-		BigFrac.cmp(dist, BigFrac.from_int(grape_max_rng)) <= 0
-		and BigFrac.cmp(actor_bm, BigFrac.one()) > 0
-		and target.crew > 0
-	):
-		actor.ammo = AMMO_GRAPE
 	else:
-		actor.ammo = AMMO_SOLID
+		# 階段二（殘帆合圍接舷）：敵帆 <= 40% 或距離 <= 25 海丈
+		if want_board and can_board_target:
+			actor.order = ORDER_BOARD
+		else:
+			actor.order = ORDER_SKIRMISH
+		if (
+			(not t_sail_high)
+			and BigFrac.cmp(dist, BigFrac.from_int(grape_max_rng)) <= 0
+			and target.crew > 0
+		):
+			actor.ammo = AMMO_GRAPE
+		elif t_hull_low:
+			actor.ammo = AMMO_CHAIN if t_sail_high else AMMO_GRAPE
+		elif t_sail_high:
+			actor.ammo = AMMO_CHAIN
+		else:
+			actor.ammo = AMMO_SOLID
+
+	if actor.melee_partner_id.is_empty():
+		if t_sail_high and BigFrac.cmp(dist, stage1_dist_bf) > 0 and actor.ammo == AMMO_CHAIN and prev_ammo != AMMO_CHAIN:
+			if actor.order == ORDER_SKIRMISH:
+				logs.append("%s 控距游鬥，改以鏈彈削帆" % actor.ship_id)
+			else:
+				logs.append("%s 改以鏈彈截帆追擊" % actor.ship_id)
+		elif actor.order == ORDER_BOARD and prev_order != ORDER_BOARD and not t_sail_high:
+			logs.append("%s 見敵帆受創，發起接舷衝鋒" % actor.ship_id)
 
 
 func _compute_hit_chance_pct(
@@ -1143,9 +1186,9 @@ func step_battle_round(battle_id: String, world: Object, current_tick: int) -> V
 	var p_fire: Array = _calc_side_firepower(p_alive, hull_cfg)
 	if b.auto_delegate:
 		for ms_v in m_alive:
-			_apply_motive_ai_for_ship(ms_v as CombatShipState, b.defender_motive, p_alive, m_fire, p_fire, b.merchant_armory_pts, b.pirate_armory_pts)
+			_apply_motive_ai_for_ship(ms_v as CombatShipState, b.defender_motive, p_alive, m_fire, p_fire, b.merchant_armory_pts, b.pirate_armory_pts, b.logs)
 	for ps_v in p_alive:
-		_apply_motive_ai_for_ship(ps_v as CombatShipState, b.attacker_motive, m_alive, p_fire, m_fire, b.pirate_armory_pts, b.merchant_armory_pts)
+		_apply_motive_ai_for_ship(ps_v as CombatShipState, b.attacker_motive, m_alive, p_fire, m_fire, b.pirate_armory_pts, b.merchant_armory_pts, b.logs)
 
 	# ---------------- Phase A: 同步位移與脫鉤檢定 ----------------
 	var new_x: Dictionary = {}

@@ -504,7 +504,7 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 	var orig_city = world.get_city(origin_id)
 	var dest_city = world.get_city(dest_id)
 	if orig_city == null or dest_city == null:
-		return {"picks": [], "is_emergency": false}
+		return {"picks": [], "is_emergency": false, "tier1_commercial_goods": {}}
 	var cfg: Dictionary = world.config()
 	var qty_scale: int = int(cfg["qty_scale"])
 	var money_scale: int = int(cfg["money_scale"])
@@ -520,13 +520,13 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 		_glut_loss_absorption_cash, money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES
 	)
 	if cash_raw <= min_safe_cash_raw:
-		return {"picks": [], "is_emergency": false}
+		return {"picks": [], "is_emergency": false, "tier1_commercial_goods": {}}
 
 	var per_good_spaces: Dictionary = cfg["per_good_cargo_spaces"]
 	var def_space: Variant = cfg["default_good_cargo_space"]
 	var free_space_bf: Array = fleet.remaining_cargo_space_big(per_good_spaces, def_space)
 	if BigFrac.sign_of(free_space_bf) <= 0:
-		return {"picks": [], "is_emergency": false}
+		return {"picks": [], "is_emergency": false, "tier1_commercial_goods": {}}
 
 	var orig_mkt = orig_city.market()
 	var dest_mkt = dest_city.market()
@@ -550,8 +550,6 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 			continue
 
 		var is_staple_relay: bool = _staple_relay_goods.has(gid)
-		if (not is_staple_relay) and commercial_on_cooldown:
-			continue
 
 		var od: Array = _stock_bundle(world, origin_id, gid, qty_scale)
 		var orig_days_bf: Array = od[0]
@@ -618,8 +616,8 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 							BigFrac.div(gap_days_bf, gap_tiebreak_bf)
 						)
 		else:
-			# 條件 1（商業/工程非民生品）：收斂至 <2 天急救、補至 4 天、起運保留 12 天且嚴格正毛利
-			if BigFrac.sign_of(dest_real_cons_bf) > 0 and BigFrac.cmp(dest_days_bf, _commercial_emergency_stock_days) < 0 and BigFrac.cmp(orig_days_bf, BigFrac.max_val(_commercial_origin_min_reserve_days, BigFrac.add(dest_days_bf, _low_relief_origin_gap_days))) > 0:
+			# 條件 1（商業/工程非民生品）：收斂至 <2 天急救、補至 4 天、起運保留 12 天且嚴格正毛利（僅此項受商業冷卻約束）
+			if (not commercial_on_cooldown) and BigFrac.sign_of(dest_real_cons_bf) > 0 and BigFrac.cmp(dest_days_bf, _commercial_emergency_stock_days) < 0 and BigFrac.cmp(orig_days_bf, BigFrac.max_val(_commercial_origin_min_reserve_days, BigFrac.add(dest_days_bf, _low_relief_origin_gap_days))) > 0:
 				needed_units = _ceil_bf_to_int(BigFrac.sub(BigFrac.mul(dest_real_cons_bf, _commercial_emergency_target_stock_days), dest_qty_bf))
 				avail_units = BigFrac.floor_int(BigFrac.sub(orig_qty_bf, BigFrac.mul(orig_ref_bf, _commercial_origin_min_reserve_days)))
 				if needed_units > 0 and avail_units > 0:
@@ -646,7 +644,7 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 					BigFrac.div(gap_days_bf, gap_tiebreak_bf)
 				)
 
-		# 條件 3（G41-P3 回程消庫存洩洪）：一般貨 > 25 天／特產 > 33 天且兩港庫存天數差 >= 8 天，平滑搬運 50% 調和缺口
+		# 條件 3（G43-P8 回程消庫存洩洪）：一般貨 > 25 天／特產 > 24 天且兩港庫存天數差 >= 8 天，不受商業冷卻阻擋
 		if priority_tier < 0:
 			var is_pure_ind: bool = _pure_industrial_goods.has(gid)
 			var dest_is_general_hub: bool = _hub_relay_ports.has(dest_id)
@@ -794,6 +792,7 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 		rem_space_bf = BigFrac.sub(rem_space_bf, BigFrac.mul(BigFrac.from_int(new_total - already_u), c_sp2))
 
 	var picks: Array = []
+	var tier1_commercial_goods: Dictionary = {}
 	var total_units: int = 0
 	var is_emergency_trip: bool = false
 	var has_critical_staple: bool = false
@@ -806,6 +805,8 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 		if u3 <= 0:
 			continue
 		picks.append({"good_id": gid3, "units": u3})
+		if int(cand3["priority_tier"]) == 1:
+			tier1_commercial_goods[gid3] = true
 		total_units += u3
 		if bool(cand3["is_emergency"]):
 			is_emergency_trip = true
@@ -813,13 +814,13 @@ func _plan_loads(world: Variant, origin_id: String, dest_id: String, fleet: Flee
 			has_critical_staple = true
 
 	if picks.is_empty():
-		return {"picks": [], "is_emergency": false}
+		return {"picks": [], "is_emergency": false, "tier1_commercial_goods": {}}
 
 	# 防蚊子船門檻：總件數 < min_dispatch_units（20）且不含 < 4 天米鹽危急斷糧時留港待命
 	if total_units < _min_dispatch_units and not has_critical_staple:
-		return {"picks": [], "is_emergency": false}
+		return {"picks": [], "is_emergency": false, "tier1_commercial_goods": {}}
 
-	return {"picks": picks, "is_emergency": is_emergency_trip}
+	return {"picks": picks, "is_emergency": is_emergency_trip, "tier1_commercial_goods": tier1_commercial_goods}
 
 
 func _dest_has_urgent_dispatch(world: Variant, dest_id: String, qty_scale: int) -> bool:
@@ -905,6 +906,7 @@ func handle_docked_fleet(world: Variant, fleet: Fleet.FleetInstance, port_id: St
 
 	var plan: Dictionary = _plan_loads(world, port_id, dest_id, fleet, tick_idx)
 	var picks: Array = plan.get("picks", []) as Array
+	var tier1_goods: Dictionary = plan.get("tier1_commercial_goods", {}) as Dictionary
 	var is_emergency_trip: bool = bool(plan.get("is_emergency", false))
 	var loaded_any: bool = false
 	var dispatched_commercial: bool = false
@@ -956,7 +958,7 @@ func handle_docked_fleet(world: Variant, fleet: Fleet.FleetInstance, port_id: St
 			var bought_raw: int = int(q_d.get("qty_raw", q_d.get("quantity_raw", rcpt.get("qty_raw", rcpt.get("quantity_raw", 0)))))
 			if bought_raw > 0:
 				loaded_any = true
-				if not _staple_relay_goods.has(p_gid):
+				if tier1_goods.has(p_gid):
 					dispatched_commercial = true
 				total_units_moved_raw += bought_raw
 				if is_emergency_trip:

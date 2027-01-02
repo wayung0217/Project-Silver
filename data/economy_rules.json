@@ -160,7 +160,7 @@
     "stop_loss_max_relocation_voyage_ticks": 120,
     "stop_loss_dust_clear_ratio": "0.03",
     "shipbuilding_ordnance_urgent_priority_mult": "2.00",
-    "band4_glut_export_priority_mult": "1.00"
+    "band4_glut_export_priority_mult": "1.35"
   },
   "broker_intel": {
     "enabled": true,
@@ -217,7 +217,7 @@
     "home_staple_self_rescue_bonus": "1.00",
     "staple_feeder_bonus_multiplier": "1.50",
     "max_triangle_loops_per_anchor": 30,
-    "triangle_neighbor_pool_size": 8,
+    "triangle_neighbor_pool_size": 12,
     "triangle_min_complementary_legs": 2,
     "max_focus_goods_per_mandate": 4,
     "liner_fleet_ratio": "0.70",
@@ -3394,7 +3394,7 @@
     "boarding_range": 15,
     "open_dist_range_mult_bps": 12000,
     "open_dist_unarmed_fallback": 40,
-    "retreat_axis_pad": 95,
+    "retreat_axis_pad": 120,
     "mid_cannon_range": 60,
     "long_cannon_range": 85,
     "heavy_cannon_ship_types": [
@@ -3488,7 +3488,8 @@
     "evade_speed_mult": 18,
     "evade_boarding_stance_mult": "0.50",
     "grape_hit_bonus_pct": 10,
-    "captain_hit_stat_slope": "0.25"
+    "captain_hit_stat_slope": "0.25",
+    "raider_open_dist_range_mult_bps": 8500
   },
   "pirate_director": {
     "enabled": true,
@@ -3685,7 +3686,7 @@
     "low_relief_loss_absorption_cash": "55000",
     "low_relief_max_loss_ratio_bps": 9400,
     "high_glut_trigger_days": "25",
-    "high_glut_specialty_trigger_days": "33",
+    "high_glut_specialty_trigger_days": "24",
     "min_relay_gap_days": "8",
     "glut_relay_gap_ratio": "0.50",
     "glut_loss_absorption_cash": "65000",
@@ -3882,9 +3883,9 @@
         "liner_empty_loop_replan_threshold": 2
       },
       "standard": {
-        "port_dwell_min_ticks": 42,
-        "port_dwell_max_ticks": 54,
-        "max_goods_per_dispatch": 2,
+        "port_dwell_min_ticks": 24,
+        "port_dwell_max_ticks": 36,
+        "max_goods_per_dispatch": 3,
         "initial_fleet_review_min_day_min": 60,
         "initial_fleet_review_min_day_max": 80,
         "fleet_review_interval_days": 70,
@@ -3931,10 +3932,10 @@
       },
       "steady": {
         "industrial_expansion_enabled": true,
-        "industrial_review_interval_days": 75,
+        "industrial_review_interval_days": 45,
         "max_warehouses_general": 2,
         "max_warehouses_wealthy": 4,
-        "greenfield_max_workshops_per_city": 1,
+        "greenfield_max_workshops_per_city": 2,
         "max_industrial_liner_fleets_general": 1,
         "max_industrial_liner_fleets_wealthy": 2,
         "liner_review_interval_days": 15

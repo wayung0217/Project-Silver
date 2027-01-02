@@ -86,12 +86,12 @@ def test_g43_p2_three_tier_fleet_and_industry_caps_and_intel_relay_off() -> None
     tycoon = cfg.industry_profiles["tycoon"]
     assert steady.max_warehouses_general == 2
     assert steady.max_warehouses_wealthy == 4
-    assert steady.greenfield_max_workshops_per_city == 1
-    assert steady.industrial_review_interval_days == 75
+    assert steady.greenfield_max_workshops_per_city == 2
+    assert steady.industrial_review_interval_days == 45
     assert steady.max_industrial_liner_fleets_general == 1
     assert steady.max_industrial_liner_fleets_wealthy == 2
-    assert std.port_dwell_min_ticks == 42
-    assert std.port_dwell_max_ticks == 54
+    assert std.port_dwell_min_ticks == 24
+    assert std.port_dwell_max_ticks == 36
     assert std.fleet_review_interval_days == 70
     assert std.surplus_req_bps == 17000
     assert std.new_fleet_cooldown_days == 75

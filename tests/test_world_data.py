@@ -1612,7 +1612,7 @@ def test_g19_5x_opening_economy_and_half_sailor_wage() -> None:
     assert outer_housing_buildings == 178
     assert hk_housing_counts == (11, 7)
     assert total_beds == 17960
-    assert total_workshops == 324  # G33：10,598 人全鏈配平（C12 保持 324 座不變）
+    assert total_workshops == 296  # G43-P8 Batch 2：精簡 28 座過剩稻米工坊（324 -> 296）
     assert sum(special_counts.values()) >= 5
 
     ships_by_id = {st.ship_type_id: st for st in bundle.ship_types}

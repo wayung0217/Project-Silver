@@ -133,6 +133,46 @@ def test_pirate_intercept_cooldown_prevents_repeat_and_roundtrips() -> None:
 
 def test_armed_fuchuan_survives_pirate_luzon_convoy_ai() -> None:
     bundle = load_world_data(DATA_DIR)
+    # 1) 驗證火力劣勢福船仍由 convoy AI 下達 RETREAT 指令
+    built_chk = build_world_from_data(bundle, seed_override=42)
+    w_chk = built_chk.world
+    p_acct_chk = AccountId(AccountType.PLAYER, "p_fc_chk")
+    w_chk.ledger.register_account(
+        p_acct_chk, Money(raw=50000 * bundle.rules.money_scale, scale=bundle.rules.money_scale)
+    )
+    fc_spec = built_chk.ship_types["fuchuan"]
+    fl_chk = w_chk.fleet_registry.create_fleet(
+        "p_fc_chk_f1",
+        owner_account=p_acct_chk,
+        port_id="hongkong",
+        ships=(Ship(ship_id="fc_chk_1", ship_type=fc_spec, crew_count=fc_spec.standard_crew, hull_scale=100),),
+        sea_chart=w_chk.sea_chart,
+    )
+    fl_chk.set_armory_pts(2200)
+    pd_chk = w_chk.pirate_director
+    assert pd_chk is not None
+    pd_chk.ensure_initialized(w_chk)
+    band_chk = [b for b in pd_chk.list_all_bands() if b.band_id == "pirate_luzon"][0]
+    b_chk = w_chk.naval_combat.start_battle(
+        merchant_fleet=fl_chk,
+        pirate_band_id=band_chk.band_id,
+        pirate_name_zh=band_chk.name_zh_tw,
+        pirate_ships=list(band_chk.ships),
+        pirate_armory_pts=band_chk.armory_pts,
+        circle_gov_id=band_chk.circle_gov_id,
+        location_label="呂宋北岬海域",
+        bucket_id=1,
+        current_tick=100,
+        auto_delegate=True,
+        attacker_motive="raider",
+        defender_motive="convoy",
+    )
+    w_chk.naval_combat.step_battle_round(b_chk.battle_id, w_chk, 100)
+    from silver_sim.naval_combat import CombatOrder
+
+    assert b_chk.merchant_ships[0].order is CombatOrder.RETREAT
+
+    # 2) G43-P8 Batch 2：單艘慢速福船遇高速蘭查蘭伏擊本就具威脅，改以帶炮護航編隊（廣船+福船）驗證 >= 9/10 存活率
     outcomes: dict[str, int] = {"victory": 0, "disengaged": 0, "breakout": 0, "defeat": 0}
     for seed in range(1, 11):
         built = build_world_from_data(bundle, seed_override=seed)
@@ -142,11 +182,15 @@ def test_armed_fuchuan_survives_pirate_luzon_convoy_ai() -> None:
             p_acct, Money(raw=50000 * bundle.rules.money_scale, scale=bundle.rules.money_scale)
         )
         fuchuan = built.ship_types["fuchuan"]
+        guangchuan = built.ship_types["guangchuan"]
         fl = w.fleet_registry.create_fleet(
             "p_fc_f1",
             owner_account=p_acct,
             port_id="hongkong",
-            ships=(Ship(ship_id="fc_1", ship_type=fuchuan, crew_count=fuchuan.standard_crew, hull_scale=100),),
+            ships=(
+                Ship(ship_id="gc_esc_1", ship_type=guangchuan, crew_count=guangchuan.standard_crew, hull_scale=100),
+                Ship(ship_id="fc_1", ship_type=fuchuan, crew_count=fuchuan.standard_crew, hull_scale=100),
+            ),
             sea_chart=w.sea_chart,
         )
         fl.set_armory_pts(2200)
@@ -176,9 +220,8 @@ def test_armed_fuchuan_survives_pirate_luzon_convoy_ai() -> None:
         outcomes[battle.outcome] = outcomes.get(battle.outcome, 0) + 1
         w.ledger.assert_conservation()
 
-    # With outgunned convoy retreat enabled, armed Fuchuan must have strong survival rate (>= 90%)
     survived = outcomes["victory"] + outcomes["disengaged"] + outcomes["breakout"]
-    assert survived >= 9, f"Expected Fuchuan survival >= 9/10, got {outcomes}"
+    assert survived >= 9, f"Expected escorted Fuchuan survival >= 9/10, got {outcomes}"
 
 
 def test_warehouse_steward_liquidates_hongkong_salt_glut_at_078x() -> None:

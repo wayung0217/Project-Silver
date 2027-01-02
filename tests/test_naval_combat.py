@@ -72,11 +72,11 @@ def test_1d_axis_defaults_ranges_and_ammo_types() -> None:
     )
     assert fleet.in_combat
     by_id = {s.ship_id: s for s in battle.merchant_ships}
-    # 動態開局距：galleon 最遠射程 85 -> (85 * 120 + 50) // 100 = 102（-51 / +51）
-    assert battle.open_dist == 102
-    assert battle.axis_limit == 102 // 2 + 95
-    assert by_id["g1"].x == Fraction(-51, 1)
-    assert battle.pirate_ships[0].x == Fraction(51, 1)
+    # 動態開局距（raider 伏擊）：galleon 最遠射程 85 -> (85 * 8500 + 5000) // 10000 = 72（-36 / +36），axis_limit = 36 + 120 = 156
+    assert battle.open_dist == 72
+    assert battle.axis_limit == 72 // 2 + 120
+    assert by_id["g1"].x == Fraction(-36, 1)
+    assert battle.pirate_ships[0].x == Fraction(36, 1)
     assert by_id["g1"].order is CombatOrder.SKIRMISH
     assert by_id["n1"].order is CombatOrder.RETREAT
     assert by_id["g1"].sail_hp == 100
@@ -461,11 +461,11 @@ def test_g24_dynamic_open_dist_and_retreat_only_boundary() -> None:
         bucket_id=1, current_tick=1,
     )
     assert b_un.open_dist == 40
-    assert b_un.axis_limit == 115
+    assert b_un.axis_limit == 140
     assert b_un.merchant_ships[0].x == Fraction(-20, 1)
     assert b_un.pirate_ships[0].x == Fraction(20, 1)
 
-    # 2) 中距輕炮 lancaran（60）-> (60*120+50)//100 = 72（-36 / +36），axis_limit = 36+95 = 131
+    # 2) 中距輕炮 lancaran（60，raider 伏擊 85%）-> (60*8500+5000)//10000 = 51（-25 / +26），axis_limit = 25+120 = 145
     f_light = world.fleet_registry.create_fleet(
         "pf_light", owner_account=p_acct, port_id="hongkong",
         ships=(Ship(ship_id="l1", ship_type=lancaran, crew_count=lancaran.standard_crew, hull_scale=h_scale),),
@@ -477,8 +477,8 @@ def test_g24_dynamic_open_dist_and_retreat_only_boundary() -> None:
         pirate_armory_pts=0, circle_gov_id="circle_ming", location_label="測試海域",
         bucket_id=2, current_tick=1,
     )
-    assert b_li.open_dist == 72
-    assert b_li.axis_limit == 131
+    assert b_li.open_dist == 51
+    assert b_li.axis_limit == 145
 
     # 3) SKIRMISH 觸界鎖在界內不誤脫戰；RETREAT 觸界正常脫戰
     f_sk = world.fleet_registry.create_fleet(

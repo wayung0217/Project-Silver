@@ -338,8 +338,8 @@ func _run() -> void:
 		for ck in [SettlementMod.ResidentClass.POOR, SettlementMod.ResidentClass.MIDDLE, SettlementMod.ResidentClass.ELITE, SettlementMod.ResidentClass.RICH]:
 			cls_tot[ck] = int(cls_tot[ck]) + int(ps30.get(ck, 0))
 	_assert_true(int(cls_tot[SettlementMod.ResidentClass.POOR]) > 0 and int(cls_tot[SettlementMod.ResidentClass.MIDDLE]) > 0 and int(cls_tot[SettlementMod.ResidentClass.ELITE]) > 0 and int(cls_tot[SettlementMod.ResidentClass.RICH]) > 0, "g29b 30d all 4 classes > 0: %s" % str(cls_tot))
-	g29b_30_rtd.on_day_end(g29b_30_w, 75, 75 * 24)
-	_assert_true(int(g29b_30_rtd.telemetry()["warehouses_established"]) > 0, "g29b 30d+review75 rivals established warehouses")
+	g29b_30_rtd.on_day_end(g29b_30_w, 45, 45 * 24)
+	_assert_true(int(g29b_30_rtd.telemetry()["warehouses_established"]) > 0, "g29b 30d+review45 rivals established warehouses")
 	# 驗證 G29B 富戶兩大新開關與綠地零魔術數字欄位已同步接入 GDScript
 	var g29b_sat_cfg: Dictionary = yg_sim.config()["satisfaction_config"] as Dictionary
 	var g29b_pop_cfg: Dictionary = yg_sim.config()["population_flow_config"] as Dictionary

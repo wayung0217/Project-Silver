@@ -35,7 +35,7 @@ EXPECTED_OFFICIAL_ROUTES = {
     frozenset(("melaka", "batavia")),
     frozenset(("manila", "brunei")),
     frozenset(("ningbo", "hongkong")),
-    frozenset(("hongkong", "melaka")),
+    frozenset(("yuegang", "melaka")),
 }
 
 

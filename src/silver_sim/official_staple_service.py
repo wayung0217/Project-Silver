@@ -399,6 +399,7 @@ class OfficialStapleService:
         self._next_action_tick: dict[str, int] = {}
         self._idle_pending_return: dict[str, bool] = {}
         self._commercial_cooldown_until: dict[str, int] = {}
+        self._last_plan_tier1_goods: set[str] = set()
         self.total_trips: int = 0
         self.total_units_moved_raw: int = 0
         self.emergency_trips: int = 0
@@ -667,8 +668,6 @@ class OfficialStapleService:
                 continue
 
             is_staple_relay = gid in staple_relay_set
-            if not is_staple_relay and commercial_on_cooldown:
-                continue
 
             orig_days, orig_qty, orig_ref, _ = self._stock_bundle(world, origin_id, gid)
             dest_days, dest_qty, dest_ref, dest_real_cons = self._stock_bundle(
@@ -759,9 +758,10 @@ class OfficialStapleService:
                                 cfg.emergency_stock_days - dest_days
                             ) + gap_days / gap_tiebreak_div
             else:
-                # 條件 1（商業/工程非民生品）：收斂至 <2 天急救、補至 4 天、起運保留 12 天且嚴格正毛利
+                # 條件 1（商業/工程非民生品）：收斂至 <2 天急救、補至 4 天、起運保留 12 天且嚴格正毛利（僅此項受商業冷卻約束）
                 if (
-                    dest_real_cons > 0
+                    (not commercial_on_cooldown)
+                    and dest_real_cons > 0
                     and dest_days < cfg.commercial_emergency_stock_days
                     and orig_days
                     > max(
@@ -809,7 +809,7 @@ class OfficialStapleService:
                         cfg.staple_relay_hub_trigger_days - dest_days
                     ) + gap_days / gap_tiebreak_div
 
-            # 條件 3（G41-P3 回程消庫存洩洪）：一般貨 > 25 天／特產 > 33 天且兩港庫存天數差 >= 8 天，平滑搬運 50% 調和缺口
+            # 條件 3（G43-P8 回程消庫存洩洪）：一般貨 > 25 天／特產 > 24 天且兩港庫存天數差 >= 8 天，不受商業冷卻阻擋
             if priority_tier < 0:
                 is_pure_ind = gid in pure_ind_set
                 dest_is_general_hub = dest_id in general_hub_set
@@ -1019,6 +1019,7 @@ class OfficialStapleService:
             rem_space -= Fraction(new_total - already_u, 1) * cand.unit_space
 
         picks: list[tuple[str, int]] = []
+        tier1_goods: set[str] = set()
         total_units = 0
         is_emergency_trip = False
         has_critical_staple = False
@@ -1027,11 +1028,15 @@ class OfficialStapleService:
             if entry is None or entry[0] <= 0:
                 continue
             picks.append((cand.good_id, entry[0]))
+            if cand.priority_tier == 1:
+                tier1_goods.add(cand.good_id)
             total_units += entry[0]
             if cand.is_emergency:
                 is_emergency_trip = True
             if cand.is_critical_staple:
                 has_critical_staple = True
+
+        self._last_plan_tier1_goods = tier1_goods
 
         if not picks:
             return [], False
@@ -1132,13 +1137,13 @@ class OfficialStapleService:
             )
             return True
 
-        # 2. 評估 G36B 極限救急＋米鹽樞紐備糧放糧＋商業品冷卻收斂＋兩輪公平混裝
+        # 2. 評估 G36B 極限救急＋米鹽樞紐備糧放糧＋商業品冷卻收斂＋兩輪公平混裝（Tier 3 洩洪不受冷卻阻擋亦不觸發冷卻）
         picks, is_emergency_trip = self._plan_loads(
             world, port_id, dest_id, fleet, tick_idx=tick_idx
         )
+        tier1_goods = set(self._last_plan_tier1_goods)
         loaded_any = False
         dispatched_commercial = False
-        staple_relay_set = set(self._config.staple_relay_goods)
         orig_city = world.get_city(port_id)
         q_scale = world.config.qty_scale
         for gid, buy_units in picks:
@@ -1157,7 +1162,7 @@ class OfficialStapleService:
                 )
                 if receipt.quote.quantity.raw > 0:
                     loaded_any = True
-                    if gid not in staple_relay_set:
+                    if gid in tier1_goods:
                         dispatched_commercial = True
                     self.total_units_moved_raw += receipt.quote.quantity.raw
                     if is_emergency_trip:

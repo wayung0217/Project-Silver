@@ -96,21 +96,21 @@ func _test_core_opening_and_boundary() -> void:
 	var shachuan: Dictionary = st_map["shachuan"] as Dictionary
 	var fuchuan: Dictionary = st_map["fuchuan"] as Dictionary
 
-	# 1. 雙方無火砲保底 open_dist = 40，axis_limit = 20 + 95 = 115
+	# 1. 雙方無火砲保底 open_dist = 40，axis_limit = 20 + 120 = 140
 	var m_un: Dictionary = Fleet.make_ship("un_m1", shachuan, int(shachuan["standard_crew"]), HULL_SCALE)["ship"]
 	var p_un: Dictionary = Fleet.make_ship("un_p1", shachuan, int(shachuan["standard_crew"]), HULL_SCALE)["ship"]
 	var fl_un: Fleet.FleetInstance = _new_player_fleet(world, "pf_unarmed", [m_un])
 	var b_un: NavalCombat.BattleState = nc.start_battle(fl_un, "pb_un", "無砲海寇", [p_un], 0, "circle_ming", "外海", 1, 1, false)
 	_assert_eq_int(b_un.open_dist, 40, "雙方無砲 open_dist 應保底為 40")
-	_assert_eq_int(b_un.axis_limit, 115, "雙方無砲 axis_limit 應為 115")
+	_assert_eq_int(b_un.axis_limit, 140, "雙方無砲 axis_limit 應為 140")
 
-	# 2. 有火砲動態距離：(85 * 120 + 50) // 100 = 102，axis_limit = 51 + 95 = 146
+	# 2. 有火砲動態距離（raider 伏擊 85%）：(85 * 8500 + 5000) // 10000 = 72，axis_limit = 36 + 120 = 156
 	var m_ar: Dictionary = Fleet.make_ship("ar_m1", fuchuan, int(fuchuan["standard_crew"]), HULL_SCALE)["ship"]
 	var p_ar: Dictionary = Fleet.make_ship("ar_p1", fuchuan, int(fuchuan["standard_crew"]), HULL_SCALE)["ship"]
 	var fl_ar: Fleet.FleetInstance = _new_player_fleet(world, "pf_armed", [m_ar])
 	var b_ar: NavalCombat.BattleState = nc.start_battle(fl_ar, "pb_ar", "砲艦海寇", [p_ar], 0, "circle_ming", "外海", 1, 1, false)
-	_assert_eq_int(b_ar.open_dist, 102, "福船對峙 open_dist 應為 102")
-	_assert_eq_int(b_ar.axis_limit, 146, "福船對峙 axis_limit 應為 146")
+	_assert_eq_int(b_ar.open_dist, 72, "福船對峙 open_dist 應為 72")
+	_assert_eq_int(b_ar.axis_limit, 156, "福船對峙 axis_limit 應為 156")
 
 	# 3. skirmish 觸界鎖界不誤脫戰；retreat 觸界脫戰
 	var ms: NavalCombat.CombatShipState = b_ar.merchant_ships[0] as NavalCombat.CombatShipState

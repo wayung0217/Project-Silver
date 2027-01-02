@@ -320,6 +320,7 @@ class PortSupplyDemandProfile:
     deficit_goods: frozenset[str]
     staple_deficit_goods: frozenset[str]
     urgent_buy_order_goods: frozenset[str]
+    glut_specialty_goods: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -450,6 +451,7 @@ def extract_port_supply_demand_profiles(
         deficit: set[str] = set()
         staple_deficit: set[str] = set()
         urgent_orders: set[str] = set()
+        glut_specialty: set[str] = set()
         is_five_band = intel._is_five_band  # noqa: SLF001
         local_prod_map = intel.local_daily_production
         pos_prod_set = (
@@ -502,6 +504,8 @@ def extract_port_supply_demand_profiles(
                 and (is_spec or local_prod_f > true_cons_f)
             ):
                 surplus.add(gid)
+            if band is PriceBand.BAND_4_GLUT and is_spec:
+                glut_specialty.add(gid)
 
             orders = intel.buy_orders_of(gid)
             if orders:
@@ -528,6 +532,7 @@ def extract_port_supply_demand_profiles(
             deficit_goods=frozenset(sorted(deficit)),
             staple_deficit_goods=frozenset(sorted(staple_deficit)),
             urgent_buy_order_goods=frozenset(sorted(urgent_orders)),
+            glut_specialty_goods=frozenset(sorted(glut_specialty)),
         )
     return profiles
 
@@ -572,7 +577,9 @@ def generate_candidate_loops(
     for p in valid_ports:
         prof = profiles.get(p)
         if prof is not None and (
-            prof.staple_deficit_goods or prof.urgent_buy_order_goods
+            prof.staple_deficit_goods
+            or prof.urgent_buy_order_goods
+            or prof.glut_specialty_goods
         ):
             pool_set.add(p)
     pool = sorted(pool_set)

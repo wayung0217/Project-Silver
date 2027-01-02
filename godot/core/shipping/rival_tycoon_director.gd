@@ -24,16 +24,16 @@ const FNV_PRIME_64: int = 1099511628211  # 0x100000001b3
 const MASK_63: int = 0x7fffffffffffffff
 
 const PRIORITY_T2_T3_GOODS: Array[String] = [
-	"cloth", "tools", "liquor", "porcelain", "silk", "lacquerware", "tung_oil", "weapons", "cannons",
+	"meat", "cloth", "tools", "liquor", "porcelain", "silk", "lacquerware", "tung_oil", "weapons", "cannons",
 ]
 const SCARCE_T1_GOODS: Array[String] = [
 	"salt", "tea", "sugar", "hemp", "timber", "bricks", "ore",
 ]
 const DOCTRINE_GOOD_AFFINITY: Dictionary = {
-	"industrial_monopolist": {"cloth": true, "tools": true, "porcelain": true, "silk": true, "lacquerware": true, "tung_oil": true},
-	"ocean_galleon": {"silk": true, "porcelain": true, "tea": true, "sugar": true, "weapons": true, "cannons": true},
-	"speculative_clipper": {"tea": true, "silk": true, "lacquerware": true, "liquor": true, "salt": true},
-	"bulk_lifeline": {"cloth": true, "salt": true, "timber": true, "bricks": true, "tools": true, "liquor": true},
+	"industrial_monopolist": {"meat": true, "raw_silk": true, "cloth": true, "tools": true, "porcelain": true, "silk": true, "lacquerware": true, "tung_oil": true},
+	"ocean_galleon": {"spices": true, "meat": true, "silk": true, "porcelain": true, "tea": true, "sugar": true, "weapons": true, "cannons": true},
+	"speculative_clipper": {"spices": true, "raw_silk": true, "tea": true, "silk": true, "lacquerware": true, "liquor": true, "salt": true},
+	"bulk_lifeline": {"meat": true, "cloth": true, "salt": true, "timber": true, "bricks": true, "tools": true, "liquor": true},
 }
 
 # G38 W1A 宿敵專線模板、防扎堆評分與克制改建常數（集中管理，零硬編碼）
@@ -63,8 +63,10 @@ const HOUSING_MAT_BUF_DEN: int = 2
 const REBUILD_SCORE_FLOOR: int = -100000000
 # G38 W1A CI 修復：宿敵專線航程上限與距離扣分（單位：ticks / 評分點；對應 max_cargo_hold_ticks 比例）
 const DEFAULT_TRADER_MAX_CARGO_HOLD_TICKS: int = 336  # 無設定時備援最長持倉 tick 數（14 日）
-const LINER_MAX_ONE_WAY_HOLD_NUM: int = 1  # 優先專線單程航時上限比例分子（1/2 = 168 ticks = 7 日）
-const LINER_MAX_ONE_WAY_HOLD_DEN: int = 2  # 優先專線單程航時上限比例分母
+const LINER_MAX_ONE_WAY_HOLD_NUM: int = 2  # 優先專線單程航時上限比例分子（2/3 = 224 ticks = 約 9.3 日，對齊 Template A）
+const LINER_MAX_ONE_WAY_HOLD_DEN: int = 3  # 優先專線單程航時上限比例分母
+const TEMPLATE_B_DEST_MIN_BASE_PRICE_NUM: int = 1  # Template B 目的港防傾銷地板價分子（1/2 = 0.50x 基準價）
+const TEMPLATE_B_DEST_MIN_BASE_PRICE_DEN: int = 2  # Template B 目的港防傾銷地板價分母
 const LINER_FALLBACK_ONE_WAY_HOLD_NUM: int = 3  # 無近程港時之備援單程航時上限分子（3/4 = 252 ticks）
 const LINER_FALLBACK_ONE_WAY_HOLD_DEN: int = 4  # 無近程港時之備援單程航時上限分母
 const LINER_MAX_MULTI_STOP_DELIVERY_NUM: int = 2  # Template A 多站運料總航時上限分子（2/3 = 224 ticks）
@@ -2153,28 +2155,63 @@ func _build_template_b_route(
 			var ab_spread: int = 0
 			var ba_gid: String = ""
 			var ba_spread: int = 0
+			var wcfg: Dictionary = world.config() as Dictionary
+			var cargo_spaces: Dictionary = wcfg.get("per_good_cargo_spaces", {}) as Dictionary
+			var def_space_bf: Array = BigFrac.from_variant(wcfg.get("default_good_cargo_space", BigFrac.one()))
+			if def_space_bf.is_empty() or BigFrac.sign_of(def_space_bf) <= 0:
+				def_space_bf = BigFrac.one()
+			var pm_a: Variant = world.get_city(pa).market().price_model
+			var pm_b: Variant = world.get_city(pb).market().price_model
 			for gid in common:
 				var px_a: Array = _known_port_price_bf(world, live_ports, snap_by_port, pa, gid)
 				var px_b: Array = _known_port_price_bf(world, live_ports, snap_by_port, pb, gid)
 				if px_a.is_empty() or px_b.is_empty():
 					continue
+				if BigFrac.sign_of(px_a) <= 0 or BigFrac.sign_of(px_b) <= 0:
+					continue
+				var unit_sp_bf: Array = BigFrac.from_variant(cargo_spaces.get(gid, def_space_bf))
+				if unit_sp_bf.is_empty() or BigFrac.sign_of(unit_sp_bf) <= 0:
+					unit_sp_bf = def_space_bf
+				var base_px_bf: Array = []
+				if pm_b != null and pm_b.has_method("base_price_of"):
+					var bp_b: Variant = pm_b.base_price_of(gid)
+					if bp_b is PackedInt64Array:
+						base_px_bf = BigFrac.from_int_frac(bp_b as PackedInt64Array)
+					else:
+						base_px_bf = BigFrac.from_variant(bp_b)
+				if (base_px_bf.is_empty() or BigFrac.sign_of(base_px_bf) <= 0) and pm_a != null and pm_a.has_method("base_price_of"):
+					var bp_a: Variant = pm_a.base_price_of(gid)
+					if bp_a is PackedInt64Array:
+						base_px_bf = BigFrac.from_int_frac(bp_a as PackedInt64Array)
+					else:
+						base_px_bf = BigFrac.from_variant(bp_a)
+				var has_base: bool = (not base_px_bf.is_empty()) and BigFrac.sign_of(base_px_bf) > 0
+				var min_base_rhs: Array = BigFrac.mul(base_px_bf, BigFrac.from_int(TEMPLATE_B_DEST_MIN_BASE_PRICE_NUM)) if has_base else []
+				var min_dest_ok_b: bool = (not has_base) or (BigFrac.cmp(BigFrac.mul(px_b, BigFrac.from_int(TEMPLATE_B_DEST_MIN_BASE_PRICE_DEN)), min_base_rhs) > 0)
+				var min_dest_ok_a: bool = (not has_base) or (BigFrac.cmp(BigFrac.mul(px_a, BigFrac.from_int(TEMPLATE_B_DEST_MIN_BASE_PRICE_DEN)), min_base_rhs) > 0)
 				var cmp_ab: int = BigFrac.cmp(px_b, px_a)
 				if cmp_ab > 0:
+					var stk_a_raw: int = _known_port_stock_raw(world, live_ports, snap_by_port, pa, gid)
+					if stk_a_raw <= 0 or (not min_dest_ok_b):
+						continue
 					var diff_ab: Array = BigFrac.sub(px_b, px_a)
-					var ratio_ab: Array = BigFrac.div(BigFrac.mul(diff_ab, BigFrac.from_int(PERCENT_SCALE)), px_a)
-					var sp_ab: int = BigFrac.floor_int(ratio_ab)
+					var prof_sp_ab: Array = BigFrac.div(diff_ab, unit_sp_bf)
+					var sp_ab: int = BigFrac.floor_int(prof_sp_ab)
 					var bonus_ab: int = DOCTRINE_GOOD_MATCH_BONUS if aff.has(gid) else 0
 					var tot_ab: int = sp_ab + bonus_ab
-					if tot_ab > ab_spread or (tot_ab == ab_spread and (not ab_gid.is_empty()) and gid < ab_gid) or ab_gid.is_empty():
+					if ab_gid.is_empty() or tot_ab > ab_spread or (tot_ab == ab_spread and gid < ab_gid):
 						ab_spread = tot_ab
 						ab_gid = gid
 				elif cmp_ab < 0:
+					var stk_b_raw: int = _known_port_stock_raw(world, live_ports, snap_by_port, pb, gid)
+					if stk_b_raw <= 0 or (not min_dest_ok_a):
+						continue
 					var diff_ba: Array = BigFrac.sub(px_a, px_b)
-					var ratio_ba: Array = BigFrac.div(BigFrac.mul(diff_ba, BigFrac.from_int(PERCENT_SCALE)), px_b)
-					var sp_ba: int = BigFrac.floor_int(ratio_ba)
+					var prof_sp_ba: Array = BigFrac.div(diff_ba, unit_sp_bf)
+					var sp_ba: int = BigFrac.floor_int(prof_sp_ba)
 					var bonus_ba: int = DOCTRINE_GOOD_MATCH_BONUS if aff.has(gid) else 0
 					var tot_ba: int = sp_ba + bonus_ba
-					if tot_ba > ba_spread or (tot_ba == ba_spread and (not ba_gid.is_empty()) and gid < ba_gid) or ba_gid.is_empty():
+					if ba_gid.is_empty() or tot_ba > ba_spread or (tot_ba == ba_spread and gid < ba_gid):
 						ba_spread = tot_ba
 						ba_gid = gid
 

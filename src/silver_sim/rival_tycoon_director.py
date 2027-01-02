@@ -82,8 +82,10 @@ HOUSING_MAT_BUF_DEN: int = 2
 REBUILD_SCORE_FLOOR: int = -(10**9)
 # G38 W1A CI 修復：宿敵專線航程上限與距離扣分（單位：ticks / 評分點；對應 max_cargo_hold_ticks 比例）
 DEFAULT_TRADER_MAX_CARGO_HOLD_TICKS: int = 336  # 無設定時備援最長持倉 tick 數（14 日）
-LINER_MAX_ONE_WAY_HOLD_NUM: int = 1  # 優先專線單程航時上限比例分子（1/2 = 168 ticks = 7 日）
-LINER_MAX_ONE_WAY_HOLD_DEN: int = 2  # 優先專線單程航時上限比例分母
+LINER_MAX_ONE_WAY_HOLD_NUM: int = 2  # 優先專線單程航時上限比例分子（2/3 = 224 ticks = 約 9.3 日，對齊 Template A）
+LINER_MAX_ONE_WAY_HOLD_DEN: int = 3  # 優先專線單程航時上限比例分母
+TEMPLATE_B_DEST_MIN_BASE_PRICE_NUM: int = 1  # Template B 目的港防傾銷地板價分子（1/2 = 0.50x 基準價）
+TEMPLATE_B_DEST_MIN_BASE_PRICE_DEN: int = 2  # Template B 目的港防傾銷地板價分母
 LINER_FALLBACK_ONE_WAY_HOLD_NUM: int = 3  # 無近程港時之備援單程航時上限分子（3/4 = 252 ticks）
 LINER_FALLBACK_ONE_WAY_HOLD_DEN: int = 4  # 無近程港時之備援單程航時上限分母
 LINER_MAX_MULTI_STOP_DELIVERY_NUM: int = 2  # Template A 多站運料總航時上限分子（2/3 = 224 ticks）
@@ -116,6 +118,7 @@ def compute_deterministic_dwell_ticks(
 
 
 PRIORITY_T2_T3_GOODS: tuple[str, ...] = (
+    "meat",
     "cloth",
     "tools",
     "liquor",
@@ -129,10 +132,10 @@ PRIORITY_T2_T3_GOODS: tuple[str, ...] = (
 SCARCE_T1_GOODS: tuple[str, ...] = ("salt", "tea", "sugar", "hemp", "timber", "bricks", "ore")
 
 DOCTRINE_GOOD_AFFINITY: Mapping[str, frozenset[str]] = {
-    "industrial_monopolist": frozenset({"cloth", "tools", "porcelain", "silk", "lacquerware", "tung_oil"}),
-    "ocean_galleon": frozenset({"silk", "porcelain", "tea", "sugar", "weapons", "cannons"}),
-    "speculative_clipper": frozenset({"tea", "silk", "lacquerware", "liquor", "salt"}),
-    "bulk_lifeline": frozenset({"cloth", "salt", "timber", "bricks", "tools", "liquor"}),
+    "industrial_monopolist": frozenset({"meat", "raw_silk", "cloth", "tools", "porcelain", "silk", "lacquerware", "tung_oil"}),
+    "ocean_galleon": frozenset({"spices", "meat", "silk", "porcelain", "tea", "sugar", "weapons", "cannons"}),
+    "speculative_clipper": frozenset({"spices", "raw_silk", "tea", "silk", "lacquerware", "liquor", "salt"}),
+    "bulk_lifeline": frozenset({"meat", "cloth", "salt", "timber", "bricks", "tools", "liquor"}),
 }
 
 
@@ -2059,32 +2062,60 @@ class RivalTycoonDirector:
                 best_ab_spread = 0
                 best_ba_gid = ""
                 best_ba_spread = 0
+                cargo_spaces = getattr(world.config, "per_good_cargo_spaces", {})
+                def_space = getattr(world.config, "default_good_cargo_space", Fraction(1, 1))
+                sim_a_pm = world.get_city(pa).market.price_model
+                sim_b_pm = world.get_city(pb).market.price_model
                 for gid in common_goods:
                     px_a = self._known_port_price(world, live_ports, snap_by_port, pa, gid)
                     px_b = self._known_port_price(world, live_ports, snap_by_port, pb, gid)
                     if px_a is None or px_b is None or px_a <= 0 or px_b <= 0:
                         continue
+                    unit_space = cargo_spaces.get(gid, def_space)
+                    if unit_space is None or unit_space <= 0:
+                        unit_space = Fraction(1, 1)
+                    base_px: Fraction | None = None
+                    if cat is not None and gid in cat.base_prices:
+                        base_px = cat.base_prices[gid]
+                    elif hasattr(sim_b_pm, "profile_of"):
+                        base_px = sim_b_pm.profile_of(gid).base_price
+                    elif hasattr(sim_a_pm, "profile_of"):
+                        base_px = sim_a_pm.profile_of(gid).base_price
+                    min_dest_ok_b = (
+                        True
+                        if base_px is None or base_px <= 0
+                        else (px_b * TEMPLATE_B_DEST_MIN_BASE_PRICE_DEN > base_px * TEMPLATE_B_DEST_MIN_BASE_PRICE_NUM)
+                    )
+                    min_dest_ok_a = (
+                        True
+                        if base_px is None or base_px <= 0
+                        else (px_a * TEMPLATE_B_DEST_MIN_BASE_PRICE_DEN > base_px * TEMPLATE_B_DEST_MIN_BASE_PRICE_NUM)
+                    )
                     if px_b > px_a:
-                        num = (px_b - px_a) * PERCENT_SCALE
-                        sp_ab = int((num.numerator * px_a.denominator) // (num.denominator * px_a.numerator))
+                        stk_a_raw = self._known_port_stock_raw(world, live_ports, snap_by_port, pa, gid)
+                        if stk_a_raw <= 0 or not min_dest_ok_b:
+                            continue
+                        prof_per_space = (px_b - px_a) / unit_space
+                        sp_ab = prof_per_space.numerator // prof_per_space.denominator
                         bonus_ab = DOCTRINE_GOOD_MATCH_BONUS if gid in aff_goods else 0
-                        if (sp_ab + bonus_ab > best_ab_spread) or (
-                            sp_ab + bonus_ab == best_ab_spread
-                            and best_ab_gid
-                            and gid < best_ab_gid
+                        tot_ab = sp_ab + bonus_ab
+                        if (not best_ab_gid) or (tot_ab > best_ab_spread) or (
+                            tot_ab == best_ab_spread and gid < best_ab_gid
                         ):
-                            best_ab_spread = sp_ab + bonus_ab
+                            best_ab_spread = tot_ab
                             best_ab_gid = gid
                     elif px_a > px_b:
-                        num_ba = (px_a - px_b) * PERCENT_SCALE
-                        sp_ba = int((num_ba.numerator * px_b.denominator) // (num_ba.denominator * px_b.numerator))
+                        stk_b_raw = self._known_port_stock_raw(world, live_ports, snap_by_port, pb, gid)
+                        if stk_b_raw <= 0 or not min_dest_ok_a:
+                            continue
+                        prof_per_space_ba = (px_a - px_b) / unit_space
+                        sp_ba = prof_per_space_ba.numerator // prof_per_space_ba.denominator
                         bonus_ba = DOCTRINE_GOOD_MATCH_BONUS if gid in aff_goods else 0
-                        if (sp_ba + bonus_ba > best_ba_spread) or (
-                            sp_ba + bonus_ba == best_ba_spread
-                            and best_ba_gid
-                            and gid < best_ba_gid
+                        tot_ba = sp_ba + bonus_ba
+                        if (not best_ba_gid) or (tot_ba > best_ba_spread) or (
+                            tot_ba == best_ba_spread and gid < best_ba_gid
                         ):
-                            best_ba_spread = sp_ba + bonus_ba
+                            best_ba_spread = tot_ba
                             best_ba_gid = gid
 
                 if not best_ab_gid and not best_ba_gid:

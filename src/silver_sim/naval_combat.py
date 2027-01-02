@@ -44,6 +44,7 @@ DISENGAGE_SPEED_BONUS_BPS_MULT: int = 3000
 DISENGAGE_CREW_BONUS_BPS_MULT: int = 1500
 MOTIVE_RAIDER: str = "raider"
 MOTIVE_CONVOY: str = "convoy"
+RAIDER_STAGE1_INTERCEPT_DIST: int = 25  # G43-P8 海盜階段一截帆控距門檻（海丈）
 
 
 class CombatOrder(str, Enum):
@@ -83,8 +84,9 @@ class NavalCombatConfig:
     attacker_start_x: int = 38
     boarding_range: int = 15
     open_dist_range_mult_bps: int = 12000
+    raider_open_dist_range_mult_bps: int = 8500
     open_dist_unarmed_fallback: int = 40
-    retreat_axis_pad: int = 95
+    retreat_axis_pad: int = 120
     mid_cannon_range: int = 60
     long_cannon_range: int = 85
     heavy_cannon_ship_types: frozenset[str] = field(default_factory=frozenset)
@@ -507,7 +509,10 @@ class NavalCombatSystem:
         return self._config.mid_cannon_range
 
     def _compute_open_dist_and_axis(
-        self, merchant_ships: list[Ship], pirate_ships: list[Ship]
+        self,
+        merchant_ships: list[Ship],
+        pirate_ships: list[Ship],
+        attacker_motive: str = "",
     ) -> tuple[int, int, int, int]:
         cfg = self._config
         max_range = 0
@@ -522,7 +527,12 @@ class NavalCombatSystem:
         if max_range <= 0:
             open_dist = cfg.open_dist_unarmed_fallback
         else:
-            open_dist = (max_range * cfg.open_dist_range_mult_bps + (BPS_SCALE // 2)) // BPS_SCALE
+            mult_bps = (
+                cfg.raider_open_dist_range_mult_bps
+                if attacker_motive == MOTIVE_RAIDER
+                else cfg.open_dist_range_mult_bps
+            )
+            open_dist = (max_range * mult_bps + (BPS_SCALE // 2)) // BPS_SCALE
         axis_limit = open_dist // 2 + cfg.retreat_axis_pad
         def_x = -(open_dist // 2)
         atk_x = open_dist - (open_dist // 2)
@@ -548,7 +558,7 @@ class NavalCombatSystem:
         bid = f"battle_{current_tick}_{self._battle_seq:04d}"
         cfg = self._config
         open_dist, axis_limit, def_x, atk_x = self._compute_open_dist_and_axis(
-            list(merchant_fleet.ships), pirate_ships
+            list(merchant_fleet.ships), pirate_ships, attacker_motive=attacker_motive
         )
         m_states: list[CombatShipState] = []
         for s in merchant_fleet.ships:
@@ -833,6 +843,7 @@ class NavalCombatSystem:
         enemy_firepower: Fraction,
         own_pool_pts: int,
         enemy_pool_pts: int,
+        logs: list[str] | None = None,
     ) -> None:
         if not enemies:
             return
@@ -877,44 +888,79 @@ class NavalCombatSystem:
         if target is None:
             return
 
+        prev_order = actor.order
+        prev_ammo = actor.ammo
         my_pwr = self._calc_boarding_power(actor, own_pool_pts)
         t_pwr = self._calc_boarding_power(target, enemy_pool_pts)
         can_board_target = (
             not target.melee_partner_id
             and not self._is_reboard_immune_pair(actor, target)
         )
-        want_board = (
-            target.ship_type.cannons <= 0
-            or target.sail_hp <= 0
-            or t_pwr <= 0
+        boarding_adv = (
+            t_pwr <= 0
             or (my_pwr * BPS_SCALE >= t_pwr * cfg.raider_boarding_power_ratio_bps)
         )
-        if actor.melee_partner_id:
-            actor.order = CombatOrder.BOARD if want_board else CombatOrder.SKIRMISH
-        elif want_board and can_board_target:
-            actor.order = CombatOrder.BOARD
-        else:
-            actor.order = CombatOrder.SKIRMISH
-
-        # 劫掠彈種邏輯：1) 帆 > 40% 優先鏈彈削帆；2) 船體 <= 45% 停止實心彈改用葡萄彈／鏈彈避免誤沉
+        target_unarmed = target.ship_type.cannons <= 0
+        want_board = (
+            target_unarmed
+            or target.sail_hp <= 0
+            or boarding_adv
+        )
         t_sail_high = target.sail_hp * PCT_SCALE > cfg.sail_max_hp * cfg.raider_chain_sail_threshold_pct
         t_hull_low = target.hull_raw * PCT_SCALE <= target.max_hull_raw * cfg.raider_hold_solid_hull_pct
         dist = abs(target.x - actor.x)
-        if t_hull_low:
-            if t_sail_high:
+        stage1_dist = Fraction(RAIDER_STAGE1_INTERCEPT_DIST, 1)
+
+        if actor.melee_partner_id:
+            actor.order = CombatOrder.BOARD if want_board else CombatOrder.SKIRMISH
+            if t_hull_low:
+                actor.ammo = AmmoType.CHAIN if t_sail_high else AmmoType.GRAPE
+            elif t_sail_high:
+                actor.ammo = AmmoType.CHAIN
+            elif (
+                dist <= Fraction(cfg.ammo_specs[AmmoType.GRAPE].max_range, 1)
+                and actor.ship_type.boarding_mult > Fraction(1, 1)
+                and target.crew > 0
+            ):
+                actor.ammo = AmmoType.GRAPE
+            else:
+                actor.ammo = AmmoType.SOLID
+        elif (not target.melee_partner_id) and t_sail_high and dist > stage1_dist:
+            # 階段一（斷帆攔截／控距消耗）：目標帆高且尚在 25 海丈外，強制鏈彈削帆；遇帶炮強敵改游鬥不盲衝
+            if target_unarmed:
+                actor.order = CombatOrder.BOARD if can_board_target else CombatOrder.SKIRMISH
+            elif not boarding_adv:
+                actor.order = CombatOrder.SKIRMISH
+            else:
+                actor.order = CombatOrder.BOARD if can_board_target else CombatOrder.SKIRMISH
+            actor.ammo = AmmoType.CHAIN
+        else:
+            # 階段二（殘帆合圍接舷）：敵帆 <= 40% 或距離 <= 25 海丈
+            if want_board and can_board_target:
+                actor.order = CombatOrder.BOARD
+            else:
+                actor.order = CombatOrder.SKIRMISH
+            if (
+                (not t_sail_high)
+                and dist <= Fraction(cfg.ammo_specs[AmmoType.GRAPE].max_range, 1)
+                and target.crew > 0
+            ):
+                actor.ammo = AmmoType.GRAPE
+            elif t_hull_low:
+                actor.ammo = AmmoType.CHAIN if t_sail_high else AmmoType.GRAPE
+            elif t_sail_high:
                 actor.ammo = AmmoType.CHAIN
             else:
-                actor.ammo = AmmoType.GRAPE
-        elif t_sail_high:
-            actor.ammo = AmmoType.CHAIN
-        elif (
-            dist <= Fraction(cfg.ammo_specs[AmmoType.GRAPE].max_range, 1)
-            and actor.ship_type.boarding_mult > Fraction(1, 1)
-            and target.crew > 0
-        ):
-            actor.ammo = AmmoType.GRAPE
-        else:
-            actor.ammo = AmmoType.SOLID
+                actor.ammo = AmmoType.SOLID
+
+        if logs is not None and not actor.melee_partner_id:
+            if t_sail_high and dist > stage1_dist and actor.ammo is AmmoType.CHAIN and prev_ammo is not AmmoType.CHAIN:
+                if actor.order is CombatOrder.SKIRMISH:
+                    logs.append(f"{actor.ship_id} 控距游鬥，改以鏈彈削帆")
+                else:
+                    logs.append(f"{actor.ship_id} 改以鏈彈截帆追擊")
+            elif actor.order is CombatOrder.BOARD and prev_order is not CombatOrder.BOARD and not t_sail_high:
+                logs.append(f"{actor.ship_id} 見敵帆受創，發起接舷衝鋒")
 
     def _compute_hit_chance_pct(
         self,
@@ -1068,11 +1114,11 @@ class NavalCombatSystem:
         if b.auto_delegate:
             for ms in m_alive:
                 self._apply_motive_ai_for_ship(
-                    ms, b.defender_motive, p_alive, m_fire, p_fire, b.merchant_armory_pts, b.pirate_armory_pts
+                    ms, b.defender_motive, p_alive, m_fire, p_fire, b.merchant_armory_pts, b.pirate_armory_pts, b.logs
                 )
         for ps in p_alive:
             self._apply_motive_ai_for_ship(
-                ps, b.attacker_motive, m_alive, p_fire, m_fire, b.pirate_armory_pts, b.merchant_armory_pts
+                ps, b.attacker_motive, m_alive, p_fire, m_fire, b.pirate_armory_pts, b.merchant_armory_pts, b.logs
             )
 
         # ---------------- Phase A: 同步位移與脫鉤檢定 ----------------

@@ -61,7 +61,7 @@ func _run_all() -> void:
 func _test_1_config_tiers_and_price_floor_params() -> void:
 	var expected_tf: Dictionary = {
 		"relaxed": [3, 4, 2, 54, 66],
-		"standard": [4, 5, 3, 42, 54],
+		"standard": [4, 5, 3, 24, 36],
 		"cutthroat": [10, 12, 4, 8, 14],
 	}
 	for pid_v in expected_tf:
@@ -89,10 +89,10 @@ func _test_1_config_tiers_and_price_floor_params() -> void:
 			_assert_eq(int(tf.get("new_fleet_cooldown_days", -1)), 75, "standard new_fleet_cooldown_days")
 			var rtd: Object = w.rival_tycoon_director()
 			var ind: Dictionary = rtd.call("resolved_industry_profile") as Dictionary
-			_assert_eq(int(ind.get("industrial_review_interval_days", -1)), 75, "steady industrial_review_interval_days")
+			_assert_eq(int(ind.get("industrial_review_interval_days", -1)), 45, "steady industrial_review_interval_days")
 			_assert_eq(int(ind.get("max_warehouses_general", -1)), 2, "steady max_warehouses_general")
 			_assert_eq(int(ind.get("max_warehouses_wealthy", -1)), 4, "steady max_warehouses_wealthy")
-			_assert_eq(int(ind.get("greenfield_max_workshops_per_city", -1)), 1, "steady greenfield_max_workshops_per_city")
+			_assert_eq(int(ind.get("greenfield_max_workshops_per_city", -1)), 2, "steady greenfield_max_workshops_per_city")
 			_assert_eq(int(ind.get("max_industrial_liner_fleets_general", -1)), 1, "steady max_industrial_liner_fleets_general")
 			_assert_eq(int(ind.get("max_industrial_liner_fleets_wealthy", -1)), 2, "steady max_industrial_liner_fleets_wealthy")
 			var os_svc: Object = w.official_staple_service()

@@ -118,7 +118,7 @@ def test_g38_w1a_config_defaults_and_mna_guard() -> None:
     assert rt_cfg.max_fleets_wealthy == 5
     assert rt_cfg.max_warehouses_general == 2
     assert rt_cfg.max_warehouses_wealthy == 4
-    assert rt_cfg.greenfield_max_workshops_per_city == 1
+    assert rt_cfg.greenfield_max_workshops_per_city == 2
     assert rt_cfg.max_industrial_liner_fleets_general == 1
     assert rt_cfg.max_industrial_liner_fleets_wealthy == 2
 
@@ -241,11 +241,11 @@ def test_g38_w1a_official_staple_commercial_convergence_and_cooldown() -> None:
         and dest_sim.market.daily_consumption.consumption_of(g) > 0
     )
 
-    # 設定 origin > 12 天（例如 40 天）、dest = 1 天（< 2 天）以及 rice 急缺
+    # 設定 origin = 15 天（>12 天觸發 Tier 1 商業救急，且 <24 天不觸發 Tier 3 洩洪）、dest = 1 天（< 2 天）以及 rice 急缺
     q_scale = w.config.qty_scale
     o_cons = float(orig_sim.market.daily_consumption.consumption_of(non_staple))
     d_cons = float(dest_sim.market.daily_consumption.consumption_of(non_staple))
-    _set_city_stock(w, origin_id, non_staple, max(60, int(o_cons * 40) + 10))
+    _set_city_stock(w, origin_id, non_staple, max(20, int(o_cons * 15) + 1))
     _set_city_stock(w, dest_id, non_staple, max(0, int(d_cons * 1)))
 
     # 1) dest < 2 天、origin > 12 天且無冷卻 → 商業貨可排入（上限僅補至 4 天）
