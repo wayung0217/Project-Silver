@@ -1251,6 +1251,26 @@ def _resolve_merchant_warehouse(
     return None
 
 
+def _keeper_lock_floor_raw(
+    world_ref: object | None,
+    port_id: str,
+    good_id: str,
+    owner_account_type: AccountType,
+) -> int:
+    """僅對 PLAYER 船隊查詢商棧掌櫃「本棧鎖倉底線」（AI 商隊一律回傳 0）。"""
+    if owner_account_type is not AccountType.PLAYER:
+        return 0
+    if world_ref is None or not port_id or not good_id:
+        return 0
+    keeper = getattr(world_ref, "warehouse_keeper", None)
+    if keeper is None or not getattr(keeper, "enabled", False):
+        return 0
+    fn = getattr(keeper, "effective_lock_floor_raw", None)
+    if fn is None:
+        return 0
+    return max(0, int(fn(world_ref, port_id, good_id)))
+
+
 def _workshop_daily_need_raw(
     world_ref: object | None,
     port_id: str,
@@ -2384,7 +2404,8 @@ def compute_auto_route_stop_plan(
                         )
                         eff_days_e = act.safety_days if act.safety_days > 0 else int(rules["workshop_keep_safety_days"])
                         ws_keep_e = _ceil_fraction_to_int(ws_daily_e * Fraction(eff_days_e, 1)) if ws_daily_e > 0 else 0
-                        kf_e = max(act.keep_floor_qty_raw or 0, ws_keep_e)
+                        keeper_lf_e = _keeper_lock_floor_raw(world_ref, cur_pid, gid, owner_account_type)
+                        kf_e = max(act.keep_floor_qty_raw or 0, ws_keep_e, keeper_lf_e)
                         avail_e = max(0, wh_raw_e - kf_e)
                         est_e = min(avail_e, need_e, slot_cap_raw)
                         if est_e > 0:
@@ -2558,7 +2579,8 @@ def compute_auto_route_stop_plan(
             )
             eff_days = act.safety_days if act.safety_days > 0 else int(rules["workshop_keep_safety_days"])
             ws_keep = _ceil_fraction_to_int(ws_daily * Fraction(eff_days, 1)) if ws_daily > 0 else 0
-            keep_floor_raw = max(keep_floor_raw, ws_keep)
+            keeper_lf = _keeper_lock_floor_raw(world_ref, cur_pid, gid, owner_account_type)
+            keep_floor_raw = max(keep_floor_raw, ws_keep, keeper_lf)
             avail_load = max(0, wh_raw - keep_floor_raw)
             if player_warehouse is None:
                 est_raw = 0
@@ -3083,11 +3105,16 @@ def execute_player_auto_route_at_port(
                 )
                 return
             wh_avail = player_warehouse.quantity_of(action.good_id).raw
+            keeper_lf_exec = _keeper_lock_floor_raw(
+                world_ref, port_id, action.good_id, fleet.owner_account.account_type
+            )
             if eff_mode != ACTION_MODE_LEGACY and plan is not None:
-                kf_raw = int(plan.get("keep_floor_raw", 0))
+                kf_raw = max(int(plan.get("keep_floor_raw", 0)), keeper_lf_exec)
                 wh_avail = max(0, wh_avail - kf_raw)
-            elif action.keep_floor_qty_raw is not None:
-                wh_avail = max(0, wh_avail - action.keep_floor_qty_raw)
+            else:
+                base_kf = action.keep_floor_qty_raw if action.keep_floor_qty_raw is not None else 0
+                kf_raw = max(base_kf, keeper_lf_exec)
+                wh_avail = max(0, wh_avail - kf_raw)
             max_space_raw = _max_loadable_units_raw(
                 fleet=fleet,
                 good_id=action.good_id,

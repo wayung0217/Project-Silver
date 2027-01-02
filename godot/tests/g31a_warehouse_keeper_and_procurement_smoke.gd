@@ -147,7 +147,7 @@ func _run() -> void:
 	_assert_true(bool(prof_est.get("ok", false)), "estimate_workshop_build_profitability 應成功 (salt)")
 	_assert_true(String(prof_est.get("summary_text", "")).length() > 0, "損益預覽 summary_text 不可為空")
 	_assert_true(not ("×" in String(prof_est.get("summary_text", ""))), "損益預覽禁含乘號 ×")
-	_assert_true(String(prof_est.get("labor_text", "")).contains("閒置"), "損益預覽應含閒置勞力文字")
+	_assert_true(String(prof_est.get("labor_text", "")).contains("待業市民"), "損益預覽應含待業市民勞力文字")
 
 	# 1. 全局庫銀保護底線攔截 ＋ 自動買入 ＋ 自動賣出（對香港現有充裕的米進行 100% 合法帳務交易）
 	var hk_sim = w.get_city("hongkong")

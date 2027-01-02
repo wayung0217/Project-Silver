@@ -556,7 +556,7 @@ class MultiCityWorld:
             if self._polity_governance is not None and self._polity_governance.enabled
             else (False, Fraction(1, 1))
         )
-        return self._shipbuilding_manager.place_order(
+        order = self._shipbuilding_manager.place_order(
             world=self,
             port_id=port_id,
             buyer_account=player_account,
@@ -566,6 +566,17 @@ class MultiCityWorld:
             is_governor_priority=gov_prio,
             cash_fee_multiplier=fee_mult,
         )
+        if self._warehouse_keeper is not None and self._warehouse_keeper.enabled:
+            missing_gids = [
+                gid
+                for gid in order.physical_required_raw
+                if order.remaining_material_raw(gid) > 0
+            ]
+            if missing_gids:
+                self._warehouse_keeper.on_player_construction_started(
+                    self, port_id, missing_gids
+                )
+        return order
 
     def set_governor_port_policy(
         self,

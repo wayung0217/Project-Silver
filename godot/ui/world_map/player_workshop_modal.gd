@@ -2179,8 +2179,7 @@ func _compute_single_diagnostics(ws_row: Dictionary) -> Dictionary:
 		diag_msg = "封存停工中，每日照繳地租 %s 兩，復工前留意市價與備料" % _session.format_money_raw(lr_raw, dec)
 		diag_tone = "neutral"
 	elif act_w <= 0:
-		var cls_lbl_diag: String = _ws_class_label_zh(int(ws_row.get("worker_class", 0)), String(ws_row.get("worker_class_name_zh", "貧民")))
-		diag_msg = "無閒置%s人力：須營建民居並供應必需品以吸引人口" % cls_lbl_diag
+		diag_msg = "本港無待業市民可僱，宜增建民居並備足糧鹽吸納流民"
 		diag_tone = "warn"
 	elif not missing_mat_name.is_empty():
 		diag_msg = "商棧缺%s原料，請採辦入棧或由外埠船隊轉運" % missing_mat_name

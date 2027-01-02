@@ -125,7 +125,7 @@ def test_g31a_config_loaded_and_zero_float_source() -> None:
     assert wk.config.auto_input_buffer_days == 2
     assert wk.config.include_local_build_shortfall_in_auto_qty is True
     assert wk.config.auto_buy_workshop_max_base_ratio == Fraction("1.35")
-    assert wk.config.auto_buy_construction_max_base_ratio == Fraction("1.20")
+    assert wk.config.auto_buy_construction_max_base_ratio == Fraction("1.60")
     assert wk.config.auto_buy_stockpile_max_base_ratio == Fraction("0.85")
     assert wk.config.auto_sell_consignment_min_margin_ratio == Fraction("0.05")
     assert wk.config.auto_enable_on_player_workshop_start is True

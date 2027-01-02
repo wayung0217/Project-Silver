@@ -19,7 +19,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any
 
 from silver_sim.buy_orders import BuyOrderPurpose
-from silver_sim.construction import ConstructionStatus
+from silver_sim.construction import ConstructionKind, ConstructionStatus
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.ledger import (
     AccountId,
@@ -30,6 +30,7 @@ from silver_sim.ledger import (
     TransferSpec,
 )
 from silver_sim.shipbuilding import ShipbuildingStatus
+from silver_sim.warehouse import Warehouse, WarehouseId, WarehouseOwnerType
 
 if TYPE_CHECKING:
     from silver_sim.world import MultiCityWorld
@@ -41,7 +42,7 @@ DEFAULT_CASH_RESERVE_FLOOR: Fraction = Fraction("5000")  # 全局庫銀安全底
 DEFAULT_AUTO_INPUT_BUFFER_DAYS: int = 2  # 自家工坊原料自動備貨天數（單位：日；規格已定）
 DEFAULT_INCLUDE_LOCAL_BUILD_SHORTFALL_IN_AUTO_QTY: bool = True  # 自動目標量是否納入本地建案／造船尚缺量（規格已定）
 DEFAULT_AUTO_BUY_WORKSHOP_MAX_BASE_RATIO: Fraction = Fraction("1.35")  # 原料自動買價封頂佔基準價倍率（無因次；規格已定）
-DEFAULT_AUTO_BUY_CONSTRUCTION_MAX_BASE_RATIO: Fraction = Fraction("1.20")  # 建材自動買價佔基準價倍率（無因次；規格已定）
+DEFAULT_AUTO_BUY_CONSTRUCTION_MAX_BASE_RATIO: Fraction = Fraction("1.60")  # 建材自動買價佔基準價倍率（對齊造船追價上限 1.60；無因次；規格已定）
 DEFAULT_AUTO_BUY_STOCKPILE_MAX_BASE_RATIO: Fraction = Fraction("0.85")  # 囤貨自動買價佔基準價倍率（無因次；規格已定）
 DEFAULT_AUTO_SELL_CONSIGNMENT_MIN_MARGIN_RATIO: Fraction = Fraction("0.05")  # 外港寄售自動賣價最低毛利加價率（無因次；規格已定）
 DEFAULT_AUTO_ENABLE_ON_PLAYER_WORKSHOP_START: bool = True  # 玩家取得／開辦工坊時自動啟用對應規則（規格已定）
@@ -595,6 +596,47 @@ class WarehouseKeeper:
             rule = self._ensure_rule(city_id, output_good_id)
             if not rule.user_touched:
                 rule.sell_enabled = True
+
+    def on_player_construction_started(
+        self,
+        world: MultiCityWorld | None,
+        city_id: str,
+        material_good_ids: Iterable[str],
+    ) -> int:
+        """玩家於設有商棧之港口立項工坊／民居／造船單時，自動啟用尚缺建材之買入規則（不覆蓋 user_touched）。"""
+        if not self.config.enabled or not city_id:
+            return 0
+        if world is not None and world.get_player_warehouse(city_id, self._player_id) is None:
+            return 0
+        changed = 0
+        for gid in sorted(set(material_good_ids)):
+            if not gid:
+                continue
+            rule = self._ensure_rule(city_id, gid)
+            if rule.user_touched:
+                continue
+            rule.buy_enabled = True
+            rule.buy_qty_mode = MODE_AUTO
+            rule.buy_price_mode = MODE_AUTO
+            changed += 1
+        return changed
+
+    def effective_lock_floor_raw(
+        self,
+        world: MultiCityWorld,
+        city_id: str,
+        good_id: str,
+    ) -> int:
+        """統一查詢本棧鎖倉底線（raw）：custom 時即使 sell_enabled=False 亦生效；auto 時回傳 auto_keep_sell_raw。"""
+        if not city_id or not good_id:
+            return 0
+        rule = self.get_rule(city_id, good_id)
+        if rule.sell_keep_mode == MODE_CUSTOM:
+            return max(0, rule.sell_custom_keep_raw)
+        if world is None:
+            return 0
+        metrics = self.compute_city_good_metrics(world, city_id, good_id)
+        return max(0, int(metrics["auto_keep_sell_raw"]))
 
     def apply_workshop_defaults_for_city(
         self,
@@ -1223,24 +1265,176 @@ class WarehouseKeeper:
             seller_warehouse=wh,
         )
 
+    def _deliver_warehouse_surplus_to_player_projects(
+        self,
+        world: MultiCityWorld,
+        city_id: str,
+        wh: Any,
+    ) -> int:
+        """步驟 B 後立刻將本地商棧扣除工坊備料緩衝之餘料撥交給本港玩家等待中工地。"""
+        sim = world.get_city(city_id)
+        cm = sim.construction_manager
+        if cm is None:
+            return 0
+        qty_scale = world.config.qty_scale
+        player_acct = self.player_account
+        bo_book = sim.buy_order_book
+        acct_engine = sim.market.accounting_engine
+        workshop_buffers = self._workshop_buffers_for_city(world, city_id)
+        delivered_total = 0
+
+        waiting = [
+            p
+            for p in cm.active_projects()
+            if p.owner_account == player_acct
+            and p.status is ConstructionStatus.GATHERING_MATERIALS
+        ]
+        for proj in waiting:
+            is_housing = proj.kind is ConstructionKind.HOUSING
+            for gid, _req_qty in proj.required_materials:
+                shortfall = proj.shortfall_of(gid, qty_scale)
+                if shortfall.raw <= 0:
+                    continue
+                avail_raw = max(
+                    0, wh.quantity_of(gid).raw - workshop_buffers.get(gid, 0)
+                )
+                pull_raw = min(avail_raw, shortfall.raw)
+                if pull_raw <= 0:
+                    continue
+                pull_q = Quantity(raw=pull_raw, scale=qty_scale)
+                _, pulled_acct_raw = wh.withdraw_with_accounting(gid, pull_q)
+                order_id = proj.buy_order_id_for(gid)
+                if order_id is not None and bo_book.has_order(order_id):
+                    bo_book.reduce_order(order_id, pull_q)
+                cm.receive_buy_order_delivery(proj.project_id, gid, pull_q)
+                sim.record_pending_construction_consumed(gid, pull_raw)
+                if acct_engine is not None and pulled_acct_raw > 0:
+                    acct_engine.record_construction_material_pull(
+                        owner_account=player_acct,
+                        material_cost_raw=pulled_acct_raw,
+                        is_housing_construction=is_housing,
+                    )
+                delivered_total += pull_raw
+                proj = cm.get_project(proj.project_id)
+                if proj.status is not ConstructionStatus.GATHERING_MATERIALS:
+                    break
+        return delivered_total
+
+    def _run_no_warehouse_construction_direct_buy(
+        self,
+        world: MultiCityWorld,
+        city_id: str,
+        day_index: int,
+    ) -> int:
+        """無本號商棧港口之玩家工地：於建材追價上限與庫銀安全線內直接向本地市場買入缺料並撥交。"""
+        sim = world.get_city(city_id)
+        cm = sim.construction_manager
+        if cm is None:
+            return 0
+        qty_scale = world.config.qty_scale
+        money_scale = world.config.money_scale
+        player_acct = self.player_account
+        waiting = [
+            p
+            for p in cm.active_projects()
+            if p.owner_account == player_acct
+            and p.status is ConstructionStatus.GATHERING_MATERIALS
+        ]
+        if not waiting:
+            return 0
+
+        budget_raw = world.ledger.balance_of(player_acct).raw - self.cash_reserve_floor_raw
+        if budget_raw <= 0:
+            return 0
+
+        mkt = sim.market
+        bo_book = sim.buy_order_book
+        acct_engine = mkt.accounting_engine
+        bought_total = 0
+
+        for proj in waiting:
+            is_housing = proj.kind is ConstructionKind.HOUSING
+            for gid, _req_qty in proj.required_materials:
+                if budget_raw <= 0:
+                    return bought_total
+                shortfall = proj.shortfall_of(gid, qty_scale)
+                if shortfall.raw < qty_scale:
+                    continue
+                base_price = mkt.price_model.profile_of(gid).base_price
+                max_unit_price = base_price * self.config.auto_buy_construction_max_base_ratio
+                if max_unit_price <= 0:
+                    continue
+                max_mkt_raw = mkt.max_buyable_quantity(gid).raw
+                max_units = min(shortfall.raw // qty_scale, max_mkt_raw // qty_scale)
+                if max_units <= 0:
+                    continue
+
+                max_px_num = max_unit_price.numerator
+                max_px_den = max_unit_price.denominator
+                lo, hi, best_u = 1, max_units, 0
+                while lo <= hi:
+                    mid = (lo + hi) // 2
+                    cand_q = Quantity(raw=mid * qty_scale, scale=qty_scale)
+                    q = mkt.quote_buy(gid, cand_q, counterparty=player_acct)
+                    gross_raw = q.trade_amount.raw
+                    total_cost_raw = -q.counterparty_net_cash_delta.raw
+                    price_ok = gross_raw * max_px_den <= mid * money_scale * max_px_num
+                    budget_ok = total_cost_raw <= budget_raw
+                    if price_ok and budget_ok:
+                        best_u = mid
+                        lo = mid + 1
+                    else:
+                        hi = mid - 1
+                if best_u <= 0:
+                    continue
+
+                buy_q = Quantity(raw=best_u * qty_scale, scale=qty_scale)
+                temp_wh = Warehouse(
+                    WarehouseId(WarehouseOwnerType.PLAYER, city_id, f"__direct_build__{self._player_id}"),
+                    qty_scale=qty_scale,
+                    money_scale=money_scale,
+                )
+                receipt = mkt.buy_from_city(
+                    round_index=day_index,
+                    buyer_account=player_acct,
+                    good_id=gid,
+                    quantity=buy_q,
+                    buyer_warehouse=temp_wh,
+                )
+                budget_raw += receipt.quote.counterparty_net_cash_delta.raw
+                _, pulled_acct_raw = temp_wh.withdraw_with_accounting(gid, buy_q)
+                order_id = proj.buy_order_id_for(gid)
+                if order_id is not None and bo_book.has_order(order_id):
+                    bo_book.reduce_order(order_id, buy_q)
+                cm.receive_buy_order_delivery(proj.project_id, gid, buy_q)
+                sim.record_pending_construction_consumed(gid, buy_q.raw)
+                if acct_engine is not None and pulled_acct_raw > 0:
+                    acct_engine.record_construction_material_pull(
+                        owner_account=player_acct,
+                        material_cost_raw=pulled_acct_raw,
+                        is_housing_construction=is_housing,
+                    )
+                bought_total += buy_q.raw
+                proj = cm.get_project(proj.project_id)
+                if proj.status is not ConstructionStatus.GATHERING_MATERIALS:
+                    break
+        return bought_total
+
     def on_day_end(
         self,
         world: MultiCityWorld,
         day_index: int,
         current_tick: int,  # noqa: ARG002
     ) -> None:
-        """日終按確定性順序執行：船塢自動交料 -> 自動買入 -> 自動賣出。"""
+        """日終按確定性順序執行：船塢自動交料 -> 自動買入 -> 當日撥交工地（無商棧則市場直補） -> 自動賣出。"""
         if not self.config.enabled:
             return
 
-        player_wh_city_ids = sorted(
-            cid
-            for cid in world.list_city_ids()
-            if world.get_player_warehouse(cid, self._player_id) is not None
-        )
-        for cid in player_wh_city_ids:
+        for cid in sorted(world.list_city_ids()):
             wh = world.get_player_warehouse(cid, self._player_id)
             if wh is None:
+                # 無本號商棧備援：玩家工地可依追價上限直接向本地市場買料
+                self._run_no_warehouse_construction_direct_buy(world, cid, day_index)
                 continue
 
             # 步驟 A：船塢自動交料
@@ -1248,25 +1442,28 @@ class WarehouseKeeper:
 
             # 收集該城已設定規則之貨物（排序確定性）
             city_rules = self.rules_by_city.get(cid)
-            if not city_rules:
-                continue
-            good_ids = sorted(city_rules.keys())
+            good_ids = sorted(city_rules.keys()) if city_rules else []
 
             # 步驟 B：自動買入
-            for gid in good_ids:
-                rule = city_rules[gid]
-                if not rule.buy_enabled:
-                    continue
-                metrics = self.compute_city_good_metrics(world, cid, gid)
-                self._run_auto_buy_for_good(world, cid, gid, wh, rule, metrics, day_index)
+            if city_rules:
+                for gid in good_ids:
+                    rule = city_rules[gid]
+                    if not rule.buy_enabled:
+                        continue
+                    metrics = self.compute_city_good_metrics(world, cid, gid)
+                    self._run_auto_buy_for_good(world, cid, gid, wh, rule, metrics, day_index)
+
+            # 步驟 B2：買入建材當日即時撥交本地等待中玩家工地
+            self._deliver_warehouse_surplus_to_player_projects(world, cid, wh)
 
             # 步驟 C：自動賣出
-            for gid in good_ids:
-                rule = city_rules[gid]
-                if not rule.sell_enabled:
-                    continue
-                metrics = self.compute_city_good_metrics(world, cid, gid)
-                self._run_auto_sell_for_good(world, cid, gid, wh, rule, metrics, day_index)
+            if city_rules:
+                for gid in good_ids:
+                    rule = city_rules[gid]
+                    if not rule.sell_enabled:
+                        continue
+                    metrics = self.compute_city_good_metrics(world, cid, gid)
+                    self._run_auto_sell_for_good(world, cid, gid, wh, rule, metrics, day_index)
 
     def to_save_dict(self) -> dict[str, Any]:
         """匯出純 JSON 安全、零浮點之商棧掌櫃存檔快照。"""

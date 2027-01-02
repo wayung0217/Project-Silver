@@ -1697,6 +1697,16 @@ func player_order_ship(
 	var acc_r: Dictionary = _consume_accounting_events(res.get("accounting_events", []))
 	if not acc_r.get("ok", false):
 		return acc_r
+	if _warehouse_keeper != null and bool((_warehouse_keeper as Object).call("enabled")):
+		var ord_d: Dictionary = res.get("order", {}) as Dictionary
+		var missing_sb: Array = []
+		var phys_req_sb: Dictionary = ord_d.get("physical_required_raw", {}) as Dictionary
+		var phys_recv_sb: Dictionary = ord_d.get("physical_received_raw", {}) as Dictionary
+		for gid_sb in phys_req_sb:
+			if int(phys_req_sb[gid_sb]) - int(phys_recv_sb.get(gid_sb, 0)) > 0:
+				missing_sb.append(String(gid_sb))
+		if not missing_sb.is_empty():
+			(_warehouse_keeper as Object).call("on_player_construction_started", self, port_id, missing_sb)
 	return res
 
 
@@ -3311,6 +3321,17 @@ func player_build_housing(player_account: Variant, city_id: String, gx: int = -1
 			)
 			res["grid_site"] = site_b
 			res["auto_road_cells"] = pre_plan.get("auto_road_cells", [])
+	if _warehouse_keeper != null and bool((_warehouse_keeper as Object).call("enabled")):
+		var proj_h: Dictionary = res.get("project", {}) as Dictionary
+		var missing_h: Array = []
+		for rp_h in (proj_h.get("required_materials", []) as Array):
+			var rp_arr_h: Array = rp_h as Array
+			if rp_arr_h.size() >= 2:
+				var gid_h: String = String(rp_arr_h[0])
+				if int(rp_arr_h[1]) - Construction.project_delivered_of(proj_h, gid_h) > 0:
+					missing_h.append(gid_h)
+		if not missing_h.is_empty():
+			(_warehouse_keeper as Object).call("on_player_construction_started", self, city_id, missing_h)
 	res["quote"] = q
 	return res
 
@@ -3478,6 +3499,17 @@ func player_build_workshop(
 			)
 			res["grid_site"] = site_b
 			res["auto_road_cells"] = pre_plan.get("auto_road_cells", [])
+	if _warehouse_keeper != null and bool((_warehouse_keeper as Object).call("enabled")):
+		var proj_w: Dictionary = res.get("project", {}) as Dictionary
+		var missing_w: Array = []
+		for rp_w in (proj_w.get("required_materials", []) as Array):
+			var rp_arr_w: Array = rp_w as Array
+			if rp_arr_w.size() >= 2:
+				var gid_w: String = String(rp_arr_w[0])
+				if int(rp_arr_w[1]) - Construction.project_delivered_of(proj_w, gid_w) > 0:
+					missing_w.append(gid_w)
+		if not missing_w.is_empty():
+			(_warehouse_keeper as Object).call("on_player_construction_started", self, city_id, missing_w)
 	res["quote"] = q
 	return res
 

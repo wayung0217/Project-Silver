@@ -2662,10 +2662,10 @@
       "source": "G31A"
     },
     "warehouse_keeper.auto_buy_construction_max_base_ratio": {
-      "purpose": "純在建工地或造船缺料（無在職工坊消耗時）自動買價上限相對於商品基準價之倍數",
+      "purpose": "純在建工地或造船缺料（無在職工坊消耗時）自動買價上限相對於商品基準價之倍數（對齊造船建材追價上限 1.60，完整涵蓋 Band 1 並避開 Band 0 天價區）",
       "unit": "倍率（十進位字串）",
       "status": "規格已定",
-      "source": "G31A"
+      "source": "G31A / G43-P8"
     },
     "warehouse_keeper.auto_buy_stockpile_max_base_ratio": {
       "purpose": "非工坊原料亦非在建缺料之純囤貨自動買價上限相對於商品基準價之倍數",
@@ -4005,7 +4005,7 @@
     "auto_input_buffer_days": 2,
     "include_local_build_shortfall_in_auto_qty": true,
     "auto_buy_workshop_max_base_ratio": "1.35",
-    "auto_buy_construction_max_base_ratio": "1.20",
+    "auto_buy_construction_max_base_ratio": "1.60",
     "auto_buy_stockpile_max_base_ratio": "0.85",
     "auto_sell_consignment_min_margin_ratio": "0.05",
     "auto_enable_on_player_workshop_start": true,

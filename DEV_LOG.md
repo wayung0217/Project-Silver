@@ -2644,3 +2644,30 @@
 
 ### 待驗證／交雲端項目
 - 受 Windows 缺少 POSIX `resource` 模組限制之 6 支舊 Python 長天期測試、修改 `user://` 路徑後之 `g38_w1a_dualcore_and_audit_smoke.gd` 複驗、`docs/REPO_MAP.md` 同步更新，以及全庫 22+ 場景視覺大滿貫回歸，於本次提交 `git push` 後交由 GitHub Actions Linux CI 統一執行把關。
+
+---
+
+## 2027-01-02｜G43-P8 第一批 — 核心止血與機制打通（#2、#7、#8、#9、#13）
+
+### 討論了什麼與實際進度
+- **#2 玩家工地缺建材卡單修復（雙核 1:1 同步）**：`data/economy_rules.json` 與雙核 `WarehouseKeeper` 之 `auto_buy_construction_max_base_ratio` 由 `"1.20"` 調升為 `"1.60"`（完整涵蓋 Band 1）；新增 `on_player_construction_started` 立項自動啟用建材買入掛鉤（尊重 `user_touched`），掛入 `player_order_ship`、`player_build_housing` 與 `player_build_workshop`；`on_day_end` 步驟 B 後新增 `_deliver_warehouse_surplus_to_player_projects` 當日即時撥交工地，無商棧港口新增 `_run_no_warehouse_construction_direct_buy` 市場直補備援；城內工地小卡補上停泊船隊免稅直投引導提示。
+- **#7 商棧「本棧鎖倉底線」統一規則（雙核 1:1 同步＋防衝突）**：雙核新增 `effective_lock_floor_raw`（`custom` 時即使未開外賣仍生效）；`auto_route.py` ⇄ `auto_route.gd` 新增 `_keeper_lock_floor_raw`（嚴格限定僅 `PLAYER` 查詢，AI 商隊一律回傳 `0`），於規劃預估、主規劃與實際裝船三處取最大值保護；`warehouse_modal.gd` 統一標示為「本棧鎖倉底線」並補齊說明 tooltip，未開外賣時亦可展開編輯；`game_session.gd` 於 `set_warehouse_keeper_rule` 自動將低於鎖倉底線之自訂補貨目標對齊。
+- **#8 城內營建選址卡頓根治**：`city_interior_view.gd` 將合法綠格覆蓋層與紅綠落位框／預覽連通道全面搬移至獨立輕量 `_ghost_overlay` 層，`set_preview_plan` 與 `set_valid_placements` 移除 `queue_redraw()` 確保滑鼠跨格移動零底圖重繪；新增布局簽章快取 `_valid_placements_cache_key` 避免每 Tick 重算 80×40 全格。
+- **#9 營建與工坊人力說明對齊統一市民勞動力池**：`game_session.gd` 營建預覽改採 `(poor + middle + elite) * labor_per_employable_resident` 扣減所有未封存工坊在職人，文案改為「需工匠 X 人（本港待業市民 Y 人）」／「待業市民不足（需 X 人，現有 Y 人），宜增建民居並備足糧鹽吸納流民」；`player_workshop_modal.gd` 缺工診斷同步改用「本港無待業市民可僱」。
+- **#13 商引升階掌櫃通報與朱印音效**：`game_session.gd` 新增 `NOTICE_KIND_PERMIT_TIER_UP`、`_notified_circle_tiers` 持久化（新局與讀舊檔皆先靜默同步，絕不回溯亂彈），於 `_poll_notices` 與商棧買賣後檢查所有通商圈（依 `TRADE_CIRCLE_NAMES_ZH` 動態遍歷現有 5 圈），升階即推 `"civic"` 通知「商引晉階・%s」並播 `SFX_Stamp_Seal`；`notification_feed.gd` 同步映射 `"permit_tier_up"` -> `"civic"`。
+
+### 踩坑與誠實紀錄
+- 測試捕捉到 1 處實作小錯：Python `_run_no_warehouse_construction_direct_buy` 初版誤寫 `receipt.counterparty_net_cash_delta.raw`，實際應為 `receipt.quote.counterparty_net_cash_delta.raw`，已即時修復並通過 3/3 測試。
+- 視覺閘門於 `player_workshop_1920x1080_normal` 與 `2560x1440_normal` 檢出既有的捲動視口半截裁切（`BuildableWorkshopCard_tools`，為 C12 五特產卡片清單捲動框既有現象，與本次 1 行缺工診斷文案改動無關）；`city_interior` 與 `warehouse_keeper` 全 12 張（雙解析度×三態）皆為 0 越界、0 重疊、0 裁切、0 溢位。
+
+### 已執行並通過的測試
+- `uv run pytest tests/test_g43_p8_batch1.py tests/test_g31a_warehouse_keeper_and_shipyard_supply.py tests/test_auto_route.py tests/test_world_data.py` 全數通過。
+- Godot `g43_p8_batch1_smoke.gd`（涵蓋 #2/#7/#8/#9/#13 與五大守恆 0 raw）、`g31a_warehouse_keeper_and_procurement_smoke.gd`、`g17b_city_build_ui_smoke.gd`、`g7b_batch2_industry_warehouse_ui_smoke.gd` 全數通過。
+- 已依 `economy_rules.json` SHA-256 變動重產 `godot/tests/golden/m0_smoke.json`，Godot `golden_runner.gd` 全部 **417,652 項檢查 0 diff 通過**。
+- `check_strict_json.gd`（47/47 檔零浮點）、改動 UI 檔零斜線／零管道符／四階層標準術語掃描（0 命中）、`godot/assets/` PNG 計數維持 `519` 張。
+- 本機 RTX 5060 Ti 拍攝 3 受影響場景 × 雙解析度（`1920×1080`／`2560×1440`）× 三態共 18 張視覺快照，完成 X 光疊圖與審美檢查並親自檢視 6 張實機與 X 光圖。
+
+### 待驗證／未完成工作
+- 按派工單要求僅執行本地 `git commit`，**尚未執行 `git push`**，待使用者驗收後推進第二批。
+- 其餘未改動場景之全庫視覺回歸與長天期模擬 CI 將於後續 `git push` 時交由 GitHub Actions 把關。
+- `player_workshop` 捲動框內第 5 張特產卡片既有之 `scroll_bottom_half_clip` 留待後續 UI 批次一併處理。

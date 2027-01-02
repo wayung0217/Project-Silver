@@ -33,6 +33,7 @@ const SeaChart = preload("res://core/world/sea_chart.gd")
 const CityGrid = preload("res://core/world/city_grid.gd")
 const PortProjects = preload("res://core/world/port_projects.gd")
 const WorldDataLoader = preload("res://core/world/world_data_loader.gd")
+const AudioSvc = preload("res://ui/services/audio_manager.gd")
 const WorldBuilder = preload("res://core/world/world_builder.gd")
 const NavalCombatMod = preload("res://core/world/naval_combat.gd")
 const World = preload("res://core/world/world.gd")
@@ -5249,6 +5250,7 @@ func execute_warehouse_buy(city_id: String, good_id: String, units: int) -> Dict
 	if not bool(acc_r.get("ok", false)):
 		return acc_r
 	_log_player_trade_from_market_rcpt(city_id, good_id, "buy", "warehouse", rcpt, st_before_wb)
+	check_trade_circle_tier_ups(false)
 	return {"ok": true, "receipt": rcpt}
 
 
@@ -5283,6 +5285,7 @@ func execute_warehouse_sell(city_id: String, good_id: String, units: int) -> Dic
 		return acc_r
 	_record_foreign_sell_profit_check(city_id, gp_before)
 	_log_player_trade_from_market_rcpt(city_id, good_id, "sell", "warehouse", rcpt, st_before_ws)
+	check_trade_circle_tier_ups(false)
 	return {"ok": true, "receipt": rcpt}
 
 
@@ -13556,6 +13559,7 @@ const NOTICE_KIND_PROJECT_COMPLETED: String = "project_completed"
 const NOTICE_KIND_BANKRUPTCY_PROTECTION: String = "bankruptcy_protection"
 const NOTICE_KIND_ENGINE_PAUSED: String = "engine_paused"
 const NOTICE_KIND_STOCK_CAP: String = "stock_cap"
+const NOTICE_KIND_PERMIT_TIER_UP: String = "permit_tier_up"
 const NOTICE_BACKUP_TEMPLATE_TAG: String = "備料前原線"
 ## 戰報結果中文（對應 NavalCombat 報表 outcome 代碼）。
 const BATTLE_OUTCOME_LABELS: Dictionary = {
@@ -13591,6 +13595,8 @@ var _saved_auto_route_templates: Array = []
 var _auto_route_template_seq: int = 0
 var _notice_seeded: bool = false
 var _notice_last_crisis_day: int = -999
+var _notified_circle_tiers: Dictionary = {}
+var _circle_tiers_synced: bool = false
 var _combat_collapsed: bool = false
 var _combat_focus_battle_id: String = ""
 
@@ -14343,7 +14349,7 @@ func _notice_category_of_kind(kind: String) -> String:
 			return "route"
 		"ship_ready", "shipbuilding", "workshop_starve", "breakeven_hold", "build_started", "project_completed", "stock_cap", "warehouse", "workshop", "housing", "shipyard", "industry":
 			return "industry"
-		"procurement", "urgent", "urgent_order", "polity", "governor", "bankruptcy_protection", "engine_paused", "civic":
+		"procurement", "urgent", "urgent_order", "polity", "governor", "bankruptcy_protection", "engine_paused", "permit_tier_up", "civic":
 			return "civic"
 	return "civic"
 
@@ -14998,9 +15004,78 @@ func _poll_notices() -> int:
 		elif _notice_last_crisis_day >= 0:
 			_notice_last_crisis_day = -999
 	_notice_seeded = true
+	check_trade_circle_tier_ups(seed_only)
 	if not seed_only:
 		evaluate_founding_booklet(false)
 	return _notice_seq - before
+
+
+func _sync_notified_circle_tiers_silently() -> void:
+	_notified_circle_tiers.clear()
+	if _world == null or not is_polity_governance_active():
+		_circle_tiers_synced = true
+		return
+	var pg: RefCounted = _world.polity_governance()
+	for cid_v in TRADE_CIRCLE_NAMES_ZH.keys():
+		var cid_c: String = String(cid_v)
+		_notified_circle_tiers[cid_c] = int(pg.call("standing_tier", _player_account_ref, cid_c))
+	_circle_tiers_synced = true
+
+
+func check_trade_circle_tier_ups(seed_only: bool = false) -> int:
+	if _world == null or not is_polity_governance_active():
+		return 0
+	if seed_only or not _circle_tiers_synced:
+		_sync_notified_circle_tiers_silently()
+		return 0
+	var pg: RefCounted = _world.polity_governance()
+	var cfg: Dictionary = pg.call("config") as Dictionary
+	var min_wh: int = int(cfg.get("min_tier_for_warehouse", 1))
+	var min_prop: int = int(cfg.get("min_tier_for_property", 2))
+	var min_gov: int = int(cfg.get("min_tier_for_governor", 3))
+	var pushed: int = 0
+	var circle_keys: Array = TRADE_CIRCLE_NAMES_ZH.keys()
+	circle_keys.sort()
+	for cid_v in circle_keys:
+		var cid_c: String = String(cid_v)
+		var cur_tier: int = int(pg.call("standing_tier", _player_account_ref, cid_c))
+		var prev_tier: int = int(_notified_circle_tiers.get(cid_c, 0))
+		if cur_tier <= prev_tier:
+			continue
+		_notified_circle_tiers[cid_c] = cur_tier
+		var circle_zh: String = String(TRADE_CIRCLE_NAMES_ZH.get(cid_c, cid_c))
+		var tier_zh: String = G9C_REPUTATION_TIERS_ZH[clampi(cur_tier, 0, G9C_REPUTATION_TIERS_ZH.size() - 1)]
+		var first_city: String = ""
+		for p_v in _world.list_city_ids():
+			var pid: String = String(p_v)
+			if city_trade_circle_id(pid) == cid_c:
+				first_city = pid
+				break
+		var tax_note: String = ""
+		if not first_city.is_empty():
+			var tm_bf: Array = pg.call("tax_multiplier", first_city, _player_account_ref) as Array
+			tax_note = "貿易港稅倍率調整為 %s 倍" % format_frac_decimal(tm_bf, 2)
+		var unlocks: PackedStringArray = PackedStringArray()
+		if not tax_note.is_empty():
+			unlocks.append(tax_note)
+		if cur_tier >= min_wh and prev_tier < min_wh:
+			unlocks.append("獲准於該圈轄港設立商棧")
+		if cur_tier >= min_prop and prev_tier < min_prop:
+			unlocks.append("獲准購地興建民居與特產工坊、收購產業與訂造戰艦")
+		if cur_tier >= min_gov and prev_tier < min_gov:
+			unlocks.append("獲准競逐轄港特許商首")
+		var detail_txt: String = "、".join(unlocks) if not unlocks.is_empty() else "享進階通商資格與商號聲望加成"
+		var body_txt: String = "本號於「%s」晉升為「%s」（第 %d 階），%s。" % [circle_zh, tier_zh, cur_tier, detail_txt]
+		_push_notice(
+			NOTICE_KIND_PERMIT_TIER_UP,
+			"商引晉階・%s" % circle_zh,
+			body_txt,
+			"yamen",
+			first_city
+		)
+		AudioSvc.play_sfx_static("SFX_Stamp_Seal")
+		pushed += 1
+	return pushed
 
 
 func _notice_save_state() -> Dictionary:
@@ -15028,6 +15103,7 @@ func _notice_save_state() -> Dictionary:
 		"auto_route_template_seq": _auto_route_template_seq,
 		"combat_collapsed": _combat_collapsed,
 		"combat_focus_battle_id": _combat_focus_battle_id,
+		"notified_circle_tiers": _notified_circle_tiers.duplicate(true),
 	}
 
 
@@ -15055,6 +15131,8 @@ func _notice_restore_state(st_v: Variant) -> void:
 	_auto_route_template_seq = 0
 	_combat_collapsed = false
 	_combat_focus_battle_id = ""
+	_notified_circle_tiers = {}
+	_circle_tiers_synced = false
 	_notice_seeded = false
 	if not (st_v is Dictionary):
 		return
@@ -15113,6 +15191,13 @@ func _notice_restore_state(st_v: Variant) -> void:
 	_auto_route_template_seq = maxi(0, int(st.get("auto_route_template_seq", _saved_auto_route_templates.size())))
 	_combat_collapsed = bool(st.get("combat_collapsed", false))
 	_combat_focus_battle_id = String(st.get("combat_focus_battle_id", ""))
+	if st.has("notified_circle_tiers") and st.get("notified_circle_tiers", null) is Dictionary:
+		var nct_in: Dictionary = st["notified_circle_tiers"] as Dictionary
+		for ck_v in nct_in.keys():
+			_notified_circle_tiers[String(ck_v)] = int(nct_in[ck_v])
+		_circle_tiers_synced = true
+	else:
+		_sync_notified_circle_tiers_silently()
 	_notice_seeded = st.has("notices")
 
 
@@ -17912,8 +17997,22 @@ func set_warehouse_keeper_rule(city_id: String, good_id: String, patch: Dictiona
 		core_patch["sell_custom_min_price_raw"] = int(sp_res["raw"])
 	if patch.has("max_stock_cap"):
 		core_patch["max_stock_cap"] = maxi(0, int(patch["max_stock_cap"]))
+	var cur_rule: Dictionary = (wk as Object).call("get_rule", city_id, good_id) as Dictionary
+	var eff_buy_on: bool = bool(core_patch.get("buy_enabled", cur_rule.get("buy_enabled", false)))
+	var eff_buy_mode: String = String(core_patch.get("buy_qty_mode", cur_rule.get("buy_qty_mode", "auto")))
+	var eff_buy_target: int = int(core_patch.get("buy_custom_target_raw", cur_rule.get("buy_custom_target_raw", 0)))
+	var eff_keep_mode: String = String(core_patch.get("sell_keep_mode", cur_rule.get("sell_keep_mode", "auto")))
+	var eff_keep_raw: int = int(core_patch.get("sell_custom_keep_raw", cur_rule.get("sell_custom_keep_raw", 0)))
+	var aligned_units: int = -1
+	if eff_buy_on and eff_buy_mode == "custom" and eff_keep_mode == "custom" and eff_buy_target < eff_keep_raw:
+		core_patch["buy_custom_target_raw"] = eff_keep_raw
+		aligned_units = eff_keep_raw / qs
 	(wk as Object).call("set_rule", city_id, good_id, core_patch, true)
-	var msg: String = "已更新%s「%s」掌櫃託管規則" % [node_name_zh(city_id), good_name_zh(good_id)]
+	var msg: String = (
+		"自動補貨目標低於本棧鎖倉底線，已自動對齊為 %d 件" % aligned_units
+		if aligned_units >= 0
+		else ("已更新%s「%s」掌櫃託管規則" % [node_name_zh(city_id), good_name_zh(good_id)])
+	)
 	return {"ok": true, "error": "", "message": msg}
 
 
@@ -18456,17 +18555,20 @@ func estimate_workshop_build_profitability(city_id: String, good_id: String) -> 
 	var is_prof: bool = (net_raw >= 0)
 	var abs_txt: String = format_money_raw(absi(net_raw), HUD_SILVER_DECIMALS)
 
-	# Compute idle available workers for the required resident class
+	# Compute unified employable labor pool (poor + middle + elite; rich do not work)
 	var pops: Dictionary = sim.populations()
-	var pop_cnt: int = int(pops.get(wcls, 0))
 	var l_per_res: int = maxi(1, int(sim_cfg.get("labor_per_employable_resident", 1)))
-	var total_labor: int = pop_cnt * l_per_res
+	var employable: int = (
+		int(pops.get(Settlement.ResidentClass.POOR, 0))
+		+ int(pops.get(Settlement.ResidentClass.MIDDLE, 0))
+		+ int(pops.get(Settlement.ResidentClass.ELITE, 0))
+	) * l_per_res
 	var used_labor: int = 0
 	for ws_v in sim.workshops():
 		var ws: SingleCitySimulation.WorkshopState = ws_v
-		if not ws.is_mothballed and ws.worker_class == wcls:
+		if not ws.is_mothballed:
 			used_labor += ws.active_workers
-	var idle_w: int = maxi(0, total_labor - used_labor)
+	var idle_w: int = maxi(0, employable - used_labor)
 	var wcls_zh: String = String(WORKER_CLASS_NAMES.get(wcls, "貧民"))
 	var has_enough: bool = (idle_w >= req_workers)
 	var sum_txt: String = (
@@ -18474,11 +18576,11 @@ func estimate_workshop_build_profitability(city_id: String, good_id: String) -> 
 		if is_prof
 		else "本地現價日虧 -%s 兩（須外運或待漲）" % abs_txt
 	)
-	var labor_txt: String = "需%s %d 人（本港閒置 %d 人）" % [wcls_zh, req_workers, idle_w]
-	if idle_w == 0:
-		labor_txt = "無閒置%s人力：須營建民居並供應必需品以吸引人口／促成階層晉升" % wcls_zh
-	elif not has_enough:
-		labor_txt = "無充足%s人力（需 %d 人，閒置 %d 人）：須營建民居並供應必需品以吸引人口／促成階層晉升" % [wcls_zh, req_workers, idle_w]
+	var labor_txt: String = (
+		"需工匠 %d 人（本港待業市民 %d 人）" % [req_workers, idle_w]
+		if has_enough
+		else "待業市民不足（需 %d 人，現有 %d 人），宜增建民居並備足糧鹽吸納流民" % [req_workers, idle_w]
+	)
 	return {
 		"ok": true,
 		"daily_net_raw": net_raw,

@@ -960,7 +960,9 @@ func _build_page_keeper(parent: Control) -> void:
 	khb.add_child(_make_fixed_hdr_lbl("庫存與工坊日流", KEEPER_COL_FLOW_W, HORIZONTAL_ALIGNMENT_LEFT))
 	khb.add_child(_make_fixed_hdr_lbl("市價與保本", KEEPER_COL_PRICE_W, HORIZONTAL_ALIGNMENT_LEFT))
 	khb.add_child(_make_hdr_lbl("自動買入（補料）", 1.0, HORIZONTAL_ALIGNMENT_LEFT))
-	khb.add_child(_make_hdr_lbl("自動賣出（出貨）", 1.0, HORIZONTAL_ALIGNMENT_LEFT))
+	var hdr_sell: Label = _make_hdr_lbl("本棧鎖倉底線與賣出", 1.0, HORIZONTAL_ALIGNMENT_LEFT)
+	hdr_sell.tooltip_text = "存量低於此線時，僅供本港自家工坊與工地領用，掌櫃不外賣，自動航線船隊亦不提走"
+	khb.add_child(hdr_sell)
 
 	var kh_div_b := UIInkDivider.new()
 	kh_div_b.setup(_assets, 8, 0)
@@ -2294,7 +2296,8 @@ func _create_keeper_row(row_idx: int, gid: String) -> Dictionary:
 	sell_keep_le.visible = false
 	sell_keep_le.custom_minimum_size = Vector2(84.0, 32.0)
 	sell_keep_le.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	sell_keep_le.placeholder_text = "留件"
+	sell_keep_le.placeholder_text = "鎖倉件"
+	sell_keep_le.tooltip_text = "存量低於此線時，僅供本港自家工坊與工地領用，掌櫃不外賣，自動航線船隊亦不提走"
 	sell_keep_le.add_theme_font_size_override("font_size", 14)
 	_tb.apply_numeric_font(sell_keep_le)
 	sell_keep_le.text_submitted.connect(func(_t: String) -> void: _commit_keeper_int_field(gid, "sell_keep_le", "sell_keep_mode", "last_sell_keep_txt", "sell_custom_keep_units"))
@@ -2552,7 +2555,8 @@ func _render_keeper_page() -> void:
 		var is_touched: bool = bool(r.get("user_touched", false))
 		var buy_on: bool = bool(r.get("buy_enabled", false))
 		var sell_on: bool = bool(r.get("sell_enabled", false))
-		var is_expanded: bool = buy_on or sell_on or is_hold
+		var sell_keep_mode: String = String(r.get("sell_keep_mode", "auto"))
+		var is_expanded: bool = buy_on or sell_on or is_hold or (sell_keep_mode == "custom")
 
 		if bool(row_d["last_hold"]) != is_hold:
 			row_d["last_hold"] = is_hold
@@ -2647,7 +2651,6 @@ func _render_keeper_page() -> void:
 			row_d["last_buy_pr_txt"] = _clean_numeric_text(b_p_disp)
 		_apply_keeper_line_edit_state(b_p_le, buy_on, buy_pr_mode == "custom")
 
-		var sell_keep_mode: String = String(r.get("sell_keep_mode", "auto"))
 		var auto_keep_u: int = int(r.get("auto_keep_sell_units", 0))
 		var sell_custom_u: int = int(r.get("sell_custom_keep_units", auto_keep_u))
 		var sell_pr_mode: String = String(r.get("sell_price_mode", "auto"))
@@ -2666,26 +2669,27 @@ func _render_keeper_page() -> void:
 		var s_k_opt: OptionButton = row_d["sell_keep_opt"] as OptionButton
 		var s_k_le: LineEdit = row_d["sell_keep_le"] as LineEdit
 		var s_row2: HBoxContainer = row_d["s_row2"] as HBoxContainer
-		s_idle_l.visible = not sell_on
-		if not sell_on:
-			s_idle_l.text = "靜候指派" if not is_expanded else "未啟用賣出"
-		s_k_opt.visible = sell_on
-		s_k_le.visible = sell_on
+		var show_lock_ctrl: bool = sell_on or is_expanded
+		s_idle_l.visible = not show_lock_ctrl
+		if not show_lock_ctrl:
+			s_idle_l.text = "靜候指派"
+		s_k_opt.visible = show_lock_ctrl
+		s_k_le.visible = show_lock_ctrl
 		s_row2.visible = sell_on
 
 		ThemeBuilder.sync_option_button_items(s_k_opt, [
-			{"meta": "auto", "label": "自動（留%s件）" % _format_int_commas(auto_keep_u), "disabled": false},
-			{"meta": "custom", "label": "自訂", "disabled": false},
+			{"meta": "auto", "label": "鎖倉自動（%s件）" % _format_int_commas(auto_keep_u), "disabled": false},
+			{"meta": "custom", "label": "本棧鎖倉底線", "disabled": false},
 		], sell_keep_mode, "")
-		s_k_opt.disabled = not sell_on
+		s_k_opt.disabled = not show_lock_ctrl
 		_apply_keeper_opt_style(s_k_opt)
-		s_k_opt.tooltip_text = "自動依本港工坊需求保留安全庫存（留 %s 件）" % _format_int_commas(auto_keep_u)
+		s_k_opt.tooltip_text = "存量低於此線時，僅供本港自家工坊與工地領用，掌櫃不外賣，自動航線船隊亦不提走"
 
 		var s_k_disp: String = _format_int_commas(sell_custom_u if sell_keep_mode == "custom" else auto_keep_u)
 		if not s_k_le.has_focus():
 			s_k_le.text = s_k_disp
 			row_d["last_sell_keep_txt"] = _clean_numeric_text(s_k_disp)
-		_apply_keeper_line_edit_state(s_k_le, sell_on, sell_keep_mode == "custom")
+		_apply_keeper_line_edit_state(s_k_le, show_lock_ctrl, sell_keep_mode == "custom")
 
 		var s_p_opt: OptionButton = row_d["sell_pr_opt"] as OptionButton
 		ThemeBuilder.sync_option_button_items(s_p_opt, [

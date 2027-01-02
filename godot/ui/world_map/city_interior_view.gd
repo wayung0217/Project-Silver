@@ -571,7 +571,6 @@ class CityWorldCanvas extends Control:
 
 	func set_preview_plan(plan: Dictionary) -> void:
 		_preview_plan = plan.duplicate(true)
-		queue_redraw()
 
 	func preview_plan() -> Dictionary:
 		return _preview_plan
@@ -644,7 +643,6 @@ class CityWorldCanvas extends Control:
 				for dx2 in range(pw):
 					var ck2: int = ((gy0 + dy2) << 16) | ((gx0 + dx2) & 0xFFFF)
 					_valid_cell_set[ck2] = true
-		queue_redraw()
 
 	func get_valid_placements() -> Array:
 		return _valid_placements
@@ -845,8 +843,11 @@ class CityWorldCanvas extends Control:
 		return style == "bluestone"
 
 	func _draw_diamond_tile_uv(key: String, gx: int, gy: int, rot_steps: int = 0, mod: Color = Color.WHITE) -> bool:
+		return _draw_diamond_tile_uv_on(self, key, gx, gy, rot_steps, mod)
+
+	func _draw_diamond_tile_uv_on(target: CanvasItem, key: String, gx: int, gy: int, rot_steps: int = 0, mod: Color = Color.WHITE) -> bool:
 		var tex: Texture2D = _tex(key)
-		if tex == null:
+		if tex == null or target == null:
 			return false
 		var d_map: Dictionary = _biomes_cfg.get("tile_top_diamonds_px", {}) as Dictionary
 		var uv_spec: Dictionary = d_map.get(key, {}) as Dictionary
@@ -874,7 +875,7 @@ class CityWorldCanvas extends Control:
 			grid_to_world(float(gx), float(gy + 1)),
 		])
 		var cols := PackedColorArray([mod, mod, mod, mod])
-		draw_polygon(poly, cols, uvs, tex)
+		target.draw_polygon(poly, cols, uvs, tex)
 		return true
 
 	func _is_adjacent_to_plaza(gx: int, gy: int) -> bool:
@@ -888,13 +889,16 @@ class CityWorldCanvas extends Control:
 		)
 
 	func _draw_road_tile(style: String, mask: int, gx: int, gy: int, mod: Color = Color.WHITE) -> void:
+		_draw_road_tile_on(self, style, mask, gx, gy, mod)
+
+	func _draw_road_tile_on(target: CanvasItem, style: String, mask: int, gx: int, gy: int, mod: Color = Color.WHITE) -> void:
 		var use_bs: bool = _use_bluestone_for_style(style)
 		var adj_plaza: bool = (not use_bs) and _is_adjacent_to_plaza(gx, gy)
 		var tile_mod: Color = Color(mod.r * 0.96, mod.g * 0.94, mod.b * 0.89, mod.a) if adj_plaza else mod
 		var uv_spec: Dictionary = _resolve_road_uv_spec(use_bs, mask)
 		var rkey: String = String(uv_spec["key"])
 		var rot: int = int(uv_spec["rot"])
-		_draw_diamond_tile_uv(rkey, gx, gy, rot, tile_mod)
+		_draw_diamond_tile_uv_on(target, rkey, gx, gy, rot, tile_mod)
 		# 非連通邊極淡暖石路緣收邊，避免路面與地域底圖接縫過軟（不繪製生硬黑線）
 		var curb_col := Color(0.42, 0.35, 0.24, 0.14 * mod.a) if not use_bs else Color(0.32, 0.30, 0.26, 0.20 * mod.a)
 		var soft_col := Color(0.50, 0.44, 0.34, 0.08 * mod.a)
@@ -904,20 +908,20 @@ class CityWorldCanvas extends Control:
 		var p_w: Vector2 = grid_to_world(float(gx), float(gy + 1))
 		if (mask & ROAD_BIT_NE) == 0 and (not adj_plaza or not _is_road_or_plaza(gx, gy - 1)):
 			if adj_plaza:
-				draw_line(p_n, p_e, soft_col, 2.2, true)
-			draw_line(p_n, p_e, curb_col, 1.0, true)
+				target.draw_line(p_n, p_e, soft_col, 2.2, true)
+			target.draw_line(p_n, p_e, curb_col, 1.0, true)
 		if (mask & ROAD_BIT_SE) == 0 and (not adj_plaza or not _is_road_or_plaza(gx + 1, gy)):
 			if adj_plaza:
-				draw_line(p_e, p_s, soft_col, 2.2, true)
-			draw_line(p_e, p_s, curb_col, 1.0, true)
+				target.draw_line(p_e, p_s, soft_col, 2.2, true)
+			target.draw_line(p_e, p_s, curb_col, 1.0, true)
 		if (mask & ROAD_BIT_SW) == 0 and (not adj_plaza or not _is_road_or_plaza(gx, gy + 1)):
 			if adj_plaza:
-				draw_line(p_s, p_w, soft_col, 2.2, true)
-			draw_line(p_s, p_w, curb_col, 1.0, true)
+				target.draw_line(p_s, p_w, soft_col, 2.2, true)
+			target.draw_line(p_s, p_w, curb_col, 1.0, true)
 		if (mask & ROAD_BIT_NW) == 0 and (not adj_plaza or not _is_road_or_plaza(gx - 1, gy)):
 			if adj_plaza:
-				draw_line(p_w, p_n, soft_col, 2.2, true)
-			draw_line(p_w, p_n, curb_col, 1.0, true)
+				target.draw_line(p_w, p_n, soft_col, 2.2, true)
+			target.draw_line(p_w, p_n, curb_col, 1.0, true)
 
 	func _draw_plaza_cells(tpl: Dictionary) -> void:
 		var plaza_pts: Array = tpl.get("plaza_pts", []) as Array
@@ -1807,69 +1811,6 @@ class CityWorldCanvas extends Control:
 			for j in range(0, _rows + 1):
 				draw_line(grid_to_world(0.0, float(j)), grid_to_world(float(_cols), float(j)), gc, 1.0)
 
-		if not _valid_cell_set.is_empty():
-			var valid_fill := Color(0.18, 0.72, 0.44, 0.24)
-			var valid_edge := Color(0.14, 0.56, 0.34, 0.92)
-			for ck_v in _valid_cell_set.keys():
-				var ck: int = int(ck_v)
-				var vgx: int = ck & 0xFFFF
-				var vgy: int = ck >> 16
-				var p0: Vector2 = grid_to_world(float(vgx), float(vgy))
-				var p1: Vector2 = grid_to_world(float(vgx + 1), float(vgy))
-				var p2: Vector2 = grid_to_world(float(vgx + 1), float(vgy + 1))
-				var p3: Vector2 = grid_to_world(float(vgx), float(vgy + 1))
-				draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), valid_fill)
-				if not _valid_cell_set.has(((vgy - 1) << 16) | (vgx & 0xFFFF)):
-					draw_line(p0, p1, valid_edge, 2.2, true)
-				if not _valid_cell_set.has((vgy << 16) | ((vgx + 1) & 0xFFFF)):
-					draw_line(p1, p2, valid_edge, 2.2, true)
-				if not _valid_cell_set.has(((vgy + 1) << 16) | (vgx & 0xFFFF)):
-					draw_line(p2, p3, valid_edge, 2.2, true)
-				if not _valid_cell_set.has((vgy << 16) | ((vgx - 1) & 0xFFFF)):
-					draw_line(p3, p0, valid_edge, 2.2, true)
-
-		if not _preview_plan.is_empty():
-			var ok_p: bool = bool(_preview_plan.get("ok", false))
-			var fill_p := Color(0.18, 0.76, 0.44, 0.36) if ok_p else Color(0.76, 0.22, 0.18, 0.40)
-			var stroke_p := Color(0.18, 0.90, 0.48, 0.98) if ok_p else Color(0.95, 0.24, 0.20, 0.98)
-			var pgx: int = int(_preview_plan.get("gx", 0))
-			var pgy: int = int(_preview_plan.get("gy", 0))
-			var pw: int = int(_preview_plan.get("w", 2))
-			var ph: int = int(_preview_plan.get("h", 2))
-			var poly := PackedVector2Array([
-				grid_to_world(float(pgx), float(pgy)),
-				grid_to_world(float(pgx + pw), float(pgy)),
-				grid_to_world(float(pgx + pw), float(pgy + ph)),
-				grid_to_world(float(pgx), float(pgy + ph)),
-			])
-			draw_colored_polygon(poly, fill_p)
-			var poly_line := PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]])
-			draw_polyline(poly_line, stroke_p, 3.0, true)
-			if ok_p:
-				var ghost_road_set: Dictionary = {}
-				for rc_v in _preview_plan.get("auto_road_cells", []):
-					var rc: Dictionary = rc_v
-					var grk: int = (int(rc["gy"]) << 16) | (int(rc["gx"]) & 0xFFFF)
-					ghost_road_set[grk] = String(rc.get("style", "bluestone"))
-				for rc_v in _preview_plan.get("auto_road_cells", []):
-					var rc: Dictionary = rc_v
-					var rgx: int = int(rc["gx"])
-					var rgy: int = int(rc["gy"])
-					var rx: float = float(rgx)
-					var ry: float = float(rgy)
-					var rstyle: String = String(rc.get("style", "bluestone"))
-					var gmask: int = _road_mask_at(rgx, rgy, ghost_road_set)
-					var rpoly := PackedVector2Array([
-						grid_to_world(rx, ry),
-						grid_to_world(rx + 1.0, ry),
-						grid_to_world(rx + 1.0, ry + 1.0),
-						grid_to_world(rx, ry + 1.0),
-					])
-					draw_colored_polygon(rpoly, Color(0.84, 0.72, 0.46, 0.28))
-					_draw_road_tile(rstyle, gmask, rgx, rgy, Color(0.88, 1.0, 0.90, 0.72))
-					var rline := PackedVector2Array([rpoly[0], rpoly[1], rpoly[2], rpoly[3], rpoly[0]])
-					draw_polyline(rline, Color(0.95, 0.85, 0.58, 0.65), 1.5, true)
-
 		# 5.5 尚未動工之城牆放樣基準線
 		if not _wall_survey_cache.is_empty():
 			var survey_col := Color(0.56, 0.44, 0.30, 0.34)
@@ -1894,8 +1835,74 @@ class CityWorldCanvas extends Control:
 			draw_ghost_on(self)
 
 	func draw_ghost_on(target: CanvasItem) -> void:
-		if target == null or _preview_plan.is_empty():
+		if target == null:
 			return
+		# 合法綠格覆蓋層（由獨立輕量 _ghost_overlay 繪製，避免滑鼠選址重繪底圖）
+		if not _valid_cell_set.is_empty():
+			var valid_fill := Color(0.18, 0.72, 0.44, 0.24)
+			var valid_edge := Color(0.14, 0.56, 0.34, 0.92)
+			for ck_v in _valid_cell_set.keys():
+				var ck: int = int(ck_v)
+				var vgx: int = ck & 0xFFFF
+				var vgy: int = ck >> 16
+				var p0: Vector2 = grid_to_world(float(vgx), float(vgy))
+				var p1: Vector2 = grid_to_world(float(vgx + 1), float(vgy))
+				var p2: Vector2 = grid_to_world(float(vgx + 1), float(vgy + 1))
+				var p3: Vector2 = grid_to_world(float(vgx), float(vgy + 1))
+				target.draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), valid_fill)
+				if not _valid_cell_set.has(((vgy - 1) << 16) | (vgx & 0xFFFF)):
+					target.draw_line(p0, p1, valid_edge, 2.2, true)
+				if not _valid_cell_set.has((vgy << 16) | ((vgx + 1) & 0xFFFF)):
+					target.draw_line(p1, p2, valid_edge, 2.2, true)
+				if not _valid_cell_set.has(((vgy + 1) << 16) | (vgx & 0xFFFF)):
+					target.draw_line(p2, p3, valid_edge, 2.2, true)
+				if not _valid_cell_set.has((vgy << 16) | ((vgx - 1) & 0xFFFF)):
+					target.draw_line(p3, p0, valid_edge, 2.2, true)
+
+		if _preview_plan.is_empty():
+			return
+
+		var ok_p: bool = bool(_preview_plan.get("ok", false))
+		var fill_p := Color(0.18, 0.76, 0.44, 0.36) if ok_p else Color(0.76, 0.22, 0.18, 0.40)
+		var stroke_p := Color(0.18, 0.90, 0.48, 0.98) if ok_p else Color(0.95, 0.24, 0.20, 0.98)
+		var pgx: int = int(_preview_plan.get("gx", 0))
+		var pgy: int = int(_preview_plan.get("gy", 0))
+		var pw: int = int(_preview_plan.get("w", 2))
+		var ph: int = int(_preview_plan.get("h", 2))
+		var poly := PackedVector2Array([
+			grid_to_world(float(pgx), float(pgy)),
+			grid_to_world(float(pgx + pw), float(pgy)),
+			grid_to_world(float(pgx + pw), float(pgy + ph)),
+			grid_to_world(float(pgx), float(pgy + ph)),
+		])
+		target.draw_colored_polygon(poly, fill_p)
+		var poly_line := PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]])
+		target.draw_polyline(poly_line, stroke_p, 3.0, true)
+		if ok_p:
+			var ghost_road_set: Dictionary = {}
+			for rc_v in _preview_plan.get("auto_road_cells", []):
+				var rc: Dictionary = rc_v
+				var grk: int = (int(rc["gy"]) << 16) | (int(rc["gx"]) & 0xFFFF)
+				ghost_road_set[grk] = String(rc.get("style", "bluestone"))
+			for rc_v in _preview_plan.get("auto_road_cells", []):
+				var rc: Dictionary = rc_v
+				var rgx: int = int(rc["gx"])
+				var rgy: int = int(rc["gy"])
+				var rx: float = float(rgx)
+				var ry: float = float(rgy)
+				var rstyle: String = String(rc.get("style", "bluestone"))
+				var gmask: int = _road_mask_at(rgx, rgy, ghost_road_set)
+				var rpoly := PackedVector2Array([
+					grid_to_world(rx, ry),
+					grid_to_world(rx + 1.0, ry),
+					grid_to_world(rx + 1.0, ry + 1.0),
+					grid_to_world(rx, ry + 1.0),
+				])
+				target.draw_colored_polygon(rpoly, Color(0.84, 0.72, 0.46, 0.28))
+				_draw_road_tile_on(target, rstyle, gmask, rgx, rgy, Color(0.88, 1.0, 0.90, 0.72))
+				var rline := PackedVector2Array([rpoly[0], rpoly[1], rpoly[2], rpoly[3], rpoly[0]])
+				target.draw_polyline(rline, Color(0.95, 0.85, 0.58, 0.65), 1.5, true)
+
 		var ok_g: bool = bool(_preview_plan.get("ok", false))
 		var raw_gkey: String = String(_preview_plan.get("asset_key", ""))
 		if raw_gkey.is_empty():
@@ -1954,6 +1961,7 @@ class CityFoamOverlay extends Control:
 
 class CityGhostOverlay extends Control:
 	var _src_canvas: CityWorldCanvas = null
+	var _draw_call_count: int = 0
 
 	func setup(p_canvas: CityWorldCanvas) -> void:
 		_src_canvas = p_canvas
@@ -1961,7 +1969,11 @@ class CityGhostOverlay extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_to_group("ui_decorative")
 
+	func get_draw_call_count() -> int:
+		return _draw_call_count
+
 	func _draw() -> void:
+		_draw_call_count += 1
 		if _src_canvas != null:
 			_src_canvas.draw_ghost_on(self)
 
@@ -2246,6 +2258,7 @@ var _armed_facing: String = "SW"
 var _last_hover_cell: Vector2i = Vector2i(-999, -999)
 var _last_preview_plan: Dictionary = {}
 var _valid_placements_cache: Array = []
+var _valid_placements_cache_key: String = ""
 var _last_build_catalog: Dictionary = {}
 var _last_wall_data: Dictionary = {}
 
@@ -4694,6 +4707,9 @@ func _refresh_site_card() -> void:
 	UIMotion.sync_button_state(_site_btn_supply_fl)
 	if _site_supply_hint_lbl != null:
 		var hint_txt: String = _compose_supply_disabled_hint(can_wh, wh_dis_r, can_fl, fl_dis_r)
+		if can_fl:
+			var fl_hint: String = "停泊船隊「%s」載有本工地所需建材，可點擊「船艙直投」免稅供料" % String(info.get("supply_fleet_name_zh", "停港船隊"))
+			hint_txt = fl_hint if hint_txt.is_empty() else (fl_hint + "　" + hint_txt)
 		_site_supply_hint_lbl.text = hint_txt
 		_site_supply_hint_lbl.visible = not hint_txt.is_empty()
 	var needed_units: Dictionary = _calc_site_needed_units(mats) if st_code == "GATHERING_MATERIALS" else {}
@@ -4890,16 +4906,34 @@ func _position_ghost_tooltip(cursor_local: Vector2) -> void:
 
 # ================================================================ G17B 公開 API
 
-func _refresh_valid_placements_overlay() -> void:
+func _compute_valid_placements_cache_key() -> String:
+	var b_cnt: int = (_last_snapshot.get("buildings", []) as Array).size() if not _last_snapshot.is_empty() else 0
+	var r_cnt: int = (_last_snapshot.get("road_cells", []) as Array).size() if not _last_snapshot.is_empty() else 0
+	var w_st: int = int(_last_snapshot.get("wall_stage", 0)) if not _last_snapshot.is_empty() else 0
+	return "%s|%s|%s|%s|%d|%d|%d" % [_city_id, _armed_kind, _armed_sub_id, _armed_facing.to_lower(), b_cnt, r_cnt, w_st]
+
+
+func _refresh_valid_placements_overlay(force: bool = false) -> void:
 	if _world_canvas == null:
 		return
 	if (not _build_mode) or _armed_kind.is_empty() or _session == null or _city_id.is_empty() or (not _session.has_method("list_valid_build_placements")):
 		_valid_placements_cache = []
+		_valid_placements_cache_key = ""
 		_world_canvas.set_valid_placements([])
+		if _ghost_overlay != null:
+			_ghost_overlay.queue_redraw()
+		return
+	var next_key: String = _compute_valid_placements_cache_key()
+	if (not force) and next_key == _valid_placements_cache_key:
+		if _ghost_overlay != null:
+			_ghost_overlay.queue_redraw()
 		return
 	var valid_list: Array = _session.list_valid_build_placements(_city_id, _armed_kind, _armed_sub_id, _armed_facing.to_lower())
 	_valid_placements_cache = valid_list
+	_valid_placements_cache_key = next_key
 	_world_canvas.set_valid_placements(valid_list)
+	if _ghost_overlay != null:
+		_ghost_overlay.queue_redraw()
 
 
 func set_build_mode(enabled: bool) -> void:
@@ -5021,6 +5055,7 @@ func clear_build_selection() -> void:
 	_last_hover_cell = Vector2i(-999, -999)
 	_last_preview_plan = {}
 	_valid_placements_cache = []
+	_valid_placements_cache_key = ""
 	if _world_canvas != null:
 		_world_canvas.set_valid_placements([])
 	clear_preview_placement()
@@ -5631,6 +5666,10 @@ func get_overlay_controller() -> BuildingOverlayController:
 
 func get_world_canvas() -> CityWorldCanvas:
 	return _world_canvas
+
+
+func get_ghost_overlay() -> CityGhostOverlay:
+	return _ghost_overlay
 
 
 func get_foam_overlay() -> CityFoamOverlay:

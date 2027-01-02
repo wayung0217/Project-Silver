@@ -33,7 +33,7 @@ const DEFAULT_QTY_SCALE: int = 100
 const DEFAULT_CASH_RESERVE_FLOOR_WHOLE: int = 5000
 const DEFAULT_AUTO_INPUT_BUFFER_DAYS: int = 2
 const DEFAULT_BUY_WORKSHOP_RATIO_NUM: int = 135
-const DEFAULT_BUY_CONSTRUCTION_RATIO_NUM: int = 120
+const DEFAULT_BUY_CONSTRUCTION_RATIO_NUM: int = 160
 const DEFAULT_BUY_STOCKPILE_RATIO_NUM: int = 85
 const DEFAULT_SELL_CONSIGNMENT_MARGIN_NUM: int = 5
 const DEFAULT_RATIO_DEN: int = 100
@@ -85,7 +85,7 @@ func _init(
 		DEFAULT_RATIO_DEN
 	)
 	_auto_buy_construction_max_base_ratio = _parse_bf_safe(
-		cfg.get("auto_buy_construction_max_base_ratio", "1.20"),
+		cfg.get("auto_buy_construction_max_base_ratio", "1.60"),
 		DEFAULT_BUY_CONSTRUCTION_RATIO_NUM,
 		DEFAULT_RATIO_DEN
 	)
@@ -331,6 +331,62 @@ func on_player_workshop_acquired_or_started(
 			)
 			changed += 1
 	return changed
+
+
+func on_player_construction_started(
+		world: Object,
+		city_id: String,
+		material_good_ids: Array) -> int:
+	if not _enabled or city_id.is_empty():
+		return 0
+	if world != null:
+		var led_chk: Ledger = world.call("ledger") as Ledger
+		var players_chk: Array = _find_player_accounts(led_chk)
+		var p_id_chk: String = String((players_chk[0] as Dictionary)["entity_id"]) if not players_chk.is_empty() else "player"
+		var wh_chk: Variant = world.call("get_player_warehouse", city_id, p_id_chk)
+		if Int128Math.last_error != "":
+			Int128Math.take_error()
+		if wh_chk == null:
+			return 0
+	var seen: Dictionary = {}
+	var sorted_gids: Array = []
+	for gv in material_good_ids:
+		var gs: String = String(gv)
+		if gs.is_empty() or seen.has(gs):
+			continue
+		seen[gs] = true
+		sorted_gids.append(gs)
+	sorted_gids.sort()
+	var changed: int = 0
+	for gid_v in sorted_gids:
+		var gid: String = String(gid_v)
+		var cur: Dictionary = get_rule(city_id, gid)
+		if bool(cur.get("user_touched", false)):
+			continue
+		set_rule(
+			city_id,
+			gid,
+			{
+				"buy_enabled": true,
+				"buy_qty_mode": MODE_AUTO,
+				"buy_price_mode": MODE_AUTO,
+			},
+			false
+		)
+		changed += 1
+	return changed
+
+
+func effective_lock_floor_raw(world: Object, city_id: String, good_id: String) -> int:
+	if city_id.is_empty() or good_id.is_empty():
+		return 0
+	var rule: Dictionary = get_rule(city_id, good_id)
+	if String(rule.get("sell_keep_mode", MODE_AUTO)) == MODE_CUSTOM:
+		return maxi(0, int(rule.get("sell_custom_keep_raw", 0)))
+	if world == null:
+		return 0
+	var metrics: Dictionary = compute_city_good_metrics(world, city_id, good_id)
+	return maxi(0, int(metrics.get("auto_keep_sell_raw", 0)))
 
 
 func apply_workshop_defaults_for_city(world: Object, city_id: String, force: bool = false) -> int:
@@ -778,11 +834,6 @@ func on_day_end(world: Object, day_index: int, _current_tick: int) -> Dictionary
 		var p_ref: Array = p_info["ref"] as Array
 
 		for city_id in city_ids:
-			var wh: Warehouse = world.call("get_player_warehouse", city_id, p_id) as Warehouse
-			if Int128Math.last_error != "":
-				Int128Math.take_error()
-			if wh == null:
-				continue
 			var sim_v: Variant = world.call("get_city", city_id)
 			if sim_v == null:
 				Int128Math.take_error()
@@ -793,6 +844,14 @@ func on_day_end(world: Object, day_index: int, _current_tick: int) -> Dictionary
 			if mkt == null:
 				continue
 
+			var wh: Warehouse = world.call("get_player_warehouse", city_id, p_id) as Warehouse
+			if Int128Math.last_error != "":
+				Int128Math.take_error()
+			if wh == null:
+				# 無本號商棧備援：玩家工地可依追價上限直接向本地市場買料
+				_run_no_warehouse_construction_direct_buy(world, sim, mkt, bo_book, led, acc_eng, city_id, p_idx, p_id, p_ref, day_index)
+				continue
+
 			# 步驟 A：本港商棧扣除工坊安全保留量後，自動原子交料至本港造船急單
 			if _auto_supply_local_shipbuilding_from_warehouse and bo_book != null:
 				var sb_deliv: int = _run_step_a_shipbuilding_supply(
@@ -800,44 +859,212 @@ func on_day_end(world: Object, day_index: int, _current_tick: int) -> Dictionary
 				)
 				summary["shipbuilding_delivered_raw"] = int(summary["shipbuilding_delivered_raw"]) + sb_deliv
 
-			if not _rules_by_city.has(city_id):
-				continue
-			var city_rules: Dictionary = _rules_by_city[city_id] as Dictionary
-			if city_rules.is_empty():
-				continue
+			var city_rules: Dictionary = _rules_by_city.get(city_id, {}) as Dictionary if _rules_by_city.has(city_id) else {}
 			var good_ids: Array = city_rules.keys()
 			good_ids.sort()
 
 			# 步驟 B：自動買入（守全局庫銀底線）
-			for gid_v in good_ids:
-				var gid: String = String(gid_v)
-				var rule: Dictionary = city_rules[gid_v] as Dictionary
-				if not bool(rule.get("buy_enabled", false)):
-					continue
-				var buy_res: Dictionary = _run_step_b_buy(
-					world, mkt, wh, led, acc_eng, city_id, gid, rule, p_idx, p_id, p_ref, day_index
-				)
-				if int(buy_res.get("qty_raw", 0)) > 0:
-					summary["buy_trades"] = int(summary["buy_trades"]) + 1
-					summary["buy_qty_raw"] = int(summary["buy_qty_raw"]) + int(buy_res["qty_raw"])
-					summary["buy_spent_raw"] = int(summary["buy_spent_raw"]) + int(buy_res["spent_raw"])
+			if not city_rules.is_empty():
+				for gid_v in good_ids:
+					var gid: String = String(gid_v)
+					var rule: Dictionary = city_rules[gid_v] as Dictionary
+					if not bool(rule.get("buy_enabled", false)):
+						continue
+					var buy_res: Dictionary = _run_step_b_buy(
+						world, mkt, wh, led, acc_eng, city_id, gid, rule, p_idx, p_id, p_ref, day_index
+					)
+					if int(buy_res.get("qty_raw", 0)) > 0:
+						summary["buy_trades"] = int(summary["buy_trades"]) + 1
+						summary["buy_qty_raw"] = int(summary["buy_qty_raw"]) + int(buy_res["qty_raw"])
+						summary["buy_spent_raw"] = int(summary["buy_spent_raw"]) + int(buy_res["spent_raw"])
+
+			# 步驟 B2：買入建材當日即時撥交本地等待中玩家工地
+			if bo_book != null:
+				_deliver_warehouse_surplus_to_player_projects(sim, bo_book, wh, acc_eng, p_ref)
 
 			# 步驟 C：自動賣出（保留工坊與在建底倉，寄售無成本自動停售）
-			for gid_v in good_ids:
-				var gid: String = String(gid_v)
-				var rule: Dictionary = city_rules[gid_v] as Dictionary
-				if not bool(rule.get("sell_enabled", false)):
-					continue
-				var sell_res: Dictionary = _run_step_c_sell(
-					world, mkt, wh, acc_eng, city_id, gid, rule, p_idx, p_id, p_ref, day_index
-				)
-				if int(sell_res.get("qty_raw", 0)) > 0:
-					summary["sell_trades"] = int(summary["sell_trades"]) + 1
-					summary["sell_qty_raw"] = int(summary["sell_qty_raw"]) + int(sell_res["qty_raw"])
-					summary["sell_net_raw"] = int(summary["sell_net_raw"]) + int(sell_res["net_raw"])
+			if not city_rules.is_empty():
+				for gid_v in good_ids:
+					var gid: String = String(gid_v)
+					var rule: Dictionary = city_rules[gid_v] as Dictionary
+					if not bool(rule.get("sell_enabled", false)):
+						continue
+					var sell_res: Dictionary = _run_step_c_sell(
+						world, mkt, wh, acc_eng, city_id, gid, rule, p_idx, p_id, p_ref, day_index
+					)
+					if int(sell_res.get("qty_raw", 0)) > 0:
+						summary["sell_trades"] = int(summary["sell_trades"]) + 1
+						summary["sell_qty_raw"] = int(summary["sell_qty_raw"]) + int(sell_res["qty_raw"])
+						summary["sell_net_raw"] = int(summary["sell_net_raw"]) + int(sell_res["net_raw"])
 
 	_last_summary = summary.duplicate()
 	return summary
+
+
+func _deliver_warehouse_surplus_to_player_projects(
+		sim: Object,
+		bo_book: BuyOrders,
+		wh: Warehouse,
+		acc_eng: Variant,
+		pa_ref: Array) -> int:
+	var cm: Variant = sim.call("construction_manager")
+	if cm == null:
+		return 0
+	var cm_obj: Object = cm as Object
+	var ws_reserve_by_good: Dictionary = _compute_local_workshop_buffer_by_good(sim, pa_ref)
+	var delivered_total: int = 0
+	var projects: Array = cm_obj.call("active_projects") as Array
+	for proj_v in projects:
+		var proj: Dictionary = proj_v as Dictionary
+		if not _acct_eq(proj.get("owner_account", []) as Array, pa_ref):
+			continue
+		if String(proj.get("status", "")) != Construction.STATUS_GATHERING_MATERIALS:
+			continue
+		var pid: String = String(proj.get("project_id", ""))
+		var is_housing: bool = String(proj.get("kind", "")) == Construction.KIND_HOUSING
+		for rp_v in (proj.get("required_materials", []) as Array):
+			var rp: Array = rp_v as Array
+			if rp.size() < 2:
+				continue
+			var gid: String = String(rp[0])
+			var req_q: int = int(rp[1])
+			var deliv_q: int = Construction.project_delivered_of(proj, gid)
+			var shortfall: int = maxi(0, req_q - deliv_q)
+			if shortfall <= 0:
+				continue
+			var avail_wh: int = maxi(0, wh.quantity_of(gid) - int(ws_reserve_by_good.get(gid, 0)))
+			var pull_raw: int = mini(avail_wh, shortfall)
+			if pull_raw <= 0:
+				continue
+			var wd: Array = wh.withdraw_with_accounting(gid, pull_raw)
+			if wd.is_empty() or Int128Math.last_error != "":
+				Int128Math.take_error()
+				continue
+			var pulled_acct_raw: int = int(wd[1])
+			var oid_v: Variant = Construction.project_buy_order_id_for(proj, gid)
+			if oid_v != null and bo_book != null and bo_book.has_order(String(oid_v)):
+				bo_book.reduce_order(String(oid_v), pull_raw)
+			var r_deliv: Dictionary = cm_obj.call("receive_buy_order_delivery", pid, gid, pull_raw) as Dictionary
+			sim.call("record_pending_construction_consumed", gid, pull_raw)
+			if acc_eng != null and pulled_acct_raw > 0:
+				(acc_eng as Object).call("record_construction_material_pull", pa_ref, pulled_acct_raw, is_housing)
+			delivered_total += pull_raw
+			if bool(r_deliv.get("ok", false)) and r_deliv.get("project", null) is Dictionary:
+				proj = r_deliv["project"] as Dictionary
+				if String(proj.get("status", "")) != Construction.STATUS_GATHERING_MATERIALS:
+					break
+	return delivered_total
+
+
+func _run_no_warehouse_construction_direct_buy(
+		_world: Object,
+		sim: Object,
+		mkt: Market,
+		bo_book: BuyOrders,
+		led: Ledger,
+		acc_eng: Variant,
+		city_id: String,
+		player_idx: int,
+		player_id: String,
+		pa_ref: Array,
+		day_index: int) -> int:
+	var cm: Variant = sim.call("construction_manager")
+	if cm == null:
+		return 0
+	var cm_obj: Object = cm as Object
+	var waiting: Array = []
+	for proj_v in (cm_obj.call("active_projects") as Array):
+		var p: Dictionary = proj_v as Dictionary
+		if _acct_eq(p.get("owner_account", []) as Array, pa_ref) and String(p.get("status", "")) == Construction.STATUS_GATHERING_MATERIALS:
+			waiting.append(p)
+	if waiting.is_empty():
+		return 0
+	var budget_raw: int = led.balance_of(player_idx) - _cash_reserve_floor_raw
+	if budget_raw <= 0:
+		return 0
+	var bought_total: int = 0
+	for proj_orig in waiting:
+		var proj: Dictionary = proj_orig as Dictionary
+		var pid: String = String(proj.get("project_id", ""))
+		var is_housing: bool = String(proj.get("kind", "")) == Construction.KIND_HOUSING
+		for rp_v in (proj.get("required_materials", []) as Array):
+			if budget_raw <= 0:
+				return bought_total
+			var rp: Array = rp_v as Array
+			if rp.size() < 2:
+				continue
+			var gid: String = String(rp[0])
+			var req_q: int = int(rp[1])
+			var deliv_q: int = Construction.project_delivered_of(proj, gid)
+			var shortfall: int = maxi(0, req_q - deliv_q)
+			if shortfall < _qty_scale:
+				continue
+			var base_px_if: PackedInt64Array = mkt.price_model.base_price_of(gid)
+			var base_px_bf: Array = BigFrac.from_int_frac(base_px_if) if not base_px_if.is_empty() else BigFrac.zero()
+			var max_buy_bf: Array = BigFrac.mul(base_px_bf, _auto_buy_construction_max_base_ratio)
+			if max_buy_bf.is_empty() or BigFrac.sign_of(max_buy_bf) <= 0:
+				continue
+			var max_raw: int = mini(shortfall, mkt.max_buyable_quantity(gid))
+			if max_raw < _qty_scale:
+				continue
+			var max_units: int = Int128Math.mul_div_floor(max_raw, 1, _qty_scale)
+			if Int128Math.last_error != "" or max_units <= 0:
+				Int128Math.take_error()
+				continue
+			var lo: int = 1
+			var hi: int = max_units
+			var best_u: int = 0
+			while lo <= hi:
+				var mid: int = lo + ((hi - lo) >> 1)
+				var q_raw: int = mid * _qty_scale
+				Int128Math.clear_error()
+				var q: Dictionary = mkt.quote_buy(gid, q_raw, player_idx)
+				if q.is_empty() or Int128Math.last_error != "":
+					Int128Math.take_error()
+					hi = mid - 1
+					continue
+				var gross_raw: int = int(q["trade_amount_raw"])
+				var tax_raw: int = int(q["tax_amount_raw"])
+				if gross_raw + tax_raw > budget_raw:
+					hi = mid - 1
+					continue
+				var avg_px_bf: Array = BigFrac.make(BigInt.from_int(gross_raw), BigInt.mul_ints([mid, _money_scale]))
+				if BigFrac.cmp(avg_px_bf, max_buy_bf) <= 0:
+					best_u = mid
+					lo = mid + 1
+				else:
+					hi = mid - 1
+			if best_u <= 0:
+				continue
+			var buy_qty_raw: int = best_u * _qty_scale
+			var temp_wh := Warehouse.new(Warehouse.OwnerType.PLAYER, city_id, "__direct_build__" + player_id, _qty_scale, _money_scale)
+			Int128Math.clear_error()
+			var receipt: Dictionary = mkt.buy_from_city(day_index, player_idx, gid, buy_qty_raw, temp_wh, null)
+			if receipt.is_empty() or Int128Math.last_error != "":
+				Int128Math.take_error()
+				continue
+			if acc_eng != null and receipt.has("accounting_events"):
+				(acc_eng as Object).call("consume_events", receipt["accounting_events"] as Array)
+			var rq: Dictionary = receipt["quote"] as Dictionary
+			budget_raw += int(rq.get("net_cash_delta_raw", 0))
+			var wd: Array = temp_wh.withdraw_with_accounting(gid, buy_qty_raw)
+			if wd.is_empty() or Int128Math.last_error != "":
+				Int128Math.take_error()
+				continue
+			var pulled_acct_raw: int = int(wd[1])
+			var oid_v: Variant = Construction.project_buy_order_id_for(proj, gid)
+			if oid_v != null and bo_book != null and bo_book.has_order(String(oid_v)):
+				bo_book.reduce_order(String(oid_v), buy_qty_raw)
+			var r_deliv: Dictionary = cm_obj.call("receive_buy_order_delivery", pid, gid, buy_qty_raw) as Dictionary
+			sim.call("record_pending_construction_consumed", gid, buy_qty_raw)
+			if acc_eng != null and pulled_acct_raw > 0:
+				(acc_eng as Object).call("record_construction_material_pull", pa_ref, pulled_acct_raw, is_housing)
+			bought_total += buy_qty_raw
+			if bool(r_deliv.get("ok", false)) and r_deliv.get("project", null) is Dictionary:
+				proj = r_deliv["project"] as Dictionary
+				if String(proj.get("status", "")) != Construction.STATUS_GATHERING_MATERIALS:
+					break
+	return bought_total
 
 
 func _run_step_a_shipbuilding_supply(

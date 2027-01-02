@@ -1006,6 +1006,13 @@ class SingleCitySimulation:
     def remainders(self) -> PopulationRemainderBuckets:
         return self._remainders
 
+    def record_pending_construction_consumed(self, good_id: str, qty_raw: int) -> None:
+        """登記施工材料直接消耗量（供 MultiCityWorld 全球貨物守恆核對）。"""
+        if qty_raw > 0:
+            self._pending_construction_consumed_raw[good_id] = (
+                self._pending_construction_consumed_raw.get(good_id, 0) + qty_raw
+            )
+
     def consume_pending_construction_consumed(self) -> dict[str, int]:
         """取出並清空自前次讀取以來於盤中／立項時消耗之施工材料（供 MultiCityWorld 全球守恆核對）。"""
         snapshot = dict(self._pending_construction_consumed_raw)

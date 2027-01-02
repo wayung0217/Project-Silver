@@ -202,7 +202,7 @@ static func normalize_category(raw_cat: String, kind: String = "", target_kind: 
 			return "route"
 		"industry", "shipbuilding", "ship_ready", "warehouse", "workshop", "housing", "shipyard", "construction":
 			return "industry"
-		"civic", "urgent", "urgent_order", "procurement", "polity", "governor", "yamen", "order":
+		"civic", "urgent", "urgent_order", "procurement", "polity", "governor", "yamen", "order", "permit_tier_up":
 			return "civic"
 	var tk: String = target_kind.strip_edges().to_lower()
 	match tk:

@@ -1610,6 +1610,29 @@ static func _resolve_merchant_warehouse(world_ref: Object, port_id: String, owne
 	return null
 
 
+static func _keeper_lock_floor_raw(
+		world_ref: Object,
+		port_id: String,
+		good_id: String,
+		owner_type_str: String) -> int:
+	## 僅對 player 船隊查詢商棧掌櫃「本棧鎖倉底線」（AI 商隊一律回傳 0）。
+	if owner_type_str != Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+		return 0
+	if world_ref == null or port_id.is_empty() or good_id.is_empty():
+		return 0
+	if not world_ref.has_method("warehouse_keeper"):
+		return 0
+	var wk: Variant = world_ref.call("warehouse_keeper")
+	if wk == null or not (wk is Object):
+		return 0
+	var wk_obj: Object = wk as Object
+	if not bool(wk_obj.call("enabled")):
+		return 0
+	if not wk_obj.has_method("effective_lock_floor_raw"):
+		return 0
+	return maxi(0, int(wk_obj.call("effective_lock_floor_raw", world_ref, port_id, good_id)))
+
+
 static func _workshop_daily_need_raw_bf(world_ref: Object, port_id: String, player_id: String, good_id: String, owner_type_str: String = "player") -> Array:
 	if world_ref == null or port_id.is_empty() or player_id.is_empty() or good_id.is_empty():
 		return BigFrac.zero()
@@ -2631,7 +2654,8 @@ static func compute_stop_plan(
 							eff_days_e = int(rules["workshop_keep_safety_days"])
 						var ws_keep_e: int = BigFrac.ceil_int(BigFrac.mul(ws_daily_e, BigFrac.from_int(eff_days_e))) if BigFrac.sign_of(ws_daily_e) > 0 else 0
 						var kf_base: int = int(act2.get("keep_floor_qty_raw", 0)) if act2.get("keep_floor_qty_raw", null) != null else 0
-						var kf_e: int = maxi(kf_base, ws_keep_e)
+						var keeper_lf_e: int = _keeper_lock_floor_raw(world_ref, cur_pid, gid2, owner_type_str)
+						var kf_e: int = maxi(kf_base, maxi(ws_keep_e, keeper_lf_e))
 						var avail_e: int = maxi(0, wh_raw_e - kf_e)
 						est_e = mini(avail_e, mini(need_e, slot_cap_raw))
 						if est_e > 0:
@@ -2766,7 +2790,8 @@ static func compute_stop_plan(
 			if eff_days <= 0:
 				eff_days = int(rules["workshop_keep_safety_days"])
 			var ws_keep: int = BigFrac.ceil_int(BigFrac.mul(ws_daily_bf, BigFrac.from_int(eff_days))) if BigFrac.sign_of(ws_daily_bf) > 0 else 0
-			keep_floor_raw = maxi(keep_floor_raw, ws_keep)
+			var keeper_lf: int = _keeper_lock_floor_raw(world_ref, cur_pid, gid, owner_type_str)
+			keep_floor_raw = maxi(keep_floor_raw, maxi(ws_keep, keeper_lf))
 			var avail_load: int = maxi(0, wh_raw - keep_floor_raw)
 			if player_warehouse == null:
 				reason_zh = "本港未設商棧"
@@ -3179,12 +3204,14 @@ static func execute_player_auto_route_at_port(
 				records.append(_make_record(port_id, atype, gid, 0, 0))
 				return true
 			var wh_avail: int = (player_warehouse as Warehouse).quantity_of(gid)
+			var keeper_lf_exec: int = _keeper_lock_floor_raw(world_ref, port_id, gid, fleet_owner_type_str)
 			if eff_mode != ACTION_MODE_LEGACY and has_plan:
-				wh_avail = maxi(0, wh_avail - int(plan.get("keep_floor_raw", 0)))
+				var kf_exec: int = maxi(int(plan.get("keep_floor_raw", 0)), keeper_lf_exec)
+				wh_avail = maxi(0, wh_avail - kf_exec)
 			else:
 				var keep_floor_v: Variant = action.get("keep_floor_qty_raw", null)
-				if keep_floor_v != null:
-					wh_avail = maxi(0, wh_avail - int(keep_floor_v))
+				var base_kf_exec: int = int(keep_floor_v) if keep_floor_v != null else 0
+				wh_avail = maxi(0, wh_avail - maxi(base_kf_exec, keeper_lf_exec))
 			var max_sp_l: int = max_loadable_units_raw(fleet, gid, per_good_spaces, default_good_cargo_space)
 			if max_sp_l < 0:
 				err_box[0] = "計算裝載艙容失敗（站點=%s，貨物=%s，原因=%s）" % [port_id, gid, Int128Math.last_error]
