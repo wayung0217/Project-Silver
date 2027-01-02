@@ -148,6 +148,7 @@ class CityExpansionConfig:
     workshop_rebuild_cooldown_days: int = 90
     workshop_rebuild_loss_window_days: int = 30
     workshop_rebuild_ai_material_buffer_multiplier: Fraction = Fraction(2, 1)
+    max_workshops_per_city: int = 38
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -382,6 +383,8 @@ class CityExpansionConfig:
             raise ValueError("workshop_rebuild_loss_window_days must be >= 1 int")
         if self.workshop_rebuild_ai_material_buffer_multiplier < 0:
             raise ValueError("workshop_rebuild_ai_material_buffer_multiplier must be >= 0")
+        if self.max_workshops_per_city < 1:
+            raise ValueError("max_workshops_per_city must be >= 1")
 
     def to_merchant_advisor_config(self) -> MerchantAdvisorConfig:
         return MerchantAdvisorConfig(
@@ -1469,30 +1472,30 @@ class CityExpansionEngine:
         ):
             return
 
-        open_poor_vac = 0
-        employed_poor = 0
+        open_total_vac = 0
+        employed_total = 0
         for ws in city.workshops:
-            if ws.worker_class is ResidentClass.POOR:
-                act = ws.active_workers
-                employed_poor += act
-                if not ws.is_mothballed:
-                    vac = ws.effective_max_workers - act
-                    if vac > 0:
-                        open_poor_vac += vac
-        in_prog_poor_vac = cm.counted_in_progress_workshop_vacancies_by_class().get(
-            ResidentClass.POOR, 0
+            act = ws.active_workers
+            employed_total += act
+            if not ws.is_mothballed:
+                vac = ws.effective_max_workers - act
+                if vac > 0:
+                    open_total_vac += vac
+        in_prog_vac = sum(cm.counted_in_progress_workshop_vacancies_by_class().values())
+        employable_total = (
+            city.populations.get(ResidentClass.POOR, 0)
+            + city.populations.get(ResidentClass.MIDDLE, 0)
+            + city.populations.get(ResidentClass.ELITE, 0)
         )
-        unemployed_poor = max(
-            0, city.populations.get(ResidentClass.POOR, 0) - employed_poor
-        )
-        net_ext_poor_vac = max(0, open_poor_vac + in_prog_poor_vac - unemployed_poor)
+        unemployed_total = max(0, employable_total - employed_total)
+        net_ext_vac = max(0, open_total_vac + in_prog_vac - unemployed_total)
 
         max_mig_horizon = _floor_fraction_to_int(
             (poor_sat - pop_cfg.migration_threshold)
             * pop_cfg.migration_speed_per_point
             * Fraction(self._config.housing_lookahead_days, 1)
         )
-        projected_pop = total_pop + min(net_ext_poor_vac, max_mig_horizon)
+        projected_pop = total_pop + min(net_ext_vac, max_mig_horizon)
 
         qty_scale = city.config.qty_scale
         money_scale = city.config.money_scale
@@ -1585,34 +1588,36 @@ class CityExpansionEngine:
         cid = city.city_id
         stats = self._get_city_stats(cid)
 
-        # 統計當前各就業階層未就業人數與「既有開放職缺(依有效減產上限) + 納入 AI 視野之在建工坊滿編職缺」
-        employed_by_class: dict[ResidentClass, int] = {
-            cls: 0 for cls in EMPLOYABLE_CLASSES
-        }
-        open_vac_by_class: dict[ResidentClass, int] = {
-            cls: 0 for cls in EMPLOYABLE_CLASSES
-        }
+        # 單城工坊軟上限（含在建工坊）
+        in_prog_ws_cnt = sum(
+            1 for p in cm.counted_in_progress_projects() if p.workshop_spec is not None
+        )
+        current_ws_total = len(city.workshops) + in_prog_ws_cnt
+        if current_ws_total >= self._config.max_workshops_per_city:
+            return
+
+        # 統計統一市民勞動力池未就業人數與「既有開放職缺 + 在建工坊滿編職缺」
+        employed_total = 0
+        open_vac_total = 0
         city_ws_by_good: dict[str, list[WorkshopState]] = {}
         for ws in city.workshops:
-            wcls = ws.worker_class
             act = ws.active_workers
-            employed_by_class[wcls] += act
+            employed_total += act
             if not ws.is_mothballed:
                 vac = ws.effective_max_workers - act
                 if vac > 0:
-                    open_vac_by_class[wcls] += vac
+                    open_vac_total += vac
             if ws.is_city_owned:
                 city_ws_by_good.setdefault(ws.output_good_id, []).append(ws)
 
-        unemployed_by_class: dict[ResidentClass, int] = {
-            cls: max(0, city.populations.get(cls, 0) - employed_by_class[cls])
-            for cls in EMPLOYABLE_CLASSES
-        }
-        in_prog_vac = cm.counted_in_progress_workshop_vacancies_by_class()
-        committed_vac_by_class: dict[ResidentClass, int] = {
-            cls: open_vac_by_class[cls] + in_prog_vac.get(cls, 0)
-            for cls in EMPLOYABLE_CLASSES
-        }
+        employable_total = (
+            city.populations.get(ResidentClass.POOR, 0)
+            + city.populations.get(ResidentClass.MIDDLE, 0)
+            + city.populations.get(ResidentClass.ELITE, 0)
+        )
+        unemployed_total = max(0, employable_total - employed_total)
+        in_prog_vac_total = sum(cm.counted_in_progress_workshop_vacancies_by_class().values())
+        committed_vac_total = open_vac_total + in_prog_vac_total
 
         city_sig = self._good_signal_history.get(cid, {})
         city_loss_map = self._group_loss_history.get(cid, {})
@@ -1839,49 +1844,25 @@ class CityExpansionEngine:
         # 依優先度由高至低（同分按 good_id 字典序）逐一審核勞力接班與核准
         candidates.sort(key=lambda item: (-item[0], item[1]))
         pop_cfg = city.config.population_flow_config
-        sat_cfg = city.config.satisfaction_config
         total_pop = sum(city.populations.values())
         potential_beds = city.total_beds + cm.counted_in_progress_housing_beds()
         qty_scale = city.config.qty_scale
         money_scale = city.config.money_scale
 
         for _, gid, bp in candidates:
-            cls = bp.worker_class
-            net_unemployed = unemployed_by_class[cls] - committed_vac_by_class[cls]
+            if current_ws_total >= self._config.max_workshops_per_city:
+                break
+            net_unemployed = unemployed_total - committed_vac_total
             labor_ok = net_unemployed > 0
 
             if not labor_ok:
-                if cls is ResidentClass.POOR:
-                    committed_poor_deficit = max(
-                        0, committed_vac_by_class[cls] - unemployed_by_class[cls]
-                    )
-                    free_beds_after = potential_beds - total_pop - committed_poor_deficit
-                    labor_ok = (
-                        free_beds_after > 0
-                        and city.satisfactions[ResidentClass.POOR]
-                        > pop_cfg.migration_threshold
-                    )
-                else:
-                    lower_cls = (
-                        ResidentClass.POOR
-                        if cls is ResidentClass.MIDDLE
-                        else ResidentClass.MIDDLE
-                    )
-                    if city.satisfactions[lower_cls] >= sat_cfg.sat_max:
-                        lower_pop = city.populations.get(lower_cls, 0)
-                        projected_upgrades = _floor_fraction_to_int(
-                            Fraction(lower_pop, 1)
-                            * pop_cfg.daily_upgrade_rate_cap
-                            * Fraction(self._config.upgrade_base_lookahead_days, 1)
-                        )
-                        committed_deficit = max(
-                            0, committed_vac_by_class[cls] - unemployed_by_class[cls]
-                        )
-                        if (
-                            projected_upgrades - committed_deficit
-                            >= self._config.upgrade_base_min_people
-                        ):
-                            labor_ok = True
+                committed_deficit = max(0, committed_vac_total - unemployed_total)
+                free_beds_after = potential_beds - total_pop - committed_deficit
+                labor_ok = (
+                    free_beds_after > 0
+                    and city.satisfactions[ResidentClass.POOR]
+                    > pop_cfg.migration_threshold
+                )
 
             if not labor_ok:
                 self._record_ws_skip(cid, gid, "no_labor")
@@ -1928,7 +1909,8 @@ class CityExpansionEngine:
                 tier=bp.tier,
             )
             self._record_ws_skip(cid, gid, "approved")
-            committed_vac_by_class[cls] += bp.max_workers
+            committed_vac_total += bp.max_workers
+            current_ws_total += 1
             stats.workshop_started_total += 1
             stats.workshop_started_by_tier[bp.tier] = (
                 stats.workshop_started_by_tier.get(bp.tier, 0) + 1

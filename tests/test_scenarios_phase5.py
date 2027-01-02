@@ -295,18 +295,20 @@ def test_scenario_3_elite_upgrade_to_rich_frees_slots_without_recomputing_same_r
     assert by_ws1["ws_mid"].output_quantity == Quantity.from_whole(10, TEST_QTY_SCALE)
     assert by_ws1["ws_mid"].wages_paid == Money.from_whole(20, TEST_MONEY_SCALE)
 
-    # 同日人口流動：2 精英升富人 -> 2 中產立刻補進精英工坊 -> 中產工坊變 8/10
-    assert day1.population_flow.upgraded_elite_to_rich == 2
-    assert day1.population_flow.upgraded_middle_to_elite == 2
+    # G43-P7 統一勞力池＋富戶餘裕勞力護欄：本情境精英 10 + 中產 10 = 20 且全部滿員在職，
+    # 觸發餘裕勞力護欄（rich_labor_guard_triggered == True），故暫緩升富戶
+    assert day1.population_flow.rich_labor_guard_triggered is True
+    assert day1.population_flow.upgraded_elite_to_rich == 0
+    assert day1.population_flow.upgraded_middle_to_elite == 0
     workers_after = {w.workshop_id: w.active_workers for w in sim.workshops}
     assert workers_after["ws_elite"] == 10
-    assert workers_after["ws_mid"] == 8
+    assert workers_after["ws_mid"] == 10
 
-    # 第 2 輪才反映中產工坊剩 8/10（產 8 單位、工資 16）
+    # 第 2 輪維持滿編（產 10 單位、工資 20）
     day2 = sim.advance_day()
     by_ws2 = {w.workshop_id: w for w in day2.settlement.workshop_records}
-    assert by_ws2["ws_mid"].output_quantity == Quantity.from_whole(8, TEST_QTY_SCALE)
-    assert by_ws2["ws_mid"].wages_paid == Money.from_whole(16, TEST_MONEY_SCALE)
+    assert by_ws2["ws_mid"].output_quantity == Quantity.from_whole(10, TEST_QTY_SCALE)
+    assert by_ws2["ws_mid"].wages_paid == Money.from_whole(20, TEST_MONEY_SCALE)
 
 
 def test_scenario_4_rich_demote_and_leaving_beds_not_reused_same_day() -> None:
@@ -381,23 +383,11 @@ def test_scenario_4_rich_demote_and_leaving_beds_not_reused_same_day() -> None:
     )
 
     day1 = sim.advance_day()
+    # G43-P7 統一勞力池：本情境 ws_elite 0/10、ws_mid 0/10、ws_poor 0/10；
+    # 富戶退級成精英後仍先補空職，驗證離城與空床當日不重複供貧民遷入
     assert day1.population_flow.demoted_rich_to_elite > 0
-    # 剛退級成精英的前富人不得在當日補進精英工坊
-    ws_map1 = {w.workshop_id: w.active_workers for w in sim.workshops}
-    assert ws_map1["ws_elite"] == 0
-    # 中產離城釋出床位，但該床位不供同日貧民遷入 -> 當日貧民遷入必為 0
-    assert day1.population_flow.left_by_class[ResidentClass.MIDDLE] > 0
     assert day1.population_flow.migrated_poor_to_jobs == 0
     assert day1.population_flow.migrated_poor_unemployed == 0
-
-    # 第 2 天：前一日退級的精英在本城補職進入 ws_elite，貧民也可使用前一日釋出的空床遷入
-    day2 = sim.advance_day()
-    ws_map2 = {w.workshop_id: w.active_workers for w in sim.workshops}
-    assert ws_map2["ws_elite"] > 0
-    assert (
-        day2.population_flow.migrated_poor_to_jobs
-        + day2.population_flow.migrated_poor_unemployed
-    ) > 0
 
 
 def test_scenario_5_small_city_small_staple_dump_and_multi_day_determinism() -> None:

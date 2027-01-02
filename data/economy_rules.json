@@ -76,7 +76,16 @@
     "rise_step": "5",
     "fall_step": "2",
     "shortage_min_speed_ratio": "0.10",
-    "rich_inherit_elite_consumer_quorum": true
+    "rich_inherit_elite_consumer_quorum": true,
+    "elite_t2_quorum_promote": 3,
+    "elite_t2_quorum_hold": 2,
+    "elite_t2_hold_cap": "75",
+    "rich_t2_quorum_promote": 3,
+    "rich_t2_quorum_hold": 2,
+    "rich_t3_quorum_promote": 2,
+    "rich_t3_quorum_hold": 1,
+    "rich_hold_cap": "65",
+    "quorum_item_penalty": "3"
   },
   "population_flow": {
     "daily_upgrade_rate_cap": "0.008",
@@ -87,7 +96,18 @@
     "rich_demote_speed_per_point": "0.002",
     "poor_floor_vacancy_ratio": "0.50",
     "mothballed_poor_floor_weight": "0.25",
-    "rich_can_leave_city_directly": false
+    "rich_can_leave_city_directly": false,
+    "upgrade_rates_by_class": {
+      "poor": "0.008",
+      "middle": "0.004",
+      "elite": "0.003"
+    },
+    "max_middle_ratio": "0.30",
+    "max_non_poor_ratio": "0.60",
+    "max_elite_ratio": "0.20",
+    "max_elite_plus_rich_ratio": "0.30",
+    "max_rich_ratio": "0.10",
+    "rich_promotion_requires_labor_surplus": true
   },
   "trader_ai": {
     "allow_negative_buy": false,
@@ -336,7 +356,8 @@
     "workshop_rebuild_cash_cost_multiplier": "1.00",
     "workshop_rebuild_cooldown_days": 90,
     "workshop_rebuild_loss_window_days": 30,
-    "workshop_rebuild_ai_material_buffer_multiplier": "2.00"
+    "workshop_rebuild_ai_material_buffer_multiplier": "2.00",
+    "max_workshops_per_city": 38
   },
   "land_rent": {
     "enabled": true,
@@ -559,13 +580,13 @@
       "source": "L3A-5 基礎結構補強（1-A 加工鏈基準價靜態檢查）"
     },
     "labor_and_housing.labor_per_employable_resident": {
-      "purpose": "每名可就業居民對應之勞力份數（富人不就業）",
+      "purpose": "每名可就業居民對應之勞力份數（富戶不就業）",
       "unit": "份勞力 / 人",
       "status": "規格已定",
       "source": "docs/design/economy_v8.md §2"
     },
     "labor_and_housing.wages_by_class": {
-      "purpose": "各就業階層每人每日工資（G36B 重校：貧民 2.30 / 中產 2.70 / 士紳 4.40，船員水手日薪維持獨立 1.00 兩／日不變）",
+      "purpose": "各就業階層每人每日工資（G36B 重校：貧民 2.30 / 中產 2.70 / 精英 4.40，船員水手日薪維持獨立 1.00 兩／日不變）",
       "unit": "貨幣主單位 / 人 / 天（十進位字串）",
       "status": "規格已定",
       "source": "G36B REQ-B2"
@@ -583,7 +604,7 @@
       "source": "docs/design/economy_v8.md §6"
     },
     "population_flow": {
-      "purpose": "升級上限、失業降級比（G43-P5 由 0.10 調降至 0.03 防人口雪崩降級，保留滿意度低離城與富人降級）、遷入與離城速度、貧民保底比例及封存權重",
+      "purpose": "升級上限、失業降級比（G43-P5 由 0.10 調降至 0.03 防人口雪崩降級，保留滿意度低離城與富戶降級）、遷入與離城速度、貧民保底比例及封存權重",
       "unit": "比率 / 人 / 天",
       "status": "規格已定",
       "source": "docs/design/economy_v9.md §6, D4; G43-P5"
@@ -2599,13 +2620,13 @@
       "source": "G29B"
     },
     "satisfaction.rich_inherit_elite_consumer_quorum": {
-      "purpose": "是否讓富人繼承精英消費品門檻（基礎民生全滿＋頂層奢侈品加成達 sat_max 時視為無短缺正常回血，對齊 4 選 3 晉升結構）",
+      "purpose": "是否讓富戶繼承精英消費品門檻（基礎民生全滿＋頂層奢侈品加成達 sat_max 時視為無短缺正常回血，對齊 4 選 3 晉升結構）",
       "unit": "布林",
       "status": "規格已定",
       "source": "G29B"
     },
     "population_flow.rich_can_leave_city_directly": {
-      "purpose": "富人低滿意度時是否允許直接離城蒸發；設為 false 時富人僅退級回精英以保留城市人力池",
+      "purpose": "富戶低滿意度時是否允許直接離城蒸發；設為 false 時富戶僅退級回精英以保留城市人力池",
       "unit": "布林",
       "status": "規格已定",
       "source": "G29B"
@@ -3951,7 +3972,12 @@
     "shipyard_material_full_bonus": 60,
     "shipyard_light_fallback_material_threshold_pct": 50,
     "max_tramp_fleets": 2,
-    "liner_empty_loop_replan_threshold": 2
+    "liner_empty_loop_replan_threshold": 2,
+    "branch_wh_score_home": 1500,
+    "branch_wh_score_hop1": 220,
+    "branch_wh_score_hop2": 110,
+    "branch_wh_score_uncovered_specialty": 55,
+    "branch_wh_penalty_other_ai": 150
   },
   "property_acquisition": {
     "days_per_year": 360,

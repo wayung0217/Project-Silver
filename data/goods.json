@@ -201,12 +201,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "38",
+      "base_price": "48",
       "elasticity": "0.80",
       "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
+      "status": "G43-P7 C12+T3B 定案基準價配平"
     },
     {
       "good_id": "liquor",
@@ -314,12 +314,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "132",
+      "base_price": "168",
       "elasticity": "0.90",
       "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
+      "status": "G43-P7 C12+T3B 定案基準價配平"
     },
     {
       "good_id": "silk",
@@ -332,12 +332,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "144",
+      "base_price": "180",
       "elasticity": "0.90",
       "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
+      "status": "G43-P7 C12+T3B 定案基準價配平"
     },
     {
       "good_id": "lacquerware",
@@ -350,12 +350,12 @@
       ],
       "active_in_simulation": true,
       "reserved_reason": null,
-      "base_price": "144",
+      "base_price": "180",
       "elasticity": "0.90",
       "cargo_space": "1",
       "price_floor_override": null,
       "price_ceiling_override": null,
-      "status": "G26B 全品項 1 件 = 1 格與基準價／彈性／地板天花板配平"
+      "status": "G43-P7 C12+T3B 定案基準價配平"
     },
     {
       "good_id": "cannons",

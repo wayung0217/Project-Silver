@@ -166,6 +166,11 @@ static func parse_rival_tycoon_config(raw_cfg: Dictionary) -> Dictionary:
 	out["shipyard_light_fallback_material_threshold_pct"] = clampi(int(raw_cfg.get("shipyard_light_fallback_material_threshold_pct", 50)), 0, PERCENT_SCALE)
 	out["max_tramp_fleets"] = maxi(0, int(raw_cfg.get("max_tramp_fleets", 2)))
 	out["liner_empty_loop_replan_threshold"] = maxi(1, int(raw_cfg.get("liner_empty_loop_replan_threshold", 2)))
+	out["branch_wh_score_home"] = int(raw_cfg.get("branch_wh_score_home", 1500))
+	out["branch_wh_score_hop1"] = int(raw_cfg.get("branch_wh_score_hop1", 220))
+	out["branch_wh_score_hop2"] = int(raw_cfg.get("branch_wh_score_hop2", 110))
+	out["branch_wh_score_uncovered_specialty"] = int(raw_cfg.get("branch_wh_score_uncovered_specialty", 55))
+	out["branch_wh_penalty_other_ai"] = int(raw_cfg.get("branch_wh_penalty_other_ai", 150))
 	var dp_in: Variant = raw_cfg.get("difficulty_presets", {})
 	var dp_out: Dictionary = {}
 	if dp_in is Dictionary:

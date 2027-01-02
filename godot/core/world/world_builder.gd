@@ -584,6 +584,15 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"fall_step": rules["fall_step"],
 		"shortage_min_speed_ratio": rules["shortage_min_speed_ratio"],
 		"rich_inherit_elite_consumer_quorum": bool(rules.get("rich_inherit_elite_consumer_quorum", false)),
+		"elite_t2_quorum_promote": int(rules.get("elite_t2_quorum_promote", 3)),
+		"elite_t2_quorum_hold": int(rules.get("elite_t2_quorum_hold", 2)),
+		"elite_t2_hold_cap": rules.get("elite_t2_hold_cap", BigFrac.from_int(75)),
+		"rich_t2_quorum_promote": int(rules.get("rich_t2_quorum_promote", 3)),
+		"rich_t2_quorum_hold": int(rules.get("rich_t2_quorum_hold", 2)),
+		"rich_t3_quorum_promote": int(rules.get("rich_t3_quorum_promote", 2)),
+		"rich_t3_quorum_hold": int(rules.get("rich_t3_quorum_hold", 1)),
+		"rich_hold_cap": rules.get("rich_hold_cap", BigFrac.from_int(65)),
+		"quorum_item_penalty": rules.get("quorum_item_penalty", BigFrac.from_int(3)),
 	}
 	var pop_cfg: Dictionary = {
 		"sat_max": rules["sat_max"],
@@ -599,6 +608,15 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"poor_floor_vacancy_ratio": rules["poor_floor_vacancy_ratio"],
 		"mothballed_poor_floor_weight": rules["mothballed_poor_floor_weight"],
 		"rich_can_leave_city_directly": bool(rules.get("rich_can_leave_city_directly", true)),
+		"upgrade_rate_poor_to_middle": rules.get("upgrade_rate_poor_to_middle", BigFrac.from_variant("0.008")),
+		"upgrade_rate_middle_to_elite": rules.get("upgrade_rate_middle_to_elite", BigFrac.from_variant("0.004")),
+		"upgrade_rate_elite_to_rich": rules.get("upgrade_rate_elite_to_rich", BigFrac.from_variant("0.003")),
+		"max_middle_ratio": rules.get("max_middle_ratio", BigFrac.from_variant("0.30")),
+		"max_non_poor_ratio": rules.get("max_non_poor_ratio", BigFrac.from_variant("0.60")),
+		"max_elite_ratio": rules.get("max_elite_ratio", BigFrac.from_variant("0.20")),
+		"max_elite_plus_rich_ratio": rules.get("max_elite_plus_rich_ratio", BigFrac.from_variant("0.30")),
+		"max_rich_ratio": rules.get("max_rich_ratio", BigFrac.from_variant("0.10")),
+		"rich_promotion_requires_labor_surplus": bool(rules.get("rich_promotion_requires_labor_surplus", true)),
 	}
 
 	var housing_lr_map: Dictionary = {}

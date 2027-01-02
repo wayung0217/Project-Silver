@@ -103,7 +103,8 @@ def test_g43_p6_data_tuning_and_strict_json() -> None:
     assert steady["max_warehouses_wealthy"] == 4
 
     ws_rice = next(r for r in recipes_raw["recipes"] if r["recipe_id"] == "ws_rice")
-    assert ws_rice["output_per_worker_per_day"] == "0.37"
+    # G43-P7 C12+T3B 定案：「12-9-6-3」整數配方 ws_rice 為 0.4（滿編日產 12）
+    assert ws_rice["output_per_worker_per_day"] == "0.4"
 
     poor_bonus = cons_raw["consumer_good_bonuses"]["poor"]
     assert poor_bonus["tea"] == "14"

@@ -174,6 +174,11 @@ class RivalTycoonConfig:
     working_capital_reserve: Fraction = Fraction(15000, 1)
     working_capital_per_ship: Fraction = Fraction(2500, 1)
     warehouse_establish_fee: Fraction = Fraction(5000, 1)
+    branch_wh_score_home: int = 1500
+    branch_wh_score_hop1: int = 220
+    branch_wh_score_hop2: int = 110
+    branch_wh_score_uncovered_specialty: int = 55
+    branch_wh_penalty_other_ai: int = 150
     housing_trigger_occupancy_ratio: Fraction = Fraction(85, 100)
     zombie_idle_days_threshold: int = 30
     prefer_greenfield_when_land_available: bool = True
@@ -533,6 +538,13 @@ def parse_rival_tycoon_config(raw: Mapping[str, Any] | None) -> RivalTycoonConfi
         warehouse_establish_fee=Fraction(
             str(raw.get("warehouse_establish_fee", "5000"))
         ),
+        branch_wh_score_home=int(raw.get("branch_wh_score_home", 1500)),
+        branch_wh_score_hop1=int(raw.get("branch_wh_score_hop1", 220)),
+        branch_wh_score_hop2=int(raw.get("branch_wh_score_hop2", 110)),
+        branch_wh_score_uncovered_specialty=int(
+            raw.get("branch_wh_score_uncovered_specialty", 55)
+        ),
+        branch_wh_penalty_other_ai=int(raw.get("branch_wh_penalty_other_ai", 150)),
         housing_trigger_occupancy_ratio=Fraction(
             str(raw.get("housing_trigger_occupancy_ratio", "0.85"))
         ),

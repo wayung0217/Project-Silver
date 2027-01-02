@@ -320,6 +320,7 @@ class CityExpansionRulesData:
     workshop_rebuild_cooldown_days: int = 90
     workshop_rebuild_loss_window_days: int = 30
     workshop_rebuild_ai_material_buffer_multiplier: Fraction = Fraction(2, 1)
+    max_workshops_per_city: int = 38
 
     def to_city_expansion_config(
         self,
@@ -384,6 +385,7 @@ class CityExpansionRulesData:
                 "workshop_rebuild_ai_material_buffer_multiplier",
                 self.workshop_rebuild_ai_material_buffer_multiplier,
             ),
+            ("max_workshops_per_city", self.max_workshops_per_city),
         ):
             if k in ce_fields:
                 opt_kwargs[k] = v
@@ -938,6 +940,24 @@ class EconomyRulesData:
     save_retention: SaveRetentionRulesData | None = None
     min_reference_rates_by_good: Mapping[str, Fraction] = field(default_factory=dict)
     zero_port_stay_without_cargo: bool = False
+    elite_t2_quorum_promote: int = 3
+    elite_t2_quorum_hold: int = 2
+    elite_t2_hold_cap: Fraction = Fraction(75)
+    rich_t2_quorum_promote: int = 3
+    rich_t2_quorum_hold: int = 2
+    rich_t3_quorum_promote: int = 2
+    rich_t3_quorum_hold: int = 1
+    rich_hold_cap: Fraction = Fraction(65)
+    quorum_item_penalty: Fraction = Fraction(3)
+    upgrade_rate_poor_to_middle: Fraction = Fraction(8, 1000)
+    upgrade_rate_middle_to_elite: Fraction = Fraction(4, 1000)
+    upgrade_rate_elite_to_rich: Fraction = Fraction(3, 1000)
+    max_middle_ratio: Fraction = Fraction(30, 100)
+    max_non_poor_ratio: Fraction = Fraction(60, 100)
+    max_elite_ratio: Fraction = Fraction(20, 100)
+    max_elite_plus_rich_ratio: Fraction = Fraction(30, 100)
+    max_rich_ratio: Fraction = Fraction(10, 100)
+    rich_promotion_requires_labor_surplus: bool = True
 
 
 @dataclass(frozen=True)
@@ -1832,6 +1852,10 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
             raw_ce.get("workshop_rebuild_ai_material_buffer_multiplier", "2.00"),
             field_name="city_expansion.workshop_rebuild_ai_material_buffer_multiplier",
         ),
+        max_workshops_per_city=parse_strict_int(
+            raw_ce.get("max_workshops_per_city", 38),
+            field_name="city_expansion.max_workshops_per_city",
+        ),
     )
 
     return EconomyRulesData(
@@ -1973,6 +1997,78 @@ def _parse_rules(raw: dict[str, Any]) -> EconomyRulesData:
         rich_can_leave_city_directly=parse_strict_bool(
             pop_flow.get("rich_can_leave_city_directly", True),
             field_name="population_flow.rich_can_leave_city_directly",
+        ),
+        elite_t2_quorum_promote=parse_strict_int(
+            sat.get("elite_t2_quorum_promote", 3),
+            field_name="satisfaction.elite_t2_quorum_promote",
+        ),
+        elite_t2_quorum_hold=parse_strict_int(
+            sat.get("elite_t2_quorum_hold", 2),
+            field_name="satisfaction.elite_t2_quorum_hold",
+        ),
+        elite_t2_hold_cap=parse_exact_fraction(
+            sat.get("elite_t2_hold_cap", "75"),
+            field_name="satisfaction.elite_t2_hold_cap",
+        ),
+        rich_t2_quorum_promote=parse_strict_int(
+            sat.get("rich_t2_quorum_promote", 3),
+            field_name="satisfaction.rich_t2_quorum_promote",
+        ),
+        rich_t2_quorum_hold=parse_strict_int(
+            sat.get("rich_t2_quorum_hold", 2),
+            field_name="satisfaction.rich_t2_quorum_hold",
+        ),
+        rich_t3_quorum_promote=parse_strict_int(
+            sat.get("rich_t3_quorum_promote", 2),
+            field_name="satisfaction.rich_t3_quorum_promote",
+        ),
+        rich_t3_quorum_hold=parse_strict_int(
+            sat.get("rich_t3_quorum_hold", 1),
+            field_name="satisfaction.rich_t3_quorum_hold",
+        ),
+        rich_hold_cap=parse_exact_fraction(
+            sat.get("rich_hold_cap", "65"),
+            field_name="satisfaction.rich_hold_cap",
+        ),
+        quorum_item_penalty=parse_exact_fraction(
+            sat.get("quorum_item_penalty", "3"),
+            field_name="satisfaction.quorum_item_penalty",
+        ),
+        upgrade_rate_poor_to_middle=parse_exact_fraction(
+            (pop_flow.get("upgrade_rates_by_class") or {}).get("poor", "0.008"),
+            field_name="population_flow.upgrade_rates_by_class.poor",
+        ),
+        upgrade_rate_middle_to_elite=parse_exact_fraction(
+            (pop_flow.get("upgrade_rates_by_class") or {}).get("middle", "0.004"),
+            field_name="population_flow.upgrade_rates_by_class.middle",
+        ),
+        upgrade_rate_elite_to_rich=parse_exact_fraction(
+            (pop_flow.get("upgrade_rates_by_class") or {}).get("elite", "0.003"),
+            field_name="population_flow.upgrade_rates_by_class.elite",
+        ),
+        max_middle_ratio=parse_exact_fraction(
+            pop_flow.get("max_middle_ratio", "0.30"),
+            field_name="population_flow.max_middle_ratio",
+        ),
+        max_non_poor_ratio=parse_exact_fraction(
+            pop_flow.get("max_non_poor_ratio", "0.60"),
+            field_name="population_flow.max_non_poor_ratio",
+        ),
+        max_elite_ratio=parse_exact_fraction(
+            pop_flow.get("max_elite_ratio", "0.20"),
+            field_name="population_flow.max_elite_ratio",
+        ),
+        max_elite_plus_rich_ratio=parse_exact_fraction(
+            pop_flow.get("max_elite_plus_rich_ratio", "0.30"),
+            field_name="population_flow.max_elite_plus_rich_ratio",
+        ),
+        max_rich_ratio=parse_exact_fraction(
+            pop_flow.get("max_rich_ratio", "0.10"),
+            field_name="population_flow.max_rich_ratio",
+        ),
+        rich_promotion_requires_labor_surplus=parse_strict_bool(
+            pop_flow.get("rich_promotion_requires_labor_surplus", True),
+            field_name="population_flow.rich_promotion_requires_labor_surplus",
         ),
         trader_allow_negative_buy=parse_strict_bool(
             trader.get("allow_negative_buy"), field_name="trader_ai.allow_negative_buy"
@@ -4673,7 +4769,7 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
                 )
 
     if consumer_sets.get(ResidentClass.RICH):
-        add("consumption.consumer_good_bonuses[rich] 必須為空（富人無額外消費品）")
+        add("consumption.consumer_good_bonuses[rich] 必須為空（富戶無額外消費品）")
 
     for cls in (ResidentClass.POOR, ResidentClass.MIDDLE, ResidentClass.ELITE):
         bonus_sum = sum(cons.consumer_good_bonuses.get(cls, {}).values())
@@ -5034,7 +5130,7 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
                 f"city {city.city_id!r}: 初始總人口 {total_pop} 超過總床位 {total_beds}"
             )
 
-        workers_by_class: dict[ResidentClass, int] = {}
+        total_employed = 0
         for ws in city.workshops:
             if ws.workshop_id in workshop_ids_global:
                 add(f"工坊重複編號：{ws.workshop_id!r}")
@@ -5069,17 +5165,18 @@ def validate_world_data(bundle: WorldDataBundle) -> tuple[str, ...]:
                     f"city {city.city_id!r} 工坊 {ws.workshop_id!r}: "
                     f"active_workers={ws.active_workers} 須介於 [0, {ws.max_workers}]"
                 )
-            workers_by_class[recipe.worker_class] = (
-                workers_by_class.get(recipe.worker_class, 0) + ws.active_workers
-            )
+            total_employed += ws.active_workers
 
-        for cls, employed in workers_by_class.items():
-            pop_cls = city.initial_populations.get(cls, 0)
-            if employed > pop_cls:
-                add(
-                    f"city {city.city_id!r}: {cls.value} 在職人數 {employed} "
-                    f"超過初始人口 {pop_cls}"
-                )
+        total_employable = (
+            city.initial_populations.get(ResidentClass.POOR, 0)
+            + city.initial_populations.get(ResidentClass.MIDDLE, 0)
+            + city.initial_populations.get(ResidentClass.ELITE, 0)
+        )
+        if total_employed > total_employable:
+            add(
+                f"city {city.city_id!r}: 統一勞力池在職人數 {total_employed} "
+                f"超過可就業初始人口 {total_employable}"
+            )
 
         for gid, amt in city.initial_stocks.items():
             if gid not in active_goods:
@@ -5887,6 +5984,15 @@ def build_world_from_data(
         fall_step=rules.fall_step,
         shortage_min_speed_ratio=rules.shortage_min_speed_ratio,
         rich_inherit_elite_consumer_quorum=rules.rich_inherit_elite_consumer_quorum,
+        elite_t2_quorum_promote=rules.elite_t2_quorum_promote,
+        elite_t2_quorum_hold=rules.elite_t2_quorum_hold,
+        elite_t2_hold_cap=rules.elite_t2_hold_cap,
+        rich_t2_quorum_promote=rules.rich_t2_quorum_promote,
+        rich_t2_quorum_hold=rules.rich_t2_quorum_hold,
+        rich_t3_quorum_promote=rules.rich_t3_quorum_promote,
+        rich_t3_quorum_hold=rules.rich_t3_quorum_hold,
+        rich_hold_cap=rules.rich_hold_cap,
+        quorum_item_penalty=rules.quorum_item_penalty,
     )
     pop_cfg = PopulationFlowConfig(
         sat_max=rules.sat_max,
@@ -5902,6 +6008,15 @@ def build_world_from_data(
         poor_floor_vacancy_ratio=rules.poor_floor_vacancy_ratio,
         mothballed_poor_floor_weight=rules.mothballed_poor_floor_weight,
         rich_can_leave_city_directly=rules.rich_can_leave_city_directly,
+        upgrade_rate_poor_to_middle=rules.upgrade_rate_poor_to_middle,
+        upgrade_rate_middle_to_elite=rules.upgrade_rate_middle_to_elite,
+        upgrade_rate_elite_to_rich=rules.upgrade_rate_elite_to_rich,
+        max_middle_ratio=rules.max_middle_ratio,
+        max_non_poor_ratio=rules.max_non_poor_ratio,
+        max_elite_ratio=rules.max_elite_ratio,
+        max_elite_plus_rich_ratio=rules.max_elite_plus_rich_ratio,
+        max_rich_ratio=rules.max_rich_ratio,
+        rich_promotion_requires_labor_surplus=rules.rich_promotion_requires_labor_surplus,
     )
     per_capita_dict: dict[ResidentClass, dict[str, Fraction]] = {
         cls: dict(bundle.consumption.per_capita_daily.get(cls, {}))

@@ -1105,8 +1105,17 @@ def _build_twin_trader_archive_world(
             }
         },
         consumer_good_bonuses={},
-        wages_by_class={ResidentClass.POOR: Fraction(1, 1)},
-        rents_by_class={ResidentClass.POOR: Fraction(1, 2)},
+        wages_by_class={
+            ResidentClass.POOR: Fraction(1, 1),
+            ResidentClass.MIDDLE: Fraction(1, 1),
+            ResidentClass.ELITE: Fraction(1, 1),
+        },
+        rents_by_class={
+            ResidentClass.POOR: Fraction(1, 2),
+            ResidentClass.MIDDLE: Fraction(1, 2),
+            ResidentClass.ELITE: Fraction(1, 2),
+            ResidentClass.RICH: Fraction(1, 2),
+        },
         satisfaction_config=SatisfactionConfig(
             sat_max=Fraction(100, 1),
             base_cap=Fraction(80, 1),

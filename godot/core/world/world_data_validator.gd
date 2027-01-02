@@ -1347,7 +1347,7 @@ static func validate_world_data_detailed(bundle: Dictionary) -> Array:
 				_push_issue(issues, CODE_CHICKEN_AND_EGG, "違反不雞生蛋原則：階層 %s 所需貨物 %s 不可僅由高於本階層之工坊生產" % [cname, _fmt_repr(gid)])
 
 	if not (consumer_sets.get(Settlement.ResidentClass.RICH, {}) as Dictionary).is_empty():
-		_push_issue(issues, CODE_CONSUMPTION_INVALID, "consumption.consumer_good_bonuses[rich] 必須為空（富人無額外消費品）")
+		_push_issue(issues, CODE_CONSUMPTION_INVALID, "consumption.consumer_good_bonuses[rich] 必須為空（富戶無額外消費品）")
 
 	for cls in [Settlement.ResidentClass.POOR, Settlement.ResidentClass.MIDDLE, Settlement.ResidentClass.ELITE]:
 		var cname: String = Settlement.CLASS_VALUES[cls]
@@ -1684,7 +1684,7 @@ static func validate_world_data_detailed(bundle: Dictionary) -> Array:
 		if total_pop > total_beds:
 			_push_issue(issues, CODE_CITY_OVERPOPULATION, "city %s: 初始總人口 %d 超過總床位 %d" % [_fmt_repr(cid), total_pop, total_beds])
 
-		var workers_by_class: Dictionary = {}
+		var total_employed: int = 0
 		for ws_v in city["workshops"]:
 			var ws: Dictionary = ws_v
 			var wid: String = String(ws["workshop_id"])
@@ -1714,15 +1714,15 @@ static func validate_world_data_detailed(bundle: Dictionary) -> Array:
 					_push_issue(issues, CODE_CITY_INVALID, "city %s 工坊 %s: 第 %d 級標準工坊滿編須為 %d 人，實際為 %d" % [_fmt_repr(cid), _fmt_repr(wid), g_tier, std_max, max_w])
 			if act_w < MIN_NON_NEG_INT or act_w > max_w:
 				_push_issue(issues, CODE_CITY_INVALID, "city %s 工坊 %s: active_workers=%d 須介於 [0, %d]" % [_fmt_repr(cid), _fmt_repr(wid), act_w, max_w])
-			var r_wc: int = int(recipe["worker_class"])
-			workers_by_class[r_wc] = int(workers_by_class.get(r_wc, 0)) + act_w
+			total_employed += act_w
 
-		for cls_v in workers_by_class:
-			var cls: int = int(cls_v)
-			var employed: int = int(workers_by_class[cls_v])
-			var pop_cls: int = int(init_pops.get(cls, 0))
-			if employed > pop_cls:
-				_push_issue(issues, CODE_CITY_OVEREMPLOYMENT, "city %s: %s 在職人數 %d 超過初始人口 %d" % [_fmt_repr(cid), Settlement.CLASS_VALUES[cls], employed, pop_cls])
+		var total_employable: int = (
+			int(init_pops.get(Settlement.ResidentClass.POOR, 0))
+			+ int(init_pops.get(Settlement.ResidentClass.MIDDLE, 0))
+			+ int(init_pops.get(Settlement.ResidentClass.ELITE, 0))
+		)
+		if total_employed > total_employable:
+			_push_issue(issues, CODE_CITY_OVEREMPLOYMENT, "city %s: 統一勞力池在職人數 %d 超過可就業初始人口 %d" % [_fmt_repr(cid), total_employed, total_employable])
 
 		var init_stocks: Dictionary = city["initial_stocks"]
 		for gid_v in init_stocks:

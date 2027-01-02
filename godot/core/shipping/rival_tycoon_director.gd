@@ -109,6 +109,12 @@ var _greenfield_require_shortage_or_high_price: bool = false
 var _greenfield_t2_t3_score_bonus: Array = []
 var _greenfield_doctrine_affinity_bonus: Array = []
 var _greenfield_shortage_score_bonus: Array = []
+var _branch_wh_score_home: int = 1500
+var _branch_wh_score_hop1: int = 220
+var _branch_wh_score_hop2: int = 110
+var _branch_wh_score_uncovered_specialty: int = 55
+var _branch_wh_penalty_other_ai: int = 150
+var _port_hop_cache: Dictionary = {}
 
 var _rival_doctrines: Dictionary = {}
 var _rival_home_ports: Dictionary = {}
@@ -211,6 +217,11 @@ func _init(
 	_greenfield_t2_t3_score_bonus = _parse_bf_safe(_raw_cfg.get("greenfield_t2_t3_score_bonus", "500"), 500, 1)
 	_greenfield_doctrine_affinity_bonus = _parse_bf_safe(_raw_cfg.get("greenfield_doctrine_affinity_bonus", "250"), 250, 1)
 	_greenfield_shortage_score_bonus = _parse_bf_safe(_raw_cfg.get("greenfield_shortage_score_bonus", "300"), 300, 1)
+	_branch_wh_score_home = int(_raw_cfg.get("branch_wh_score_home", 1500))
+	_branch_wh_score_hop1 = int(_raw_cfg.get("branch_wh_score_hop1", 220))
+	_branch_wh_score_hop2 = int(_raw_cfg.get("branch_wh_score_hop2", 110))
+	_branch_wh_score_uncovered_specialty = int(_raw_cfg.get("branch_wh_score_uncovered_specialty", 55))
+	_branch_wh_penalty_other_ai = int(_raw_cfg.get("branch_wh_penalty_other_ai", 150))
 
 	_rival_doctrines = rival_doctrines.duplicate()
 	_rival_home_ports = rival_home_ports.duplicate()
@@ -917,6 +928,80 @@ func _can_branch_to_port(world: Variant, trader_id: String, cash_bf: Array, city
 	return false
 
 
+func _get_port_hop_graph(world: Variant) -> Dictionary:
+	var sc = world.sea_chart()
+	if sc == null:
+		return {"hop1": {}, "hop2": {}}
+	var cache_key: int = sc.get_instance_id()
+	if _port_hop_cache.has(cache_key):
+		return _port_hop_cache[cache_key] as Dictionary
+	var port_ids: Dictionary = {}
+	var queue: Array[String] = []
+	for cid_s in world.list_city_ids():
+		var cstr: String = String(cid_s)
+		port_ids[cstr] = true
+		queue.append(cstr)
+	queue.sort()
+	var adj: Dictionary = {}
+	var visited: Dictionary = {}
+	var q_idx: int = 0
+	while q_idx < queue.size():
+		var u: String = queue[q_idx]
+		q_idx += 1
+		if visited.has(u):
+			continue
+		visited[u] = true
+		for ln_v in sc.neighbors(u):
+			var ln: Dictionary = ln_v as Dictionary
+			var from_id: String = String(ln["from"])
+			var to_id: String = String(ln["to"])
+			var v: String = to_id if from_id == u else from_id
+			if not adj.has(u):
+				adj[u] = {}
+			if not adj.has(v):
+				adj[v] = {}
+			(adj[u] as Dictionary)[v] = true
+			(adj[v] as Dictionary)[u] = true
+			if not visited.has(v):
+				queue.append(v)
+
+	var hop1: Dictionary = {}
+	for p_v in port_ids:
+		var p: String = String(p_v)
+		var nbrs: Dictionary = {}
+		var p_adj: Dictionary = adj.get(p, {}) as Dictionary
+		for mid_v in p_adj:
+			var mid: String = String(mid_v)
+			if mid == p:
+				continue
+			if port_ids.has(mid):
+				nbrs[mid] = true
+			else:
+				var m_adj: Dictionary = adj.get(mid, {}) as Dictionary
+				for n2_v in m_adj:
+					var n2: String = String(n2_v)
+					if port_ids.has(n2) and n2 != p:
+						nbrs[n2] = true
+		hop1[p] = nbrs
+
+	var hop2: Dictionary = {}
+	for p_v in port_ids:
+		var p: String = String(p_v)
+		var n2_set: Dictionary = {}
+		var p_h1: Dictionary = hop1.get(p, {}) as Dictionary
+		for mid_v in p_h1:
+			var m_h1: Dictionary = hop1.get(String(mid_v), {}) as Dictionary
+			for n2_v in m_h1:
+				var n2: String = String(n2_v)
+				if n2 != p and not p_h1.has(n2):
+					n2_set[n2] = true
+		hop2[p] = n2_set
+
+	var res: Dictionary = {"hop1": hop1, "hop2": hop2}
+	_port_hop_cache[cache_key] = res
+	return res
+
+
 func _try_establish_branch_warehouse(
 		world: Variant,
 		trader_id: String,
@@ -932,14 +1017,30 @@ func _try_establish_branch_warehouse(
 	if BigFrac.cmp(avail_bf, _warehouse_establish_fee) < 0:
 		return false
 	var owned_set: Dictionary = {}
+	var covered_specs: Dictionary = {}
 	for op in owned_ports:
 		owned_set[op] = true
+		var op_sim = world.get_city(op)
+		if op_sim != null:
+			for sg_v in op_sim.specialty_goods():
+				covered_specs[String(sg_v)] = true
 	var home: String = String(_rival_home_ports.get(trader_id, ""))
+	var hop_g: Dictionary = _get_port_hop_graph(world)
+	var hop1_map: Dictionary = hop_g["hop1"] as Dictionary
+	var hop2_map: Dictionary = hop_g["hop2"] as Dictionary
+	var home_h1: Dictionary = hop1_map.get(home, {}) as Dictionary if not home.is_empty() else {}
+	var home_h2: Dictionary = hop2_map.get(home, {}) as Dictionary if not home.is_empty() else {}
+	var other_ai_ids: Array[String] = []
+	for tid_v in _rival_doctrines:
+		var tid_s: String = String(tid_v)
+		if tid_s != trader_id:
+			other_ai_ids.append(tid_s)
+	other_ai_ids.sort()
+
 	var kkeys: Array = known_ports.keys()
 	kkeys.sort()
-	var best_score: int = -1
+	var best_score: int = REBUILD_SCORE_FLOOR
 	var chosen: String = ""
-	var sc = world.sea_chart()
 	for cid_v in kkeys:
 		var cid: String = String(cid_v)
 		if owned_set.has(cid):
@@ -949,13 +1050,22 @@ func _try_establish_branch_warehouse(
 		var sim = world.get_city(cid)
 		var score: int = 0
 		if cid == home:
-			score += 1000
-		score += sim.specialty_goods().size() * 100
-		if not home.is_empty() and cid != home and sc != null:
-			for ln in sc.neighbors(home):
-				if String(ln["to"]) == cid or String(ln["from"]) == cid:
-					score += 40
-					break
+			score += _branch_wh_score_home
+		elif not home.is_empty():
+			if home_h1.has(cid):
+				score += _branch_wh_score_hop1
+			elif home_h2.has(cid):
+				score += _branch_wh_score_hop2
+		var uncovered: int = 0
+		for sg_v in sim.specialty_goods():
+			if not covered_specs.has(String(sg_v)):
+				uncovered += 1
+		score += uncovered * _branch_wh_score_uncovered_specialty
+		var other_cnt: int = 0
+		for oid in other_ai_ids:
+			if world.get_trader_warehouse(cid, oid) != null:
+				other_cnt += 1
+		score -= other_cnt * _branch_wh_penalty_other_ai
 		if score > best_score:
 			best_score = score
 			chosen = cid
@@ -1360,41 +1470,31 @@ func _try_start_housing(
 	return false
 
 
-func _can_build_greenfield_for_class(world: Variant, sim: Variant, w_cls: int, max_workers: int) -> bool:
+func _can_build_greenfield_for_class(world: Variant, sim: Variant, _w_cls: int, max_workers: int) -> bool:
 	var sum_active: int = 0
 	var sum_cap: int = 0
 	var sum_max: int = 0
-	var has_same_ws: bool = false
+	var has_active_ws: bool = false
 	for ws2 in sim.workshops():
-		if (not ws2.is_mothballed) and int(ws2.worker_class) == w_cls:
-			has_same_ws = true
+		if not ws2.is_mothballed:
+			has_active_ws = true
 			sum_active += int(ws2.active_workers)
 			sum_cap += int(ws2.effective_max_workers())
 			sum_max += int(ws2.max_workers)
 	var ce: Variant = world.city_expansion_handler() if world.has_method("city_expansion_handler") else null
 	var ce_cfg: Dictionary = (ce as Object).call("config") as Dictionary if ce != null and (ce as Object).has_method("config") else {}
-	if has_same_ws and ce_cfg.has("existing_workshop_min_occupancy_ratio"):
+	if has_active_ws and ce_cfg.has("existing_workshop_min_occupancy_ratio"):
 		var min_occ_bf: Array = ce_cfg["existing_workshop_min_occupancy_ratio"] as Array
 		if sum_cap <= 0 or BigFrac.cmp(BigFrac.make_ints(sum_active, sum_cap), min_occ_bf) < 0:
 			return false
 	var pops: Dictionary = sim.populations()
+	var employable: int = (
+		int(pops.get(Settlement.ResidentClass.POOR, 0))
+		+ int(pops.get(Settlement.ResidentClass.MIDDLE, 0))
+		+ int(pops.get(Settlement.ResidentClass.ELITE, 0))
+	)
 	var used_w: int = sum_active if _use_active_workers_for_greenfield_check else sum_max
-	var free_w: int = maxi(0, int(pops.get(w_cls, 0)) - used_w)
-	if (w_cls == Settlement.ResidentClass.MIDDLE or w_cls == Settlement.ResidentClass.ELITE) and ce_cfg.has("upgrade_base_lookahead_days"):
-		var lower_cls: int = Settlement.ResidentClass.POOR if w_cls == Settlement.ResidentClass.MIDDLE else Settlement.ResidentClass.MIDDLE
-		var sim_cfg: Dictionary = sim.config() as Dictionary
-		var sat_cfg: Dictionary = sim_cfg.get("satisfaction_config", {}) as Dictionary
-		var pop_cfg: Dictionary = sim_cfg.get("population_flow_config", {}) as Dictionary
-		if sat_cfg.has("migration_threshold") and pop_cfg.has("daily_upgrade_rate_cap"):
-			var sats: Dictionary = sim.satisfactions()
-			var lower_sat_bf: Array = sats.get(lower_cls, BigFrac.zero()) as Array
-			var mig_thr_bf: Array = sat_cfg["migration_threshold"] as Array
-			if BigFrac.cmp(lower_sat_bf, mig_thr_bf) >= 0:
-				var lower_pop: int = int(pops.get(lower_cls, 0))
-				var cap_bf: Array = pop_cfg["daily_upgrade_rate_cap"] as Array
-				var lookahead_days: int = int(ce_cfg["upgrade_base_lookahead_days"])
-				var proj_bf: Array = BigFrac.mul(BigFrac.mul(BigFrac.from_int(lower_pop), cap_bf), BigFrac.from_int(lookahead_days))
-				free_w += BigFrac.floor_int(proj_bf)
+	var free_w: int = maxi(0, employable - used_w)
 	return free_w >= maxi(1, int(max_workers / 2))
 
 
@@ -1461,13 +1561,11 @@ func _try_start_workshop(
 		var specs: Dictionary = sim.specialty_goods()
 		for gid_v in rkeys:
 			var gid: String = String(gid_v)
-			if (not tracked.has(gid)) and (not specs.has(gid)):
+			if not specs.has(gid):
 				continue
 			var rec: Dictionary = recipes[gid_v]
 			var tier: int = int(rec.get("tier", 1))
 			var is_t2_t3: bool = (tier >= 2) or PRIORITY_T2_T3_GOODS.has(gid)
-			if not is_t2_t3 and not specs.has(gid):
-				continue
 			var w_cls: int = int(rec.get("worker_class", 0))
 			var max_w: int = int(rec.get("max_workers", 1))
 			if not _can_build_greenfield_for_class(world, sim, w_cls, max_w):
@@ -1672,13 +1770,11 @@ func _try_rebuild_workshop(
 				var gid: String = String(gid_v)
 				if gid == ws_out_gid:
 					continue
-				if (not tracked.has(gid)) and (not specs.has(gid)):
+				if not specs.has(gid):
 					continue
 				var rec: Dictionary = recipes[gid_v]
 				var tier: int = int(rec.get("tier", 1))
 				var is_t2_t3: bool = (tier >= 2) or PRIORITY_T2_T3_GOODS.has(gid)
-				if not is_t2_t3 and not specs.has(gid):
-					continue
 				var w_cls: int = int(rec.get("worker_class", 0))
 				var max_w: int = int(rec.get("max_workers", 1))
 				if not _can_build_greenfield_for_class(world, sim, w_cls, max_w):

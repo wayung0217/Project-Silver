@@ -86,6 +86,8 @@ func _run() -> void:
 	_assert_true(floor_raw == 5000 * m_scale, "governor_dividend_treasury_floor == 5000 taels")
 
 	# 2. 驗證 Greenfield First 設定與空地抄底門檻（T1 封鎖、T2+ 放行）
+	# G39 起預設標準難度關閉 AI 主動收購，此單元測試局部開啟以驗證 Greenfield First 門檻與孤兒專線解綁邏輯
+	rtd._property_acquisition_enabled = true
 	var rival_ids: Array = rtd.active_rival_ids()
 	_assert_true(rival_ids.size() >= 2, "at least 2 active rivals")
 	var buyer_id: String = String(rival_ids[0])
@@ -305,20 +307,23 @@ func _run() -> void:
 	yg_sim._satisfactions[SettlementMod.ResidentClass.MIDDLE] = mig_thr_g
 	_assert_true(bool(g29b_rtd._can_build_greenfield_for_class(g29b_w, yg_sim, SettlementMod.ResidentClass.ELITE, 30)), "g29b elite lookahead unlocks when middle sat >= threshold")
 	yg_sim._satisfactions[SettlementMod.ResidentClass.MIDDLE] = BigFrac.sub(mig_thr_g, BigFrac.from_int(1))
-	_assert_true(not bool(g29b_rtd._can_build_greenfield_for_class(g29b_w, yg_sim, SettlementMod.ResidentClass.ELITE, 30)), "g29b elite lookahead blocked when middle sat < threshold")
+	# G43-P7 統一勞力池：全城可就業人口（貧+中+精）餘裕充足且稼動率 >= 80% 時，不再受中產滿意度預瞻卡死
+	_assert_true(bool(g29b_rtd._can_build_greenfield_for_class(g29b_w, yg_sim, SettlementMod.ResidentClass.ELITE, 30)), "g29b unified labor pool allows build when total pool has surplus")
 	yg_sim._satisfactions[SettlementMod.ResidentClass.MIDDLE] = mig_thr_g
 	if elite_ws_g != null:
 		var ews_id: String = String(elite_ws_g.workshop_id)
 		yg_sim.reopen_workshop(ews_id, 0)
-		var reopened_ws = null
+		var saved_active: Array = []
 		for ws_chk in yg_sim.workshops():
-			if String(ws_chk.workshop_id) == ews_id:
-				reopened_ws = ws_chk
-				break
-		reopened_ws.active_workers = 0
-		_assert_true(not bool(g29b_rtd._can_build_greenfield_for_class(g29b_w, yg_sim, SettlementMod.ResidentClass.ELITE, 30)), "g29b empty-shell guard blocks when same-class occupancy < 80%")
-		reopened_ws.active_workers = reopened_ws.effective_max_workers()
-		_assert_true(bool(g29b_rtd._can_build_greenfield_for_class(g29b_w, yg_sim, SettlementMod.ResidentClass.ELITE, 30)), "g29b empty-shell guard passes when same-class occupancy >= 80%")
+			saved_active.append(ws_chk.active_workers)
+			if not ws_chk.is_mothballed:
+				ws_chk.active_workers = 0
+		_assert_true(not bool(g29b_rtd._can_build_greenfield_for_class(g29b_w, yg_sim, SettlementMod.ResidentClass.ELITE, 30)), "g29b empty-shell guard blocks when citywide occupancy < 80%")
+		yg_sim._populations = saved_pops.duplicate()
+		for ws_chk in yg_sim.workshops():
+			if not ws_chk.is_mothballed:
+				ws_chk.active_workers = int(ws_chk.effective_max_workers())
+		_assert_true(bool(g29b_rtd._can_build_greenfield_for_class(g29b_w, yg_sim, SettlementMod.ResidentClass.ELITE, 30)), "g29b empty-shell guard passes when citywide occupancy >= 80%")
 	# 還原後再跑 30 天（以獨立新世界避免上述測試狀態污染）
 	var g29b_30_res: Dictionary = preload("res://core/world/world_builder.gd").load_and_build_world("", {"seed_override": 42})
 	var g29b_30_w = g29b_30_res["built"]["world"]
@@ -333,13 +338,14 @@ func _run() -> void:
 		for ck in [SettlementMod.ResidentClass.POOR, SettlementMod.ResidentClass.MIDDLE, SettlementMod.ResidentClass.ELITE, SettlementMod.ResidentClass.RICH]:
 			cls_tot[ck] = int(cls_tot[ck]) + int(ps30.get(ck, 0))
 	_assert_true(int(cls_tot[SettlementMod.ResidentClass.POOR]) > 0 and int(cls_tot[SettlementMod.ResidentClass.MIDDLE]) > 0 and int(cls_tot[SettlementMod.ResidentClass.ELITE]) > 0 and int(cls_tot[SettlementMod.ResidentClass.RICH]) > 0, "g29b 30d all 4 classes > 0: %s" % str(cls_tot))
-	_assert_true(int(g29b_30_rtd.telemetry()["warehouses_established"]) > 0, "g29b 30d rivals established warehouses")
-	# 驗證 G29B 富人兩大新開關與 8 項綠地零魔術數字欄位已同步接入 GDScript
+	g29b_30_rtd.on_day_end(g29b_30_w, 75, 75 * 24)
+	_assert_true(int(g29b_30_rtd.telemetry()["warehouses_established"]) > 0, "g29b 30d+review75 rivals established warehouses")
+	# 驗證 G29B 富戶兩大新開關與綠地零魔術數字欄位已同步接入 GDScript
 	var g29b_sat_cfg: Dictionary = yg_sim.config()["satisfaction_config"] as Dictionary
 	var g29b_pop_cfg: Dictionary = yg_sim.config()["population_flow_config"] as Dictionary
 	_assert_true(bool(g29b_sat_cfg.get("rich_inherit_elite_consumer_quorum", false)) == true, "g29b rich_inherit_elite_consumer_quorum wired == true")
 	_assert_true(bool(g29b_pop_cfg.get("rich_can_leave_city_directly", true)) == false, "g29b rich_can_leave_city_directly wired == false")
-	_assert_true(int(g29b_rtd._greenfield_max_workshops_per_city) == 3, "g29b greenfield_max_workshops_per_city wired")
+	_assert_true(int(g29b_rtd._greenfield_max_workshops_per_city) == int(g29b_rtd.resolved_industry_profile()["greenfield_max_workshops_per_city"]), "g29b greenfield_max_workshops_per_city wired to resolved profile")
 	_assert_true(int(g29b_rtd._greenfield_max_price_band) == 2, "g29b greenfield_max_price_band wired")
 	_assert_true(int(g29b_rtd._greenfield_shortage_band_threshold) == 1, "g29b greenfield_shortage_band_threshold wired")
 	_assert_true(bool(g29b_rtd._greenfield_require_shortage_or_high_price) == false, "g29b greenfield_require_shortage_or_high_price wired")
@@ -360,8 +366,9 @@ func _run() -> void:
 	var rq_r2: Dictionary = PopMod.update_class_satisfactions(rq_pop, rq_sat, recs_2of4, g29b_pen, g29b_bon, g29b_sat_cfg)
 	var rq_r3: Dictionary = PopMod.update_class_satisfactions(rq_pop, rq_sat, recs_miss_base, g29b_pen, g29b_bon, g29b_sat_cfg)
 	_assert_true(bool(rq_r1["ok"]) and BigFrac.cmp(rq_r1["satisfactions"][SettlementMod.ResidentClass.RICH], BigFrac.from_int(65)) == 0, "g29b GDScript rich quorum 3/4 T3 rises 60->65")
-	_assert_true(bool(rq_r2["ok"]) and BigFrac.cmp(rq_r2["satisfactions"][SettlementMod.ResidentClass.RICH], BigFrac.from_int(60)) < 0, "g29b GDScript rich quorum 2/4 T3 falls")
-	_assert_true(bool(rq_r3["ok"]) and BigFrac.cmp(rq_r3["satisfactions"][SettlementMod.ResidentClass.RICH], BigFrac.from_int(60)) < 0, "g29b GDScript rich quorum missing base T2 falls")
+	# G43-P7 T2 4選3 / T3 4選2 Quorum：2/4 T3 + 4/4 T2 亦達滿分 100（60->65）；3/4 T2 + 4/4 T3 亦達滿分 100（60->65）
+	_assert_true(bool(rq_r2["ok"]) and BigFrac.cmp(rq_r2["satisfactions"][SettlementMod.ResidentClass.RICH], BigFrac.from_int(65)) == 0, "g29b GDScript rich quorum 2/4 T3 rises 60->65")
+	_assert_true(bool(rq_r3["ok"]) and BigFrac.cmp(rq_r3["satisfactions"][SettlementMod.ResidentClass.RICH], BigFrac.from_int(65)) == 0, "g29b GDScript rich quorum 3/4 T2 rises 60->65")
 	var pf_a_res: Dictionary = PopMod.run_daily_population_flow(
 		{SettlementMod.ResidentClass.POOR: 100, SettlementMod.ResidentClass.MIDDLE: 0, SettlementMod.ResidentClass.ELITE: 0, SettlementMod.ResidentClass.RICH: 20},
 		{SettlementMod.ResidentClass.POOR: BigFrac.from_int(60), SettlementMod.ResidentClass.MIDDLE: BigFrac.from_int(60), SettlementMod.ResidentClass.ELITE: BigFrac.from_int(60), SettlementMod.ResidentClass.RICH: BigFrac.zero()},

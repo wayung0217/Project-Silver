@@ -23,7 +23,7 @@ const Warehouse = preload("res://core/economy/warehouse.gd")
 const FixedPoint = preload("res://core/num/fixed_point.gd")
 
 const TEST_SEED: int = 42
-const TEST_AUDIT_PATH: String = "/tmp/g38_w1a_audit_90d.jsonl"
+const TEST_AUDIT_PATH: String = "user://g38_w1a_audit_90d.jsonl"
 
 var _bundle: Dictionary = {}
 var _failures: int = 0
@@ -598,7 +598,7 @@ func _test_4_market_share_step11_and_20_titles() -> void:
 func _test_5_audit_logger_90day_determinism_and_precision() -> void:
 	print("[5/5] AIAuditLogger ON vs OFF 90-day bit-identical determinism & precision")
 	if FileAccess.file_exists(TEST_AUDIT_PATH):
-		DirAccess.remove_absolute(TEST_AUDIT_PATH)
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_AUDIT_PATH))
 
 	# Run A: OFF
 	var b_off: Dictionary = _build_fresh_world(TEST_SEED)

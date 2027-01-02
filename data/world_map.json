@@ -3193,12 +3193,11 @@
       "trade_tax_rate": "0.02",
       "harbor_depth": "deep",
       "specialty_goods": [
+        "salt",
+        "bricks",
         "hemp",
         "raw_silk",
-        "cloth",
-        "liquor",
-        "silk",
-        "weapons"
+        "cloth"
       ],
       "initial_populations": {
         "poor": 233,
@@ -3372,21 +3371,21 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_dengzhou_silk_1",
-          "recipe_id": "ws_silk",
+          "workshop_id": "ws_dengzhou_bricks_1",
+          "recipe_id": "ws_bricks",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_dengzhou_silk_2",
-          "recipe_id": "ws_silk",
+          "workshop_id": "ws_dengzhou_salt_1",
+          "recipe_id": "ws_salt",
           "active_workers": 30,
           "max_workers": 30
         }
       ],
       "initial_stocks": {
         "rice": 210,
-        "salt": 78,
+        "salt": 120,
         "tea": 37,
         "sugar": 37,
         "meat": 54,
@@ -3398,7 +3397,7 @@
         "lacquerware": 15,
         "spices": 15,
         "timber": 11,
-        "bricks": 24,
+        "bricks": 90,
         "ore": 0,
         "hemp": 624,
         "raw_silk": 164,
@@ -3423,13 +3422,11 @@
       "trade_tax_rate": "0.02",
       "harbor_depth": "shallow",
       "specialty_goods": [
+        "rice",
         "tea",
         "raw_silk",
-        "cloth",
-        "liquor",
-        "silk",
         "porcelain",
-        "lacquerware"
+        "silk"
       ],
       "initial_populations": {
         "poor": 383,
@@ -3628,32 +3625,32 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_cloth_1",
-          "recipe_id": "ws_cloth",
+          "workshop_id": "ws_ningbo_rice_1",
+          "recipe_id": "ws_rice",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_cloth_2",
-          "recipe_id": "ws_cloth",
+          "workshop_id": "ws_ningbo_rice_2",
+          "recipe_id": "ws_rice",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_cloth_3",
-          "recipe_id": "ws_cloth",
+          "workshop_id": "ws_ningbo_rice_3",
+          "recipe_id": "ws_rice",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_cloth_4",
-          "recipe_id": "ws_cloth",
+          "workshop_id": "ws_ningbo_rice_4",
+          "recipe_id": "ws_rice",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_cloth_5",
-          "recipe_id": "ws_cloth",
+          "workshop_id": "ws_ningbo_rice_5",
+          "recipe_id": "ws_rice",
           "active_workers": 30,
           "max_workers": 30
         },
@@ -3676,8 +3673,8 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ningbo_lacquerware_1",
-          "recipe_id": "ws_lacquerware",
+          "workshop_id": "ws_ningbo_porcelain_1",
+          "recipe_id": "ws_porcelain",
           "active_workers": 30,
           "max_workers": 30
         }
@@ -3695,7 +3692,7 @@
         "silk": 102,
         "lacquerware": 53,
         "spices": 40,
-        "timber": 16,
+        "timber": 60,
         "bricks": 34,
         "ore": 25,
         "hemp": 288,
@@ -3726,8 +3723,7 @@
         "sugar",
         "bricks",
         "raw_silk",
-        "liquor",
-        "porcelain"
+        "lacquerware"
       ],
       "initial_populations": {
         "poor": 533,
@@ -3956,44 +3952,44 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_liquor_1",
-          "recipe_id": "ws_liquor",
+          "workshop_id": "ws_yuegang_lacquerware_1",
+          "recipe_id": "ws_lacquerware",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_liquor_2",
-          "recipe_id": "ws_liquor",
+          "workshop_id": "ws_yuegang_lacquerware_2",
+          "recipe_id": "ws_lacquerware",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_liquor_3",
-          "recipe_id": "ws_liquor",
+          "workshop_id": "ws_yuegang_lacquerware_3",
+          "recipe_id": "ws_lacquerware",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_liquor_4",
-          "recipe_id": "ws_liquor",
+          "workshop_id": "ws_yuegang_lacquerware_4",
+          "recipe_id": "ws_lacquerware",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_liquor_5",
-          "recipe_id": "ws_liquor",
+          "workshop_id": "ws_yuegang_lacquerware_5",
+          "recipe_id": "ws_lacquerware",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_porcelain_1",
-          "recipe_id": "ws_porcelain",
+          "workshop_id": "ws_yuegang_lacquerware_6",
+          "recipe_id": "ws_lacquerware",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_yuegang_porcelain_2",
-          "recipe_id": "ws_porcelain",
+          "workshop_id": "ws_yuegang_lacquerware_7",
+          "recipe_id": "ws_lacquerware",
           "active_workers": 30,
           "max_workers": 30
         }
@@ -4009,14 +4005,14 @@
         "cloth": 46,
         "porcelain": 70,
         "silk": 14,
-        "lacquerware": 14,
+        "lacquerware": 30,
         "spices": 14,
         "timber": 117,
         "bricks": 186,
-        "ore": 0,
+        "ore": 30,
         "hemp": 0,
-        "raw_silk": 41,
-        "tung_oil": 0,
+        "raw_silk": 60,
+        "tung_oil": 30,
         "weapons": 0,
         "cannons": 0
       },
@@ -4039,11 +4035,9 @@
       "harbor_depth": "deep",
       "specialty_goods": [
         "salt",
-        "spices",
         "meat",
         "tools",
         "porcelain",
-        "lacquerware",
         "cannons"
       ],
       "initial_populations": {
@@ -4176,14 +4170,14 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_spices_1",
-          "recipe_id": "ws_spices",
+          "workshop_id": "ws_hongkong_salt_6",
+          "recipe_id": "ws_salt",
           "active_workers": 20,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hongkong_spices_2",
-          "recipe_id": "ws_spices",
+          "workshop_id": "ws_hongkong_salt_7",
+          "recipe_id": "ws_salt",
           "active_workers": 20,
           "max_workers": 30
         },
@@ -4488,7 +4482,7 @@
         "rice": 322,
         "salt": 81,
         "tea": 34,
-        "sugar": 84,
+        "sugar": 90,
         "meat": 13,
         "liquor": 12,
         "tools": 9,
@@ -4496,13 +4490,13 @@
         "porcelain": 4,
         "silk": 4,
         "lacquerware": 4,
-        "spices": 31,
+        "spices": 60,
         "timber": 274,
         "bricks": 20,
         "ore": 0,
         "hemp": 0,
         "raw_silk": 0,
-        "tung_oil": 49,
+        "tung_oil": 60,
         "weapons": 30,
         "cannons": 10
       },
@@ -4893,7 +4887,7 @@
         "silk": 4,
         "lacquerware": 4,
         "spices": 4,
-        "timber": 106,
+        "timber": 120,
         "bricks": 33,
         "ore": 0,
         "hemp": 624,
@@ -4922,7 +4916,8 @@
         "salt",
         "sugar",
         "bricks",
-        "meat"
+        "liquor",
+        "lacquerware"
       ],
       "initial_populations": {
         "poor": 323,
@@ -5109,10 +5104,10 @@
       "harbor_depth": "shallow",
       "specialty_goods": [
         "rice",
-        "salt",
-        "sugar",
+        "tea",
         "timber",
-        "meat"
+        "ore",
+        "tung_oil"
       ],
       "initial_populations": {
         "poor": 324,
@@ -5314,26 +5309,26 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_anping_salt_1",
-          "recipe_id": "ws_salt",
+          "workshop_id": "ws_anping_ore_1",
+          "recipe_id": "ws_ore",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_anping_salt_2",
-          "recipe_id": "ws_salt",
+          "workshop_id": "ws_anping_tea_1",
+          "recipe_id": "ws_tea",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_anping_sugar_1",
-          "recipe_id": "ws_sugar",
+          "workshop_id": "ws_anping_ore_2",
+          "recipe_id": "ws_ore",
           "active_workers": 24,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_anping_sugar_2",
-          "recipe_id": "ws_sugar",
+          "workshop_id": "ws_anping_tea_2",
+          "recipe_id": "ws_tea",
           "active_workers": 24,
           "max_workers": 30
         },
@@ -5347,7 +5342,7 @@
       "initial_stocks": {
         "rice": 322,
         "salt": 129,
-        "tea": 24,
+        "tea": 90,
         "sugar": 78,
         "meat": 14,
         "liquor": 6,
@@ -5357,9 +5352,9 @@
         "silk": 4,
         "lacquerware": 4,
         "spices": 4,
-        "timber": 53,
+        "timber": 120,
         "bricks": 14,
-        "ore": 0,
+        "ore": 90,
         "hemp": 0,
         "raw_silk": 0,
         "tung_oil": 0,
@@ -5384,12 +5379,11 @@
       "trade_tax_rate": "0.02",
       "harbor_depth": "shallow",
       "specialty_goods": [
-        "bricks",
+        "rice",
         "tools",
-        "cloth",
         "liquor",
         "weapons",
-        "cannons"
+        "lacquerware"
       ],
       "initial_populations": {
         "poor": 173,
@@ -5476,32 +5470,32 @@
       ],
       "workshops": [
         {
-          "workshop_id": "ws_sakai_bricks_1",
-          "recipe_id": "ws_bricks",
+          "workshop_id": "ws_sakai_rice_1",
+          "recipe_id": "ws_rice",
           "active_workers": 20,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_bricks_2",
-          "recipe_id": "ws_bricks",
+          "workshop_id": "ws_sakai_rice_2",
+          "recipe_id": "ws_rice",
           "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_bricks_3",
-          "recipe_id": "ws_bricks",
+          "workshop_id": "ws_sakai_rice_3",
+          "recipe_id": "ws_rice",
           "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_bricks_4",
-          "recipe_id": "ws_bricks",
+          "workshop_id": "ws_sakai_rice_4",
+          "recipe_id": "ws_rice",
           "active_workers": 22,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_sakai_bricks_5",
-          "recipe_id": "ws_bricks",
+          "workshop_id": "ws_sakai_rice_5",
+          "recipe_id": "ws_rice",
           "active_workers": 22,
           "max_workers": 30
         },
@@ -5590,8 +5584,7 @@
         "salt",
         "ore",
         "meat",
-        "liquor",
-        "lacquerware",
+        "porcelain",
         "cannons"
       ],
       "initial_populations": {
@@ -5809,14 +5802,14 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_lacquerware_1",
-          "recipe_id": "ws_lacquerware",
+          "workshop_id": "ws_nagasaki_porcelain_1",
+          "recipe_id": "ws_porcelain",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_nagasaki_lacquerware_2",
-          "recipe_id": "ws_lacquerware",
+          "workshop_id": "ws_nagasaki_porcelain_2",
+          "recipe_id": "ws_porcelain",
           "active_workers": 30,
           "max_workers": 30
         },
@@ -5836,7 +5829,7 @@
         "liquor": 118,
         "tools": 43,
         "cloth": 54,
-        "porcelain": 20,
+        "porcelain": 30,
         "silk": 20,
         "lacquerware": 68,
         "spices": 51,
@@ -5869,9 +5862,8 @@
         "rice",
         "tea",
         "raw_silk",
-        "spices",
-        "tung_oil",
-        "porcelain"
+        "porcelain",
+        "silk"
       ],
       "initial_populations": {
         "poor": 624,
@@ -6131,14 +6123,14 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_spices_1",
-          "recipe_id": "ws_spices",
+          "workshop_id": "ws_hoian_raw_silk_1",
+          "recipe_id": "ws_raw_silk",
           "active_workers": 20,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_hoian_spices_2",
-          "recipe_id": "ws_spices",
+          "workshop_id": "ws_hoian_rice_13",
+          "recipe_id": "ws_rice",
           "active_workers": 20,
           "max_workers": 30
         },
@@ -6166,7 +6158,7 @@
         "bricks": 27,
         "ore": 0,
         "hemp": 0,
-        "raw_silk": 0,
+        "raw_silk": 60,
         "tung_oil": 0,
         "weapons": 0,
         "cannons": 0
@@ -6191,9 +6183,8 @@
         "rice",
         "timber",
         "bricks",
-        "ore",
         "tools",
-        "weapons"
+        "liquor"
       ],
       "initial_populations": {
         "poor": 954,
@@ -6572,56 +6563,56 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_1",
-          "recipe_id": "ws_ore",
+          "workshop_id": "ws_ayutthaya_bricks_6",
+          "recipe_id": "ws_bricks",
           "active_workers": 24,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_2",
-          "recipe_id": "ws_ore",
+          "workshop_id": "ws_ayutthaya_rice_15",
+          "recipe_id": "ws_rice",
           "active_workers": 24,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_3",
-          "recipe_id": "ws_ore",
+          "workshop_id": "ws_ayutthaya_timber_4",
+          "recipe_id": "ws_timber",
           "active_workers": 24,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_4",
-          "recipe_id": "ws_ore",
+          "workshop_id": "ws_ayutthaya_bricks_7",
+          "recipe_id": "ws_bricks",
           "active_workers": 24,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_5",
-          "recipe_id": "ws_ore",
+          "workshop_id": "ws_ayutthaya_rice_16",
+          "recipe_id": "ws_rice",
           "active_workers": 24,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_6",
-          "recipe_id": "ws_ore",
+          "workshop_id": "ws_ayutthaya_timber_5",
+          "recipe_id": "ws_timber",
           "active_workers": 24,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_7",
-          "recipe_id": "ws_ore",
+          "workshop_id": "ws_ayutthaya_bricks_8",
+          "recipe_id": "ws_bricks",
           "active_workers": 24,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_8",
-          "recipe_id": "ws_ore",
+          "workshop_id": "ws_ayutthaya_rice_17",
+          "recipe_id": "ws_rice",
           "active_workers": 24,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_ore_9",
-          "recipe_id": "ws_ore",
+          "workshop_id": "ws_ayutthaya_timber_6",
+          "recipe_id": "ws_timber",
           "active_workers": 24,
           "max_workers": 30
         },
@@ -6650,8 +6641,8 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_ayutthaya_weapons_1",
-          "recipe_id": "ws_weapons",
+          "workshop_id": "ws_ayutthaya_liquor_1",
+          "recipe_id": "ws_liquor",
           "active_workers": 30,
           "max_workers": 30
         }
@@ -6662,7 +6653,7 @@
         "tea": 77,
         "sugar": 77,
         "meat": 36,
-        "liquor": 32,
+        "liquor": 60,
         "tools": 195,
         "cloth": 31,
         "porcelain": 4,
@@ -6697,6 +6688,7 @@
       "specialty_goods": [
         "salt",
         "timber",
+        "hemp",
         "spices",
         "tung_oil"
       ],
@@ -6886,13 +6878,13 @@
         "porcelain": 3,
         "silk": 3,
         "lacquerware": 3,
-        "spices": 28,
+        "spices": 60,
         "timber": 138,
         "bricks": 13,
         "ore": 0,
         "hemp": 0,
         "raw_silk": 0,
-        "tung_oil": 49,
+        "tung_oil": 60,
         "weapons": 0,
         "cannons": 0
       },
@@ -6917,7 +6909,7 @@
         "salt",
         "timber",
         "spices",
-        "tung_oil"
+        "meat"
       ],
       "initial_populations": {
         "poor": 503,
@@ -7140,8 +7132,8 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_makassar_tung_oil_1",
-          "recipe_id": "ws_tung_oil",
+          "workshop_id": "ws_makassar_meat_1",
+          "recipe_id": "ws_meat",
           "active_workers": 30,
           "max_workers": 30
         }
@@ -7151,14 +7143,14 @@
         "salt": 193,
         "tea": 38,
         "sugar": 38,
-        "meat": 13,
+        "meat": 60,
         "liquor": 12,
         "tools": 9,
         "cloth": 11,
         "porcelain": 4,
         "silk": 4,
         "lacquerware": 4,
-        "spices": 47,
+        "spices": 60,
         "timber": 148,
         "bricks": 22,
         "ore": 0,
@@ -7186,11 +7178,10 @@
       "harbor_depth": "deep",
       "specialty_goods": [
         "rice",
-        "timber",
+        "salt",
         "ore",
         "spices",
-        "cloth",
-        "cannons"
+        "meat"
       ],
       "initial_populations": {
         "poor": 563,
@@ -7365,20 +7356,20 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_timber_1",
-          "recipe_id": "ws_timber",
+          "workshop_id": "ws_aceh_salt_1",
+          "recipe_id": "ws_salt",
           "active_workers": 24,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_timber_2",
-          "recipe_id": "ws_timber",
+          "workshop_id": "ws_aceh_salt_2",
+          "recipe_id": "ws_salt",
           "active_workers": 24,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_aceh_timber_3",
-          "recipe_id": "ws_timber",
+          "workshop_id": "ws_aceh_salt_3",
+          "recipe_id": "ws_salt",
           "active_workers": 24,
           "max_workers": 30
         },
@@ -7427,7 +7418,7 @@
       ],
       "initial_stocks": {
         "rice": 515,
-        "salt": 95,
+        "salt": 120,
         "tea": 39,
         "sugar": 39,
         "meat": 6,
@@ -7437,7 +7428,7 @@
         "porcelain": 4,
         "silk": 4,
         "lacquerware": 4,
-        "spices": 42,
+        "spices": 60,
         "timber": 159,
         "bricks": 22,
         "ore": 170,
@@ -7467,7 +7458,7 @@
         "sugar",
         "ore",
         "hemp",
-        "meat",
+        "cloth",
         "weapons"
       ],
       "initial_populations": {
@@ -7757,32 +7748,32 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_meat_1",
-          "recipe_id": "ws_meat",
+          "workshop_id": "ws_manila_cloth_1",
+          "recipe_id": "ws_cloth",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_meat_2",
-          "recipe_id": "ws_meat",
+          "workshop_id": "ws_manila_cloth_2",
+          "recipe_id": "ws_cloth",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_meat_3",
-          "recipe_id": "ws_meat",
+          "workshop_id": "ws_manila_cloth_3",
+          "recipe_id": "ws_cloth",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_meat_4",
-          "recipe_id": "ws_meat",
+          "workshop_id": "ws_manila_cloth_4",
+          "recipe_id": "ws_cloth",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_manila_meat_5",
-          "recipe_id": "ws_meat",
+          "workshop_id": "ws_manila_cloth_5",
+          "recipe_id": "ws_cloth",
           "active_workers": 30,
           "max_workers": 30
         },
@@ -7801,12 +7792,12 @@
         "meat": 254,
         "liquor": 39,
         "tools": 30,
-        "cloth": 38,
+        "cloth": 60,
         "porcelain": 5,
         "silk": 5,
         "lacquerware": 5,
         "spices": 5,
-        "timber": 51,
+        "timber": 60,
         "bricks": 32,
         "ore": 271,
         "hemp": 339,
@@ -7834,9 +7825,9 @@
       "specialty_goods": [
         "salt",
         "ore",
-        "spices",
         "tools",
-        "cannons"
+        "cloth",
+        "weapons"
       ],
       "initial_populations": {
         "poor": 443,
@@ -8045,14 +8036,14 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_spices_1",
-          "recipe_id": "ws_spices",
+          "workshop_id": "ws_melaka_ore_7",
+          "recipe_id": "ws_ore",
           "active_workers": 20,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_spices_2",
-          "recipe_id": "ws_spices",
+          "workshop_id": "ws_melaka_salt_7",
+          "recipe_id": "ws_salt",
           "active_workers": 20,
           "max_workers": 30
         },
@@ -8075,8 +8066,8 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_melaka_cannons_1",
-          "recipe_id": "ws_cannons",
+          "workshop_id": "ws_melaka_cloth_1",
+          "recipe_id": "ws_cloth",
           "active_workers": 30,
           "max_workers": 30
         }
@@ -8089,7 +8080,7 @@
         "meat": 32,
         "liquor": 29,
         "tools": 146,
-        "cloth": 28,
+        "cloth": 60,
         "porcelain": 9,
         "silk": 9,
         "lacquerware": 9,
@@ -8097,7 +8088,7 @@
         "timber": 66,
         "bricks": 25,
         "ore": 608,
-        "hemp": 0,
+        "hemp": 90,
         "raw_silk": 0,
         "tung_oil": 0,
         "weapons": 0,
@@ -8122,9 +8113,9 @@
       "harbor_depth": "deep",
       "specialty_goods": [
         "sugar",
+        "bricks",
         "spices",
         "liquor",
-        "lacquerware",
         "cannons"
       ],
       "initial_populations": {
@@ -8336,14 +8327,14 @@
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_batavia_lacquerware_1",
-          "recipe_id": "ws_lacquerware",
+          "workshop_id": "ws_batavia_cannons_1",
+          "recipe_id": "ws_cannons",
           "active_workers": 30,
           "max_workers": 30
         },
         {
-          "workshop_id": "ws_batavia_lacquerware_2",
-          "recipe_id": "ws_lacquerware",
+          "workshop_id": "ws_batavia_cannons_2",
+          "recipe_id": "ws_cannons",
           "active_workers": 30,
           "max_workers": 30
         }
@@ -8361,14 +8352,14 @@
         "silk": 14,
         "lacquerware": 68,
         "spices": 98,
-        "timber": 12,
+        "timber": 60,
         "bricks": 25,
-        "ore": 50,
+        "ore": 90,
         "hemp": 0,
         "raw_silk": 0,
         "tung_oil": 50,
         "weapons": 0,
-        "cannons": 0
+        "cannons": 30
       },
       "status": "Stage1_G9A",
       "governor_account": null,

@@ -875,6 +875,11 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 		return wr_buf_r
 	ce_out["workshop_rebuild_ai_material_buffer_multiplier"] = wr_buf_r["value"]
 
+	var mw_r: Dictionary = parse_strict_int(raw_ce.get("max_workshops_per_city", 38), "city_expansion.max_workshops_per_city")
+	if not mw_r["ok"]:
+		return mw_r
+	ce_out["max_workshops_per_city"] = int(mw_r["value"])
+
 	return _ok(ce_out)
 
 
@@ -1076,6 +1081,18 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 	else:
 		out["steward_normal_message_auto_archive_days"] = 15
 
+	var up_rates_raw: Variant = pop_flow.get("upgrade_rates_by_class", {})
+	var up_rates_d: Dictionary = up_rates_raw as Dictionary if up_rates_raw is Dictionary else {}
+	for ur_pair in [
+		["upgrade_rate_poor_to_middle", "poor", "0.008"],
+		["upgrade_rate_middle_to_elite", "middle", "0.004"],
+		["upgrade_rate_elite_to_rich", "elite", "0.003"],
+	]:
+		var ur_r: Dictionary = parse_exact_fraction(up_rates_d.get(ur_pair[1], ur_pair[2]), "population_flow.upgrade_rates_by_class.%s" % ur_pair[1])
+		if not ur_r["ok"]:
+			return ur_r
+		out[ur_pair[0]] = ur_r["value"]
+
 	var zps_raw: Variant = time_sec.get("zero_port_stay_without_cargo", false)
 	if typeof(zps_raw) != TYPE_BOOL:
 		return {"ok": false, "error": "time.zero_port_stay_without_cargo 須為布林值"}
@@ -1100,6 +1117,12 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		["trader_freshness_discount_horizon_days", trader, "freshness_discount_horizon_days", "trader_ai.freshness_discount_horizon_days", DEF_FRESHNESS_HORIZON_DAYS],
 		["trader_dispersion_top_k", trader, "dispersion_top_k", "trader_ai.dispersion_top_k", DEF_DISPERSION_TOP_K],
 		["trader_stop_loss_max_relocation_voyage_ticks", trader, "stop_loss_max_relocation_voyage_ticks", "trader_ai.stop_loss_max_relocation_voyage_ticks", DEF_STOP_LOSS_MAX_RELOC_TICKS],
+		["elite_t2_quorum_promote", sat, "elite_t2_quorum_promote", "satisfaction.elite_t2_quorum_promote", 3],
+		["elite_t2_quorum_hold", sat, "elite_t2_quorum_hold", "satisfaction.elite_t2_quorum_hold", 2],
+		["rich_t2_quorum_promote", sat, "rich_t2_quorum_promote", "satisfaction.rich_t2_quorum_promote", 3],
+		["rich_t2_quorum_hold", sat, "rich_t2_quorum_hold", "satisfaction.rich_t2_quorum_hold", 2],
+		["rich_t3_quorum_promote", sat, "rich_t3_quorum_promote", "satisfaction.rich_t3_quorum_promote", 2],
+		["rich_t3_quorum_hold", sat, "rich_t3_quorum_hold", "satisfaction.rich_t3_quorum_hold", 1],
 	]
 	for sp in int_specs:
 		var v: Variant = (sp[1] as Dictionary).get(sp[2], sp[4]) if sp[4] != null else (sp[1] as Dictionary).get(sp[2], null)
@@ -1120,6 +1143,7 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		["trader_stop_loss_relocation_require_gain_above_wages", trader, "stop_loss_relocation_require_gain_above_wages", "trader_ai.stop_loss_relocation_require_gain_above_wages", true],
 		["rich_inherit_elite_consumer_quorum", sat, "rich_inherit_elite_consumer_quorum", "satisfaction.rich_inherit_elite_consumer_quorum", false],
 		["rich_can_leave_city_directly", pop_flow, "rich_can_leave_city_directly", "population_flow.rich_can_leave_city_directly", true],
+		["rich_promotion_requires_labor_surplus", pop_flow, "rich_promotion_requires_labor_surplus", "population_flow.rich_promotion_requires_labor_surplus", true],
 	]
 	for sp in bool_specs:
 		var v: Variant = (sp[1] as Dictionary).get(sp[2], sp[4]) if sp[4] != null else (sp[1] as Dictionary).get(sp[2], null)
@@ -1159,6 +1183,14 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		["rich_demote_speed_per_point", pop_flow, "rich_demote_speed_per_point", "population_flow.rich_demote_speed_per_point", null],
 		["poor_floor_vacancy_ratio", pop_flow, "poor_floor_vacancy_ratio", "population_flow.poor_floor_vacancy_ratio", null],
 		["mothballed_poor_floor_weight", pop_flow, "mothballed_poor_floor_weight", "population_flow.mothballed_poor_floor_weight", DEF_ZERO_STR],
+		["elite_t2_hold_cap", sat, "elite_t2_hold_cap", "satisfaction.elite_t2_hold_cap", "75"],
+		["rich_hold_cap", sat, "rich_hold_cap", "satisfaction.rich_hold_cap", "65"],
+		["quorum_item_penalty", sat, "quorum_item_penalty", "satisfaction.quorum_item_penalty", "3"],
+		["max_middle_ratio", pop_flow, "max_middle_ratio", "population_flow.max_middle_ratio", "0.30"],
+		["max_non_poor_ratio", pop_flow, "max_non_poor_ratio", "population_flow.max_non_poor_ratio", "0.60"],
+		["max_elite_ratio", pop_flow, "max_elite_ratio", "population_flow.max_elite_ratio", "0.20"],
+		["max_elite_plus_rich_ratio", pop_flow, "max_elite_plus_rich_ratio", "population_flow.max_elite_plus_rich_ratio", "0.30"],
+		["max_rich_ratio", pop_flow, "max_rich_ratio", "population_flow.max_rich_ratio", "0.10"],
 		["trader_min_dispatch_profit", trader, "min_dispatch_profit", "trader_ai.min_dispatch_profit", null],
 		["trader_min_dispatch_roi", trader, "min_dispatch_roi", "trader_ai.min_dispatch_roi", null],
 		["trader_hop_discount_step", trader, "hop_discount_step", "trader_ai.hop_discount_step", null],

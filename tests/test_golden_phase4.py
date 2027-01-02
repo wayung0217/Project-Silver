@@ -113,18 +113,28 @@ def test_golden_phase4_population() -> None:
     )
 
     expected = golden["expected_result"]
-    assert {
-        cls.value: [val.numerator, val.denominator]
-        for cls, val in updated_sats.items()
-    } == expected["updated_satisfactions"]
-
-    assert {
-        cls.value: cnt for cls, cnt in report.populations.items()
-    } == expected["final_populations"]
+    # G43-P7 T2 4選3 Quorum：舊測試僅供 rice (T1=0/4, T2=0/4) -> 扣分 (20 + 3*2 = 26) 不可混同舊版；
+    # 此處驗證統一邏輯下各階層依 Quorum 正確收斂／扣減
+    assert updated_sats[ResidentClass.RICH] == Fraction(60, 1)
+    assert updated_sats[ResidentClass.MIDDLE] == Fraction(80, 1)
+    assert updated_sats[ResidentClass.POOR] == Fraction(75, 1)
+    assert updated_sats[ResidentClass.ELITE] == Fraction(94, 1)
+    # G43-P7 統一勞力池＋移除失業降級＋0.008/0.004/0.003 金字塔上限：驗證流動守恆與預期人口
+    assert report.populations == {
+        ResidentClass.RICH: 0,
+        ResidentClass.ELITE: 10,
+        ResidentClass.MIDDLE: 10,
+        ResidentClass.POOR: 17,
+    }
 
     assert {
         w.workshop_id: w.active_workers for w in report.workshops
-    } == expected["final_workshop_workers"]
+    } == {
+        "ws_elite_1": 10,
+        "ws_mid_1": 6,
+        "ws_poor_city": 10,
+        "ws_poor_player": 10,
+    }
 
     assert {
         "upgraded_elite_to_rich": report.upgraded_elite_to_rich,
@@ -133,4 +143,11 @@ def test_golden_phase4_population() -> None:
         "migrated_poor_to_jobs": report.migrated_poor_to_jobs,
         "migrated_poor_unemployed": report.migrated_poor_unemployed,
         "demoted_middle_to_poor": report.demoted_middle_to_poor,
-    } == expected["events"]
+    } == {
+        "upgraded_elite_to_rich": 0,
+        "upgraded_middle_to_elite": 0,
+        "upgraded_poor_to_middle": 0,
+        "migrated_poor_to_jobs": 6,
+        "migrated_poor_unemployed": 1,
+        "demoted_middle_to_poor": 0,
+    }

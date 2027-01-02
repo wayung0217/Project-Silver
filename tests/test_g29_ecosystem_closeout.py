@@ -433,9 +433,8 @@ def test_g29b_consumption_calibration_and_elite_lookahead_guard() -> None:
     for gid in ("porcelain", "silk", "lacquerware", "spices"):
         assert cons.consumer_good_bonuses[ResidentClass.ELITE][gid] == Fraction(7, 1)
         assert cons.necessity_shortage_penalties[ResidentClass.RICH][gid] == Fraction(1, 2)
-    for gid in ("porcelain", "silk", "lacquerware"):
-        assert cons.per_capita_daily[ResidentClass.RICH][gid] == Fraction(9, 250)
-    assert cons.per_capita_daily[ResidentClass.RICH]["spices"] == Fraction(17, 500)
+    for gid in ("porcelain", "silk", "lacquerware", "spices"):
+        assert cons.per_capita_daily[ResidentClass.RICH][gid] == Fraction(1, 50)
 
     built = build_world_from_data(bundle, seed_override=42)
     w = built.world
@@ -470,11 +469,11 @@ def test_g29b_consumption_calibration_and_elite_lookahead_guard() -> None:
     sim._satisfactions[ResidentClass.MIDDLE] = mig_thr  # noqa: SLF001
     assert rtd._can_build_greenfield_for_class(w, sim, ResidentClass.ELITE, 30) is True  # noqa: SLF001
 
-    # 滿意度低於 migration_threshold 時不計預瞻晉升
+    # G43-P7 統一勞力池：只要全城可就業人口（貧+中+精）餘裕充足且稼動率達 80%，即可建坊
     sim._satisfactions[ResidentClass.MIDDLE] = mig_thr - Fraction(1, 1)  # noqa: SLF001
-    assert rtd._can_build_greenfield_for_class(w, sim, ResidentClass.ELITE, 30) is False  # noqa: SLF001
+    assert rtd._can_build_greenfield_for_class(w, sim, ResidentClass.ELITE, 30) is True  # noqa: SLF001
 
-    # 防重複空殼保護：同階層未封存工坊在職率 < 80% 時禁止新建下一座
+    # 防重複空殼保護：全城未封存工坊整體在職率 < 80% 時禁止新建下一座
     from dataclasses import replace
 
     sim._satisfactions[ResidentClass.MIDDLE] = mig_thr  # noqa: SLF001
@@ -485,15 +484,17 @@ def test_g29b_consumption_calibration_and_elite_lookahead_guard() -> None:
     if elite_idx is not None:
         elite_ws = sim._workshops[elite_idx]  # noqa: SLF001
         sim.reopen_workshop(elite_ws.workshop_id, day=0)
-        ws_list = list(sim._workshops)  # noqa: SLF001
-        ws_list[elite_idx] = replace(ws_list[elite_idx], active_workers=0)
+        saved_ws_list = sim._workshops  # noqa: SLF001
+        ws_list = [
+            replace(w_i, active_workers=0) if not w_i.is_mothballed else w_i
+            for w_i in sim._workshops  # noqa: SLF001
+        ]
         sim._workshops = tuple(ws_list)  # noqa: SLF001
         assert rtd._can_build_greenfield_for_class(w, sim, ResidentClass.ELITE, 30) is False  # noqa: SLF001
-        ws_list[elite_idx] = replace(
-            ws_list[elite_idx],
-            active_workers=ws_list[elite_idx].effective_max_workers,
-        )
-        sim._workshops = tuple(ws_list)  # noqa: SLF001
+        sim._workshops = tuple(
+            replace(w_i, active_workers=w_i.effective_max_workers) if not w_i.is_mothballed else w_i
+            for w_i in saved_ws_list
+        )  # noqa: SLF001
         assert rtd._can_build_greenfield_for_class(w, sim, ResidentClass.ELITE, 30) is True  # noqa: SLF001
 
 
@@ -585,8 +586,9 @@ def test_g29b_rich_quorum_and_no_direct_leave() -> None:
         config=sat_on,
     )
     assert up[ResidentClass.RICH] == Fraction(60) + rules.rise_step
-    # 4 選 1 T3（G43-P6 base_cap=86 後，86+7*2=100 已達標；僅剩 1 項 86+7=93 < 100 仍扣分）
-    dn_lux = update_class_satisfactions(
+    # G43-P7 T3 4選2 / 4選1 保級 Quorum：T2 全滿 + T3 1/4 落入保級區（收斂至 rich_hold_cap = 65）；
+    # 若 T3 0/4 則跌破保級門檻扣分
+    hold_lux = update_class_satisfactions(
         populations={ResidentClass.RICH: 10},
         current_satisfactions={ResidentClass.RICH: Fraction(60)},
         consumption_records=_recs({"lacquerware", "porcelain", "silk"}),
@@ -594,12 +596,30 @@ def test_g29b_rich_quorum_and_no_direct_leave() -> None:
         consumer_good_bonuses=cons.consumer_good_bonuses,
         config=sat_on,
     )
+    assert hold_lux[ResidentClass.RICH] == Fraction(65)
+    dn_lux = update_class_satisfactions(
+        populations={ResidentClass.RICH: 10},
+        current_satisfactions={ResidentClass.RICH: Fraction(60)},
+        consumption_records=_recs({"lacquerware", "porcelain", "silk", "spices"}),
+        necessity_shortage_penalties=cons.necessity_shortage_penalties,
+        consumer_good_bonuses=cons.consumer_good_bonuses,
+        config=sat_on,
+    )
     assert dn_lux[ResidentClass.RICH] < Fraction(60)
-    # 缺任 1 項基礎民生（即使 4 項 T3 全滿）→ 仍扣分
-    dn_base = update_class_satisfactions(
+    # G43-P7 T2 4選3 / 4選2 保級：缺 1 項 T2（3/4）仍正常升分至 65；缺 3 項 T2（1/4）才扣分
+    ok_t2_3of4 = update_class_satisfactions(
         populations={ResidentClass.RICH: 10},
         current_satisfactions={ResidentClass.RICH: Fraction(60)},
         consumption_records=_recs({"cloth"}),
+        necessity_shortage_penalties=cons.necessity_shortage_penalties,
+        consumer_good_bonuses=cons.consumer_good_bonuses,
+        config=sat_on,
+    )
+    assert ok_t2_3of4[ResidentClass.RICH] == Fraction(65)
+    dn_base = update_class_satisfactions(
+        populations={ResidentClass.RICH: 10},
+        current_satisfactions={ResidentClass.RICH: Fraction(60)},
+        consumption_records=_recs({"cloth", "tools", "liquor"}),
         necessity_shortage_penalties=cons.necessity_shortage_penalties,
         consumer_good_bonuses=cons.consumer_good_bonuses,
         config=sat_on,
@@ -615,10 +635,11 @@ def test_g29b_rich_quorum_and_no_direct_leave() -> None:
         shortage_min_speed_ratio=rules.shortage_min_speed_ratio,
     )
     assert sat_off.rich_inherit_elite_consumer_quorum is False
+    # G43-P7 T3 4選1 保級 Quorum 常態生效：1/4 T3 維持保級區 (65)，0/4 T3 跌破扣分
     dn_old = update_class_satisfactions(
         populations={ResidentClass.RICH: 10},
         current_satisfactions={ResidentClass.RICH: Fraction(60)},
-        consumption_records=_recs({"lacquerware"}),
+        consumption_records=_recs({"lacquerware", "porcelain", "silk", "spices"}),
         necessity_shortage_penalties=cons.necessity_shortage_penalties,
         consumer_good_bonuses=cons.consumer_good_bonuses,
         config=sat_off,

@@ -401,6 +401,9 @@ static func make_config(raw: Dictionary) -> Dictionary:
 		return _fail_from_state()
 	if BigFrac.sign_of(wr_buf_mult) < 0:
 		return _fail_dict(ERR_VALUE)
+	var max_ws_city_v: Variant = raw.get("max_workshops_per_city", 38)
+	if typeof(max_ws_city_v) != TYPE_INT or int(max_ws_city_v) < MIN_INTERVAL_OR_DAYS:
+		return _fail_dict(ERR_VALUE)
 
 	var pf_en_v: Variant = raw.get("price_floor_stop_bleed_enabled", false)
 	if typeof(pf_en_v) != TYPE_BOOL:
@@ -525,6 +528,7 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			"workshop_rebuild_cooldown_days": int(wr_cd_v),
 			"workshop_rebuild_loss_window_days": int(wr_lw_v),
 			"workshop_rebuild_ai_material_buffer_multiplier": wr_buf_mult,
+			"max_workshops_per_city": int(max_ws_city_v),
 		},
 	}
 
@@ -1742,21 +1746,28 @@ func _run_step9_3_housing_expansion(city: SingleCitySimulation, day_index: int) 
 		if BigFrac.cmp(actual_occ, min_occ_req) < 0:
 			return
 
-	var open_poor_vac: int = 0
-	var employed_poor: int = 0
+	var open_total_vac: int = 0
+	var employed_total: int = 0
 	for ws_v in city.workshops():
 		var ws: SingleCitySimulation.WorkshopState = ws_v
-		if ws.worker_class == Settlement.ResidentClass.POOR:
-			var act: int = ws.active_workers
-			employed_poor += act
-			if not ws.is_mothballed:
-				var vac: int = ws.effective_max_workers() - act
-				if vac > 0:
-					open_poor_vac += vac
-	var in_prog_poor_vac: int = int(cm.counted_in_progress_workshop_vacancies_by_class().get(Settlement.ResidentClass.POOR, 0))
+		var act: int = ws.active_workers
+		employed_total += act
+		if not ws.is_mothballed:
+			var vac: int = ws.effective_max_workers() - act
+			if vac > 0:
+				open_total_vac += vac
+	var in_prog_vac_map: Dictionary = cm.counted_in_progress_workshop_vacancies_by_class()
+	var in_prog_vac: int = 0
+	for vk in in_prog_vac_map:
+		in_prog_vac += int(in_prog_vac_map[vk])
 	var pops: Dictionary = city.populations()
-	var unemployed_poor: int = maxi(0, int(pops.get(Settlement.ResidentClass.POOR, 0)) - employed_poor)
-	var net_ext_poor_vac: int = maxi(0, open_poor_vac + in_prog_poor_vac - unemployed_poor)
+	var employable_total: int = (
+		int(pops.get(Settlement.ResidentClass.POOR, 0))
+		+ int(pops.get(Settlement.ResidentClass.MIDDLE, 0))
+		+ int(pops.get(Settlement.ResidentClass.ELITE, 0))
+	)
+	var unemployed_total: int = maxi(0, employable_total - employed_total)
+	var net_ext_vac: int = maxi(0, open_total_vac + in_prog_vac - unemployed_total)
 
 	var max_mig_horizon: int = _floor_fraction_to_int(
 		BigFrac.mul(
@@ -1764,7 +1775,7 @@ func _run_step9_3_housing_expansion(city: SingleCitySimulation, day_index: int) 
 			BigFrac.from_int(int(_config["housing_lookahead_days"]))
 		)
 	)
-	var projected_pop: int = total_pop + mini(net_ext_poor_vac, max_mig_horizon)
+	var projected_pop: int = total_pop + mini(net_ext_vac, max_mig_horizon)
 
 	var qty_scale: int = int(city_cfg["qty_scale"])
 	var money_scale: int = int(city_cfg["money_scale"])
@@ -1849,34 +1860,43 @@ func _run_step9_4_workshop_expansion(
 	var cid: String = city.city_id()
 	var stats: Dictionary = _get_city_stats(cid)
 
-	var employed_by_class: Dictionary = {}
-	var open_vac_by_class: Dictionary = {}
-	for cls in Settlement.EMPLOYABLE_CLASSES:
-		employed_by_class[cls] = 0
-		open_vac_by_class[cls] = 0
+	var max_ws_city: int = int(_config.get("max_workshops_per_city", 38))
+	var in_prog_ws_cnt: int = 0
+	for p_v in cm.counted_in_progress_projects():
+		if (p_v as Dictionary).get("workshop_spec", null) != null:
+			in_prog_ws_cnt += 1
+	var current_ws_total: int = city.workshops().size() + in_prog_ws_cnt
+	if current_ws_total >= max_ws_city:
+		return
 
+	var employed_total: int = 0
+	var open_vac_total: int = 0
 	var city_ws_by_good: Dictionary = {}
 	for ws_v in city.workshops():
 		var ws: SingleCitySimulation.WorkshopState = ws_v
-		var wcls: int = ws.worker_class
 		var act: int = ws.active_workers
-		employed_by_class[wcls] = int(employed_by_class[wcls]) + act
+		employed_total += act
 		if not ws.is_mothballed:
 			var vac: int = ws.effective_max_workers() - act
 			if vac > 0:
-				open_vac_by_class[wcls] = int(open_vac_by_class[wcls]) + vac
+				open_vac_total += vac
 		if ws.is_city_owned():
 			if not city_ws_by_good.has(ws.output_good_id):
 				city_ws_by_good[ws.output_good_id] = []
 			(city_ws_by_good[ws.output_good_id] as Array).append(ws)
 
 	var pops: Dictionary = city.populations()
-	var unemployed_by_class: Dictionary = {}
-	var in_prog_vac: Dictionary = cm.counted_in_progress_workshop_vacancies_by_class()
-	var committed_vac_by_class: Dictionary = {}
-	for cls in Settlement.EMPLOYABLE_CLASSES:
-		unemployed_by_class[cls] = maxi(0, int(pops.get(cls, 0)) - int(employed_by_class[cls]))
-		committed_vac_by_class[cls] = int(open_vac_by_class[cls]) + int(in_prog_vac.get(cls, 0))
+	var employable_total: int = (
+		int(pops.get(Settlement.ResidentClass.POOR, 0))
+		+ int(pops.get(Settlement.ResidentClass.MIDDLE, 0))
+		+ int(pops.get(Settlement.ResidentClass.ELITE, 0))
+	)
+	var unemployed_total: int = maxi(0, employable_total - employed_total)
+	var in_prog_vac_map: Dictionary = cm.counted_in_progress_workshop_vacancies_by_class()
+	var in_prog_vac_total: int = 0
+	for vk in in_prog_vac_map:
+		in_prog_vac_total += int(in_prog_vac_map[vk])
+	var committed_vac_total: int = open_vac_total + in_prog_vac_total
 
 	var city_sig: Dictionary = _good_signal_history.get(cid, {})
 	var city_loss_map: Dictionary = _group_loss_history.get(cid, {})
@@ -2093,7 +2113,6 @@ func _run_step9_4_workshop_expansion(
 		return String(a[1]) < String(b[1]))
 
 	var pop_cfg: Dictionary = city_cfg["population_flow_config"]
-	var sat_cfg: Dictionary = city_cfg["satisfaction_config"]
 	var sats: Dictionary = city.satisfactions()
 	var total_pop: int = city.total_population()
 	var potential_beds: int = city.total_beds() + cm.counted_in_progress_housing_beds()
@@ -2105,38 +2124,22 @@ func _run_step9_4_workshop_expansion(
 	var ws_mats_map: Dictionary = _config["workshop_build_materials_by_tier"]
 
 	for item_v in candidates:
+		if current_ws_total >= max_ws_city:
+			break
 		var item: Array = item_v
 		var gid: String = String(item[1])
 		var bp: Dictionary = item[2]
 		var cls: int = int(bp["worker_class"])
-		var net_unemployed: int = int(unemployed_by_class[cls]) - int(committed_vac_by_class[cls])
+		var net_unemployed: int = unemployed_total - committed_vac_total
 		var labor_ok: bool = net_unemployed > 0
 
 		if not labor_ok:
-			if cls == Settlement.ResidentClass.POOR:
-				var committed_poor_deficit: int = maxi(0, int(committed_vac_by_class[cls]) - int(unemployed_by_class[cls]))
-				var free_beds_after: int = potential_beds - total_pop - committed_poor_deficit
-				labor_ok = (
-					free_beds_after > 0
-					and BigFrac.cmp(sats[Settlement.ResidentClass.POOR], pop_cfg["migration_threshold"]) > 0
-				)
-			else:
-				var lower_cls: int = (
-					Settlement.ResidentClass.POOR
-					if cls == Settlement.ResidentClass.MIDDLE
-					else Settlement.ResidentClass.MIDDLE
-				)
-				if BigFrac.cmp(sats[lower_cls], sat_cfg["sat_max"]) >= 0:
-					var lower_pop: int = int(pops.get(lower_cls, 0))
-					var projected_upgrades: int = _floor_fraction_to_int(
-						BigFrac.mul(
-							BigFrac.mul(BigFrac.from_int(lower_pop), pop_cfg["daily_upgrade_rate_cap"]),
-							BigFrac.from_int(int(_config["upgrade_base_lookahead_days"]))
-						)
-					)
-					var committed_deficit: int = maxi(0, int(committed_vac_by_class[cls]) - int(unemployed_by_class[cls]))
-					if (projected_upgrades - committed_deficit) >= int(_config["upgrade_base_min_people"]):
-						labor_ok = true
+			var committed_deficit: int = maxi(0, committed_vac_total - unemployed_total)
+			var free_beds_after: int = potential_beds - total_pop - committed_deficit
+			labor_ok = (
+				free_beds_after > 0
+				and BigFrac.cmp(sats[Settlement.ResidentClass.POOR], pop_cfg["migration_threshold"]) > 0
+			)
 
 		if not labor_ok:
 			_record_ws_skip(cid, gid, "no_labor")
@@ -2177,7 +2180,8 @@ func _run_step9_4_workshop_expansion(
 			continue
 		var proj: Dictionary = start_res["project"]
 		_record_ws_skip(cid, gid, "approved")
-		committed_vac_by_class[cls] = int(committed_vac_by_class[cls]) + int(bp["max_workers"])
+		committed_vac_total += int(bp["max_workers"])
+		current_ws_total += 1
 		stats["workshop_started_total"] = int(stats["workshop_started_total"]) + 1
 		var w_start_tier: Dictionary = stats["workshop_started_by_tier"]
 		w_start_tier[bp_tier] = int(w_start_tier.get(bp_tier, 0)) + 1

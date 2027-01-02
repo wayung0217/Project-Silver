@@ -218,6 +218,7 @@ class RivalTycoonDirector:
         self._last_workshop_count: dict[str, int] = {}
         self._last_consolidate_day: dict[str, int] = {}
         self._pending_clear_fleets: dict[str, bool] = {}
+        self._port_hop_cache: dict[int, tuple[dict[str, frozenset[str]], dict[str, frozenset[str]]]] = {}
 
         self._warehouses_established: int = 0
         self._workshops_started: int = 0
@@ -931,6 +932,56 @@ class RivalTycoonDirector:
                 return True
         return False
 
+    def _get_port_hop_graph(
+        self, world: MultiCityWorld
+    ) -> tuple[dict[str, frozenset[str]], dict[str, frozenset[str]]]:
+        from collections import deque
+
+        wid = id(world.sea_chart)
+        cached = self._port_hop_cache.get(wid)
+        if cached is not None:
+            return cached
+
+        port_ids = set(world.list_city_ids())
+        sc = world.sea_chart
+        adj: dict[str, set[str]] = {}
+        visited_nodes: set[str] = set()
+        q: deque[str] = deque(sorted(port_ids))
+        while q:
+            u = q.popleft()
+            if u in visited_nodes:
+                continue
+            visited_nodes.add(u)
+            for lane in sc.neighbors(u):
+                v = lane.to_node_id if lane.from_node_id == u else lane.from_node_id
+                adj.setdefault(u, set()).add(v)
+                adj.setdefault(v, set()).add(u)
+                if v not in visited_nodes:
+                    q.append(v)
+
+        hop1: dict[str, frozenset[str]] = {}
+        for p in port_ids:
+            nbrs: set[str] = {n for n in adj.get(p, ()) if n in port_ids and n != p}
+            for mid in adj.get(p, ()):
+                if mid not in port_ids:
+                    for n2 in adj.get(mid, ()):
+                        if n2 in port_ids and n2 != p:
+                            nbrs.add(n2)
+            hop1[p] = frozenset(nbrs)
+
+        hop2: dict[str, frozenset[str]] = {}
+        for p in port_ids:
+            n2_set: set[str] = set()
+            for mid in hop1[p]:
+                n2_set.update(hop1[mid])
+            n2_set.discard(p)
+            n2_set -= hop1[p]
+            hop2[p] = frozenset(n2_set)
+
+        res = (hop1, hop2)
+        self._port_hop_cache[wid] = res
+        return res
+
     def _try_establish_branch_warehouse(
         self,
         world: MultiCityWorld,
@@ -953,8 +1004,15 @@ class RivalTycoonDirector:
             fee_frac, world.config.money_scale, rounding=MoneyRounding.CITY_PAYS
         ).raw
         home = self._rival_home_ports.get(trader_id, "")
+        hop1, hop2 = self._get_port_hop_graph(world)
 
-        # 優先開母港商棧，其次選已探明且允許設點的高價值港
+        covered_specs: set[str] = set()
+        for p in owned_wh_ports:
+            covered_specs.update(world.get_city(p).market.specialty_goods)
+
+        other_ai_ids = [tid for tid in self.active_rival_ids if tid != trader_id]
+
+        # 去中心化分棧評分：母港 +1500、1-hop +220、2-hop +110、未覆蓋特產 * 55、他家 AI 商棧 * -150
         candidates: list[tuple[int, str]] = []
         for cid in sorted(known_ports):
             if cid in owned_wh_ports:
@@ -964,14 +1022,20 @@ class RivalTycoonDirector:
             sim = world.get_city(cid)
             score = 0
             if cid == home:
-                score += 1000
-            score += len(sim.market.specialty_goods) * 100
-            # 有直連海路加分
-            if home and cid != home:
-                for lane in world.sea_chart.neighbors(home):
-                    if lane.to_node_id == cid or lane.from_node_id == cid:
-                        score += 40
-                        break
+                score += self._config.branch_wh_score_home
+            elif home:
+                if cid in hop1.get(home, frozenset()):
+                    score += self._config.branch_wh_score_hop1
+                elif cid in hop2.get(home, frozenset()):
+                    score += self._config.branch_wh_score_hop2
+            uncovered = sum(
+                1 for g in sim.market.specialty_goods if g not in covered_specs
+            )
+            score += uncovered * self._config.branch_wh_score_uncovered_specialty
+            other_cnt = sum(
+                1 for oid in other_ai_ids if world.get_trader_warehouse(cid, oid) is not None
+            )
+            score -= other_cnt * self._config.branch_wh_penalty_other_ai
             candidates.append((-score, cid))
         if not candidates:
             return False
@@ -1350,36 +1414,28 @@ class RivalTycoonDirector:
     def _can_build_greenfield_for_class(
         self, world: MultiCityWorld, sim: Any, w_cls: ResidentClass, max_workers: int
     ) -> bool:
-        same_ws = [
-            ws
-            for ws in sim.workshops
-            if not ws.is_mothballed and ws.worker_class is w_cls
-        ]
+        """AI 綠地建坊勞力檢查：對齊統一市民勞動力池（貧民+中產+精英）。"""
+        active_ws = [ws for ws in sim.workshops if not ws.is_mothballed]
         ce = getattr(world, "_city_expansion_handler", None)
         ce_cfg = getattr(ce, "config", None) if ce is not None else None
-        if same_ws and ce_cfg is not None:
-            sum_active = sum(ws.active_workers for ws in same_ws)
-            sum_cap = sum(ws.effective_max_workers for ws in same_ws)
+        if active_ws and ce_cfg is not None:
+            sum_active = sum(ws.active_workers for ws in active_ws)
+            sum_cap = sum(ws.effective_max_workers for ws in active_ws)
             min_occ = ce_cfg.existing_workshop_min_occupancy_ratio
             if sum_cap <= 0 or Fraction(sum_active, sum_cap) < min_occ:
                 return False
 
-        free_w = self._free_workers_for_class(sim, w_cls)
-        if w_cls in (ResidentClass.MIDDLE, ResidentClass.ELITE) and ce_cfg is not None:
-            lower_cls = (
-                ResidentClass.POOR if w_cls is ResidentClass.MIDDLE else ResidentClass.MIDDLE
-            )
-            sat_cfg = getattr(sim.config, "satisfaction_config", None)
-            pop_cfg = getattr(sim.config, "population_flow_config", None)
-            if sat_cfg is not None and pop_cfg is not None:
-                if sim.satisfactions.get(lower_cls, Fraction(0, 1)) >= sat_cfg.migration_threshold:
-                    lower_pop = sim.populations.get(lower_cls, 0)
-                    proj_frac = (
-                        Fraction(lower_pop, 1)
-                        * pop_cfg.daily_upgrade_rate_cap
-                        * Fraction(ce_cfg.upgrade_base_lookahead_days, 1)
-                    )
-                    free_w += proj_frac.numerator // proj_frac.denominator
+        employable = (
+            sim.populations.get(ResidentClass.POOR, 0)
+            + sim.populations.get(ResidentClass.MIDDLE, 0)
+            + sim.populations.get(ResidentClass.ELITE, 0)
+        )
+        use_active = bool(self._config.use_active_workers_for_greenfield_check)
+        used = sum(
+            (ws.active_workers if use_active else ws.max_workers)
+            for ws in active_ws
+        )
+        free_w = max(0, employable - used)
         return free_w >= max(1, max_workers // 2)
 
     def _try_start_workshop(
@@ -1421,12 +1477,10 @@ class RivalTycoonDirector:
                 continue
             mkt = sim.market
             for gid in sorted(cat.recipes_by_output.keys()):
+                if gid not in mkt.specialty_goods:
+                    continue
                 rec = cat.recipes_by_output[gid]
-                if gid not in sim.tracked_goods and gid not in mkt.specialty_goods:
-                    continue
                 is_t2_t3 = rec.tier >= 2 or gid in PRIORITY_T2_T3_GOODS
-                if not is_t2_t3 and gid not in mkt.specialty_goods:
-                    continue
                 # 檢查可用工人餘裕（含預瞻期可晉升勞力與既有同階工坊 80% 滿編護欄）
                 if not self._can_build_greenfield_for_class(
                     world, sim, rec.worker_class, rec.max_workers
@@ -1637,12 +1691,10 @@ class RivalTycoonDirector:
                 for gid in sorted(cat.recipes_by_output.keys()):
                     if gid == ws.output_good_id:
                         continue
+                    if gid not in mkt.specialty_goods:
+                        continue
                     rec = cat.recipes_by_output[gid]
-                    if gid not in sim.tracked_goods and gid not in mkt.specialty_goods:
-                        continue
                     is_t2_t3 = rec.tier >= 2 or gid in PRIORITY_T2_T3_GOODS
-                    if not is_t2_t3 and gid not in mkt.specialty_goods:
-                        continue
                     if not self._can_build_greenfield_for_class(
                         world, sim, rec.worker_class, rec.max_workers
                     ):

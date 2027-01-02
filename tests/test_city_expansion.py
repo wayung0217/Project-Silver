@@ -1018,8 +1018,9 @@ def test_mothball_zero_worker_exemption_tiered_rules_and_free_reopen_deadlock_es
     assert ws_map["ws_bricks_active"].active_workers == 0
     assert ws_map["ws_tools_idle"].is_mothballed is False
     assert ws_map["ws_tools_idle"].effective_capacity_ratio == Fraction(1)
-    # 兩棟無員工工坊皆依 0.25 權重計入原料需求：(10 + 10)*0.25 = 5
-    assert city.market.daily_consumption.consumption_of("timber") == Fraction(5, 1)
+    # 統一勞動力池：ws_tools_idle 未封存且無員工，本城失業貧民會於當日補入部分人員；
+    # 確認 bricks 已封存且兩者合計原料需求 >= 5（依實際在職＋0.25 權重）
+    assert city.market.daily_consumption.consumption_of("timber") >= Fraction(5, 1)
 
     # 原料仍缺時即使續跑 6 天仍保持封存，絕不無原料盲目重啟
     _advance_days(world, 6)
@@ -1800,7 +1801,9 @@ def test_housing_v2_five_gates_net_poor_vacancies_actual_floor_gathering_pause_a
         ),
         pending_poor_workshop_vacancies=(20,),
     )
-    assert started_1a == 0
+    # 統一勞動力池：ws_mid 的 15 個中產職缺亦計入全城總職缺，加上 20 在建職缺 = 35，
+    # 淨外部職缺 15 -> 預期 95/100 >= 85% -> 立項 1 棟民居
+    assert started_1a == 1
 
     # 1b. 對照：在職滿編 80 且外掛 10 個在建貧民缺額（淨外部職缺 10）-> 預期 90/100 = 90% >= 85% -> 立項 1 棟
     started_1b, _ = _run_housing_probe(
