@@ -1,0 +1,22 @@
+{
+  "asset_name": "City_Ming_Wall_Gate_3x3",
+  "lot_type": "3x3_gate",
+  "facing": "SE",
+  "rotation_z_deg": 90,
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "lot_cells_w": 3,
+  "lot_cells_h": 3,
+  "south_anchor_px": [
+    579,
+    1080
+  ],
+  "ground_center_px": [
+    512,
+    730
+  ],
+  "lot_width_px": 1280,
+  "hidden_parts": [],
+  "sockets": [],
+  "smoke_emitters": []
+}

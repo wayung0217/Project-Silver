@@ -287,6 +287,7 @@ GODOT_ROLES: dict[str, str] = {
     "godot/ui/config/port_tier_rules.json": "Lv1～Lv5 港口地標升階建築棘輪規則",
     "godot/ui/config/sea_map_layout.json": "3200×2400 大海圖 16 港＋6 航點座標與尺度設定",
     "godot/ui/config/ui_theme_palette.json": "44 項美術檔名色票、9-Slice/3-Slice 切片邊距與彈窗幾何",
+    "godot/ui/config/ui_frame_specs.json": "G8 邊框切片、safe_inset 安全區、三級彈窗尺寸與間距 Token 單一真相（純整數零浮點）",
     "godot/core/world/player_industry_rules.gd": "M7-2 玩家商棧、工坊調產與自動航線純整數規則設定載入器",
     "godot/core/world/port_projects.gd": "M7-1 港務大工程兩階段籌料施工與升階管理器",
     "godot/core/world/world_save.gd": "純整數無損存讀檔總協調器（支援 v1 向後相容與五大紅線校驗）",
@@ -342,6 +343,36 @@ def _collect_godot_entries(root: Path) -> list[tuple[str, int, str]]:
     return entries
 
 
+TOOLS_ROLES: dict[str, str] = {
+    "tools/visual/ui_asset_and_code_audit.py": "美術貼圖像素／色盤／光影／9-Slice 實測、UI 壞味道／黑名單掃描與舊測試斷言盤點工具（工具 A）",
+    "tools/visual/ui_snapshot_runner.gd": "Godot 無頭 OpenGL3 真渲染截圖與可見 Control 節點樹 JSON 匯出器（支援 empty/normal/stress 三態）",
+    "tools/visual/run_snapshots.sh": "依最大解析度啟動 xvfb-run + Godot 4.8 軟體渲染截圖之薄封裝腳本",
+    "tools/visual/run_visual_gate.sh": "一鍵雙解析度視覺自檢閘門（串聯截圖→X光→審美體檢，支援 --enforce 硬攔截）",
+    "tools/visual/ui_xray_overlay.py": "UI X 光紅線除錯疊圖器（安全區綠框、越界／重疊／裁切紅塊、間距黃尺，工具二）",
+    "tools/visual/aesthetic_thresholds.json": "Python 審美體檢獨立浮點閾值、核准色盤與動態渲染黑名單規則",
+    "tools/visual/aesthetic_linter.py": "量化審美 5 大紅綠燈閘門＋6 題是非自檢計分卡產生器（工具三＋工具七）",
+    "tools/visual/frame_stress_sheet.py": "九宮格／三宮格極端比例拉伸壓力表 Contact Sheet 產生器（工具四）",
+    "tools/visual/visual_diff_gate.py": "純 Pillow+NumPy 視窗化 SSIM/MAE 視覺回歸差異閘門與三聯熱力圖（工具五）",
+    "tools/visual/blender_turntable_check.py": "Blender 3D 四宮格正交預覽、Z≈0 接地與 80% 巷弄退縮檢查器（工具六）",
+}
+
+
+def _collect_tools_entries(root: Path) -> list[tuple[str, int, str]]:
+    tools_dir = root / "tools"
+    if not tools_dir.is_dir():
+        return []
+    targets: list[Path] = []
+    for ext in ("*.py", "*.gd", "*.sh", "*.json"):
+        targets.extend(tools_dir.rglob(ext))
+    entries: list[tuple[str, int, str]] = []
+    for p in sorted(targets):
+        rel = p.relative_to(root).as_posix()
+        lines = _count_lines(p.read_text(encoding="utf-8", errors="replace"))
+        role = TOOLS_ROLES.get(rel, "視覺或開發輔助工具腳本")
+        entries.append((rel, lines, role))
+    return entries
+
+
 def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     """掃描倉庫並產生 docs/REPO_MAP.md 完整 Markdown 字串。"""
     data_files = sorted((root / "data").glob("*.json"))
@@ -349,6 +380,7 @@ def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     script_files = sorted((root / "scripts").glob("*.py"))
     test_files = sorted((root / "tests").glob("test_*.py"))
     godot_entries = _collect_godot_entries(root)
+    tools_entries = _collect_tools_entries(root)
 
     src_infos: dict[str, ModuleAstInfo] = {
         p.name: _scan_python_module(p) for p in src_files
@@ -369,11 +401,12 @@ def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     total_test_lines = sum(v[0] for v in test_stats.values())
     total_test_cases = sum(v[1] for v in test_stats.values())
     total_godot_lines = sum(item[1] for item in godot_entries)
+    total_tools_lines = sum(item[1] for item in tools_entries)
 
     out: list[str] = [
         "# 《白銀世紀》（Project-Silver）倉庫地圖（REPO MAP）",
         "",
-        f"> 自動掃描統計：`data/` {len(data_files)} 檔 ｜ `src/silver_sim/` {len(src_infos)} 檔 ({total_src_lines:,} 行) ｜ `scripts/` {len(script_files)} 檔 ({total_script_lines:,} 行) ｜ `tests/` {len(test_files)} 檔 ({total_test_lines:,} 行, {total_test_cases} 項頂層測試) ｜ `godot/` {len(godot_entries)} 檔 ({total_godot_lines:,} 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。",
+        f"> 自動掃描統計：`data/` {len(data_files)} 檔 ｜ `src/silver_sim/` {len(src_infos)} 檔 ({total_src_lines:,} 行) ｜ `scripts/` {len(script_files)} 檔 ({total_script_lines:,} 行) ｜ `tests/` {len(test_files)} 檔 ({total_test_lines:,} 行, {total_test_cases} 項頂層測試) ｜ `godot/` {len(godot_entries)} 檔 ({total_godot_lines:,} 行) ｜ `tools/` {len(tools_entries)} 檔 ({total_tools_lines:,} 行)。新增／拆分模組請重跑 `PYTHONPATH=src python3 scripts/gen_repo_map.py`。",
         "",
         "## A. 模組、資料檔、腳本與測試一覽表",
         "",
@@ -473,6 +506,14 @@ def build_repo_map_markdown(root: Path = REPO_ROOT) -> str:
     ])
     for rel_g, lines_g, role_g in godot_entries:
         out.append(f"| `{rel_g}` | {lines_g} | {role_g} |")
+    out.extend([
+        "",
+        "### A7. 視覺與輔助工具鏈（`tools/`）",
+        "| 路徑 | 行數 | 白話職責 |",
+        "|---|---:|---|",
+    ])
+    for rel_t, lines_t, role_t in tools_entries:
+        out.append(f"| `{rel_t}` | {lines_t} | {role_t} |")
     out.extend([
         "",
         "## B. 每小時 Tick 與每日結算（Steps 1–11）呼叫拓撲",

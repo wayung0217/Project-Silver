@@ -138,8 +138,9 @@ class WorkshopSettlementSpec:
             AccountType.CITY,
             AccountType.CITY_LORD,
             AccountType.PLAYER,
+            AccountType.TRADER,
         ):
-            raise ValueError("Workshop owner must be CITY, CITY_LORD, or PLAYER")
+            raise ValueError("Workshop owner must be CITY, CITY_LORD, PLAYER, or TRADER")
         if self.worker_class not in EMPLOYABLE_CLASSES:
             raise ValueError(
                 f"Worker class {self.worker_class.value} is not employable (RICH do not work)"
@@ -173,8 +174,9 @@ class HousingOccupancySpec:
             AccountType.CITY,
             AccountType.CITY_LORD,
             AccountType.PLAYER,
+            AccountType.TRADER,
         ):
-            raise ValueError("Housing owner must be CITY, CITY_LORD, or PLAYER")
+            raise ValueError("Housing owner must be CITY, CITY_LORD, PLAYER, or TRADER")
         for cls, count in self.residents_by_class:
             if count < 0:
                 raise ValueError(f"Resident count for {cls.value} cannot be negative")
@@ -236,6 +238,8 @@ class WorkshopProductionRecord:
     market_input_cost_raw: int = 0
     city_warehouse_input_cogs_raw: int = 0
     workshop_land_rent_raw: int = 0
+    capitalized_wages_raw: int = 0
+    capitalized_land_rent_raw: int = 0
 
     def __post_init__(self) -> None:
         if not self.recipe_id:
@@ -277,6 +281,8 @@ class WorkshopGroupSettlementSummary:
     market_input_cost_raw: int = 0
     city_warehouse_input_cogs_raw: int = 0
     workshop_land_rent_raw: int = 0
+    capitalized_wages_raw: int = 0
+    capitalized_land_rent_raw: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -833,7 +839,7 @@ def run_daily_settlement(
             for t_lvl, unit_m, w_cnt in lr_spec.workshop_charges_by_tier:
                 if w_cnt < 0:
                     raise ValueError(f"workshop count cannot be negative: {w_cnt}")
-                if unit_m.raw > 0:
+                if w_cnt > 0 and unit_m.raw > 0:
                     ws_unit_land_rent_by_owner_tier[(lr_spec.owner_account, t_lvl)] = (
                         unit_m.raw
                     )
@@ -899,11 +905,17 @@ def run_daily_settlement(
         is_market_settled = (
             ws.owner_account != city_account and ws.warehouse_id == city_wid
         )
+        is_absorption_costed = (
+            not is_market_settled
+            and ws.owner_account.account_type in (AccountType.PLAYER, AccountType.TRADER)
+        )
         ws_lr_raw = ws_unit_land_rent_by_owner_tier.get((ws.owner_account, ws.tier), 0)
         buf_entry = production_buffer.get(ws.workshop_id)
         ws_mkt_out_raw = 0
         ws_mkt_in_raw = 0
         ws_city_wh_in_cogs_raw = 0
+        ws_cap_wages_raw = 0
+        ws_cap_lr_raw = 0
         if buf_entry is not None:
             (
                 _,
@@ -958,6 +970,11 @@ def run_daily_settlement(
                 if is_market_settled:
                     trad_raw = ws_mkt_out_raw
                     acct_dep_raw = ws_mkt_out_raw
+                elif is_absorption_costed:
+                    ws_cap_wages_raw = w_paid_raw
+                    ws_cap_lr_raw = ws_lr_raw
+                    trad_raw = m_cost_raw + w_paid_raw + ws_lr_raw
+                    acct_dep_raw = acct_mat_cost_raw + w_paid_raw + ws_lr_raw
                 else:
                     trad_raw = m_cost_raw + w_paid_raw
                     acct_dep_raw = acct_mat_cost_raw
@@ -1005,6 +1022,8 @@ def run_daily_settlement(
                 market_input_cost_raw=ws_mkt_in_raw,
                 city_warehouse_input_cogs_raw=ws_city_wh_in_cogs_raw,
                 workshop_land_rent_raw=ws_lr_raw,
+                capitalized_wages_raw=ws_cap_wages_raw,
+                capitalized_land_rent_raw=ws_cap_lr_raw,
             )
         )
 
@@ -1032,6 +1051,8 @@ def run_daily_settlement(
                 ws_mkt_in_raw,
                 ws_city_wh_in_cogs_raw,
                 ws_lr_raw,
+                ws_cap_wages_raw,
+                ws_cap_lr_raw,
             ]
         else:
             prev_grp[0] += 1
@@ -1049,6 +1070,8 @@ def run_daily_settlement(
             prev_grp[11] += ws_mkt_in_raw
             prev_grp[12] += ws_city_wh_in_cogs_raw
             prev_grp[13] += ws_lr_raw
+            prev_grp[14] += ws_cap_wages_raw
+            prev_grp[15] += ws_cap_lr_raw
 
     for (wid, out_gid), (tot_out_raw, tot_trad_raw, tot_acct_raw) in sorted(
         batched_deposits.items(), key=lambda kv: kv[0]
@@ -1078,6 +1101,8 @@ def run_daily_settlement(
             g_mkt_in_r,
             g_city_cogs_r,
             g_ws_lr_r,
+            g_cap_w_r,
+            g_cap_lr_r,
         ) = g_vals
         if g_mkt_settled:
             if g_mkt_in_r > 0:
@@ -1123,6 +1148,8 @@ def run_daily_settlement(
                 market_input_cost_raw=g_mkt_in_r,
                 city_warehouse_input_cogs_raw=g_city_cogs_r,
                 workshop_land_rent_raw=g_ws_lr_r,
+                capitalized_wages_raw=g_cap_w_r,
+                capitalized_land_rent_raw=g_cap_lr_r,
             )
         )
     group_summaries = tuple(group_summaries_list)

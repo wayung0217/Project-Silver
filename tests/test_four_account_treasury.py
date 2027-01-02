@@ -53,7 +53,7 @@ SHORT_DAYS_3 = 3
 ARCHIVE_HALF_DAYS = 5
 SCORECARD_DAYS_14 = 14
 GATE_REVIEW_DAYS_14 = 14
-INITIAL_CITY_CASH_WHOLE = 50000
+INITIAL_CITY_CASH_WHOLE = 250000
 LOW_GATE_CASH_WHOLE = 15000
 PASSIVE_LOW_CASH_WHOLE = 5
 REMAINING_TINY_CASH_WHOLE = 100
@@ -281,15 +281,15 @@ def test_scheme_a_land_rent_empty_housing_mothballed_ws_and_bed_scaling() -> Non
     assert rep.land_rent_records[0].housing_land_rent_raw == h_charge.raw
     assert rep.land_rent_records[0].workshop_land_rent_raw == w_charge.raw
 
-    # 真實海圖中 >40 床大住宅地段亦須按床位等效棟數課徵地租
+    # G33 全海圖 449 棟初始民居 100% 劃一為 40 床標準棟（total_beds == count * 40）
     built = build_world_from_data(bundle, seed_override=TEST_SEED)
     built.world.set_trader_ai_handler(None)
-    multi_bed_cid = next(
-        c.city_id
-        for c in bundle.world_map.cities
-        if built.world.get_city(c.city_id).total_beds
-        > len(built.world.get_city(c.city_id).housing_buildings) * HOUSING_STD_BEDS
-    )
+    for c in bundle.world_map.cities:
+        city_obj = built.world.get_city(c.city_id)
+        for hb in city_obj.housing_buildings:
+            assert hb.beds == HOUSING_STD_BEDS
+        assert city_obj.total_beds == len(city_obj.housing_buildings) * HOUSING_STD_BEDS
+    multi_bed_cid = bundle.world_map.cities[0].city_id
     sim_mb = built.world.get_city(multi_bed_cid)
     assert bundle.rules.land_rent is not None
     beds_by_zone: dict[str, int] = {}
@@ -704,14 +704,14 @@ def test_dual_division_accounting_three_track_benchmarks_and_scorecard_tables() 
 
     md = format_scorecard_markdown(sc)
     assert "城主雙分部對總帳最大誤差 `0` raw" in md
-    assert "16 城市場結算池" in md
-    assert "16 城獨立城主合計" in md
+    assert "城市市場結算池" in md
+    assert "獨立城主合計" in md
     assert "└─ 城主：工坊實業分部" in md
     assert "└─ 城主：住宅收租分部" in md
-    assert "16 城城市金庫合計" in md
+    assert "城市金庫合計" in md
     assert "三大賽道報酬率橫向對標表" in md
-    assert "開船貿易（22 商合計）" in md
-    assert "16 城城主（CITY_LORD）損益與現金安全線 vs 城市金庫（CITY_TREASURY）攢錢明細表" in md
+    assert "開船貿易（全部散商合計）" in md
+    assert "各城城主（CITY_LORD）損益與現金安全線 vs 城市金庫（CITY_TREASURY）攢錢明細表" in md
     for forbidden in ("PASS", "WARN", "FAIL"):
         assert forbidden not in md
 
@@ -733,7 +733,7 @@ def test_dual_division_accounting_three_track_benchmarks_and_scorecard_tables() 
     legacy_rows = {r.metric_id: r for r in legacy_sc.rows}
     assert legacy_rows["city_lord_division_reconcile_max_diff_raw"].current_value is None
     legacy_md = format_scorecard_markdown(legacy_sc)
-    assert "16 城城市公庫" in legacy_md
+    assert "城市公庫" in legacy_md
     assert "三大賽道報酬率橫向對標表" not in legacy_md
     assert "16 城城主（CITY_LORD）損益與現金安全線" not in legacy_md
 

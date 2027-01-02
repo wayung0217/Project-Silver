@@ -29,7 +29,7 @@ const TEST_SAVE_DIR: String = "user://saves_test_g7b_batch3"
 const TEST_SEED: int = 42
 const TEST_STARTING_CASH: String = "50000"
 const HOME_PORT: String = "hongkong"
-const TARGET_PORT: String = "fuzhou"
+const TARGET_PORT: String = "yuegang"
 const EXPECTED_MIN_INSET_PX: float = 34.0
 const MODAL_SAFE_RIGHT_X: float = 1560.0
 const SMALL_LABEL_MAX_PX: int = 18
@@ -296,8 +296,9 @@ func _run_all() -> void:
 	# ----------------------------------------------------------------
 	var grant_r: Dictionary = session.execute_dev_grant_player_silver(1000000)
 	_assert_true(bool(grant_r.get("ok", false)), "開發者測試司注資應成功")
-	var est_r: Dictionary = session.execute_establish_player_warehouse(TARGET_PORT)
-	_assert_true(bool(est_r.get("ok", false)), "福州開設本號商棧應成功")
+	var est_r: Dictionary = session.world().player_establish_warehouse(session.player_account_ref(), TARGET_PORT)
+	_assert_true(bool(est_r.get("ok", false)), "福州開設本號商棧夾具應成功")
+	session.refresh_port_tiers()
 	var bought_salt: int = _buy_up_to_units(session, HOME_PORT, fid, GameSession.CHANNEL_MARKET_WH, "salt", INITIAL_SALT_UNITS)
 	_assert_true(bought_salt > 0, "應於香港購得鹽入商棧供自動裝船")
 
@@ -345,7 +346,7 @@ func _run_all() -> void:
 	_assert_eq_str(String(det_before.get("auto_route_name", "")), "港閩鹽木限價線", "船隊詳細資訊應顯示航線名稱")
 	_assert_true(btn_tog_inline.visible and btn_tog_inline.text == "暫停", "右欄應顯示內嵌暫停按鈕")
 	_assert_true(_tree_contains_text(sidebar, "港閩鹽木限價線"), "右欄第二段應顯示設定路線名")
-	_assert_true(_tree_contains_text(sidebar, "香港 → 福州"), "右欄第二段應顯示站序鍊")
+	_assert_true(_tree_contains_text(sidebar, "香港 → 月港"), "右欄第二段應顯示站序鍊")
 
 	sidebar.call("set_finance_subtab", FleetSidebar.FIN_AUTO)
 	var fin_auto_box: Control = sidebar.find_child("FinanceAutoBox", true, false) as Control

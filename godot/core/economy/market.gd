@@ -24,6 +24,7 @@ extends RefCounted
 const Int128Math = preload("res://core/num/int128_math.gd")
 const IntFrac = preload("res://core/num/int_frac.gd")
 const BigInt = preload("res://core/num/big_int.gd")
+const BigFrac = preload("res://core/num/big_frac.gd")
 const FixedPoint = preload("res://core/num/fixed_point.gd")
 const Ledger = preload("res://core/economy/ledger.gd")
 const Pricing = preload("res://core/economy/pricing.gd")
@@ -42,6 +43,7 @@ const EVENT_MARKET_BUY: String = "record_market_buy"
 const EVENT_MARKET_SELL: String = "record_market_sell"
 const EVENT_SHIPYARD_DIRECT_BUY: String = "record_shipyard_direct_material_buy"
 const EVENT_CONSTRUCTION_DIRECT_BUY: String = "record_construction_direct_material_buy"
+const EVENT_OFFICIAL_PROCUREMENT_DIRECT_BUY: String = "record_official_procurement_direct_buy"
 
 ## 轉帳備註前綴（與 Python memo 字串一致；用途：分類帳分錄備註；來源：market.py）。
 const MEMO_BUY: String = "buy:"
@@ -86,6 +88,30 @@ var pricing_reference_rate: Dictionary = {}
 var specialty_goods: Dictionary = {}
 ## 當日已成交買單的最低起始市價：good_id → IntFrac。
 var _min_buy_price_today: Dictionary = {}
+## Stage 1 五大通商圈治理控制器（用於計算商引／商首實質商稅率）。
+var _polity_governance: Variant = null
+## 開發者審計開關（預設關閉；開啟時於會計事件附上唯讀補充欄位，零影響模擬與黃金檔）。
+static var audit_fields_enabled: bool = false
+
+
+func set_polity_governance(gov: Variant) -> void:
+	_polity_governance = gov
+
+
+func polity_governance() -> Variant:
+	return _polity_governance
+
+
+## 動態調整本城基礎貿易稅率（合法範圍 0%～20%）。
+func set_trade_tax_rate(new_rate: PackedInt64Array) -> Dictionary:
+	if not IntFrac.is_valid(new_rate) or IntFrac.sign(new_rate) < 0:
+		Int128Math._fail(ERR_VALUE)
+		return {"ok": false, "error": ERR_VALUE}
+	if IntFrac.cmp(new_rate, IntFrac.make(1, 5)) > 0:
+		Int128Math._fail(ERR_VALUE)
+		return {"ok": false, "error": ERR_VALUE}
+	trade_tax_rate = new_rate.duplicate()
+	return {"ok": true, "trade_tax_rate": trade_tax_rate.duplicate()}
 
 
 ## 建立市場（對應 Python CityMarket.__init__）；驗證失敗回傳 null 並設 ValueError。
@@ -175,9 +201,33 @@ func _split_trade_tax(tax_raw: int) -> Array:
 	return [city_tax, tax_raw - city_tax]
 
 
+func _resolve_counterparty_ref(counterparty: Variant) -> Array:
+	if counterparty is Array and (counterparty as Array).size() == 2:
+		return [String((counterparty as Array)[0]), String((counterparty as Array)[1])]
+	if typeof(counterparty) == TYPE_INT:
+		var idx: int = int(counterparty)
+		if idx >= 0 and idx < ledger.account_count():
+			return _acct_ref(idx)
+	return []
+
+
+## 回傳指定交易對手於本城之實質商稅率（基礎稅率 × 商引／商首折扣乘數）。
+func effective_trade_tax_rate(counterparty: Variant = null) -> PackedInt64Array:
+	if counterparty != null and _polity_governance != null and bool((_polity_governance as Object).call("enabled")):
+		var ref: Array = _resolve_counterparty_ref(counterparty)
+		if not ref.is_empty():
+			var mult_bf: Array = (_polity_governance as Object).call("tax_multiplier", city_id, ref)
+			var eff_bf: Array = BigFrac.mul(BigFrac.from_int_frac(trade_tax_rate), mult_bf)
+			var eff_if: PackedInt64Array = Pricing.big_frac_to_intfrac(eff_bf)
+			if not eff_if.is_empty():
+				return eff_if
+	return trade_tax_rate
+
+
 ## 回傳 [total_tax, city_tax, gov_tax]；失敗回傳空陣列。
-func compute_trade_tax(trade_amount_raw: int) -> Array:
-	var tax_raw: int = FixedPoint.money_apply_rate(trade_amount_raw, trade_tax_rate[NUM], trade_tax_rate[DEN], FixedPoint.MoneyRounding.CITY_RECEIVES)
+func compute_trade_tax(trade_amount_raw: int, counterparty: Variant = null) -> Array:
+	var eff_rate: PackedInt64Array = effective_trade_tax_rate(counterparty)
+	var tax_raw: int = FixedPoint.money_apply_rate(trade_amount_raw, eff_rate[NUM], eff_rate[DEN], FixedPoint.MoneyRounding.CITY_RECEIVES)
 	if Int128Math.last_error != "":
 		return []
 	var parts: Array = _split_trade_tax(tax_raw)
@@ -252,11 +302,11 @@ func _core_quote(good_id: String, qty_raw: int, buy_side: bool, rounding: int) -
 
 
 ## 試算交易對手向城市買貨（成交額向上、貿易稅向上；大單整筆計稅一次）。
-func quote_buy(good_id: String, qty_raw: int) -> Dictionary:
+func quote_buy(good_id: String, qty_raw: int, counterparty: Variant = null) -> Dictionary:
 	var q: Dictionary = _core_quote(good_id, qty_raw, true, FixedPoint.MoneyRounding.CITY_RECEIVES)
 	if q.is_empty():
 		return {}
-	var tax: Array = compute_trade_tax(q["trade_amount_raw"])
+	var tax: Array = compute_trade_tax(q["trade_amount_raw"], counterparty)
 	if tax.is_empty():
 		return {}
 	var total: int = FixedPoint.add_raw(q["trade_amount_raw"], tax[0])
@@ -271,11 +321,11 @@ func quote_buy(good_id: String, qty_raw: int) -> Dictionary:
 
 
 ## 試算交易對手賣貨給城市（成交額向下、貿易稅向上；城市永遠收購）。
-func quote_sell(good_id: String, qty_raw: int) -> Dictionary:
+func quote_sell(good_id: String, qty_raw: int, counterparty: Variant = null) -> Dictionary:
 	var q: Dictionary = _core_quote(good_id, qty_raw, false, FixedPoint.MoneyRounding.CITY_PAYS)
 	if q.is_empty():
 		return {}
-	var tax: Array = compute_trade_tax(q["trade_amount_raw"])
+	var tax: Array = compute_trade_tax(q["trade_amount_raw"], counterparty)
 	if tax.is_empty():
 		return {}
 	q["side"] = SIDE_SELL_TO_CITY
@@ -321,6 +371,24 @@ func _event_base(kind: String, round_index: int, quote: Dictionary) -> Dictionar
 	}
 
 
+func _record_market_tax_contribution(counterparty_idx: int, trade_amount_raw: int) -> void:
+	if _polity_governance == null or not bool((_polity_governance as Object).call("enabled")):
+		return
+	if trade_amount_raw <= 0:
+		return
+	var eff_rate: PackedInt64Array = effective_trade_tax_rate(counterparty_idx)
+	if eff_rate.is_empty() or IntFrac.sign(eff_rate) <= 0:
+		return
+	var base_tax_raw: int = FixedPoint.money_apply_rate(
+		trade_amount_raw, trade_tax_rate[NUM], trade_tax_rate[DEN], FixedPoint.MoneyRounding.CITY_RECEIVES
+	)
+	if Int128Math.last_error != "":
+		Int128Math.take_error()
+		return
+	if base_tax_raw > 0:
+		(_polity_governance as Object).call("record_contribution", city_id, _acct_ref(counterparty_idx), base_tax_raw, "market_trade")
+
+
 ## 交易對手向城市買貨；buyer_warehouse 為 null 代表不入庫。fleet_id 為 null 代表無船隊。
 func buy_from_city(round_index: int, buyer_idx: int, good_id: String, qty_raw: int, buyer_warehouse: Warehouse = null, fleet_id: Variant = null) -> Dictionary:
 	if not _acct_ok(buyer_idx):
@@ -328,7 +396,7 @@ func buy_from_city(round_index: int, buyer_idx: int, good_id: String, qty_raw: i
 	if not COUNTERPARTY_TYPES.has(ledger.account_type_of(buyer_idx)):
 		Int128Math._fail(ERR_VALUE)
 		return {}
-	var quote: Dictionary = quote_buy(good_id, qty_raw)
+	var quote: Dictionary = quote_buy(good_id, qty_raw, buyer_idx)
 	if quote.is_empty():
 		return {}
 	var specs: Array = []
@@ -352,6 +420,11 @@ func buy_from_city(round_index: int, buyer_idx: int, good_id: String, qty_raw: i
 			return {}
 	if not ledger.assert_conservation():
 		return {}
+	if _polity_governance != null and bool((_polity_governance as Object).call("enabled")):
+		var c_tax_raw_b: int = int(quote.get("city_tax_raw", 0))
+		if c_tax_raw_b > 0 and ledger.account_type_of(city_tax_idx) == Ledger.AccountType.CITY_TREASURY and (_polity_governance as Object).has_method("record_daily_city_tax"):
+			(_polity_governance as Object).call("record_daily_city_tax", city_id, c_tax_raw_b)
+	_record_market_tax_contribution(buyer_idx, quote["trade_amount_raw"])
 	var ev: Dictionary = _event_base(EVENT_MARKET_BUY, round_index, quote)
 	ev["city_account"] = _acct_ref(city_idx)
 	ev["gov_account"] = _acct_ref(gov_idx)
@@ -382,7 +455,7 @@ func sell_to_city(round_index: int, seller_idx: int, good_id: String, qty_raw: i
 	if seller_warehouse != null and qty_raw > seller_warehouse.quantity_of(good_id):
 		Int128Math._fail(ERR_INSUFFICIENT_STOCK)
 		return {}
-	var quote: Dictionary = quote_sell(good_id, qty_raw)
+	var quote: Dictionary = quote_sell(good_id, qty_raw, seller_idx)
 	if quote.is_empty():
 		return {}
 	# §4.3：貨款（城市 → 對手）與貿易稅（對手 → 城市／政府拆帳）。
@@ -394,10 +467,12 @@ func sell_to_city(round_index: int, seller_idx: int, good_id: String, qty_raw: i
 	if Int128Math.last_error != "":
 		return {}
 	var seller_cogs: int = 0
+	var seller_total_cogs: int = 0
 	if seller_warehouse != null:
 		var sc: Array = seller_warehouse.withdraw_with_accounting(good_id, qty_raw)
 		if sc.is_empty():
 			return {}
+		seller_total_cogs = sc[0]
 		seller_cogs = sc[1]
 	# §4.4：城市本身不付稅，城市倉庫入庫成本僅計成交額（不含稅）。
 	city_warehouse.deposit_with_total_cost(good_id, qty_raw, quote["trade_amount_raw"], quote["trade_amount_raw"])
@@ -405,9 +480,14 @@ func sell_to_city(round_index: int, seller_idx: int, good_id: String, qty_raw: i
 		return {}
 	if not ledger.assert_conservation():
 		return {}
+	if _polity_governance != null and bool((_polity_governance as Object).call("enabled")):
+		var c_tax_raw_s: int = int(quote.get("city_tax_raw", 0))
+		if c_tax_raw_s > 0 and ledger.account_type_of(city_tax_idx) == Ledger.AccountType.CITY_TREASURY and (_polity_governance as Object).has_method("record_daily_city_tax"):
+			(_polity_governance as Object).call("record_daily_city_tax", city_id, c_tax_raw_s)
+	_record_market_tax_contribution(seller_idx, quote["trade_amount_raw"])
 	var events: Array = []
 	if not defer_accounting:
-		events.append(_sell_event(round_index, quote, seller_idx, null, seller_cogs))
+		events.append(_sell_event(round_index, quote, seller_idx, null, seller_cogs, seller_total_cogs))
 	return {
 		"round": round_index,
 		"counterparty": seller_idx,
@@ -418,7 +498,7 @@ func sell_to_city(round_index: int, seller_idx: int, good_id: String, qty_raw: i
 	}
 
 
-func _sell_event(round_index: int, quote: Dictionary, seller_idx: int, fleet_id: Variant, seller_cogs: int) -> Dictionary:
+func _sell_event(round_index: int, quote: Dictionary, seller_idx: int, fleet_id: Variant, seller_cogs: int, seller_total_cogs: int = -1) -> Dictionary:
 	var ev: Dictionary = _event_base(EVENT_MARKET_SELL, round_index, quote)
 	ev["city_account"] = _acct_ref(city_idx)
 	ev["gov_account"] = _acct_ref(gov_idx)
@@ -429,12 +509,14 @@ func _sell_event(round_index: int, quote: Dictionary, seller_idx: int, fleet_id:
 	ev["gov_tax_raw"] = quote["gov_tax_raw"]
 	ev["seller_cogs_raw"] = seller_cogs
 	ev["city_tax_account"] = _acct_ref(city_tax_idx)
+	if audit_fields_enabled:
+		ev["seller_total_cogs_raw"] = seller_total_cogs if seller_total_cogs >= 0 else seller_cogs
 	return ev
 
 
 ## 船隊賣貨並結清不含稅貨艙 COGS 後，將完整交易彙算為會計事件（回傳 {"accounting_events": [...]}）。
-func record_fleet_sell_accounting(receipt: Dictionary, fleet_id: String, seller_cogs_raw: int) -> Dictionary:
-	var ev: Dictionary = _sell_event(receipt["round"], receipt["quote"], receipt["counterparty"], fleet_id, seller_cogs_raw)
+func record_fleet_sell_accounting(receipt: Dictionary, fleet_id: String, seller_cogs_raw: int, seller_total_cogs_raw: int = -1) -> Dictionary:
+	var ev: Dictionary = _sell_event(receipt["round"], receipt["quote"], receipt["counterparty"], fleet_id, seller_cogs_raw, seller_total_cogs_raw)
 	return {"accounting_events": [ev]}
 
 
@@ -480,6 +562,27 @@ func execute_construction_direct_buy(round_index: int, buyer_idx: int, good_id: 
 	ev["trade_amount_raw"] = quote["trade_amount_raw"]
 	ev["city_cogs_raw"] = cogs[1]
 	ev["is_housing_construction"] = is_housing_construction
+	return _direct_receipt(round_index, buyer_idx, quote, cogs[1], ev)
+
+
+## 官府採辦依五段價格曲線積分向本城倉庫直購過剩現貨（免貿易稅、PASSIVE 扣款、僅限 GOV）。
+func execute_official_procurement_direct_buy(round_index: int, buyer_idx: int, good_id: String, qty_raw: int, memo: String = "") -> Dictionary:
+	if not _acct_ok(buyer_idx):
+		return {}
+	if ledger.account_type_of(buyer_idx) != Ledger.AccountType.GOV:
+		Int128Math._fail(ERR_VALUE)
+		return {}
+	var quote: Dictionary = _quote_direct(good_id, qty_raw)
+	if quote.is_empty():
+		return {}
+	var cogs: Array = _settle_direct(round_index, buyer_idx, quote, memo if memo != "" else "official_procurement_direct_buy:" + good_id, Ledger.ExpenseNature.PASSIVE)
+	if cogs.is_empty():
+		return {}
+	var ev: Dictionary = _event_base(EVENT_OFFICIAL_PROCUREMENT_DIRECT_BUY, round_index, quote)
+	ev["city_account"] = _acct_ref(city_idx)
+	ev["gov_account"] = _acct_ref(buyer_idx)
+	ev["trade_amount_raw"] = quote["trade_amount_raw"]
+	ev["city_cogs_raw"] = cogs[1]
 	return _direct_receipt(round_index, buyer_idx, quote, cogs[1], ev)
 
 

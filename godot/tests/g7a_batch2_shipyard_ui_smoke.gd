@@ -37,7 +37,7 @@ const DEFAULT_DREDGE_DAYS: int = 30
 const DEFAULT_MED_DAYS: int = 20
 const DEFAULT_LARGE_DAYS: int = 40
 const EXPECTED_CATALOG_COUNT: int = 7
-const MAX_SIM_DAYS_WAIT: int = 90
+const MAX_SIM_DAYS_WAIT: int = 120 # G26B 木材漲價後第 2 單約第 88 日料齊，留足 10 日工期與餘裕
 const OVERLOAD_TARGET_UNITS: int = 130
 
 var _failures: PackedStringArray = PackedStringArray()
@@ -299,15 +299,9 @@ func _run_all() -> void:
 	screen.call("open_port_info_popup", "ningbo")
 	await process_frame
 	var pop_ctrls: Dictionary = popup.get_controls()
-	var btn_pop_sy: Button = pop_ctrls.get("btn_open_shipyard") as Button
-	_assert_true(btn_pop_sy != null and btn_pop_sy.visible, "PortInfoPopup 應有可見 BtnOpenShipyard")
-	_assert_true("小型船塢" in btn_pop_sy.text, "寧波開局浮窗船塢按鈕應顯示小型船塢（actual=%s）" % btn_pop_sy.text)
-	btn_pop_sy.pressed.emit()
-	await process_frame
-	_assert_true(sy_modal.visible, "從 PortInfoPopup 點擊造船塢應開啟 ShipyardModal")
-	_assert_true(not popup.visible, "從 PortInfoPopup 開啟造船塢後應關閉港口浮窗")
-	_assert_modal_gate1(sy_modal.get_frame_panel(), sy_modal.get_root_vbox(), sy_modal, "ShipyardModal_Tab1")
-	screen.call("close_active_modal")
+	_assert_true(pop_ctrls.get("btn_open_shipyard") == null, "PortInfoPopup 已移除冗餘 BtnOpenShipyard 捷徑")
+	_assert_true("小型船塢" in (pop_ctrls["shipyard_label"] as Label).text, "寧波開局浮窗船塢規格格應顯示小型船塢（actual=%s）" % (pop_ctrls["shipyard_label"] as Label).text)
+	screen.call("close_port_info_popup")
 
 	sidebar.select_fleet(fid, true)
 	await process_frame
@@ -331,6 +325,8 @@ func _run_all() -> void:
 			var bn: Node = b_stack.pop_back()
 			if bn is Label:
 				sy_texts += " " + (bn as Label).text
+			elif bn is Button:
+				sy_texts += " " + (bn as Button).text + " " + (bn as Button).tooltip_text
 			for bch in bn.get_children():
 				b_stack.append(bch)
 		_assert_true("造船港務" in sy_texts and not ("未開放" in sy_texts), "城內景 bldg_shipyard 副標應含造船港務且不再含未開放（actual=%s）" % sy_texts)
@@ -373,15 +369,23 @@ func _run_all() -> void:
 	_assert_true(bool(can_res.get("ok", false)), "尚未動工前取消造船訂單應成功")
 	_assert_eq_int(session.player_silver_raw(), cash_before_ord, "PENDING 取消訂單應 100%% 全額退款")
 
+	var pf_sy: Fleet.FleetInstance = session.world().fleet_registry().get_fleet(fid)
+	var sy_prev_port: Variant = pf_sy.current_port_id if pf_sy != null else null
+	if pf_sy != null:
+		pf_sy._current_port_id = "nagasaki"
 	screen.call("open_shipyard_modal", "nagasaki", "", ShipyardModal.TAB_BUILD)
 	var ov_ng: Dictionary = sy_modal.last_overview_data()
 	_assert_true(bool(_find_catalog_row(ov_ng.get("catalog_rows", []), "sekibune").get("eligible", false)), "長崎應可造日本關船")
 	_assert_true(not bool(_find_catalog_row(ov_ng.get("catalog_rows", []), "geobukseon").get("eligible", true)), "長崎不可造朝鮮龜甲船")
 
+	if pf_sy != null:
+		pf_sy._current_port_id = "busan"
 	screen.call("open_shipyard_modal", "busan", "", ShipyardModal.TAB_BUILD)
 	var ov_bs: Dictionary = sy_modal.last_overview_data()
 	_assert_true(bool(_find_catalog_row(ov_bs.get("catalog_rows", []), "geobukseon").get("eligible", false)), "釜山應可造朝鮮龜甲船")
 	_assert_true(not bool(_find_catalog_row(ov_bs.get("catalog_rows", []), "sekibune").get("eligible", true)), "釜山不可造日本關船")
+	if pf_sy != null:
+		pf_sy._current_port_id = sy_prev_port
 
 	# 5. 分頁三：寧波疏浚轉深（船艙＋商棧免稅投料＋急單徽章＋大海圖懸停標籤＋解鎖深水船與小→中→大）
 	screen.call("open_shipyard_modal", "ningbo", fid, ShipyardModal.TAB_PROJECTS)
@@ -437,7 +441,7 @@ func _run_all() -> void:
 		if String(p_chk.get("status", "")) == PortProjects.STATUS_COMPLETED:
 			break
 	_assert_eq_str(session.city_harbor_depth("ningbo"), "deep", "疏浚竣工後寧波應永久成為深水良港")
-	_assert_eq_str(String(map_canvas.get_port_hover_tags("ningbo").get("depth_text", "")), "港：深", "海圖懸停標籤應即時更新為港：深")
+	_assert_eq_str(String(map_canvas.get_port_hover_tags("ningbo").get("depth_text", "")), "深水", "海圖懸停標籤應即時更新為深水")
 	screen.call("open_port_info_popup", "ningbo")
 	_assert_true("深水港" in String((popup.get_controls()["depth_label"] as Label).text), "PortInfoPopup 應顯示深水港")
 	screen.call("close_port_info_popup")
@@ -467,7 +471,7 @@ func _run_all() -> void:
 	_assert_eq_int(int(ov_med.get("slipways", 0)), 2, "中型船塢應有 2 座船台")
 	_assert_eq_int(int(ov_med.get("max_active_orders", 0)), 3, "中型船塢活躍訂單上限應為 3")
 	screen.call("open_port_info_popup", "ningbo")
-	_assert_true("中型船塢" in (popup.get_controls()["btn_open_shipyard"] as Button).text, "PortInfoPopup 造船塢按鈕應更新為中型船塢")
+	_assert_true("中型船塢" in (popup.get_controls()["shipyard_label"] as Label).text, "PortInfoPopup 船塢規格格應更新為中型船塢")
 	screen.call("close_port_info_popup")
 	var pr_lg_unlocked: Dictionary = _find_project_row(session.build_port_projects_ui_data("ningbo").get("projects", []), PortProjects.TYPE_SHIPYARD_TO_LARGE)
 	_assert_eq_str(String(pr_lg_unlocked.get("status", "")), PortProjects.STATUS_AVAILABLE, "深水＋中型船塢達成後中→大擴建應解鎖為可立項")
@@ -481,9 +485,9 @@ func _run_all() -> void:
 	var oid2: String = String(ord2_res.get("order_id", ""))
 	screen.call("close_active_modal")
 
-	# 讓 player_fleet_1 短程航往福州再返寧波以累積真實船體損耗，並在航行途中驗證側欄造船塢按鈕隱藏
-	var dep1: Dictionary = session.world().player_depart_fleet(fid, "fuzhou")
-	_assert_true(bool(dep1.get("ok", false)), "寧波出發往福州應成功: %s" % String(dep1.get("error", "")))
+	# 讓 player_fleet_1 短程航往月港再返寧波以累積真實船體損耗，並在航行途中驗證側欄造船塢按鈕隱藏
+	var dep1: Dictionary = session.world().player_depart_fleet(fid, "yuegang")
+	_assert_true(bool(dep1.get("ok", false)), "寧波出發往月港應成功: %s" % String(dep1.get("error", "")))
 	sidebar.select_fleet(fid, true)
 	await process_frame
 	_assert_true(not (sidebar.get_controls()["btn_open_shipyard"] as Button).visible, "船隊航行中右側欄造船塢按鈕應隱藏")
@@ -493,7 +497,7 @@ func _run_all() -> void:
 	var sent_back: bool = false
 	for _d3 in range(MAX_SIM_DAYS_WAIT):
 		_step_days(screen, 1, "等待往返航程與兩艘鳥船竣工")
-		if fl_obj.status == Fleet.STATUS_DOCKED and String(fl_obj.current_port_id) == "fuzhou" and not sent_back:
+		if fl_obj.status == Fleet.STATUS_DOCKED and String(fl_obj.current_port_id) == "yuegang" and not sent_back:
 			var cur_t: int = session.world().current_tick()
 			var ear_t: int = fl_obj.earliest_departure_tick(session.port_min_stay_ticks())
 			if cur_t >= ear_t:
@@ -593,11 +597,23 @@ func _run_all() -> void:
 	_assert_true(found_retired_row, "帳房報表 player_ledger 應顯示已重組歸檔船隊列")
 
 	# 再直接調撥單艦：從超載邊緣 2 艘的 fid 直接將 1 艘調入 fid2（自動帶走溢出貨物），不產生第三隊編號
+	if fl_obj == null or fl_obj.ships.size() < 2:
+		_assert_true(false, "直接調撥單艦前置失敗：fid 船數不足 2 艘")
+		for f_msg in _failures:
+			printerr("[FAIL] %s" % f_msg)
+		quit(1)
+		return
 	var tr_ship_id: String = String((fl_obj.ships[1] as Dictionary)["ship_id"])
 	var tr_res: Dictionary = sy_modal.transfer_ship(fid, fid2, tr_ship_id)
 	_assert_true(bool(tr_res.get("ok", false)), "同港直接調撥單艦至 fid2 應成功: %s" % String(tr_res.get("error", "")))
 	var fl2: Fleet.FleetInstance = session.world().fleet_registry().get_fleet(fid2)
 	_assert_eq_int(fl_obj.ships.size(), 1, "直接調撥後 fid 應餘 1 艘")
+	if fl2 == null:
+		_assert_true(false, "直接調撥後目標船隊 fid2 不存在（fid2=%s）" % fid2)
+		for f_msg in _failures:
+			printerr("[FAIL] %s" % f_msg)
+		quit(1)
+		return
 	_assert_eq_int(fl2.ships.size(), 2, "直接調撥後 fid2 應增為 2 艘")
 	_assert_true(fl2.cargo_hold.has_active_cargo(), "直接調撥單艦應自動平衡溢出貨物至目標船隊 fid2")
 

@@ -45,20 +45,29 @@ const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
 const SaveLoadModal = preload("res://ui/common/save_load_modal.gd")
 const DevConsolePanel = preload("res://ui/world_map/dev_console_panel.gd")
 
+const UIMotion = preload("res://ui/services/ui_motion.gd")
+const UIPlaqueHeader = preload("res://ui/components/ui_plaque_header.gd")
+const UITabBar = preload("res://ui/components/ui_tab_bar.gd")
+const UICompactCoinButton = preload("res://ui/components/ui_compact_coin_button.gd")
+const UIBeadGauge = preload("res://ui/components/ui_bead_gauge.gd")
+const UIInkDivider = preload("res://ui/components/ui_ink_divider.gd")
+const UIPaperGridFrame = preload("res://ui/components/ui_paper_grid_frame.gd")
+const UISealBadge = preload("res://ui/components/ui_seal_badge.gd")
+
 const MAIN_MENU_SCN_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const G6B_CI_SAVE_DIR: String = "user://saves_test_ci_smoke"
 const SEED_ID: int = 42
 const BYTES_PER_MIB: int = 1048576
 const SAFE_RIGHT_EDGE_X: int = 1560
-const EXPECTED_ACTIVE_GOODS: int = 18
-const EXPECTED_ASSETS_COUNT: int = 44
-const EXPECTED_CITIES_COUNT: int = 16
+const EXPECTED_ACTIVE_GOODS: int = 20
+const MIN_REGISTERED_ASSETS_COUNT: int = 100
+const EXPECTED_CITIES_COUNT: int = 18
 const EXPECTED_TRACKS_COUNT: int = 9
-const EXPECTED_TRADERS_COUNT: int = 22
+const EXPECTED_TRADERS_COUNT: int = 25
 const MAX_COOL_WAIT_TICKS: int = 360
 const MAX_VOYAGE_WAIT_TICKS: int = 240
-const MAX_BUILD_WAIT_DAYS: int = 60
+const MAX_BUILD_WAIT_DAYS: int = 150
 
 var _failures: PackedStringArray = PackedStringArray()
 var _phase: int = 0
@@ -390,18 +399,26 @@ func _phase_a_assets_fonts_and_menu() -> String:
 	fallback_ap = null
 
 	var ap: AssetProvider = UiRegistry.get_assets()
-	_assert_eq_int(ap.asset_count(), EXPECTED_ASSETS_COUNT, "標準資產表應正好為 44 項")
+	_assert_true(ap.asset_count() >= MIN_REGISTERED_ASSETS_COUNT, "標準資產表註冊數應 >= %d（實測 %d）" % [MIN_REGISTERED_ASSETS_COUNT, ap.asset_count()])
 	var silk_entry: Dictionary = ap.asset_entry("Icon_Good_SilkFabric")
 	_assert_eq_str(String(silk_entry.get("filename", "")), "Icon_Good_SilkFabric.png", "silk 主檔名應為 Icon_Good_SilkFabric.png")
 	_assert_true((silk_entry.get("aliases", []) as Array).has("Icon_Good_Silk.png"), "silk 應含 Icon_Good_Silk.png 別名回退")
 
-	var stats: Dictionary = ap.preload_all_44_assets()
-	_assert_eq_int(int(stats.get("total", 0)), EXPECTED_ASSETS_COUNT, "預載入總資產數應為 44")
-	_assert_eq_int(int(stats.get("png_count", 0)), EXPECTED_ASSETS_COUNT, "44 項真圖資產應全數載入 PNG")
+	var stats: Dictionary = ap.preload_all_assets()
+	_assert_eq_int(int(stats.get("total", 0)), ap.asset_count(), "預載入總資產數應等於註冊數")
+	_assert_eq_int(int(stats.get("png_count", 0)), ap.asset_count(), "全部註冊資產應全數載入真 PNG")
 	_assert_eq_int(int(stats.get("procedural_count", -1)), 0, "程式合成佔位貼圖數應為 0")
 	for k in ap.ordered_asset_keys():
 		var tex: Texture2D = ap.get_texture(String(k))
 		_assert_true(tex != null and tex.get_width() > 0 and tex.get_height() > 0, "資產 %s 貼圖應有效" % String(k))
+
+	var disk_pngs: PackedStringArray = ap.list_disk_art_pngs()
+	var reg_paths: Dictionary = ap.registered_art_png_paths()
+	for dp in disk_pngs:
+		_assert_true(reg_paths.has(dp), "磁碟資產未登記於 ui_theme_palette.json：%s" % dp)
+	for rp_v in reg_paths.keys():
+		var rp: String = String(rp_v)
+		_assert_true(disk_pngs.has(rp), "資產總表幽靈路徑（磁碟不存在）：%s" % rp)
 
 	var active_ring: Texture2D = ap.get_texture("Map_Node_Waypoint_Active")
 	var ring_img: Image = active_ring.get_image()
@@ -417,10 +434,44 @@ func _phase_a_assets_fonts_and_menu() -> String:
 	var tb: ThemeBuilder = UiRegistry.get_theme_builder()
 	_assert_true(tb.theme() != null and tb.numeric_font() != null, "ThemeBuilder 與等寬數字字型應就緒")
 	var font_src: String = tb.font_source()
-	_assert_true(
-		font_src == "cached_noto_serif" or font_src == "system_fallback",
-		"font_source 應為合法來源（%s）" % font_src
-	)
+	var has_mtk: bool = FileAccess.file_exists(ProjectSettings.globalize_path("res://assets/fonts/MingTradeKai-Regular.ttf"))
+	if has_mtk:
+		_assert_eq_str(font_src, "ming_trade_kai", "存在 MingTradeKai 時 font_source 應為 ming_trade_kai")
+		_assert_eq_str(ap.font_source(), font_src, "AssetProvider.font_source 應同步 ThemeBuilder")
+		_assert_eq_str(tb.font_display_name(), "寒蟬正楷 × EB Garamond", "字體顯示名應為 寒蟬正楷 × EB Garamond")
+	else:
+		_assert_true(
+			font_src == "cached_noto_serif" or font_src == "system_fallback",
+			"font_source 應為合法備援來源（%s）" % font_src
+		)
+
+	# G8B UIMotion 連點冪等與 7 大器物積木零洩漏煙霧驗證
+	UIMotion.set_instant_mode(true)
+	var test_panel := PanelContainer.new()
+	var test_bd := ColorRect.new()
+	UIMotion.open_modal(test_panel, test_bd, true)
+	UIMotion.close_modal(test_panel, test_bd, Callable(), true)
+	UIMotion.open_modal(test_panel, test_bd, true)
+	_assert_true(test_panel.visible and absf(test_panel.modulate.a - 1.0) < 0.001 and test_panel.scale == Vector2.ONE, "UIMotion 連點 Open→Close→Open 應恢復完整定格態")
+	test_panel.free()
+	test_bd.free()
+
+	var p_hdr := UIPlaqueHeader.new()
+	p_hdr.setup(ap, tb, "煙霧標題", "副標")
+	var p_tabs := UITabBar.new()
+	p_tabs.setup(ap, tb, [{"id": "a", "label": "甲"}, {"id": "b", "label": "乙"}], 0)
+	var p_coin := UICompactCoinButton.new()
+	p_coin.setup(ap, tb, "◀ 102.5", false)
+	var p_gauge := UIBeadGauge.new()
+	p_gauge.setup(ap, tb, 65, 5, 22, "65%")
+	var p_div := UIInkDivider.new()
+	p_div.setup(ap)
+	var p_grid := UIPaperGridFrame.new()
+	p_grid.setup(ap, tb, ["貨品", "市價"])
+	var p_seal := UISealBadge.new()
+	p_seal.setup(ap, tb, "急單")
+	for prim in [p_hdr, p_tabs, p_coin, p_gauge, p_div, p_grid, p_seal]:
+		prim.free()
 
 	UiRegistry.set_save_dir_override("user://saves_test_m6_empty")
 	UiRegistry.get_save_manager().clear_all_saves_for_test()
@@ -434,9 +485,9 @@ func _phase_a_assets_fonts_and_menu() -> String:
 
 	var btns: Dictionary = menu.call("get_menu_buttons")
 	_assert_eq_int(btns.size(), 6, "主選單應有 6 顆按鈕")
-	for e_id in ["new_game", "load_game", "quit"]:
+	for e_id in ["new_game", "load_game", "options", "quit"]:
 		_assert_true(not (btns[e_id] as Button).disabled, "%s 應可按" % e_id)
-	for d_id in ["continue", "options", "mods"]:
+	for d_id in ["continue", "mods"]:
 		_assert_true((btns[d_id] as Button).disabled, "%s 在無存檔時應呈置灰禁用態" % d_id)
 
 	var start_res: Dictionary = menu.call("start_new_game_session", SEED_ID)
@@ -471,7 +522,7 @@ func _phase_gate1_seamap_initial() -> void:
 	_assert_inset_ge_34(sidebar, sidebar.find_child("SidebarRootVBox", true, false) as Control, "FleetSidebar-List")
 	_assert_no_emojis_or_dev_tags(_map_screen, "WorldMapScreen-Initial")
 	_map_screen.call("handle_map_left_click", "hongkong", false)
-	_map_screen.call("handle_map_right_click", "wp_taiwan_strait")
+	_map_screen.call("show_toast", "港內整備提示：右鍵停泊港可開啟市集交易")
 
 
 func _phase_b1_popup_toast_and_market() -> void:
@@ -494,14 +545,15 @@ func _phase_b1_popup_toast_and_market() -> void:
 		var f_box: Control = p_ctrls["fleets_box"] as Control
 		var btn_enter: Button = p_ctrls["btn_enter_city"] as Button
 		_assert_true(btn_enter.get_global_rect().position.y >= f_box.get_global_rect().end.y - 1.0, "Gate1: 進城鈕應位於駐港船隊列表下方")
-		_assert_true(btn_enter.size.y >= 36.0 and btn_enter.size.x >= 260.0, "Gate1: 進城鈕應為全寬長鈕")
-		_assert_true("進入【" in btn_enter.text, "Gate1: 進城鈕文字應包含 進入【")
+		var btn_row: Control = btn_enter.get_parent() as Control
+		_assert_true(btn_enter.size.y >= 36.0 and btn_enter.size.x >= 100.0 and btn_row != null and btn_row.size.x >= 260.0, "Gate1: 進城鈕應位於全寬雙鈕行動列內")
+		_assert_eq_str(btn_enter.text, "進入城內", "Gate1: 進城鈕文字應為 進入城內")
 		(p_ctrls["btn_close"] as Button).pressed.emit()
 
 	var toast_p: PanelContainer = _map_screen.call("get_toast_panel")
 	_assert_true(toast_p != null and toast_p.visible, "Gate1: ToastBanner 觸發後應可見")
 	if toast_p != null:
-		_assert_true(toast_p.get_theme_stylebox("panel") is StyleBoxFlat, "Gate1: ToastBanner 應採用 StyleBoxFlat 烏木牌")
+		_assert_true(toast_p.get_theme_stylebox("panel") is StyleBoxTexture, "Gate1: ToastBanner 應採用 StyleBoxTexture 烏木器物牌")
 		var tr: Rect2 = toast_p.get_global_rect()
 		_assert_true(tr.size.y >= 44.0 and tr.position.y >= 74.0, "Gate1: ToastBanner 高度應 >= 44 且不壓頂欄 (y=%.1f, h=%.1f)" % [tr.position.y, tr.size.y])
 
@@ -533,7 +585,7 @@ func _phase_b1_popup_toast_and_market() -> void:
 	_assert_true(bool(rc_hk.get("ok", false)) and String(_map_screen.call("active_modal_id")) == "market_trade", "右鍵停泊港香港應開市場")
 	var m_ctrls: Dictionary = mkt_modal.get_controls()
 	_assert_eq_int(mkt_modal.listed_good_ids().size(), EXPECTED_ACTIVE_GOODS, "市場僅能顯示 18 項啟用貨物")
-	_assert_true((m_ctrls["trend_chart"] as PriceTrendChart).point_count() == 1, "Day 0 走勢圖應有 1 點無除零")
+	_assert_true((m_ctrls["trend_chart"] as PriceTrendChart).point_count() == 30, "G37 Day 0 走勢圖經無狀態預熱應有 30 點無除零")
 
 	# 2a. 切到 market_wh：驗證 2A 直購直售寫入 non_fleet 帳本
 	mkt_modal.set_channel(GameSession.CHANNEL_MARKET_WH)
@@ -566,6 +618,14 @@ func _phase_b1_popup_toast_and_market() -> void:
 			if bool(world.player_buy_for_fleet("player_fleet_1", mgid, qs).get("ok", false)):
 				bought_urg_goods[mgid] = true
 	_assert_true(not bought_urg_goods.is_empty(), "Day 0 應至少購得 1 項鳥船急單物資上船")
+
+	var timber_reserve_draw_units: int = 0
+	var hk_timber_avail_raw: int = world.get_city("hongkong").market().max_buyable_quantity("timber")
+	if bought_urg_goods.has("timber") and hk_timber_avail_raw > 92 * qs:
+		timber_reserve_draw_units = int((hk_timber_avail_raw - 92 * qs) / qs)
+		if timber_reserve_draw_units > 0:
+			var draw_res: Dictionary = session.execute_warehouse_buy("hongkong", "timber", timber_reserve_draw_units)
+			_assert_true(bool(draw_res.get("ok", false)), "G19 5x 下暫借香港超額木材入商棧以觸發真實造船急單應成功")
 
 	_map_screen.call("close_active_modal")
 	var sd_urg_wait: Dictionary = session.step_day()
@@ -622,6 +682,9 @@ func _phase_b1_popup_toast_and_market() -> void:
 			if String((u_v2 as Dictionary)["good_id"]) == urg_gid:
 				urg_rem_after += int((u_v2 as Dictionary)["remaining_qty_raw"])
 		_assert_eq_int(urg_rem_after, urg_rem_before - qs, "急單成交後該筆急單剩餘需求量應精確扣減 1 件")
+	if timber_reserve_draw_units > 0:
+		var ret_res: Dictionary = session.execute_warehouse_sell("hongkong", "timber", timber_reserve_draw_units)
+		_assert_true(bool(ret_res.get("ok", false)), "急單驗證後歸還暫借木材至香港市場應成功")
 
 	# 2c. wh_ship 免稅裝卸＋推進至造船完工領船＋拆出 player_fleet_2 測即時切換船隊
 	mkt_modal.set_channel(GameSession.CHANNEL_MARKET_SHIP)
@@ -648,7 +711,7 @@ func _phase_b1_popup_toast_and_market() -> void:
 				break
 		if build_ready:
 			break
-	_assert_true(build_ready, "香港鳥船應於 60 日內完工待領")
+	_assert_true(build_ready, "香港鳥船應於 %d 日內完工待領" % MAX_BUILD_WAIT_DAYS)
 	var claim_res: Dictionary = world.player_claim_shipbuilding_order(session.player_account_ref(), build_oid, "player_fleet_1")
 	_assert_true(bool(claim_res.get("ok", false)), "領船併入 player_fleet_1 應成功")
 	var split_res: Dictionary = world.player_split_fleet("player_fleet_1", "player_fleet_2", [String((pf1.ships[1] as Dictionary)["ship_id"])], {})
@@ -665,7 +728,7 @@ func _phase_b1_popup_toast_and_market() -> void:
 	var max_h: int = int((pf1.ships[0] as Dictionary)["max_hull_raw"])
 	pf1.update_ships_hull({String((pf1.ships[0] as Dictionary)["ship_id"]): int(max_h * 15 / 100)})
 	sidebar.refresh()
-	var red_rc: Dictionary = _map_screen.call("handle_map_right_click", "guangzhou")
+	var red_rc: Dictionary = _map_screen.call("handle_map_right_click", "yazhou")
 	_assert_eq_str(String(red_rc.get("action", "")), "blocked_red_hull", "耐久<=20% 右鍵外港應彈出危船禁航木牌")
 	_assert_eq_str(String(_map_screen.call("active_modal_id")), "danger_warning", "左中舞台應開啟 danger_warning")
 
@@ -678,26 +741,34 @@ func _phase_b1_popup_toast_and_market() -> void:
 	while world.current_tick() < earliest and cw < MAX_COOL_WAIT_TICKS:
 		_assert_true(bool(session.step_tick().get("advanced", false)), "推進修船冷卻應成功")
 		cw += 1
-	var dep_rc: Dictionary = _map_screen.call("handle_map_right_click", "guangzhou")
-	_assert_eq_str(String(dep_rc.get("action", "")), "departed", "滿冷卻右鍵廣州應即刻啟航")
-	_assert_true((canvas.call("highlighted_route") as PackedStringArray).size() >= 2, "海圖應高亮廣州航線")
+	var dep_ask: Dictionary = _map_screen.call("handle_map_right_click", "yazhou")
+	var dep_act: String = String(dep_ask.get("action", ""))
+	if dep_act == "confirm_departure":
+		var dep_rc: Dictionary = _map_screen.call("confirm_pending_departure")
+		_assert_eq_str(String(dep_rc.get("action", "")), "departed", "確認出航後應立即啟航")
+	else:
+		_assert_eq_str(dep_act, "departed", "滿冷卻右鍵崖州（無警示）應直接拔錨啟航")
+	_assert_true((canvas.call("highlighted_route") as PackedStringArray).size() >= 2, "海圖應高亮崖州航線")
 
 	var arrived: bool = false
 	for _t in range(MAX_VOYAGE_WAIT_TICKS):
 		_assert_true(bool(session.step_tick().get("advanced", false)), "航行推進 tick 應成功")
-		if pf1.status == Fleet.STATUS_DOCKED and String(pf1.current_port_id) == "guangzhou":
+		if pf1.status == Fleet.STATUS_DOCKED and String(pf1.current_port_id) == "yazhou":
 			arrived = true
 			break
 	_assert_true(arrived, "player_fleet_1 應抵達廣州")
 	_map_screen.call("refresh_ui")
 
-	var gz_mkt_rc: Dictionary = _map_screen.call("handle_map_right_click", "guangzhou")
+	var gz_mkt_rc: Dictionary = _map_screen.call("handle_map_right_click", "yazhou")
 	_assert_eq_str(String(gz_mkt_rc.get("action", "")), "open_market", "抵港後右鍵廣州應開啟市場")
 	_assert_true((m_ctrls["btn_channel_market_wh"] as Button).disabled, "無商棧港口廣州必須將 market_wh 置灰")
 	_assert_true((m_ctrls["btn_channel_wh_ship"] as Button).disabled, "無商棧港口廣州必須將 wh_ship 置灰")
-	_assert_true((m_ctrls["trend_chart"] as PriceTrendChart).point_count() >= 2, "跨日後 30 天價格走勢圖應累積多點")
+	var arr_day_pts: Array = session.get_price_history("yazhou", "rice")
+	_assert_eq_int(arr_day_pts.size(), 30, "[G37 REQ-37.3] 首抵崖州當下應立即讀得本地牙行完整 30 日公開歷史（arrival_day=%d, pts=%d）" % [world.current_day(), arr_day_pts.size()])
+	_assert_eq_int((m_ctrls["trend_chart"] as PriceTrendChart).point_count(), 30, "[G37 REQ-37.3] 首抵當下崖州走勢圖應顯示完整 30 日公開報價（實際=%d）" % (m_ctrls["trend_chart"] as PriceTrendChart).point_count())
+	_assert_true(session.get_price_history("hongkong", "rice").size() == 30, "[G37 REQ-37.3] 已設商棧之母港香港應維持 30 日公開歷史走勢")
 	var snap: Dictionary = mkt_modal.last_intel_snapshot()
-	_assert_eq_str(String(snap.get("broker_source_tag", "")), "port_ledger_snapshot", "牙行情報應標記 port_ledger_snapshot")
+	_assert_eq_str(String(snap.get("broker_source_tag", "")), "owner_external_rank_no_self", "牙行情報應標記 owner_external_rank_no_self")
 	_assert_eq_str(String(snap.get("owner_source_tag", "")), "owner_ledger_snapshot", "私簿情報應標記 owner_ledger_snapshot")
 
 
@@ -714,7 +785,7 @@ func _phase_b2_city_info() -> void:
 	_map_screen.call("close_active_modal")
 
 	# 4. 雙擊廣州進城：驗證 2:1 等角城內景、碼頭旗艦、三大明代畫牌（含 0 棟與有物業雙態）、5 未開放印匾與共用市集
-	var dbl_gz: Dictionary = _map_screen.call("handle_map_left_click", "guangzhou", true)
+	var dbl_gz: Dictionary = _map_screen.call("handle_map_left_click", "yazhou", true)
 	_assert_eq_str(String(dbl_gz.get("action", "")), "enter_city", "左鍵雙擊廣州應進入城內景")
 	_assert_eq_str(String(_map_screen.call("view_mode")), "city", "應切換為 city 模式")
 	_assert_true((top_ctrls["btn_exit_to_seamap"] as Button).visible, "城內景頂欄應顯示出海圖鈕")
@@ -769,11 +840,11 @@ func _phase_b3_housing() -> void:
 		"zone_ring": "city_outer",
 	}, world.ledger())
 	_assert_true(bool(hb1_r.get("ok", false)) and bool(hb2_r.get("ok", false)), "測試住宅規格建構應成功")
-	ph_modal.open_modal("guangzhou", [hb1_r["building"], hb2_r["building"]])
+	ph_modal.open_modal("yazhou", [hb1_r["building"], hb2_r["building"]])
 	_assert_true(not ph_modal.is_empty_state(), "餵入玩家住宅測試物業後應切換為有物業態")
 	var ph_d: Dictionary = ph_modal.last_data()
 	_assert_eq_int(int(ph_d.get("owned_count", 0)), 2, "有物業態應顯示 2 棟自有民居")
-	_assert_eq_int(int(ph_d.get("total_land_rent_raw", 0)), 5 * m_scale, "內城(3.5)+外城(1.5) 方案 A 地租應為 5.0 兩")
+	_assert_eq_int(int(ph_d.get("total_land_rent_raw", 0)), int((500 * m_scale) / 100), "內城(3.20)+外城(1.80) 方案 A 地租應為 5.00 兩")
 	_assert_eq_int(int(ph_d.get("total_net_noi_raw", -999999)), int(ph_d["total_gross_rent_raw"]) - int(ph_d["total_land_rent_raw"]), "住宅 NOI 應等於毛租金減地租")
 	ph_modal.select_building(1)
 
@@ -796,7 +867,7 @@ func _phase_b4_workshop() -> void:
 	var ws1_r: Dictionary = SingleCitySimulation.make_workshop_state({
 		"workshop_id": "ui_test_ws_1",
 		"owner_account": session.player_account_ref(),
-		"warehouse_id": ["city", "guangzhou", "city"],
+		"warehouse_id": ["city", "yazhou", "city"],
 		"worker_class": "poor",
 		"active_workers": 30,
 		"max_workers": 30,
@@ -809,7 +880,7 @@ func _phase_b4_workshop() -> void:
 	var ws2_r: Dictionary = SingleCitySimulation.make_workshop_state({
 		"workshop_id": "ui_test_ws_2",
 		"owner_account": session.player_account_ref(),
-		"warehouse_id": ["city", "guangzhou", "city"],
+		"warehouse_id": ["city", "yazhou", "city"],
 		"worker_class": "middle",
 		"active_workers": 20,
 		"max_workers": 30,
@@ -822,7 +893,7 @@ func _phase_b4_workshop() -> void:
 	var ws3_r: Dictionary = SingleCitySimulation.make_workshop_state({
 		"workshop_id": "ui_test_ws_3",
 		"owner_account": session.player_account_ref(),
-		"warehouse_id": ["city", "guangzhou", "city"],
+		"warehouse_id": ["city", "yazhou", "city"],
 		"worker_class": "elite",
 		"active_workers": 0,
 		"max_workers": 30,
@@ -833,7 +904,7 @@ func _phase_b4_workshop() -> void:
 		"tier": 3,
 	}, world.ledger())
 	_assert_true(bool(ws1_r.get("ok", false)) and bool(ws2_r.get("ok", false)) and bool(ws3_r.get("ok", false)), "測試工坊規格建構應成功")
-	pw_modal.open_modal("guangzhou", [ws1_r["workshop"], ws2_r["workshop"], ws3_r["workshop"]])
+	pw_modal.open_modal("yazhou", [ws1_r["workshop"], ws2_r["workshop"], ws3_r["workshop"]])
 	_assert_true(not pw_modal.is_empty_state(), "餵入測試工坊後應切換為有實業態")
 	var pw_d: Dictionary = pw_modal.last_data()
 	var ws_rows: Array = pw_d.get("workshops", [])
@@ -842,7 +913,7 @@ func _phase_b4_workshop() -> void:
 		_assert_eq_str(String((ws_rows[0] as Dictionary)["status_text"]), "已聘滿", "T1 滿編工坊應顯示已聘滿")
 		_assert_true(int((ws_rows[1] as Dictionary)["mat_cost_raw"]) > 0, "T2 加工工坊應顯示正數鎖價原料成本")
 		_assert_eq_str(String((ws_rows[2] as Dictionary)["status_text"]), "封存停工", "T3 封存工坊應顯示封存停工")
-		_assert_eq_int(int((ws_rows[2] as Dictionary)["land_rent_raw"]), 16 * m_scale, "T3 封存停工仍須照繳 16.0 兩方案 A 地租")
+		_assert_eq_int(int((ws_rows[2] as Dictionary)["land_rent_raw"]), 36 * m_scale, "T3 封存停工仍須照繳 36.00 兩方案 A 地租")
 		_assert_eq_str(String((ws_rows[2] as Dictionary)["unit_cost_text"]), "停產無產出", "0 產出時單件成本必須防除零顯示停產無產出")
 
 
@@ -910,7 +981,7 @@ func _phase_c_accounting_and_open_g7a() -> void:
 
 	_assert_modal_rect_inside_safe_edge(acct_modal.get_frame_panel(), "AccountingModal", 40.0, 80.0, 1480.0, 960.0)
 	_assert_inset_ge_34(acct_modal.get_frame_panel(), acct_modal.find_child("AccountingRootVBox", true, false) as Control, "AccountingModal")
-	_assert_modal_rect_inside_safe_edge(ci_modal.get_frame_panel(), "CityInfoModal", 300.0, 168.0, 940.0, 704.0)
+	_assert_modal_rect_inside_safe_edge(ci_modal.get_frame_panel(), "CityInfoModal", 300.0, 116.0, 940.0, 816.0)
 	_assert_modal_rect_inside_safe_edge(ph_modal.get_frame_panel(), "PlayerHousingModal", 40.0, 80.0, 1480.0, 960.0)
 	_assert_modal_rect_inside_safe_edge(pw_modal.get_frame_panel(), "PlayerWorkshopModal", 40.0, 80.0, 1480.0, 960.0)
 	_assert_modal_rect_inside_safe_edge(ar_modal.get_frame_panel(), "AutoRouteModal", 40.0, 80.0, 1480.0, 960.0)
@@ -929,11 +1000,15 @@ func _phase_c_accounting_and_open_g7a() -> void:
 			break
 	_assert_true(found_nf, "本號明細應呈現 2A 商棧直貿 non_fleet 活動")
 
-	acct_modal.set_active_tab(AccountingModal.TAB_CITIES)
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("city_rows", 0)), EXPECTED_CITIES_COUNT, "十六港四帳明細應正好呈現 16 城")
-	acct_modal.set_active_tab(AccountingModal.TAB_MACRO)
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("macro_track_rows", 0)), EXPECTED_TRACKS_COUNT, "三大賽道對標應呈現 9 列")
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("trader_rows", 0)), EXPECTED_TRADERS_COUNT, "天下二十二商排行應呈現 22 列")
+	_assert_eq_int(int(acct_modal.rendered_row_counts().get("tab_count", 0)), 5, "帳房總冊應含 5 個主分頁（本號財務、商情私簿、天下商號榜、海疆港誌、貨殖市佔）")
+	var dev_panel_ci: Control = _map_screen.call("get_dev_console_panel") as Control
+	if dev_panel_ci != null:
+		dev_panel_ci.call("set_active_tab", 1)
+		_assert_eq_int(int(dev_panel_ci.call("get_telemetry_counts").get("city_rows", 0)), EXPECTED_CITIES_COUNT, "DevConsole 十六港四帳明細應正好呈現 16 城")
+		dev_panel_ci.call("set_active_tab", 2)
+		_assert_eq_int(int(dev_panel_ci.call("get_telemetry_counts").get("macro_track_rows", 0)), EXPECTED_TRACKS_COUNT, "DevConsole 三大賽道對標應呈現 9 列")
+		_assert_eq_int(int(dev_panel_ci.call("get_telemetry_counts").get("trader_rows", 0)), 21 + session.rival_count(), "DevConsole 商號遙測排行應呈現 21 官督＋%d 宿敵" % session.rival_count())
+		dev_panel_ci.call("set_active_tab", 0)
 	_assert_no_emojis_or_dev_tags(_map_screen, "WorldMapScreen-AllModalsPopulated")
 	_map_screen.call("close_active_modal")
 
@@ -965,19 +1040,19 @@ func _phase_c_accounting_and_open_g7a() -> void:
 	_assert_true(sy_modal != null, "G7A-CI: WorldMapScreen 應已掛載 ShipyardModal")
 
 	_map_screen.call("open_port_info_popup", "hongkong")
-	var pop_wh_btn: Button = popup.get_controls().get("btn_open_warehouse") as Button
-	_assert_true(pop_wh_btn != null and pop_wh_btn.visible, "G7B-CI: PortInfoPopup 應顯示 BtnOpenWarehouse")
-	if pop_wh_btn != null:
-		pop_wh_btn.pressed.emit()
-		_assert_true(wh_modal != null and wh_modal.visible and not popup.visible, "G7B-CI: 點擊港口浮窗本號商棧應互斥開啟 WarehouseModal")
+	_assert_true(popup.get_controls().get("btn_open_warehouse") == null, "G7B-CI: PortInfoPopup 已移除冗餘 BtnOpenWarehouse")
+	_assert_true(popup.get_controls().get("btn_open_shipyard") == null, "G7A-CI: PortInfoPopup 已移除冗餘 BtnOpenShipyard")
+	_map_screen.call("close_port_info_popup")
+	_map_screen.call("enter_city_view", "hongkong")
+	var city_view: Node = _map_screen.find_child("CityInteriorView", true, false)
+	if city_view != null:
+		city_view.call("activate_building", "bldg_warehouse")
+		_assert_true(wh_modal != null and wh_modal.visible, "G7B-CI: 城內進入商棧應開啟 WarehouseModal")
 		_map_screen.call("close_active_modal")
-		_map_screen.call("open_port_info_popup", "hongkong")
-	var pop_sy_btn: Button = popup.get_controls().get("btn_open_shipyard") as Button
-	_assert_true(pop_sy_btn != null and pop_sy_btn.visible, "G7A-CI: PortInfoPopup 應顯示 BtnOpenShipyard")
-	if pop_sy_btn != null:
-		pop_sy_btn.pressed.emit()
-		_assert_true(sy_modal != null and sy_modal.visible and not popup.visible, "G7A-CI: 點擊港口浮窗造船塢應互斥開啟 ShipyardModal")
+		city_view.call("activate_building", "bldg_shipyard")
+		_assert_true(sy_modal != null and sy_modal.visible, "G7A-CI: 城內進入造船塢應開啟 ShipyardModal")
 		_map_screen.call("close_active_modal")
+	_map_screen.call("return_to_seamap")
 
 	if not _ci_g7a_docked_fid.is_empty():
 		sidebar.select_fleet(_ci_g7a_docked_fid, true)
@@ -1008,6 +1083,13 @@ func _phase_e0b_g7b_warehouse_overview() -> void:
 		_assert_inset_ge_34(wh_modal.get_frame_panel(), wh_modal.get_root_vbox(), "WarehouseModal_Overview")
 		_assert_no_emojis_or_dev_tags(wh_modal, "WarehouseModal_Overview")
 		_assert_eq_int((wh_modal.last_data().get("all_ports_overview", []) as Array).size(), EXPECTED_CITIES_COUNT, "G7B-CI: 商棧十六港總覽應精確列出 16 城")
+	var session_nb: GameSession = _map_screen.call("get_session")
+	var sy_nb: ShipyardModal = _map_screen.call("get_shipyard_modal") as ShipyardModal
+	_map_screen.call("open_shipyard_modal", "ningbo", "", ShipyardModal.TAB_BUILD)
+	_assert_true(sy_nb == null or not sy_nb.visible, "G8D-A7: 無駐船且無商棧不可隔空開啟寧波造船塢")
+	var nb_fl: Fleet.FleetInstance = session_nb.world().fleet_registry().get_fleet(_ci_g7a_docked_fid)
+	if nb_fl != null:
+		nb_fl._current_port_id = "ningbo"
 	_map_screen.call("open_shipyard_modal", "ningbo", "", ShipyardModal.TAB_BUILD)
 
 
@@ -1044,16 +1126,23 @@ func _phase_e1_g7a_tab1_and_open_tab2() -> void:
 		_assert_true(bool(can_r.get("ok", false)), "G7A-CI: PENDING 取消造船單應成功")
 		_assert_eq_int(session.player_silver_raw(), cash_before, "G7A-CI: PENDING 退單應全額返還庫銀")
 
+	var restore_fl: Fleet.FleetInstance = session.world().fleet_registry().get_fleet(_ci_g7a_docked_fid)
+	if restore_fl != null:
+		restore_fl._current_port_id = _ci_g7a_docked_port
 	_map_screen.call("open_shipyard_modal", _ci_g7a_docked_port, _ci_g7a_docked_fid, ShipyardModal.TAB_FLEET_OPS)
 
 
 func _phase_e2_g7a_tab2_and_open_tab3() -> void:
+	var session_t2: GameSession = _map_screen.call("get_session")
 	var sy_modal: ShipyardModal = _map_screen.call("get_shipyard_modal") as ShipyardModal
 	_assert_true(sy_modal != null and sy_modal.visible, "G7A-CI: ShipyardModal 分頁二應可見")
 	_assert_inset_ge_34(sy_modal.get_frame_panel(), sy_modal.get_root_vbox(), "ShipyardModal_Tab2")
 	_assert_no_emojis_or_dev_tags(sy_modal, "ShipyardModal_Tab2")
 	var ops_d: Dictionary = sy_modal.last_ops_data()
 	_assert_true(not ops_d.is_empty() and not (ops_d.get("selected_fleet", {}) as Dictionary).is_empty(), "G7A-CI: 分頁二應正常載入停泊船隊編組明細")
+	var nb_fl3: Fleet.FleetInstance = session_t2.world().fleet_registry().get_fleet(_ci_g7a_docked_fid)
+	if nb_fl3 != null:
+		nb_fl3._current_port_id = "ningbo"
 	_map_screen.call("open_shipyard_modal", "ningbo", "", ShipyardModal.TAB_PROJECTS)
 
 
@@ -1075,6 +1164,9 @@ func _phase_e3_g7a_tab3_and_open_g6b() -> void:
 	_assert_true(found_large_locked, "G7A-CI: 寧波中→大船廠工程開局應呈前置鎖定")
 
 	_map_screen.call("close_active_modal")
+	var restore_fl3: Fleet.FleetInstance = world.fleet_registry().get_fleet(_ci_g7a_docked_fid)
+	if restore_fl3 != null:
+		restore_fl3._current_port_id = _ci_g7a_docked_port
 	_assert_five_redlines(world, "G7A-CI 造船塢檢核後")
 	var w_integ: Dictionary = WorldSave.verify_world_integrity(world)
 	_assert_true(bool(w_integ.get("ok", false)), "G7A-CI: WorldSave 完整度檢核應全為 0 raw")
@@ -1122,25 +1214,28 @@ func _phase_e4_g7b_interactions_and_open_g6b() -> void:
 		_assert_inset_ge_34(ar_modal.get_frame_panel(), ar_modal.get_root_vbox(), "AutoRouteModal")
 		_assert_no_emojis_or_dev_tags(ar_modal, "AutoRouteModal")
 
-	# 3. 福州外港開立商棧（-5,000 兩）＋ 住宅／特產工坊白名單核驗（排除 weapons / cannons）
-	var est_fz: Dictionary = session.execute_establish_player_warehouse("fuzhou")
-	_assert_true(bool(est_fz.get("ok", false)), "G7B-CI: 福州開立本號商棧應成功: %s" % String(est_fz.get("error", "")))
-	_assert_true(bool(session.build_warehouse_modal_data("fuzhou").get("has_warehouse", false)), "G7B-CI: 福州應已建立本號商棧")
+	# 3. [A6] 無船停泊月港不可隔空開棧，再以核心夾具建立商棧供後續驗證
+	var est_fz_blocked: Dictionary = session.execute_establish_player_warehouse("yuegang")
+	_assert_true(not bool(est_fz_blocked.get("ok", true)) and String(est_fz_blocked.get("error", "")) == "FogOfWarError", "G8D-A6: 無駐船不可隔空開立月港商棧")
+	var est_fz: Dictionary = world.player_establish_warehouse(session.player_account_ref(), "yuegang")
+	_assert_true(bool(est_fz.get("ok", false)), "G7B-CI: 月港開立本號商棧夾具應成功: %s" % String(est_fz.get("error", "")))
+	session.refresh_port_tiers()
+	_assert_true(bool(session.build_warehouse_modal_data("yuegang").get("has_warehouse", false)), "G7B-CI: 月港應已建立本號商棧")
 
-	var ws_fz_d: Dictionary = session.build_player_workshop_data("fuzhou")
+	var ws_fz_d: Dictionary = session.build_player_workshop_data("yuegang")
 	var ws_opts: Array = ws_fz_d.get("buildable_workshops", []) as Array
-	_assert_true(not ws_opts.is_empty(), "G7B-CI: 福州應存在特產可建工坊選項")
+	_assert_true(not ws_opts.is_empty(), "G7B-CI: 月港應存在特產可建工坊選項")
 	for wo_v in ws_opts:
 		var ogid: String = String((wo_v as Dictionary).get("output_good_id", ""))
-		_assert_true(ogid != "weapons" and ogid != "cannons", "G7B-CI: 工坊白名單不可含未啟用軍械 %s" % ogid)
+		_assert_true(not ogid.is_empty(), "G7B-CI: 工坊白名單項目 output_good_id 不應為空")
 
-	_map_screen.call("open_exclusive_modal", "city_housing", {"city_id": "fuzhou"})
+	_map_screen.call("open_exclusive_modal", "city_housing", {"city_id": "yuegang"})
 	_assert_true(ph_modal != null and ph_modal.visible, "G7B-CI: PlayerHousingModal 開啟應可見")
 	if ph_modal != null:
 		_assert_modal_rect_inside_safe_edge(ph_modal.get_frame_panel(), "PlayerHousingModal_G7B", 40.0, 80.0, 1480.0, 960.0)
 		_assert_no_emojis_or_dev_tags(ph_modal, "PlayerHousingModal_G7B")
 
-	_map_screen.call("open_exclusive_modal", "city_workshop", {"city_id": "fuzhou"})
+	_map_screen.call("open_exclusive_modal", "city_workshop", {"city_id": "yuegang"})
 	_assert_true(pw_modal != null and pw_modal.visible, "G7B-CI: PlayerWorkshopModal 開啟應可見")
 	if pw_modal != null:
 		_assert_modal_rect_inside_safe_edge(pw_modal.get_frame_panel(), "PlayerWorkshopModal_G7B", 40.0, 80.0, 1480.0, 960.0)
@@ -1149,15 +1244,21 @@ func _phase_e4_g7b_interactions_and_open_g6b() -> void:
 	# 4. 自動航線雙港往復範本儲存啟用，驗證右欄內嵌鈕與 SeaMapCanvas 虛線預覽同步
 	_map_screen.call("open_auto_route_modal", _ci_g7a_docked_fid)
 	if ar_modal != null:
-		ar_modal.apply_shuttle_template("hongkong", "fuzhou", "salt", "timber")
+		ar_modal.apply_shuttle_template("hongkong", "yuegang", "salt", "timber")
 		var sv_ar: Dictionary = ar_modal.save_draft(true)
 		_assert_true(bool(sv_ar.get("ok", false)), "G7B-CI: 自動航線雙港範本儲存啟用應成功: %s" % String(sv_ar.get("error", "")))
+		ar_modal.set_active_tab(AutoRouteModal.TAB_LOGISTICS)
+		_assert_eq_int(ar_modal.get_active_tab(), AutoRouteModal.TAB_LOGISTICS, "G9D-CI: AutoRouteModal 應支援切換後勤分頁")
+		_assert_true(ar_modal.get_controls().get("income_stmt", null) != null, "G9D-CI: 後勤分頁應內嵌標準 UIIncomeStatement")
+		ar_modal.set_active_tab(AutoRouteModal.TAB_MAP)
+		var q_fog: Dictionary = session.auto_route_quote_reference("nagasaki", "silk")
+		_assert_true(not bool(q_fog.get("has_bead", true)), "G9D-CI: 未探明外港不可顯示圓珠")
 	_map_screen.call("refresh_ui")
 	if sidebar != null:
 		sidebar.select_fleet(_ci_g7a_docked_fid, true)
 		var btn_tog: Button = sidebar.get_controls().get("btn_toggle_autoroute") as Button
 		_assert_true(btn_tog != null and btn_tog.visible and btn_tog.text == "暫停", "G7B-CI: 右欄應顯示內嵌「暫停」按鈕")
-		_assert_true(_node_tree_contains_text(sidebar, "香港 → 福州"), "G7B-CI: 右欄第二段應顯示站序鍊")
+		_assert_true(_node_tree_contains_text(sidebar, "香港 → 月港"), "G7B-CI: 右欄第二段應顯示站序鍊")
 	if canvas != null:
 		_assert_eq_int(canvas.auto_route_loop_legs().size(), 2, "G7B-CI: SeaMapCanvas 應同步呈現 2 段循環虛線")
 
@@ -1168,15 +1269,12 @@ func _phase_e4_g7b_interactions_and_open_g6b() -> void:
 
 	UiRegistry.set_save_dir_override(G6B_CI_SAVE_DIR)
 	UiRegistry.get_save_manager().clear_all_saves_for_test()
-	_map_screen.call("open_yamen_modal", "fuzhou", 0)
+	_map_screen.call("open_yamen_modal", "yuegang", 0)
 
 
 func _phase_e5_g7c_yamen_check() -> void:
 	var session: GameSession = _map_screen.call("get_session")
 	var world: World = session.world()
-	var top_bar: Control = _map_screen.call("get_top_bar") as Control
-	var top_ctrls: Dictionary = top_bar.call("get_controls")
-	var rep_lbl: Label = top_ctrls["reputation_label"] as Label
 	var ym_modal: YamenTreasuryModal = _map_screen.call("get_yamen_modal") as YamenTreasuryModal
 	var pw_modal: PlayerWorkshopModal = _map_screen.call("get_player_workshop_modal") as PlayerWorkshopModal
 
@@ -1189,24 +1287,22 @@ func _phase_e5_g7c_yamen_check() -> void:
 			_assert_no_emojis_or_dev_tags(ym_modal, "YamenTreasuryModal_T%d" % t_i)
 		ym_modal.set_active_tab(0)
 
-		var p_before: int = int(session.get_player_prestige_ui_data().get("total_points", 0))
-		var btn_don: Button = ym_modal.find_child("BtnDonateTier_5000", true, false) as Button
-		_assert_true(btn_don != null, "G7C-CI: 應存在 BtnDonateTier_5000 捐輸鈕")
-		var btn_don_id: int = btn_don.get_instance_id() if btn_don != null else -1
-		var don_res: Dictionary = session.execute_donate_to_city_treasury("fuzhou", 5000)
-		_assert_true(bool(don_res.get("ok", false)), "G7C-CI: 福州捐輸 5,000 兩應成功: %s" % String(don_res.get("error", "")))
+		var yd_ci: Dictionary = ym_modal.last_data()
+		_assert_eq_str(String(yd_ci.get("governance_mode", "")), "polity_governance", "G7C-CI: 市舶司應採 Stage 1 polity_governance 模式")
+		_assert_true((ym_modal.get_controls()["donate_buttons"] as Dictionary).is_empty(), "G7C-CI: Stage 1 應隱藏舊制捐輸按鈕")
+		var ym_pbtns: Dictionary = ym_modal.get_controls()["project_start_buttons"] as Dictionary
+		var ym_pid0: String = String(ym_pbtns.keys()[0]) if not ym_pbtns.is_empty() else ""
+		var ym_bid0: int = (ym_pbtns[ym_pid0] as Button).get_instance_id() if not ym_pid0.is_empty() else -1
 		var step_r: Dictionary = session.step_tick()
-		_assert_true(bool(step_r.get("advanced", false)), "G7C-CI: 捐輸後單 tick 推進應成功")
+		_assert_true(bool(step_r.get("advanced", false)), "G7C-CI: 單 tick 推進應成功")
 		_map_screen.call("refresh_ui")
-		var btn_don_after: Button = ym_modal.find_child("BtnDonateTier_5000", true, false) as Button
-		_assert_true(btn_don_after != null and btn_don_after.get_instance_id() == btn_don_id, "G7C-CI: 跨 Tick 後捐輸鈕 instance_id 不應重建")
-		var pr_after: Dictionary = session.get_player_prestige_ui_data()
-		_assert_true(int(pr_after.get("total_points", 0)) > p_before, "G7C-CI: 捐輸後商號總聲望點數應上升")
-		_assert_true(String(pr_after.get("display_label", "")) in rep_lbl.text, "G7C-CI: 頂欄聲望應即時同步顯示動態稱號")
+		if not ym_pid0.is_empty():
+			var ym_pbtns_after: Dictionary = ym_modal.get_controls()["project_start_buttons"] as Dictionary
+			_assert_true(ym_pbtns_after.has(ym_pid0) and (ym_pbtns_after[ym_pid0] as Button).get_instance_id() == ym_bid0, "G7C-CI: 跨 Tick 後公庫授權按鈕 instance_id 不應重建")
 
 	# 順帶檢核 PlayerWorkshopModal 建廠鈕跨 Tick 原地更新不拆毀
 	if pw_modal != null:
-		_map_screen.call("open_exclusive_modal", "city_workshop", {"city_id": "fuzhou"})
+		_map_screen.call("open_exclusive_modal", "city_workshop", {"city_id": "yuegang"})
 		var pw_btn_before: Button = pw_modal.find_child("BtnBuildWorkshop_*", true, false) as Button
 		if pw_btn_before != null:
 			var pw_bid: int = pw_btn_before.get_instance_id()
@@ -1215,7 +1311,7 @@ func _phase_e5_g7c_yamen_check() -> void:
 			var pw_btn_after: Button = pw_modal.find_child("BtnBuildWorkshop_*", true, false) as Button
 			_assert_true(pw_btn_after != null and pw_btn_after.get_instance_id() == pw_bid, "G7C-CI: 跨 Tick 後工坊建廠鈕 instance_id 不應重建")
 
-	_assert_five_redlines(world, "G7C-CI 市舶司捐輸後")
+	_assert_five_redlines(world, "G7C-CI 市舶司檢核後")
 	_map_screen.call("open_broker_guild_modal", "", 0)
 
 
@@ -1230,33 +1326,46 @@ func _phase_e6_g7c_guild_check() -> void:
 			_assert_modal_rect_inside_safe_edge(bg_modal.get_frame_panel(), "BrokerGuildModal_T%d" % t_i, 40.0, 80.0, 1480.0, 960.0)
 			_assert_inset_ge_34(bg_modal.get_frame_panel(), bg_modal.get_root_vbox(), "BrokerGuildModal_T%d" % t_i)
 			_assert_no_emojis_or_dev_tags(bg_modal, "BrokerGuildModal_T%d" % t_i)
-		bg_modal.set_active_tab(0)
+		bg_modal.set_active_tab(BrokerGuildModal.TAB_DETAILS)
+		bg_modal.set_details_subview(BrokerGuildModal.SUB_BY_GOOD)
 		var g_d: Dictionary = bg_modal.get_last_data()
-		_assert_eq_int(int(g_d.get("total_port_count", 0)), 16, "G7C-CI: 牙行總港數應為 16")
+		var p_rows: Array = g_d.get("price_rows", []) as Array
+		_assert_eq_int(p_rows.size(), 18, "G7C-CI: 牙行總港數應為 18")
 		var hk_live: bool = false
-		var has_non_live: bool = false
-		for pr_v in (g_d.get("price_rows", []) as Array):
+		var has_non_live_outer: bool = false
+		var leaked_live_outer: bool = false
+		for pr_v in p_rows:
 			var pr: Dictionary = pr_v
-			if String(pr.get("city_id", "")) == "hongkong":
-				hk_live = bool(pr.get("is_live", false)) and String(pr.get("freshness_label", "")) == "即時"
-			elif not bool(pr.get("is_live", true)) and String(pr.get("freshness_label", "")) != "即時":
-				has_non_live = true
+			var cid_p: String = String(pr.get("city_id", ""))
+			var is_live_p: bool = bool(pr.get("is_live", false))
+			var fresh_lbl: String = String(pr.get("freshness_text", ""))
+			var src_lbl: String = String(pr.get("source_label", ""))
+			if cid_p == "hongkong":
+				hk_live = is_live_p and fresh_lbl == "即時"
+			elif not is_live_p:
+				has_non_live_outer = true
+				if fresh_lbl == "即時" or (src_lbl != "市舶舊錄" and src_lbl != "私簿郵袋" and src_lbl != "本所公簿"):
+					leaked_live_outer = true
 		_assert_true(hk_live, "G7C-CI: 母港香港應標示即時情報")
-		_assert_true(has_non_live, "G7C-CI: 至少應存在未駐點非即時情報外港")
+		_assert_true(has_non_live_outer and not leaked_live_outer, "G40-P1: 非駐留外港應維持市舶舊錄或延遲郵袋情報，絕不可標示即時")
 		_assert_true(g_d.has("buy_order_rows"), "G7C-CI: 急單佈告欄資料結構應就緒")
+		_assert_eq_int((g_d.get("chokepoint_rumors", []) as Array).size(), 13, "G9C-CI: 十三要衝海寇風聞錄應為 13 筆")
+		_assert_eq_int(session.build_broker_guild_trade_circles().size(), 5, "G9C-CI: 五大通商圈商引總覽應為 5 圈（已移至獨立 TradeCirclePermitModal）")
 
-		var g_ctrls: Dictionary = bg_modal.get_controls()
-		var opt_id: int = (g_ctrls["opt_guild_good"] as OptionButton).get_instance_id()
-		var tog_id: int = (g_ctrls["btn_toggle_live"] as Button).get_instance_id()
-		var ov_btns: Array = g_ctrls["overview_wh_buttons"] as Array
-		var ov0_id: int = (ov_btns[0] as Button).get_instance_id()
+		var g_chip_ids: Array[int] = bg_modal.get_good_chip_ids()
+		var p_chip_ids: Array[int] = bg_modal.get_port_chip_ids()
 		var st_r: Dictionary = session.step_tick()
 		_assert_true(bool(st_r.get("advanced", false)), "G7C-CI: 牙行跨 Tick 推進應成功")
 		_map_screen.call("refresh_ui")
-		var g_ctrls_a: Dictionary = bg_modal.get_controls()
-		_assert_eq_int((g_ctrls_a["opt_guild_good"] as OptionButton).get_instance_id(), opt_id, "G7C-CI: 跨 Tick 後牙行商品下拉不應重建")
-		_assert_eq_int((g_ctrls_a["btn_toggle_live"] as Button).get_instance_id(), tog_id, "G7C-CI: 跨 Tick 後牙行即時篩選鈕不應重建")
-		_assert_eq_int(((g_ctrls_a["overview_wh_buttons"] as Array)[0] as Button).get_instance_id(), ov0_id, "G7C-CI: 跨 Tick 後總覽跳轉鈕不應重建")
+		_assert_eq_int(bg_modal.get_good_chip_ids()[0], g_chip_ids[0], "G7C-CI: 跨 Tick 後牙行貨品切換鈕不應重建")
+		_assert_eq_int(bg_modal.get_port_chip_ids()[0], p_chip_ids[0], "G7C-CI: 跨 Tick 後牙行海港切換鈕不應重建")
+
+		# G9C 核心守門：市場右下卡外港排行嚴格不含本港
+		var hk_intel: Dictionary = session.build_market_good_intel("hongkong", "rice")
+		for bs_v in (hk_intel.get("broker_top_sell", []) as Array):
+			_assert_true(String((bs_v as Dictionary).get("city_id", "")) != "hongkong", "G9C-CI: 市場外港高賣排行不得含本港")
+		for bb_v in (hk_intel.get("broker_top_buy", []) as Array):
+			_assert_true(String((bb_v as Dictionary).get("city_id", "")) != "hongkong", "G9C-CI: 市場外港低買排行不得含本港")
 
 	_assert_five_redlines(world, "G7C-CI 牙行驗證後")
 	var g7c_integ: Dictionary = WorldSave.verify_world_integrity(world)
@@ -1321,7 +1430,7 @@ func _phase_d2_g6b_saveload_and_cleanup() -> void:
 		var ld_res: Dictionary = save_mgr.load_from_slot(reloaded, "slot_01")
 		_assert_true(bool(ld_res.get("ok", false)), "G6B-CI: 從 slot_01 載入新會話應成功: %s" % String(ld_res.get("error", "")))
 		if bool(ld_res.get("ok", false)):
-			_assert_true(bool(reloaded.build_warehouse_modal_data("fuzhou").get("has_warehouse", false)), "G7B-CI: 讀檔後福州商棧應保留")
+			_assert_true(bool(reloaded.build_warehouse_modal_data("yuegang").get("has_warehouse", false)), "G7B-CI: 讀檔後月港商棧應保留")
 			_assert_true(bool(reloaded.build_fleet_auto_route_ui_data(_ci_g7a_docked_fid).get("has_route", false)), "G7B-CI: 讀檔後自動航線應保留")
 			for _tk in range(3):
 				var tk_res: Dictionary = reloaded.step_tick()

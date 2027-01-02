@@ -201,6 +201,24 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			return _fail_dict(ERR_VALUE)
 		h_cash_ratio = hcr
 
+	var ws_cash_ratio_by_tier: Variant = null
+	var wscr_v: Variant = raw.get("workshop_construction_cash_cost_ratio_of_materials_by_tier", null)
+	if wscr_v != null:
+		if not (wscr_v is Dictionary):
+			return _fail_dict(ERR_TYPE)
+		var norm_wscr: Dictionary = {}
+		for tk_v in (wscr_v as Dictionary):
+			var tk_i: int = int(tk_v)
+			if tk_i != 1 and tk_i != 2 and tk_i != 3:
+				return _fail_dict(ERR_VALUE)
+			var rbf: Array = _to_bf((wscr_v as Dictionary)[tk_v])
+			if rbf.is_empty():
+				return _fail_from_state()
+			if BigFrac.sign_of(rbf) < 0:
+				return _fail_dict(ERR_VALUE)
+			norm_wscr[tk_i] = rbf
+		ws_cash_ratio_by_tier = norm_wscr
+
 	if int(raw["decision_interval_days"]) < MIN_INTERVAL_OR_DAYS:
 		return _fail_dict(ERR_VALUE)
 	if BigFrac.sign_of(cw_reserve) < 0:
@@ -354,6 +372,67 @@ static func make_config(raw: Dictionary) -> Dictionary:
 	if int(min_cons_ports) < MIN_INTERVAL_OR_DAYS or int(min_prod_ports) < MIN_INTERVAL_OR_DAYS:
 		return _fail_dict(ERR_VALUE)
 
+	var exempt_goods_out: Array = []
+	var raw_exempt_v: Variant = raw.get("band4_glut_exempt_goods", [])
+	if raw_exempt_v != null:
+		if not (raw_exempt_v is Array):
+			return _fail_dict(ERR_TYPE)
+		for eg_v in (raw_exempt_v as Array):
+			if typeof(eg_v) != TYPE_STRING or String(eg_v).is_empty():
+				return _fail_dict(ERR_VALUE)
+			exempt_goods_out.append(String(eg_v))
+
+	var wr_en_v: Variant = raw.get("workshop_rebuild_enabled", true)
+	if typeof(wr_en_v) != TYPE_BOOL:
+		return _fail_dict(ERR_TYPE)
+	var wr_cash_mult: Array = _to_bf(raw["workshop_rebuild_cash_cost_multiplier"]) if raw.has("workshop_rebuild_cash_cost_multiplier") else BigFrac.one()
+	if wr_cash_mult.is_empty():
+		return _fail_from_state()
+	if BigFrac.sign_of(wr_cash_mult) < 0:
+		return _fail_dict(ERR_VALUE)
+	var wr_cd_v: Variant = raw.get("workshop_rebuild_cooldown_days", 90)
+	if typeof(wr_cd_v) != TYPE_INT or int(wr_cd_v) < MIN_COUNT_OR_DAYS:
+		return _fail_dict(ERR_VALUE)
+	var wr_lw_v: Variant = raw.get("workshop_rebuild_loss_window_days", 30)
+	if typeof(wr_lw_v) != TYPE_INT or int(wr_lw_v) < MIN_INTERVAL_OR_DAYS:
+		return _fail_dict(ERR_VALUE)
+	var wr_buf_mult: Array = _to_bf(raw["workshop_rebuild_ai_material_buffer_multiplier"]) if raw.has("workshop_rebuild_ai_material_buffer_multiplier") else BigFrac.from_int(2)
+	if wr_buf_mult.is_empty():
+		return _fail_from_state()
+	if BigFrac.sign_of(wr_buf_mult) < 0:
+		return _fail_dict(ERR_VALUE)
+	var max_ws_city_v: Variant = raw.get("max_workshops_per_city", 38)
+	if typeof(max_ws_city_v) != TYPE_INT or int(max_ws_city_v) < MIN_INTERVAL_OR_DAYS:
+		return _fail_dict(ERR_VALUE)
+
+	var pf_en_v: Variant = raw.get("price_floor_stop_bleed_enabled", false)
+	if typeof(pf_en_v) != TYPE_BOOL:
+		return _fail_dict(ERR_TYPE)
+	var pf_ratio: Array = _to_bf(raw["price_floor_stop_bleed_ratio_of_base"]) if raw.has("price_floor_stop_bleed_ratio_of_base") else BigFrac.make_ints(35, 100)
+	if pf_ratio.is_empty():
+		return _fail_from_state()
+	if BigFrac.sign_of(pf_ratio) <= 0:
+		return _fail_dict(ERR_VALUE)
+	var pf_days_v: Variant = raw.get("price_floor_stop_bleed_days_trigger", 10)
+	if typeof(pf_days_v) != TYPE_INT or int(pf_days_v) < MIN_INTERVAL_OR_DAYS:
+		return _fail_dict(ERR_VALUE)
+	var pf_min_sd: Array = _to_bf(raw["price_floor_stop_bleed_min_stock_days"]) if raw.has("price_floor_stop_bleed_min_stock_days") else BigFrac.from_int(25)
+	if pf_min_sd.is_empty():
+		return _fail_from_state()
+	if BigFrac.sign_of(pf_min_sd) < 0:
+		return _fail_dict(ERR_VALUE)
+	var pf_grace_v: Variant = raw.get("price_floor_stop_bleed_grace_days", 14)
+	if typeof(pf_grace_v) != TYPE_INT or int(pf_grace_v) < MIN_COUNT_OR_DAYS:
+		return _fail_dict(ERR_VALUE)
+	var pf_cd_v: Variant = raw.get("price_floor_stop_bleed_cooldown_days", 14)
+	if typeof(pf_cd_v) != TYPE_INT or int(pf_cd_v) < MIN_COUNT_OR_DAYS:
+		return _fail_dict(ERR_VALUE)
+	var pf_reopen_r: Array = _to_bf(raw["price_floor_reopen_min_price_ratio_of_base"]) if raw.has("price_floor_reopen_min_price_ratio_of_base") else BigFrac.make_ints(55, 100)
+	if pf_reopen_r.is_empty():
+		return _fail_from_state()
+	if BigFrac.sign_of(pf_reopen_r) < 0:
+		return _fail_dict(ERR_VALUE)
+
 	return {
 		"ok": true,
 		"config": {
@@ -378,6 +457,7 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			"workshop_build_days": int(raw["workshop_build_days"]),
 			"construction_cash_cost_ratio_of_materials": cash_ratio,
 			"housing_construction_cash_cost_ratio_of_materials": h_cash_ratio,
+			"workshop_construction_cash_cost_ratio_of_materials_by_tier": ws_cash_ratio_by_tier,
 			"housing_build_materials": h_mats,
 			"workshop_build_materials_by_tier": ws_mats_by_tier,
 			"workshop_capacity_band_step": band_step,
@@ -416,6 +496,39 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			"min_external_producer_ports": int(min_prod_ports),
 			"land_rent_enabled": bool(lr_en_v),
 			"workshop_land_rent_by_tier": ws_lr_norm,
+			"workshop_cash_distress_stop_loss_enabled": bool(raw.get("workshop_cash_distress_stop_loss_enabled", true)),
+			"workshop_chronic_loss_bypass_glut_days": int(raw.get("workshop_chronic_loss_bypass_glut_days", 14)),
+			"lord_allow_higher_tier_workshops": bool(raw.get("lord_allow_higher_tier_workshops", true)),
+			"lord_fallback_housing_occupancy_ratio": (
+				_to_bf(raw["lord_fallback_housing_occupancy_ratio"])
+				if raw.get("lord_fallback_housing_occupancy_ratio", null) != null
+				else null
+			),
+			"excess_market_direct_buy_enabled": bool(raw.get("excess_market_direct_buy_enabled", false)),
+			"excess_market_direct_buy_max_base_ratio": (
+				_to_bf(raw["excess_market_direct_buy_max_base_ratio"])
+				if raw.has("excess_market_direct_buy_max_base_ratio")
+				else BigFrac.one()
+			),
+			"band4_glut_throttle_enabled": bool(raw.get("band4_glut_throttle_enabled", false)),
+			"band4_glut_throttle_trigger_stock_days": int(raw.get("band4_glut_throttle_trigger_stock_days", 60)),
+			"band4_glut_throttle_recover_stock_days": int(raw.get("band4_glut_throttle_recover_stock_days", 35)),
+			"band4_glut_throttle_zero_consume_daily_output_mult": int(raw.get("band4_glut_throttle_zero_consume_daily_output_mult", 60)),
+			"band4_glut_throttle_output_rate_bps": int(raw.get("band4_glut_throttle_output_rate_bps", 5000)),
+			"band4_glut_exempt_goods": exempt_goods_out,
+			"price_floor_stop_bleed_enabled": bool(pf_en_v),
+			"price_floor_stop_bleed_ratio_of_base": pf_ratio,
+			"price_floor_stop_bleed_days_trigger": int(pf_days_v),
+			"price_floor_stop_bleed_min_stock_days": pf_min_sd,
+			"price_floor_stop_bleed_grace_days": int(pf_grace_v),
+			"price_floor_stop_bleed_cooldown_days": int(pf_cd_v),
+			"price_floor_reopen_min_price_ratio_of_base": pf_reopen_r,
+			"workshop_rebuild_enabled": bool(wr_en_v),
+			"workshop_rebuild_cash_cost_multiplier": wr_cash_mult,
+			"workshop_rebuild_cooldown_days": int(wr_cd_v),
+			"workshop_rebuild_loss_window_days": int(wr_lw_v),
+			"workshop_rebuild_ai_material_buffer_multiplier": wr_buf_mult,
+			"max_workshops_per_city": int(max_ws_city_v),
 		},
 	}
 
@@ -551,7 +664,10 @@ var _last_step_up_by_city_good: Dictionary = {}
 var _last_ws_full_or_start_by_city_good: Dictionary = {}
 var _stats_by_city: Dictionary = {}
 var _workshop_expansion_skip_reasons: Dictionary = {}
+const BPS_DENOMINATOR: int = 10000
+
 var _events: Array = []
+var _band4_glut_throttled: Dictionary = {}
 var _max_recorded_events: int = 0
 var _d1_elapsed_usec_total: int = 0
 
@@ -566,6 +682,17 @@ func _append_event(ev: Dictionary) -> void:
 	_events.append(ev)
 	if _max_recorded_events > 0 and _events.size() > _max_recorded_events:
 		_events = _events.slice(_events.size() - _max_recorded_events)
+
+
+func _workshop_cash_cost_ratio_for_tier(tier: int) -> Array:
+	var by_tier_v: Variant = _config.get("workshop_construction_cash_cost_ratio_of_materials_by_tier", null)
+	if by_tier_v is Dictionary:
+		var by_tier: Dictionary = by_tier_v as Dictionary
+		if by_tier.has(tier):
+			return by_tier[tier] as Array
+		if by_tier.has(str(tier)):
+			return by_tier[str(tier)] as Array
+	return _config["construction_cash_cost_ratio_of_materials"] as Array
 
 
 static func _new_city_stats(cid: String, phase_day: int) -> Dictionary:
@@ -1239,8 +1366,9 @@ func _run_step9_1_capacity_step_down(
 		if BigFrac.sign_of(cur_ratio) <= 0:
 			continue
 
+		var pf_enabled: bool = bool(_config.get("price_floor_stop_bleed_enabled", false))
 		var dq: Array = city_loss_map.get(gid, [])
-		if dq.is_empty():
+		if dq.is_empty() and not pf_enabled:
 			continue
 
 		var days_since_up: int = day_index - _group_last_up_day(cid, gid, group_ws)
@@ -1255,12 +1383,15 @@ func _run_step9_1_capacity_step_down(
 			if bool((pt_v as Dictionary)["is_severe_loss"]):
 				severe_days += 1
 		var severe_track_ok: bool = (
-			has_processing
+			not dq.is_empty()
+			and has_processing
 			and days_since_up >= severe_grace_days
 			and severe_days >= severe_trigger
 		)
 
 		var local_band: int = city.market().current_band(gid)
+		var local_price_pf: Array = _market_price_bf(city, gid)
+		var base_px_pf: Array = _base_prices.get(gid, zero_bf)
 		var cur_ref: Array = _ref_consumption_bf(city, gid)
 		var cur_stock_frac: Array = BigFrac.make_ints(city.city_warehouse().quantity_of(gid), qty_scale)
 		var extreme_glut: bool = (
@@ -1274,50 +1405,137 @@ func _run_step9_1_capacity_step_down(
 
 		var new_ratio: Variant = null
 		if severe_track_ok:
-			new_ratio = zero_bf
+			var ws_tier: int = int(_good_tiers.get(gid, DEFAULT_TIER))
+			if ws_tier >= 2:
+				var gdq_s4: Array = city_sig.get(gid, [])
+				var band_pts_s4: Array = []
+				for pt_v4 in gdq_s4:
+					var pt4: Dictionary = pt_v4
+					if int(pt4["day_index"]) > day_index - loss_win:
+						band_pts_s4.append(pt4)
+				var all_band4_s4: bool = true
+				for pt_v4b in band_pts_s4:
+					if int((pt_v4b as Dictionary)["band"]) != Pricing.BAND_4_GLUT:
+						all_band4_s4 = false
+						break
+				var chronic_band4_s4: bool = (
+					local_band == Pricing.BAND_4_GLUT
+					and band_pts_s4.size() >= loss_win
+					and all_band4_s4
+				)
+				var quadrant_s4: String = MerchantAdvisor.classify_good_quadrant(
+					local_band, extreme_glut, false, false, ext_view
+				)
+				if quadrant_s4 != MerchantAdvisor.QUADRANT_TRUE_GLUT and not chronic_band4_s4:
+					# G33 軌道 ④ 火種底線：2/3 階加工廠非真過剩且非連續 4 級時保留 20%（一檔）火種與原料採購訊號
+					new_ratio = band_step
+				else:
+					new_ratio = zero_bf
+			else:
+				new_ratio = zero_bf
 		else:
 			var last_down: Variant = _group_last_down_day(cid, gid, group_ws)
-			if last_down != null and (day_index - int(last_down)) < cooldown_days:
-				continue
-			if days_since_up < mild_grace_days:
-				continue
-			var mild_days: int = 0
-			for pt_v in dq:
-				if bool((pt_v as Dictionary)["is_mild_loss"]):
-					mild_days += 1
-			if mild_days < mild_trigger:
-				continue
+			var price_floor_bleed_ok: bool = false
+			if pf_enabled and BigFrac.sign_of(base_px_pf) > 0:
+				var pf_grace: int = int(_config.get("price_floor_stop_bleed_grace_days", 14))
+				var pf_cd: int = int(_config.get("price_floor_stop_bleed_cooldown_days", 14))
+				var pf_days_trig: int = int(_config.get("price_floor_stop_bleed_days_trigger", 10))
+				var pf_ratio_bf: Array = _config["price_floor_stop_bleed_ratio_of_base"]
+				var pf_min_sd_bf: Array = _config["price_floor_stop_bleed_min_stock_days"]
+				var floor_line: Array = BigFrac.mul(base_px_pf, pf_ratio_bf)
+				var stock_above_pf: bool = (
+					(BigFrac.sign_of(cur_ref) <= 0 and BigFrac.sign_of(cur_stock_frac) > 0)
+					or (
+						BigFrac.sign_of(cur_ref) > 0
+						and BigFrac.cmp(BigFrac.div(cur_stock_frac, cur_ref), pf_min_sd_bf) > 0
+					)
+				)
+				if (
+					days_since_up >= pf_grace
+					and (last_down == null or (day_index - int(last_down)) >= pf_cd)
+					and BigFrac.cmp(local_price_pf, floor_line) <= 0
+					and stock_above_pf
+				):
+					var gdq_pf: Array = city_sig.get(gid, [])
+					var floor_days: int = 0
+					for pt_pf_v in gdq_pf:
+						var pt_pf: Dictionary = pt_pf_v
+						if int(pt_pf["day_index"]) > day_index - loss_win:
+							var pt_px_bf: Array = _to_bf(pt_pf["price"])
+							if not pt_px_bf.is_empty() and BigFrac.cmp(pt_px_bf, floor_line) <= 0:
+								floor_days += 1
+					if floor_days >= pf_days_trig:
+						price_floor_bleed_ok = true
+			if not price_floor_bleed_ok:
+				if dq.is_empty():
+					continue
+				if last_down != null and (day_index - int(last_down)) < cooldown_days:
+					continue
+				if days_since_up < mild_grace_days:
+					continue
+				var mild_days: int = 0
+				for pt_v in dq:
+					if bool((pt_v as Dictionary)["is_mild_loss"]):
+						mild_days += 1
+				if mild_days < mild_trigger:
+					continue
 
-			var gdq_full: Array = city_sig.get(gid, [])
-			var band_pts: Array = []
-			for pt_v in gdq_full:
-				var pt: Dictionary = pt_v
-				if int(pt["day_index"]) > day_index - loss_win:
-					band_pts.append(pt)
-			var all_band4: bool = true
-			for pt_v in band_pts:
-				if int((pt_v as Dictionary)["band"]) != Pricing.BAND_4_GLUT:
-					all_band4 = false
-					break
-			var chronic_band4_glut: bool = (
-				local_band == Pricing.BAND_4_GLUT
-				and band_pts.size() >= loss_win
-				and all_band4
-			)
-			if not chronic_band4_glut:
-				continue
+				var reserve_money_raw: int = Pricing.big_frac_to_money_raw(
+					_config["city_wallet_safety_reserve"] as Array,
+					int(city.config()["money_scale"]),
+					FixedPoint.MoneyRounding.CITY_RECEIVES
+				)
+				var sl_enabled: bool = bool(_config.get("workshop_cash_distress_stop_loss_enabled", true))
+				var bypass_days: int = int(_config.get("workshop_chronic_loss_bypass_glut_days", 14))
+				var lord_acct_sl: Array = city.city_lord_account()
+				var lord_idx_sl: int = city.ledger().find_account(Ledger.ACCOUNT_TYPE_VALUES.find(String(lord_acct_sl[ACCT_TYPE_POS])), String(lord_acct_sl[1]))
+				var city_lord_cash_distressed: bool = (
+					sl_enabled
+					and bool(_config["city_wallet_gate_enabled"])
+					and lord_idx_sl >= 0
+					and city.ledger().balance_of(lord_idx_sl) < reserve_money_raw
+				)
+				var chronic_actual_loss_bypass: bool = (
+					sl_enabled
+					and bypass_days > 0
+					and mild_days >= bypass_days
+					and local_band != Pricing.BAND_0_CRITICAL
+					and local_band != Pricing.BAND_1_SHORTAGE
+					and not bool(ext_view["consumer_is_shortage"])
+				)
+				if not (city_lord_cash_distressed or chronic_actual_loss_bypass):
+					var gdq_full: Array = city_sig.get(gid, [])
+					var band_pts: Array = []
+					for pt_v in gdq_full:
+						var pt: Dictionary = pt_v
+						if int(pt["day_index"]) > day_index - loss_win:
+							band_pts.append(pt)
+					var all_band4: bool = true
+					for pt_v in band_pts:
+						if int((pt_v as Dictionary)["band"]) != Pricing.BAND_4_GLUT:
+							all_band4 = false
+							break
+					var chronic_band4_glut: bool = (
+						local_band == Pricing.BAND_4_GLUT
+						and band_pts.size() >= loss_win
+						and all_band4
+					)
+					if not chronic_band4_glut:
+						continue
 
-			var quadrant: String = MerchantAdvisor.classify_good_quadrant(
-				local_band, extreme_glut, false, false, ext_view
-			)
-			if quadrant != MerchantAdvisor.QUADRANT_TRUE_GLUT:
-				continue
+					var quadrant: String = MerchantAdvisor.classify_good_quadrant(
+						local_band, extreme_glut, false, false, ext_view
+					)
+					if quadrant != MerchantAdvisor.QUADRANT_TRUE_GLUT:
+						continue
 			new_ratio = BigFrac.max_val(zero_bf, BigFrac.sub(cur_ratio, band_step))
 
 		if new_ratio == null or BigFrac.cmp(new_ratio as Array, cur_ratio) >= 0:
 			continue
 		var new_ratio_bf: Array = new_ratio as Array
 		city.set_owner_good_capacity_ratio(city.city_lord_account(), gid, new_ratio_bf, day_index)
+		if not city_loss_map.has(gid):
+			city_loss_map[gid] = []
 		(city_loss_map[gid] as Array).clear()
 		step_down_map[gid] = day_index
 
@@ -1400,6 +1618,12 @@ func _run_step9_2_capacity_step_up(
 		var cur_ref: Array = _ref_consumption_bf(city, gid)
 		if real_band == Pricing.BAND_4_GLUT or BigFrac.sign_of(cur_ref) <= 0:
 			continue
+		if bool(_config.get("price_floor_stop_bleed_enabled", false)) and real_band != Pricing.BAND_0_CRITICAL:
+			var pf_reopen_min_r: Array = _config.get("price_floor_reopen_min_price_ratio_of_base", zero_bf)
+			var pf_base_re: Array = _base_prices.get(gid, zero_bf)
+			if BigFrac.sign_of(pf_reopen_min_r) > 0 and BigFrac.sign_of(pf_base_re) > 0:
+				if BigFrac.cmp(real_price, BigFrac.mul(pf_base_re, pf_reopen_min_r)) < 0:
+					continue
 
 		var has_processing: bool = false
 		for ws_v in group_ws:
@@ -1507,29 +1731,43 @@ func _run_step9_3_housing_expansion(city: SingleCitySimulation, day_index: int) 
 		return
 	if cm.has_gathering_city_housing():
 		return
+	var fallback_ratio_v: Variant = _config.get("lord_fallback_housing_occupancy_ratio", null)
+	var use_fallback_net: bool = fallback_ratio_v != null
+	if use_fallback_net and cm.has_in_progress_merchant_housing():
+		return
 
 	var total_pop: int = city.total_population()
 	var potential_beds: int = city.total_beds() + cm.counted_in_progress_housing_beds()
 	if potential_beds > 0:
 		var actual_occ: Array = BigFrac.make_ints(total_pop, potential_beds)
-		if BigFrac.cmp(actual_occ, _config["housing_min_actual_occupancy_ratio"]) < 0:
+		var min_occ_req: Array = _config["housing_min_actual_occupancy_ratio"]
+		if use_fallback_net and BigFrac.cmp(fallback_ratio_v as Array, min_occ_req) > 0:
+			min_occ_req = fallback_ratio_v as Array
+		if BigFrac.cmp(actual_occ, min_occ_req) < 0:
 			return
 
-	var open_poor_vac: int = 0
-	var employed_poor: int = 0
+	var open_total_vac: int = 0
+	var employed_total: int = 0
 	for ws_v in city.workshops():
 		var ws: SingleCitySimulation.WorkshopState = ws_v
-		if ws.worker_class == Settlement.ResidentClass.POOR:
-			var act: int = ws.active_workers
-			employed_poor += act
-			if not ws.is_mothballed:
-				var vac: int = ws.effective_max_workers() - act
-				if vac > 0:
-					open_poor_vac += vac
-	var in_prog_poor_vac: int = int(cm.counted_in_progress_workshop_vacancies_by_class().get(Settlement.ResidentClass.POOR, 0))
+		var act: int = ws.active_workers
+		employed_total += act
+		if not ws.is_mothballed:
+			var vac: int = ws.effective_max_workers() - act
+			if vac > 0:
+				open_total_vac += vac
+	var in_prog_vac_map: Dictionary = cm.counted_in_progress_workshop_vacancies_by_class()
+	var in_prog_vac: int = 0
+	for vk in in_prog_vac_map:
+		in_prog_vac += int(in_prog_vac_map[vk])
 	var pops: Dictionary = city.populations()
-	var unemployed_poor: int = maxi(0, int(pops.get(Settlement.ResidentClass.POOR, 0)) - employed_poor)
-	var net_ext_poor_vac: int = maxi(0, open_poor_vac + in_prog_poor_vac - unemployed_poor)
+	var employable_total: int = (
+		int(pops.get(Settlement.ResidentClass.POOR, 0))
+		+ int(pops.get(Settlement.ResidentClass.MIDDLE, 0))
+		+ int(pops.get(Settlement.ResidentClass.ELITE, 0))
+	)
+	var unemployed_total: int = maxi(0, employable_total - employed_total)
+	var net_ext_vac: int = maxi(0, open_total_vac + in_prog_vac - unemployed_total)
 
 	var max_mig_horizon: int = _floor_fraction_to_int(
 		BigFrac.mul(
@@ -1537,7 +1775,7 @@ func _run_step9_3_housing_expansion(city: SingleCitySimulation, day_index: int) 
 			BigFrac.from_int(int(_config["housing_lookahead_days"]))
 		)
 	)
-	var projected_pop: int = total_pop + mini(net_ext_poor_vac, max_mig_horizon)
+	var projected_pop: int = total_pop + mini(net_ext_vac, max_mig_horizon)
 
 	var qty_scale: int = int(city_cfg["qty_scale"])
 	var money_scale: int = int(city_cfg["money_scale"])
@@ -1556,6 +1794,8 @@ func _run_step9_3_housing_expansion(city: SingleCitySimulation, day_index: int) 
 	var cid: String = city.city_id()
 	var stats: Dictionary = _get_city_stats(cid)
 	var trigger_ratio: Array = _config["housing_occupancy_trigger_ratio"]
+	if use_fallback_net and BigFrac.cmp(fallback_ratio_v as Array, trigger_ratio) > 0:
+		trigger_ratio = fallback_ratio_v as Array
 	var started_now: int = 0
 	var max_new: int = int(_config["housing_max_new_per_review"])
 	var lord_acct: Array = city.city_lord_account()
@@ -1582,6 +1822,7 @@ func _run_step9_3_housing_expansion(city: SingleCitySimulation, day_index: int) 
 			"total_build_days": int(_config["housing_build_days"]),
 			"cash_cost_raw": cash_cost_raw,
 			"round_index": day_index,
+			"prefer_outer_suburb": use_fallback_net,
 		})
 		if not start_res.get("ok", false):
 			break
@@ -1619,34 +1860,43 @@ func _run_step9_4_workshop_expansion(
 	var cid: String = city.city_id()
 	var stats: Dictionary = _get_city_stats(cid)
 
-	var employed_by_class: Dictionary = {}
-	var open_vac_by_class: Dictionary = {}
-	for cls in Settlement.EMPLOYABLE_CLASSES:
-		employed_by_class[cls] = 0
-		open_vac_by_class[cls] = 0
+	var max_ws_city: int = int(_config.get("max_workshops_per_city", 38))
+	var in_prog_ws_cnt: int = 0
+	for p_v in cm.counted_in_progress_projects():
+		if (p_v as Dictionary).get("workshop_spec", null) != null:
+			in_prog_ws_cnt += 1
+	var current_ws_total: int = city.workshops().size() + in_prog_ws_cnt
+	if current_ws_total >= max_ws_city:
+		return
 
+	var employed_total: int = 0
+	var open_vac_total: int = 0
 	var city_ws_by_good: Dictionary = {}
 	for ws_v in city.workshops():
 		var ws: SingleCitySimulation.WorkshopState = ws_v
-		var wcls: int = ws.worker_class
 		var act: int = ws.active_workers
-		employed_by_class[wcls] = int(employed_by_class[wcls]) + act
+		employed_total += act
 		if not ws.is_mothballed:
 			var vac: int = ws.effective_max_workers() - act
 			if vac > 0:
-				open_vac_by_class[wcls] = int(open_vac_by_class[wcls]) + vac
+				open_vac_total += vac
 		if ws.is_city_owned():
 			if not city_ws_by_good.has(ws.output_good_id):
 				city_ws_by_good[ws.output_good_id] = []
 			(city_ws_by_good[ws.output_good_id] as Array).append(ws)
 
 	var pops: Dictionary = city.populations()
-	var unemployed_by_class: Dictionary = {}
-	var in_prog_vac: Dictionary = cm.counted_in_progress_workshop_vacancies_by_class()
-	var committed_vac_by_class: Dictionary = {}
-	for cls in Settlement.EMPLOYABLE_CLASSES:
-		unemployed_by_class[cls] = maxi(0, int(pops.get(cls, 0)) - int(employed_by_class[cls]))
-		committed_vac_by_class[cls] = int(open_vac_by_class[cls]) + int(in_prog_vac.get(cls, 0))
+	var employable_total: int = (
+		int(pops.get(Settlement.ResidentClass.POOR, 0))
+		+ int(pops.get(Settlement.ResidentClass.MIDDLE, 0))
+		+ int(pops.get(Settlement.ResidentClass.ELITE, 0))
+	)
+	var unemployed_total: int = maxi(0, employable_total - employed_total)
+	var in_prog_vac_map: Dictionary = cm.counted_in_progress_workshop_vacancies_by_class()
+	var in_prog_vac_total: int = 0
+	for vk in in_prog_vac_map:
+		in_prog_vac_total += int(in_prog_vac_map[vk])
+	var committed_vac_total: int = open_vac_total + in_prog_vac_total
 
 	var city_sig: Dictionary = _good_signal_history.get(cid, {})
 	var city_loss_map: Dictionary = _group_loss_history.get(cid, {})
@@ -1668,6 +1918,9 @@ func _run_step9_4_workshop_expansion(
 		if not _recipes_by_output.has(gid):
 			continue
 		var bp: Dictionary = _recipes_by_output[gid]
+		if not bool(_config.get("lord_allow_higher_tier_workshops", true)) and int(bp.get("tier", DEFAULT_TIER)) > DEFAULT_TIER:
+			_record_ws_skip(cid, gid, "lord_t1_only")
+			continue
 		var city_ws_for_good: Array = city_ws_by_good.get(gid, [])
 
 		if not city_ws_for_good.is_empty():
@@ -1860,7 +2113,6 @@ func _run_step9_4_workshop_expansion(
 		return String(a[1]) < String(b[1]))
 
 	var pop_cfg: Dictionary = city_cfg["population_flow_config"]
-	var sat_cfg: Dictionary = city_cfg["satisfaction_config"]
 	var sats: Dictionary = city.satisfactions()
 	var total_pop: int = city.total_population()
 	var potential_beds: int = city.total_beds() + cm.counted_in_progress_housing_beds()
@@ -1872,38 +2124,22 @@ func _run_step9_4_workshop_expansion(
 	var ws_mats_map: Dictionary = _config["workshop_build_materials_by_tier"]
 
 	for item_v in candidates:
+		if current_ws_total >= max_ws_city:
+			break
 		var item: Array = item_v
 		var gid: String = String(item[1])
 		var bp: Dictionary = item[2]
 		var cls: int = int(bp["worker_class"])
-		var net_unemployed: int = int(unemployed_by_class[cls]) - int(committed_vac_by_class[cls])
+		var net_unemployed: int = unemployed_total - committed_vac_total
 		var labor_ok: bool = net_unemployed > 0
 
 		if not labor_ok:
-			if cls == Settlement.ResidentClass.POOR:
-				var committed_poor_deficit: int = maxi(0, int(committed_vac_by_class[cls]) - int(unemployed_by_class[cls]))
-				var free_beds_after: int = potential_beds - total_pop - committed_poor_deficit
-				labor_ok = (
-					free_beds_after > 0
-					and BigFrac.cmp(sats[Settlement.ResidentClass.POOR], pop_cfg["migration_threshold"]) > 0
-				)
-			else:
-				var lower_cls: int = (
-					Settlement.ResidentClass.POOR
-					if cls == Settlement.ResidentClass.MIDDLE
-					else Settlement.ResidentClass.MIDDLE
-				)
-				if BigFrac.cmp(sats[lower_cls], sat_cfg["sat_max"]) >= 0:
-					var lower_pop: int = int(pops.get(lower_cls, 0))
-					var projected_upgrades: int = _floor_fraction_to_int(
-						BigFrac.mul(
-							BigFrac.mul(BigFrac.from_int(lower_pop), pop_cfg["daily_upgrade_rate_cap"]),
-							BigFrac.from_int(int(_config["upgrade_base_lookahead_days"]))
-						)
-					)
-					var committed_deficit: int = maxi(0, int(committed_vac_by_class[cls]) - int(unemployed_by_class[cls]))
-					if (projected_upgrades - committed_deficit) >= int(_config["upgrade_base_min_people"]):
-						labor_ok = true
+			var committed_deficit: int = maxi(0, committed_vac_total - unemployed_total)
+			var free_beds_after: int = potential_beds - total_pop - committed_deficit
+			labor_ok = (
+				free_beds_after > 0
+				and BigFrac.cmp(sats[Settlement.ResidentClass.POOR], pop_cfg["migration_threshold"]) > 0
+			)
 
 		if not labor_ok:
 			_record_ws_skip(cid, gid, "no_labor")
@@ -1915,7 +2151,7 @@ func _run_step9_4_workshop_expansion(
 		for m_gid_v in raw_mats:
 			req_mats[String(m_gid_v)] = _bf_to_scaled_int(raw_mats[m_gid_v], qty_scale, true)
 		var cash_cost_raw: int = compute_cash_cost_raw(
-			raw_mats, _base_prices, _config["construction_cash_cost_ratio_of_materials"], money_scale
+			raw_mats, _base_prices, _workshop_cash_cost_ratio_for_tier(bp_tier), money_scale
 		)
 
 		if wallet_gate:
@@ -1944,7 +2180,8 @@ func _run_step9_4_workshop_expansion(
 			continue
 		var proj: Dictionary = start_res["project"]
 		_record_ws_skip(cid, gid, "approved")
-		committed_vac_by_class[cls] = int(committed_vac_by_class[cls]) + int(bp["max_workers"])
+		committed_vac_total += int(bp["max_workers"])
+		current_ws_total += 1
 		stats["workshop_started_total"] = int(stats["workshop_started_total"]) + 1
 		var w_start_tier: Dictionary = stats["workshop_started_by_tier"]
 		w_start_tier[bp_tier] = int(w_start_tier.get(bp_tier, 0)) + 1
@@ -2026,7 +2263,106 @@ static func _unwrap_intel_map(raw_res: Variant) -> Dictionary:
 	return d
 
 
-## 每日結算步驟 9：記錄營運損益與市況，再依排定相位對到期城市執行 20% 檔位調控與擴建。
+## 針對處於 Band 4 地板價且庫存超過觸發門檻（預設 60 天；零消耗特產採 60 × 日滿產能）之貨物，
+## 僅將 CITY_LORD / CITY 自營且未封存之工坊自動調降至目標開工率（預設 50%／5000 bps）。
+## 庫存回落至嚴格低於恢復門檻（預設 35 天或 35 × 日滿產能）時恢復至 100%。
+## 豁免名單（band4_glut_exempt_goods）內貨物絕不降載，若先前曾降載亦自動恢復。
+## PLAYER 與 TRADER 工坊 100% 豁免；已封存工坊不覆寫。
+func apply_band4_glut_auto_throttle(city: SingleCitySimulation, day_index: int) -> Array:
+	if not bool(_config.get("band4_glut_throttle_enabled", false)):
+		return []
+	var cid: String = city.city_id()
+	if not _band4_glut_throttled.has(cid):
+		_band4_glut_throttled[cid] = {}
+	var throttled_map: Dictionary = _band4_glut_throttled[cid] as Dictionary
+	var exempt_map: Dictionary = {}
+	for eg_v in (_config.get("band4_glut_exempt_goods", []) as Array):
+		exempt_map[String(eg_v)] = true
+	var rate_bps: int = int(_config.get("band4_glut_throttle_output_rate_bps", 5000))
+	var target_ratio_bf: Array = BigFrac.make_ints(rate_bps, BPS_DENOMINATOR)
+	var trig_days_bf: Array = BigFrac.from_int(int(_config.get("band4_glut_throttle_trigger_stock_days", 60)))
+	var recov_days_bf: Array = BigFrac.from_int(int(_config.get("band4_glut_throttle_recover_stock_days", 35)))
+	var zero_mult_bf: Array = BigFrac.from_int(int(_config.get("band4_glut_throttle_zero_consume_daily_output_mult", 60)))
+	var changed_goods: Array = []
+
+	var city_ws_by_good: Dictionary = {}
+	for ws_v in city.workshops():
+		var ws: SingleCitySimulation.WorkshopState = ws_v
+		if not ws.is_city_owned():
+			continue
+		if not city_ws_by_good.has(ws.output_good_id):
+			city_ws_by_good[ws.output_good_id] = []
+		(city_ws_by_good[ws.output_good_id] as Array).append(ws)
+
+	var good_keys: Array = city_ws_by_good.keys()
+	good_keys.sort()
+	var mkt: Variant = city.market()
+	var qty_scale: int = city.city_warehouse().qty_scale
+	for gid_v in good_keys:
+		var gid: String = String(gid_v)
+		var group_ws: Array = city_ws_by_good[gid] as Array
+		var active_ws: Array = []
+		for ws_v in group_ws:
+			var ws: SingleCitySimulation.WorkshopState = ws_v
+			if not ws.is_mothballed:
+				active_ws.append(ws)
+		if active_ws.is_empty():
+			throttled_map.erase(gid)
+			continue
+		if exempt_map.has(gid):
+			if throttled_map.has(gid):
+				var did_restore_ex: bool = false
+				for ws_v in active_ws:
+					var ws: SingleCitySimulation.WorkshopState = ws_v
+					if BigFrac.eq(ws.effective_capacity_ratio(), target_ratio_bf):
+						city.set_workshop_capacity_ratio(ws.workshop_id, BigFrac.one(), day_index)
+						did_restore_ex = true
+				throttled_map.erase(gid)
+				if did_restore_ex:
+					changed_goods.append(gid)
+			continue
+		var stock_bf: Array = BigFrac.make_ints(city.city_warehouse().quantity_of(gid), qty_scale)
+		var daily_cons_bf: Array = _to_bf(mkt.daily_consumption.get(gid, IntFrac.zero()))
+		var trigger_stock_bf: Array
+		var recover_stock_bf: Array
+		if BigFrac.sign_of(daily_cons_bf) > 0:
+			trigger_stock_bf = BigFrac.mul(daily_cons_bf, trig_days_bf)
+			recover_stock_bf = BigFrac.mul(daily_cons_bf, recov_days_bf)
+		else:
+			var out_cap_bf: Array = BigFrac.zero()
+			for ws_v in group_ws:
+				var ws: SingleCitySimulation.WorkshopState = ws_v
+				out_cap_bf = BigFrac.add(out_cap_bf, BigFrac.make_ints(ws.full_output_qty_raw, qty_scale))
+			trigger_stock_bf = BigFrac.mul(out_cap_bf, zero_mult_bf)
+			recover_stock_bf = BigFrac.mul(out_cap_bf, recov_days_bf)
+
+		if not throttled_map.has(gid):
+			var local_band: int = int(mkt.current_band(gid))
+			if local_band == Pricing.BAND_4_GLUT and BigFrac.sign_of(trigger_stock_bf) > 0 and BigFrac.cmp(stock_bf, trigger_stock_bf) > 0:
+				var did_throttle: bool = false
+				for ws_v in active_ws:
+					var ws: SingleCitySimulation.WorkshopState = ws_v
+					if BigFrac.cmp(ws.effective_capacity_ratio(), target_ratio_bf) > 0:
+						city.set_workshop_capacity_ratio(ws.workshop_id, target_ratio_bf, day_index)
+						did_throttle = true
+				if did_throttle:
+					throttled_map[gid] = true
+					changed_goods.append(gid)
+		else:
+			if BigFrac.cmp(stock_bf, recover_stock_bf) < 0:
+				var did_restore: bool = false
+				for ws_v in active_ws:
+					var ws: SingleCitySimulation.WorkshopState = ws_v
+					if BigFrac.eq(ws.effective_capacity_ratio(), target_ratio_bf):
+						city.set_workshop_capacity_ratio(ws.workshop_id, BigFrac.one(), day_index)
+						did_restore = true
+				throttled_map.erase(gid)
+				if did_restore:
+					changed_goods.append(gid)
+	return changed_goods
+
+
+## 每日結算步驟 9：記錄營運損益與市況，執行超額直購與 Band 4 自動降載，再依排定相位對到期城市執行 20% 檔位調控與擴建。
 func on_daily_settlement_step9(
 		world_ctx: Dictionary,
 		day_index: int,
@@ -2037,14 +2373,29 @@ func on_daily_settlement_step9(
 	if not _phases_initialized:
 		initialize_phases(city_ids)
 
+	var money_scale: int = int(world_ctx.get("money_scale", (world_ctx.get("config", {}) as Dictionary).get("money_scale", 100)))
+	var safety_reserve_raw: int = 0
+	if bool(_config.get("city_wallet_gate_enabled", false)):
+		safety_reserve_raw = _bf_to_scaled_int(_config["city_wallet_safety_reserve"], money_scale, true)
+
+	var step9_events: Array = []
 	for cid_v in city_ids:
 		var cid: String = String(cid_v)
 		var city: SingleCitySimulation = _resolve_city_sim(world_ctx, cid)
 		_record_daily_city_observations(city, day_index, pre_step9_by_city[cid])
+		if bool(_config.get("excess_market_direct_buy_enabled", false)):
+			city.settle_excess_market_direct_buys(
+				day_index,
+				_config.get("excess_market_direct_buy_max_base_ratio", BigFrac.one()),
+				safety_reserve_raw,
+				step9_events
+			)
+		if bool(_config.get("band4_glut_throttle_enabled", false)):
+			apply_band4_glut_auto_throttle(city, day_index)
 
 	if not bool(_config["enabled"]):
 		_d1_elapsed_usec_total += maxi(0, Time.get_ticks_usec() - t_start)
-		return {"ok": true}
+		return {"ok": true, "accounting_events": step9_events}
 
 	var interval: int = int(_config["decision_interval_days"])
 	var due_cities: Array = []
@@ -2054,7 +2405,7 @@ func on_daily_settlement_step9(
 			due_cities.append(cid)
 	if due_cities.is_empty():
 		_d1_elapsed_usec_total += maxi(0, Time.get_ticks_usec() - t_start)
-		return {"ok": true}
+		return {"ok": true, "accounting_events": step9_events}
 
 	var ticks_per_day: int = int(world_ctx.get("ticks_per_day", (world_ctx.get("config", {}) as Dictionary).get("ticks_per_day", DEFAULT_TICKS_PER_DAY)))
 	var current_tick: int = int(world_ctx.get("current_tick", 0))
@@ -2120,21 +2471,76 @@ func on_daily_settlement_step9(
 		_run_step9_4_workshop_expansion(city, day_index, ext_views)
 
 	_d1_elapsed_usec_total += maxi(0, Time.get_ticks_usec() - t_start)
-	return {"ok": true}
+	return {"ok": true, "accounting_events": step9_events}
+
+
+static func _ce_pack_bf(bf: Array) -> Array:
+	var rbf: Array = BigFrac.make(bf[0] as PackedInt64Array, bf[1] as PackedInt64Array)
+	var n: PackedInt64Array = rbf[0]
+	var d: PackedInt64Array = rbf[1]
+	var nv: Variant = int(n[0]) * int(n[1]) if (n.size() == 2 and int(n[1]) <= Int128Math.INT64_MAX) else n.duplicate()
+	var dv: Variant = int(d[0]) * int(d[1]) if (d.size() == 2 and int(d[1]) <= Int128Math.INT64_MAX) else d.duplicate()
+	return [nv, dv]
+
+
+static func _ce_unpack_bf(nv: Variant, dv: Variant) -> Array:
+	var nb: PackedInt64Array = BigInt.from_int(int(nv)) if typeof(nv) == TYPE_INT else (nv as PackedInt64Array)
+	var db: PackedInt64Array = BigInt.from_int(int(dv)) if typeof(dv) == TYPE_INT else (dv as PackedInt64Array)
+	return BigFrac.make(nb, db)
 
 
 func export_save_state() -> Dictionary:
+	var gl_out: Dictionary = {}
+	for cid in _group_loss_history:
+		var cmap: Dictionary = _group_loss_history[cid]
+		var cmap_out: Dictionary = {}
+		for gk in cmap:
+			var dq: Array = cmap[gk]
+			if dq.is_empty():
+				continue
+			var rows: Array = []
+			rows.resize(dq.size())
+			for i in range(dq.size()):
+				var rec: Dictionary = dq[i]
+				var pp: Array = _ce_pack_bf(rec["actual_profit"] as Array)
+				rows[i] = [int(rec["day_index"]), pp[0], pp[1], 1 if bool(rec["is_mild_loss"]) else 0, 1 if bool(rec["is_severe_loss"]) else 0]
+			cmap_out[gk] = rows
+		if not cmap_out.is_empty():
+			gl_out[cid] = cmap_out
+	var gs_out: Dictionary = {}
+	for cid in _good_signal_history:
+		var smap: Dictionary = _good_signal_history[cid]
+		var smap_out: Dictionary = {}
+		for gid in smap:
+			var gdq: Array = smap[gid]
+			if gdq.is_empty():
+				continue
+			var srows: Array = []
+			srows.resize(gdq.size() * 5)
+			for i in range(gdq.size()):
+				var srec: Dictionary = gdq[i]
+				var sp: Array = _ce_pack_bf(srec["price"] as Array)
+				var b_off: int = i * 5
+				srows[b_off] = int(srec["day_index"])
+				srows[b_off + 1] = sp[0]
+				srows[b_off + 2] = sp[1]
+				srows[b_off + 3] = int(srec["band"])
+				srows[b_off + 4] = int(srec["stock_raw"])
+			smap_out[gid] = srows
+		if not smap_out.is_empty():
+			gs_out[cid] = smap_out
 	return {
 		"stagger_seed": _stagger_seed,
 		"phases_initialized": _phases_initialized,
 		"city_phases": _city_phases.duplicate(true),
-		"group_loss_history": _group_loss_history.duplicate(true),
-		"good_signal_history": _good_signal_history.duplicate(true),
+		"group_loss_history": gl_out,
+		"good_signal_history": gs_out,
 		"last_step_down_by_city_good": _last_step_down_by_city_good.duplicate(true),
 		"last_step_up_by_city_good": _last_step_up_by_city_good.duplicate(true),
 		"last_ws_full_or_start_by_city_good": _last_ws_full_or_start_by_city_good.duplicate(true),
 		"stats_by_city": _stats_by_city.duplicate(true),
 		"workshop_expansion_skip_reasons": _workshop_expansion_skip_reasons.duplicate(true),
+		"band4_glut_throttled": _band4_glut_throttled.duplicate(true),
 		"events": _events.duplicate(true),
 		"max_recorded_events": _max_recorded_events,
 	}
@@ -2144,13 +2550,71 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	_stagger_seed = int(st["stagger_seed"])
 	_phases_initialized = bool(st["phases_initialized"])
 	_city_phases = (st["city_phases"] as Dictionary).duplicate(true)
-	_group_loss_history = (st["group_loss_history"] as Dictionary).duplicate(true)
-	_good_signal_history = (st["good_signal_history"] as Dictionary).duplicate(true)
+	_group_loss_history = {}
+	var gl_in: Dictionary = st.get("group_loss_history", {}) as Dictionary
+	for cid in gl_in:
+		var cmap_in: Dictionary = gl_in[cid]
+		var cmap_out: Dictionary = {}
+		for gk in cmap_in:
+			var dq_in: Array = cmap_in[gk]
+			var dq_out: Array = []
+			dq_out.resize(dq_in.size())
+			for i in range(dq_in.size()):
+				var entry: Variant = dq_in[i]
+				if entry is Array:
+					var ea: Array = entry
+					dq_out[i] = {
+						"day_index": int(ea[0]),
+						"actual_profit": _ce_unpack_bf(ea[1], ea[2]),
+						"is_mild_loss": int(ea[3]) != 0,
+						"is_severe_loss": int(ea[4]) != 0,
+					}
+				else:
+					dq_out[i] = (entry as Dictionary).duplicate(true)
+			cmap_out[gk] = dq_out
+		_group_loss_history[cid] = cmap_out
+	_good_signal_history = {}
+	var gs_in: Dictionary = st.get("good_signal_history", {}) as Dictionary
+	for cid in gs_in:
+		var smap_in: Dictionary = gs_in[cid]
+		var smap_out: Dictionary = {}
+		for gid in smap_in:
+			var gdq_in: Array = smap_in[gid]
+			var gdq_out: Array = []
+			if not gdq_in.is_empty() and not (gdq_in[0] is Array) and not (gdq_in[0] is Dictionary):
+				var cnt: int = gdq_in.size() / 5
+				gdq_out.resize(cnt)
+				for i in range(cnt):
+					var bo: int = i * 5
+					gdq_out[i] = {
+						"day_index": int(gdq_in[bo]),
+						"price": _ce_unpack_bf(gdq_in[bo + 1], gdq_in[bo + 2]),
+						"band": int(gdq_in[bo + 3]),
+						"stock_raw": int(gdq_in[bo + 4]),
+					}
+			else:
+				gdq_out.resize(gdq_in.size())
+				for i in range(gdq_in.size()):
+					var sentry: Variant = gdq_in[i]
+					if sentry is Array:
+						var sa: Array = sentry
+						gdq_out[i] = {
+							"day_index": int(sa[0]),
+							"price": _ce_unpack_bf(sa[1], sa[2]),
+							"band": int(sa[3]),
+							"stock_raw": int(sa[4]),
+						}
+					else:
+						gdq_out[i] = (sentry as Dictionary).duplicate(true)
+			smap_out[gid] = gdq_out
+		_good_signal_history[cid] = smap_out
 	_last_step_down_by_city_good = (st["last_step_down_by_city_good"] as Dictionary).duplicate(true)
 	_last_step_up_by_city_good = (st["last_step_up_by_city_good"] as Dictionary).duplicate(true)
 	_last_ws_full_or_start_by_city_good = (st["last_ws_full_or_start_by_city_good"] as Dictionary).duplicate(true)
 	_stats_by_city = (st["stats_by_city"] as Dictionary).duplicate(true)
 	_workshop_expansion_skip_reasons = (st["workshop_expansion_skip_reasons"] as Dictionary).duplicate(true)
+	var b4_in: Variant = st.get("band4_glut_throttled", {})
+	_band4_glut_throttled = (b4_in as Dictionary).duplicate(true) if b4_in is Dictionary else {}
 	_events = (st["events"] as Array).duplicate(true)
 	_max_recorded_events = int(st["max_recorded_events"])
 	_d1_elapsed_usec_total = 0

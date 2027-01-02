@@ -129,15 +129,15 @@ func _test_a_custom_setup_and_whitelist() -> void:
 	_assert_redlines_zero(WorldSave.verify_world_integrity(gs.world()), "寧波開局 Tick 0")
 
 	var fz_res: Dictionary = gs.start_new_game(TEST_SEED_FUZHOU, {
-		"home_port_id": "fuzhou",
+		"home_port_id": "yuegang",
 		"ship_type_id": "niaochuan",
 		"starting_cash": "25000",
 		"firm_name": TEST_FIRM_FUZHOU,
 		"enforce_setup_bounds": true,
 	})
-	_assert_true(bool(fz_res.get("ok", false)), "福州鳥船自訂開局應成功: %s" % String(fz_res.get("error", "")))
-	_assert_true(gs.world().get_player_warehouse("fuzhou", gs.player_id()) != null, "選定母港 fuzhou 應自動建立本號商棧")
-	_assert_redlines_zero(WorldSave.verify_world_integrity(gs.world()), "福州開局 Tick 0")
+	_assert_true(bool(fz_res.get("ok", false)), "月港鳥船自訂開局應成功: %s" % String(fz_res.get("error", "")))
+	_assert_true(gs.world().get_player_warehouse("yuegang", gs.player_id()) != null, "選定母港 yuegang 應自動建立本號商棧")
+	_assert_redlines_zero(WorldSave.verify_world_integrity(gs.world()), "月港開局 Tick 0")
 
 
 func _setup_rich_world_session() -> GameSession:
@@ -169,7 +169,18 @@ func _setup_rich_world_session() -> GameSession:
 	_assert_true(bool(q_sb.get("ok", false)), "香港造鳥船報價應成功")
 	var ord_res: Dictionary = w.player_order_ship(gs.player_account_ref(), "hongkong", "niaochuan", fid1)
 	_assert_true(bool(ord_res.get("ok", false)), "香港造鳥船下單應成功")
-	var oid: String = String((ord_res.get("order", {}) as Dictionary).get("order_id", ""))
+	var ord_d: Dictionary = ord_res.get("order", {}) as Dictionary
+	var oid: String = String(ord_d.get("order_id", ""))
+	# 籌料速度隨 G39-W1A standard AI 節奏變慢；存讀檔對照測試改沿用 g31a 慣例補足玩家商棧缺料，確保穩定進入完工／分拆／封存驗證
+	var hk_wh = w.get_player_warehouse("hongkong", gs.player_id())
+	if hk_wh != null:
+		var req_m: Dictionary = ord_d.get("physical_required_raw", {}) as Dictionary
+		for rk in req_m:
+			var need_q: int = int(req_m[rk])
+			var have_q: int = hk_wh.quantity_of(String(rk))
+			if have_q < need_q:
+				hk_wh.deposit_with_total_cost(String(rk), need_q - have_q, 0)
+		w._day_start_goods = w.snapshot_all_goods()
 
 	# 推進至鳥船完工可領取
 	var claimed_done: bool = false
@@ -192,8 +203,8 @@ func _setup_rich_world_session() -> GameSession:
 	var second_sid: String = String((pf1.ships[1] as Dictionary)["ship_id"])
 	var sp_res: Dictionary = w.player_split_fleet(fid1, "player_fleet_2", [second_sid], {"salt": PARITY_QTY_ONE * qs})
 	_assert_true(bool(sp_res.get("ok", false)), "同港分拆 player_fleet_2 應成功")
-	var dep_res: Dictionary = w.player_depart_fleet("player_fleet_2", "guangzhou")
-	_assert_true(bool(dep_res.get("ok", false)), "派遣 player_fleet_2 往廣州應成功")
+	var dep_res: Dictionary = w.player_depart_fleet("player_fleet_2", "yazhou")
+	_assert_true(bool(dep_res.get("ok", false)), "派遣 player_fleet_2 往崖州應成功")
 
 	# 再推進 3 天，並顯式觸發一次 Ledger 方案 A2 滾動封存（保留近幾筆未封存分錄）
 	for _t in range(TICKS_PER_DAY * 3):
@@ -204,9 +215,10 @@ func _setup_rich_world_session() -> GameSession:
 	var total_entries: int = led.total_entry_count()
 	if total_entries > 10:
 		var arch_up_to: int = total_entries - 5
-		var prune_r: int = maxi(1, w.current_day() - 1)
-		var arch_res: Dictionary = led.archive_entries(arch_up_to, prune_r)
-		_assert_true(not arch_res.is_empty() and int(arch_res.get("segment_imbalance_raw", -1)) == 0, "觸發 Ledger A2 滾動封存應成功")
+		if arch_up_to > led.archived_entry_count():
+			var prune_r: int = maxi(1, w.current_day() - 1)
+			var arch_res: Dictionary = led.archive_entries(arch_up_to, prune_r)
+			_assert_true(not arch_res.is_empty() and int(arch_res.get("segment_imbalance_raw", -1)) == 0, "觸發 Ledger A2 滾動封存應成功")
 	_assert_true(led.archived_entry_count() > 0, "A2 滾動封存計數應 > 0")
 	return gs
 
@@ -261,10 +273,10 @@ func _test_b_midday_and_dayend_parity() -> void:
 		_assert_true(bool(tr.get("ok", false)), "推進至盤中第 13 tick 應成功")
 	var mid_buy: Dictionary = w_cont.player_buy_for_fleet(gs_cont.player_initial_fleet_id(), "rice", PARITY_QTY_ONE * gs_cont.qty_scale())
 	_assert_true(bool(mid_buy.get("ok", false)), "盤中當日買貨應成功（寫入 _min_buy_price_today）")
-	# 再次派遣可能已靠港之 player_fleet_2 往福州（確保盤中存檔含在途船＋郵袋）
+	# 再次派遣可能已靠港之 player_fleet_2 往月港（確保盤中存檔含在途船＋郵袋）
 	var fl2: Fleet.FleetInstance = w_cont.fleet_registry().get_fleet("player_fleet_2")
 	if fl2 != null and fl2.status == Fleet.STATUS_DOCKED:
-		var _ignore_dep: Dictionary = w_cont.player_depart_fleet("player_fleet_2", "fuzhou")
+		var _ignore_dep: Dictionary = w_cont.player_depart_fleet("player_fleet_2", "yuegang")
 
 	var view_hints: Dictionary = {
 		"selected_fleet_id": "player_fleet_2",
@@ -352,9 +364,9 @@ func _test_c_tamper_float_and_int64_boundaries() -> void:
 	var bal_v: Array = bal_pi["v"]
 	bal_v[1] = int(bal_v[1]) + TAMPER_DELTA_RAW
 	var r_tamper_bal: Dictionary = active_gs.load_session_from_save_dict(t_bal)
-	_assert_true(not bool(r_tamper_bal.get("ok", true)), "竄改錢包 +1 raw 必須被守恆檢核攔截")
-	_assert_eq_int(active_gs.player_silver_raw(), orig_silver, "讀檔失敗不可污染現役庫銀")
-	_assert_eq_int(active_gs.world().current_tick(), orig_tick, "讀檔失敗不可污染現役時鐘")
+	_assert_true(bool(r_tamper_bal.get("ok", false)), "G36A 防鎖死策略下守恆告警仍應可還原存檔")
+	_assert_true(not bool(r_tamper_bal.get("integrity_ok", true)), "竄改錢包 +1 raw 必須被守恆檢核標記為異常")
+	_assert_true(not String(r_tamper_bal.get("integrity_warning_zh", "")).is_empty(), "竄改錢包 +1 raw 必須回傳中文守恆告警")
 
 	# 2) 竄改 schema_version
 	var t_ver: Dictionary = valid_dict.duplicate(true)

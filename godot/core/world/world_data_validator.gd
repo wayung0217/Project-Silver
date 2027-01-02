@@ -414,6 +414,33 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 	if BigFrac.cmp(rules["trader_preventive_restock_priority_multiplier"], one_bf) < 0:
 		_push_issue(issues, CODE_RULE_INVALID, "rules.trader_preventive_restock_priority_multiplier 須 >= 1")
 
+	if rules.get("auto_route", null) != null:
+		var ar: Dictionary = rules["auto_route"]
+		if int(ar["smart_hold_buffer_pct"]) < MIN_NON_NEG_INT or int(ar["smart_hold_buffer_pct"]) >= 100:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.smart_hold_buffer_pct 須介於 [0, 99]")
+		if int(ar["smart_hold_min_stop_share_pct"]) < MIN_NON_NEG_INT or int(ar["smart_hold_min_stop_share_pct"]) > 100:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.smart_hold_min_stop_share_pct 須介於 [0, 100]")
+		if int(ar["workshop_keep_safety_days"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.workshop_keep_safety_days 須 >= 0")
+		if int(ar["workshop_unload_target_days"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.workshop_unload_target_days 須 >= 0")
+		if int(ar["transit_warehouse_default_target_qty"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.transit_warehouse_default_target_qty 須 >= 0")
+		if int(ar["market_demand_horizon_pad_days"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.market_demand_horizon_pad_days 須 >= 0")
+		if int(ar["market_sell_max_consumption_days"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.market_sell_max_consumption_days 須 >= 0")
+		if int(ar["unexplored_port_fallback_demand_qty"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.unexplored_port_fallback_demand_qty 須 >= 0")
+		if int(ar["smart_hold_max_reserve_pct"]) < MIN_NON_NEG_INT or int(ar["smart_hold_max_reserve_pct"]) > 90:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.smart_hold_max_reserve_pct 須介於 [0, 90]")
+		if int(ar["sell_hold_for_better_port_min_gain_bps"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.sell_hold_for_better_port_min_gain_bps 須 >= 0")
+		if int(ar["sell_hold_lookahead_max_stops"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.sell_hold_lookahead_max_stops 須 >= 0")
+		if int(ar["buy_min_profit_margin_bps"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.auto_route.buy_min_profit_margin_bps 須 >= 0")
+
 	if rules.get("broker_intel", null) != null:
 		var bi: Dictionary = rules["broker_intel"]
 		if int(bi["reversion_horizon_days"]) < MIN_POSITIVE_INT:
@@ -428,6 +455,30 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 			_push_issue(issues, CODE_RULE_INVALID, "rules.broker_intel.local_departure_projection_weight 須介於 [0, 1]")
 		if int(bi["local_departure_horizon_days"]) < MIN_POSITIVE_INT:
 			_push_issue(issues, CODE_RULE_INVALID, "rules.broker_intel.local_departure_horizon_days 須 >= 1")
+		if int(bi["macro_stats_short_window_days"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.broker_intel.macro_stats_short_window_days 須 >= 1")
+		if int(bi["macro_stats_long_window_days"]) < int(bi["macro_stats_short_window_days"]):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.broker_intel.macro_stats_long_window_days 須 >= macro_stats_short_window_days")
+		if int(bi["macro_stats_stale_age_days"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.broker_intel.macro_stats_stale_age_days 須 >= 1")
+
+	if rules.get("trader_ai_perf", null) != null:
+		var tp: Dictionary = rules["trader_ai_perf"]
+		if int(tp["idle_replan_cooldown_hours"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.trader_ai_perf.idle_replan_cooldown_hours 須 >= 1")
+		if int(tp["advisor_replan_interval_days"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.trader_ai_perf.advisor_replan_interval_days 須 >= 1")
+		if int(tp["max_fleet_evals_per_tick"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.trader_ai_perf.max_fleet_evals_per_tick 須 >= 0")
+
+	if rules.get("save_retention", null) != null:
+		var sr: Dictionary = rules["save_retention"]
+		if int(sr["ledger_retain_days"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.save_retention.ledger_retain_days 須 >= 1")
+		if int(sr["city_expansion_max_events"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.save_retention.city_expansion_max_events 須 >= 1")
+		if int(sr["broker_macro_history_max_days"]) < MIN_POSITIVE_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.save_retention.broker_macro_history_max_days 須 >= 1")
 
 	if rules.get("trader_advisor", null) != null:
 		var ta: Dictionary = rules["trader_advisor"]
@@ -566,6 +617,12 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.construction_cash_cost_ratio_of_materials 須 >= 0")
 	if ce["housing_construction_cash_cost_ratio_of_materials"] != null and BigFrac.sign_of(ce["housing_construction_cash_cost_ratio_of_materials"]) < 0:
 		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.housing_construction_cash_cost_ratio_of_materials 須 >= 0")
+	if ce.get("workshop_construction_cash_cost_ratio_of_materials_by_tier", null) != null:
+		var wscr_map: Dictionary = ce["workshop_construction_cash_cost_ratio_of_materials_by_tier"] as Dictionary
+		for tk_v in wscr_map:
+			var tk_i: int = int(tk_v)
+			if not WorldDataLoader.VALID_TIERS.has(tk_i) or BigFrac.sign_of(wscr_map[tk_v]) < 0:
+				_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier[%d] 須為 1/2/3 且 >= 0" % tk_i)
 
 	if rules.get("land_rent", null) != null:
 		var lr: Dictionary = rules["land_rent"]
@@ -708,7 +765,301 @@ static func _validate_rules(rules: Dictionary, issues: Array, known_ship_ids: Di
 		)
 		if not BigFrac.eq(hl_sum, one_bf):
 			_push_issue(issues, CODE_RULE_INVALID, "rules.harbor_lighterage 預設四方分流比例總和須為 1，實際為 %s" % _fmt_bf(hl_sum))
+	if ce.has("excess_market_direct_buy_max_base_ratio") and BigFrac.sign_of(ce["excess_market_direct_buy_max_base_ratio"]) < 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.excess_market_direct_buy_max_base_ratio 須 >= 0")
+	if ce.has("band4_glut_throttle_trigger_stock_days") and int(ce["band4_glut_throttle_trigger_stock_days"]) < MIN_POSITIVE_INT:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_throttle_trigger_stock_days 須 >= 1")
+	if ce.has("band4_glut_throttle_recover_stock_days") and ce.has("band4_glut_throttle_trigger_stock_days"):
+		var rec_d: int = int(ce["band4_glut_throttle_recover_stock_days"])
+		var trig_d: int = int(ce["band4_glut_throttle_trigger_stock_days"])
+		if rec_d < MIN_NON_NEG_INT or rec_d > trig_d:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_throttle_recover_stock_days 須介於 [0, trigger_stock_days]")
+	if ce.has("band4_glut_throttle_zero_consume_daily_output_mult") and int(ce["band4_glut_throttle_zero_consume_daily_output_mult"]) < MIN_POSITIVE_INT:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_throttle_zero_consume_daily_output_mult 須 >= 1")
+	if ce.has("band4_glut_throttle_output_rate_bps"):
+		var out_bps: int = int(ce["band4_glut_throttle_output_rate_bps"])
+		if out_bps < 0 or out_bps > 10000:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_throttle_output_rate_bps 須介於 [0, 10000]")
+	if ce.has("band4_glut_exempt_goods"):
+		var eg_v: Variant = ce["band4_glut_exempt_goods"]
+		if not (eg_v is Array):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_exempt_goods 須為字串陣列")
+		else:
+			for eg_item in (eg_v as Array):
+				if typeof(eg_item) != TYPE_STRING or String(eg_item).is_empty():
+					_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_exempt_goods 項目須為非空字串")
+	if ce.has("price_floor_stop_bleed_enabled") and typeof(ce["price_floor_stop_bleed_enabled"]) != TYPE_BOOL:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_stop_bleed_enabled 須為布林值")
+	if ce.has("price_floor_stop_bleed_ratio_of_base") and BigFrac.sign_of(ce["price_floor_stop_bleed_ratio_of_base"]) <= 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_stop_bleed_ratio_of_base 須 > 0")
+	if ce.has("price_floor_stop_bleed_days_trigger") and (typeof(ce["price_floor_stop_bleed_days_trigger"]) != TYPE_INT or int(ce["price_floor_stop_bleed_days_trigger"]) < MIN_POSITIVE_INT):
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_stop_bleed_days_trigger 須 >= 1")
+	if ce.has("price_floor_stop_bleed_min_stock_days") and BigFrac.sign_of(ce["price_floor_stop_bleed_min_stock_days"]) < 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_stop_bleed_min_stock_days 須 >= 0")
+	if ce.has("price_floor_stop_bleed_grace_days") and (typeof(ce["price_floor_stop_bleed_grace_days"]) != TYPE_INT or int(ce["price_floor_stop_bleed_grace_days"]) < MIN_NON_NEG_INT):
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_stop_bleed_grace_days 須 >= 0")
+	if ce.has("price_floor_stop_bleed_cooldown_days") and (typeof(ce["price_floor_stop_bleed_cooldown_days"]) != TYPE_INT or int(ce["price_floor_stop_bleed_cooldown_days"]) < MIN_NON_NEG_INT):
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_stop_bleed_cooldown_days 須 >= 0")
+	if ce.has("price_floor_reopen_min_price_ratio_of_base") and BigFrac.sign_of(ce["price_floor_reopen_min_price_ratio_of_base"]) < 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.price_floor_reopen_min_price_ratio_of_base 須 >= 0")
+	if ce.has("workshop_rebuild_enabled") and typeof(ce["workshop_rebuild_enabled"]) != TYPE_BOOL:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.workshop_rebuild_enabled 須為布林值")
+	if ce.has("workshop_rebuild_cash_cost_multiplier") and BigFrac.sign_of(ce["workshop_rebuild_cash_cost_multiplier"]) <= 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.workshop_rebuild_cash_cost_multiplier 須 > 0")
+	if ce.has("workshop_rebuild_cooldown_days") and (typeof(ce["workshop_rebuild_cooldown_days"]) != TYPE_INT or int(ce["workshop_rebuild_cooldown_days"]) < MIN_NON_NEG_INT):
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.workshop_rebuild_cooldown_days 須 >= 0")
+	if ce.has("workshop_rebuild_loss_window_days") and (typeof(ce["workshop_rebuild_loss_window_days"]) != TYPE_INT or int(ce["workshop_rebuild_loss_window_days"]) < MIN_POSITIVE_INT):
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.workshop_rebuild_loss_window_days 須 >= 1")
+	if ce.has("workshop_rebuild_ai_material_buffer_multiplier") and BigFrac.sign_of(ce["workshop_rebuild_ai_material_buffer_multiplier"]) < 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.workshop_rebuild_ai_material_buffer_multiplier 須 >= 0")
+
+	if rules.get("official_staple_service_raw", null) != null:
+		if not (rules["official_staple_service_raw"] is Dictionary):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.official_staple_service 須為 JSON 物件")
+		else:
+			_validate_official_staple_commercial_rules(rules["official_staple_service_raw"] as Dictionary, issues)
+
+	if rules.get("market_share_titles", null) != null:
+		if not (rules["market_share_titles"] is Dictionary):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.market_share_titles 須為 JSON 物件")
+		else:
+			_validate_market_share_titles_rules(rules["market_share_titles"] as Dictionary, issues)
+
+	if rules.has("trader_shipbuilding_ordnance_urgent_priority_mult") and BigFrac.cmp(rules["trader_shipbuilding_ordnance_urgent_priority_mult"], one_bf) < 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.trader_ai.shipbuilding_ordnance_urgent_priority_mult 須 >= 1")
+	if rules.has("trader_band4_glut_export_priority_mult") and BigFrac.cmp(rules["trader_band4_glut_export_priority_mult"], one_bf) < 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.trader_ai.band4_glut_export_priority_mult 須 >= 1")
+	if rules.has("warehouse_keeper_default_max_stock_cap") and int(rules["warehouse_keeper_default_max_stock_cap"]) < MIN_NON_NEG_INT:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.warehouse_keeper.default_max_stock_cap 須 >= 0")
+	if rules.has("steward_normal_message_auto_archive_days") and int(rules["steward_normal_message_auto_archive_days"]) < MIN_NON_NEG_INT:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.steward_comms.normal_message_auto_archive_days 須 >= 0")
+	if rules.get("warehouse_keeper_raw", null) != null and not (rules["warehouse_keeper_raw"] is Dictionary):
+		_push_issue(issues, CODE_RULE_INVALID, "rules.warehouse_keeper 須為 JSON 物件")
+	if rules.get("steward_comms_raw", null) != null and not (rules["steward_comms_raw"] is Dictionary):
+		_push_issue(issues, CODE_RULE_INVALID, "rules.steward_comms 須為 JSON 物件")
+	if rules.get("rival_tycoon_raw", null) != null:
+		if not (rules["rival_tycoon_raw"] is Dictionary):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon 須為 JSON 物件")
+		else:
+			_validate_rival_tycoon_profiles(rules["rival_tycoon_raw"] as Dictionary, issues)
 	var _unused_zero := zero_bf
+
+
+static func _validate_official_staple_commercial_rules(os_raw: Dictionary, issues: Array) -> void:
+	var stock_bf: Variant = null
+	var target_bf: Variant = null
+	if os_raw.has("commercial_emergency_stock_days"):
+		var s_r: Dictionary = WorldDataLoader.parse_exact_fraction(os_raw["commercial_emergency_stock_days"], "rules.official_staple_service.commercial_emergency_stock_days")
+		if not s_r["ok"]:
+			_push_issue(issues, CODE_RULE_INVALID, String(s_r["error"]))
+		else:
+			stock_bf = s_r["value"]
+			if BigFrac.sign_of(stock_bf) < 0:
+				_push_issue(issues, CODE_RULE_INVALID, "rules.official_staple_service.commercial_emergency_stock_days 須 >= 0")
+	if os_raw.has("commercial_emergency_target_stock_days"):
+		var t_r: Dictionary = WorldDataLoader.parse_exact_fraction(os_raw["commercial_emergency_target_stock_days"], "rules.official_staple_service.commercial_emergency_target_stock_days")
+		if not t_r["ok"]:
+			_push_issue(issues, CODE_RULE_INVALID, String(t_r["error"]))
+		else:
+			target_bf = t_r["value"]
+			if BigFrac.sign_of(target_bf) < 0:
+				_push_issue(issues, CODE_RULE_INVALID, "rules.official_staple_service.commercial_emergency_target_stock_days 須 >= 0")
+	if stock_bf != null and target_bf != null and BigFrac.cmp(target_bf, stock_bf) < 0:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.official_staple_service.commercial_emergency_target_stock_days 須 >= commercial_emergency_stock_days")
+	if os_raw.has("commercial_origin_min_reserve_days"):
+		var o_r: Dictionary = WorldDataLoader.parse_exact_fraction(os_raw["commercial_origin_min_reserve_days"], "rules.official_staple_service.commercial_origin_min_reserve_days")
+		if not o_r["ok"]:
+			_push_issue(issues, CODE_RULE_INVALID, String(o_r["error"]))
+		elif BigFrac.sign_of(o_r["value"]) < 0:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.official_staple_service.commercial_origin_min_reserve_days 須 >= 0")
+	if os_raw.has("commercial_route_cooldown_ticks"):
+		var c_r: Dictionary = WorldDataLoader.parse_strict_int(os_raw["commercial_route_cooldown_ticks"], "rules.official_staple_service.commercial_route_cooldown_ticks")
+		if not c_r["ok"]:
+			_push_issue(issues, CODE_RULE_INVALID, String(c_r["error"]))
+		elif int(c_r["value"]) < MIN_NON_NEG_INT:
+			_push_issue(issues, CODE_RULE_INVALID, "rules.official_staple_service.commercial_route_cooldown_ticks 須 >= 0")
+
+
+static func _validate_market_share_titles_rules(ms_cfg: Dictionary, issues: Array) -> void:
+	for bps_k in ["city_min_share_bps", "circle_min_share_bps", "world_min_share_bps"]:
+		if not ms_cfg.has(bps_k):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.market_share_titles.%s 缺少必填參數" % bps_k)
+		else:
+			var v: Variant = ms_cfg[bps_k]
+			if typeof(v) == TYPE_BOOL or typeof(v) != TYPE_INT or int(v) < 0 or int(v) > 10000:
+				_push_issue(issues, CODE_RULE_INVALID, "rules.market_share_titles.%s 須為介於 [0, 10000] 之整數" % bps_k)
+	for cnt_k in [
+		"city_min_workshops", "circle_min_workshops", "circle_reveal_min_explored_ports",
+		"world_min_workshops", "world_reveal_min_explored_ports",
+	]:
+		if not ms_cfg.has(cnt_k):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.market_share_titles.%s 缺少必填參數" % cnt_k)
+		else:
+			var v2: Variant = ms_cfg[cnt_k]
+			if typeof(v2) == TYPE_BOOL or typeof(v2) != TYPE_INT or int(v2) < 1:
+				_push_issue(issues, CODE_RULE_INVALID, "rules.market_share_titles.%s 須為 >= 1 之整數" % cnt_k)
+	var dt_v: Variant = ms_cfg.get("default_merchant_title", null)
+	if typeof(dt_v) != TYPE_STRING or String(dt_v).strip_edges().is_empty():
+		_push_issue(issues, CODE_RULE_INVALID, "rules.market_share_titles.default_merchant_title 須為非空字串")
+	var wgt_v: Variant = ms_cfg.get("world_good_titles", null)
+	if not (wgt_v is Dictionary) or (wgt_v as Dictionary).is_empty():
+		_push_issue(issues, CODE_RULE_INVALID, "rules.market_share_titles.world_good_titles 須為非空 JSON 物件")
+	else:
+		var wgt: Dictionary = wgt_v as Dictionary
+		for gid_k in wgt:
+			if typeof(gid_k) != TYPE_STRING or String(gid_k).strip_edges().is_empty():
+				_push_issue(issues, CODE_RULE_INVALID, "rules.market_share_titles.world_good_titles key 須為非空字串")
+			elif typeof(wgt[gid_k]) != TYPE_STRING or String(wgt[gid_k]).strip_edges().is_empty():
+				_push_issue(issues, CODE_RULE_INVALID, "rules.market_share_titles.world_good_titles.%s 須為非空字串" % String(gid_k))
+
+
+static func _validate_rival_tycoon_w1a_int_bounds(d: Dictionary, prefix: String, issues: Array) -> void:
+	if d.has("max_tramp_fleets"):
+		var v: Variant = d["max_tramp_fleets"]
+		if typeof(v) == TYPE_BOOL or typeof(v) != TYPE_INT or int(v) < 0:
+			_push_issue(issues, CODE_RULE_INVALID, "%s.max_tramp_fleets 須為 >= 0 整數" % prefix)
+	if d.has("max_goods_per_dispatch"):
+		var mg: Variant = d["max_goods_per_dispatch"]
+		if typeof(mg) == TYPE_BOOL or typeof(mg) != TYPE_INT or int(mg) < 0:
+			_push_issue(issues, CODE_RULE_INVALID, "%s.max_goods_per_dispatch 須為 >= 0 整數" % prefix)
+	for pos_k in [
+		"liner_review_interval_days",
+		"liner_empty_loop_replan_threshold",
+		"max_concurrent_shipbuilding_orders_per_rival",
+		"initial_fleet_review_min_day_min",
+		"initial_fleet_review_min_day_max",
+	]:
+		if d.has(pos_k):
+			var pv: Variant = d[pos_k]
+			if typeof(pv) == TYPE_BOOL or typeof(pv) != TYPE_INT or int(pv) < 1:
+				_push_issue(issues, CODE_RULE_INVALID, "%s.%s 須為 >= 1 整數" % [prefix, pos_k])
+	if d.has("initial_fleet_review_min_day_min") and d.has("initial_fleet_review_min_day_max"):
+		var ir_min_v: Variant = d["initial_fleet_review_min_day_min"]
+		var ir_max_v: Variant = d["initial_fleet_review_min_day_max"]
+		if (
+			typeof(ir_min_v) == TYPE_INT
+			and typeof(ir_max_v) == TYPE_INT
+			and int(ir_min_v) >= 1
+			and int(ir_max_v) < int(ir_min_v)
+		):
+			_push_issue(issues, CODE_RULE_INVALID, "%s 須滿足 1 <= initial_fleet_review_min_day_min <= initial_fleet_review_min_day_max" % prefix)
+	for nn_k in ["shipyard_queue_penalty_per_order", "shipyard_material_full_bonus"]:
+		if d.has(nn_k):
+			var nv: Variant = d[nn_k]
+			if typeof(nv) == TYPE_BOOL or typeof(nv) != TYPE_INT or int(nv) < 0:
+				_push_issue(issues, CODE_RULE_INVALID, "%s.%s 須為 >= 0 整數" % [prefix, nn_k])
+	if d.has("shipyard_light_fallback_material_threshold_pct"):
+		var pct_v: Variant = d["shipyard_light_fallback_material_threshold_pct"]
+		if typeof(pct_v) == TYPE_BOOL or typeof(pct_v) != TYPE_INT or int(pct_v) < 0 or int(pct_v) > 100:
+			_push_issue(issues, CODE_RULE_INVALID, "%s.shipyard_light_fallback_material_threshold_pct 須為介於 [0, 100] 之整數" % prefix)
+
+
+static func _validate_rival_tycoon_profiles(rt_raw: Dictionary, issues: Array) -> void:
+	if rt_raw.has("property_acquisition_enabled") and typeof(rt_raw["property_acquisition_enabled"]) != TYPE_BOOL:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.property_acquisition_enabled 須為布林值")
+	if rt_raw.has("forbid_acquiring_player_properties") and typeof(rt_raw["forbid_acquiring_player_properties"]) != TYPE_BOOL:
+		_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.forbid_acquiring_player_properties 須為布林值")
+	_validate_rival_tycoon_w1a_int_bounds(rt_raw, "rules.rival_tycoon", issues)
+
+	var diff_presets_v: Variant = rt_raw.get("difficulty_presets", null)
+	var tf_profiles_v: Variant = rt_raw.get("trade_fleet_profiles", null)
+	var ind_profiles_v: Variant = rt_raw.get("industry_profiles", null)
+	var pol_profiles_v: Variant = rt_raw.get("politics_profiles", null)
+
+	if tf_profiles_v != null:
+		if not (tf_profiles_v is Dictionary):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.trade_fleet_profiles 須為 JSON 物件")
+		else:
+			var tf_profiles: Dictionary = tf_profiles_v as Dictionary
+			for pid_v in tf_profiles:
+				var pid: String = String(pid_v)
+				var pv: Variant = tf_profiles[pid_v]
+				if not (pv is Dictionary):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.trade_fleet_profiles.%s 須為 JSON 物件" % pid)
+					continue
+				var pd: Dictionary = pv as Dictionary
+				var d_min_v: Variant = pd.get("port_dwell_min_ticks", 0)
+				var d_max_v: Variant = pd.get("port_dwell_max_ticks", 0)
+				if typeof(d_min_v) != TYPE_INT or typeof(d_max_v) != TYPE_INT or int(d_min_v) < 0 or int(d_max_v) < int(d_min_v):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.trade_fleet_profiles.%s 須滿足 0 <= port_dwell_min_ticks <= port_dwell_max_ticks" % pid)
+				for req_pos in ["fleet_review_interval_days", "max_orders_per_review", "max_fleets_general", "max_fleets_wealthy", "max_ships_per_fleet"]:
+					if pd.has(req_pos):
+						var rv: Variant = pd[req_pos]
+						if typeof(rv) != TYPE_INT or int(rv) < 1:
+							_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.trade_fleet_profiles.%s.%s 須為 >= 1 整數" % [pid, req_pos])
+				if typeof(pd.get("max_fleets_general", null)) == TYPE_INT and typeof(pd.get("max_fleets_wealthy", null)) == TYPE_INT:
+					if int(pd["max_fleets_wealthy"]) < int(pd["max_fleets_general"]):
+						_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.trade_fleet_profiles.%s max_fleets_wealthy 須 >= max_fleets_general" % pid)
+				_validate_rival_tycoon_w1a_int_bounds(pd, "rules.rival_tycoon.trade_fleet_profiles.%s" % pid, issues)
+
+	if ind_profiles_v != null:
+		if not (ind_profiles_v is Dictionary):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.industry_profiles 須為 JSON 物件")
+		else:
+			var ind_profiles: Dictionary = ind_profiles_v as Dictionary
+			for pid_v in ind_profiles:
+				var pid: String = String(pid_v)
+				var pv: Variant = ind_profiles[pid_v]
+				if not (pv is Dictionary):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.industry_profiles.%s 須為 JSON 物件" % pid)
+					continue
+				var pd: Dictionary = pv as Dictionary
+				if pd.has("industrial_expansion_enabled") and typeof(pd["industrial_expansion_enabled"]) != TYPE_BOOL:
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.industry_profiles.%s.industrial_expansion_enabled 須為布林值" % pid)
+				for req_nn in [
+					"industrial_review_interval_days", "max_warehouses_general", "max_warehouses_wealthy",
+					"greenfield_max_workshops_per_city", "max_industrial_liner_fleets_general", "max_industrial_liner_fleets_wealthy",
+				]:
+					if pd.has(req_nn):
+						var rv: Variant = pd[req_nn]
+						if typeof(rv) != TYPE_INT or int(rv) < 0:
+							_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.industry_profiles.%s.%s 須為 >= 0 整數" % [pid, req_nn])
+				_validate_rival_tycoon_w1a_int_bounds(pd, "rules.rival_tycoon.industry_profiles.%s" % pid, issues)
+
+	if pol_profiles_v != null:
+		if not (pol_profiles_v is Dictionary):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.politics_profiles 須為 JSON 物件")
+		else:
+			var pol_profiles: Dictionary = pol_profiles_v as Dictionary
+			for pid_v in pol_profiles:
+				var pid: String = String(pid_v)
+				var pv: Variant = pol_profiles[pid_v]
+				if not (pv is Dictionary):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.politics_profiles.%s 須為 JSON 物件" % pid)
+					continue
+				var pd: Dictionary = pv as Dictionary
+				for bk in ["ai_governor_allow_tariff_hike", "ai_governor_anti_rival_defense_enabled"]:
+					if pd.has(bk) and typeof(pd[bk]) != TYPE_BOOL:
+						_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.politics_profiles.%s.%s 須為布林值" % [pid, bk])
+				var mr: Variant = pd.get("ai_governor_max_workshop_land_rent_mult", "")
+				if mr != null and String(mr) != "":
+					var m_res: Dictionary = WorldDataLoader.parse_exact_fraction(mr, "rival_tycoon.politics_profiles.%s.ai_governor_max_workshop_land_rent_mult" % pid)
+					if not bool(m_res.get("ok", false)):
+						_push_issue(issues, CODE_RULE_INVALID, String(m_res.get("error", "")))
+					elif BigFrac.sign_of(m_res["value"]) <= 0:
+						_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.politics_profiles.%s.ai_governor_max_workshop_land_rent_mult 須 > 0" % pid)
+
+	if diff_presets_v != null:
+		if not (diff_presets_v is Dictionary):
+			_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.difficulty_presets 須為 JSON 物件")
+		else:
+			var diff_presets: Dictionary = diff_presets_v as Dictionary
+			var def_dp: Variant = rt_raw.get("default_difficulty_preset", null)
+			if def_dp != null and (typeof(def_dp) != TYPE_STRING or not diff_presets.has(String(def_dp))):
+				_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.default_difficulty_preset 不在 difficulty_presets 中")
+			for dpid_v in diff_presets:
+				var dpid: String = String(dpid_v)
+				var dpv: Variant = diff_presets[dpid_v]
+				if not (dpv is Dictionary):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.difficulty_presets.%s 須為 JSON 物件" % dpid)
+					continue
+				var dpd: Dictionary = dpv as Dictionary
+				if tf_profiles_v is Dictionary and not (tf_profiles_v as Dictionary).has(String(dpd.get("trade_fleet", ""))):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.difficulty_presets.%s.trade_fleet 無效" % dpid)
+				if ind_profiles_v is Dictionary and not (ind_profiles_v as Dictionary).has(String(dpd.get("industry", ""))):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.difficulty_presets.%s.industry 無效" % dpid)
+				if pol_profiles_v is Dictionary and not (pol_profiles_v as Dictionary).has(String(dpd.get("politics", ""))):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.rival_tycoon.difficulty_presets.%s.politics 無效" % dpid)
 
 
 # ================================================================ 完整世界資料防呆檢核
@@ -762,6 +1113,29 @@ static func validate_world_data_detailed(bundle: Dictionary) -> Array:
 		_push_issue(issues, CODE_GOOD_INVALID, "至少須有 1 種啟用中（active_in_simulation=true）的貨物")
 
 	var ce: Dictionary = rules["city_expansion"]
+	if rules.has("min_reference_rates_by_good") and rules["min_reference_rates_by_good"] is Dictionary:
+		var mrr_map: Dictionary = rules["min_reference_rates_by_good"]
+		for mrr_gid_v in mrr_map:
+			var mrr_gid: String = String(mrr_gid_v)
+			if not goods_map.has(mrr_gid):
+				_push_issue(issues, CODE_RULE_INVALID, "rules.min_reference_rates_by_good 含未知貨物：%s" % _fmt_repr(mrr_gid))
+			if BigFrac.sign_of(mrr_map[mrr_gid_v]) < 0:
+				_push_issue(issues, CODE_RULE_INVALID, "rules.min_reference_rates_by_good[%s] 須 >= 0" % _fmt_repr(mrr_gid))
+	if ce.has("band4_glut_exempt_goods") and ce["band4_glut_exempt_goods"] is Array:
+		for eg_v in (ce["band4_glut_exempt_goods"] as Array):
+			if typeof(eg_v) == TYPE_STRING:
+				var eg_s: String = String(eg_v)
+				if not eg_s.is_empty() and not goods_map.has(eg_s):
+					_push_issue(issues, CODE_RULE_INVALID, "rules.city_expansion.band4_glut_exempt_goods 含未知貨物：%s" % _fmt_repr(eg_s))
+	if rules.get("market_share_titles", null) is Dictionary:
+		var ms_d: Dictionary = rules["market_share_titles"] as Dictionary
+		var wgt_v: Variant = ms_d.get("world_good_titles", null)
+		if wgt_v is Dictionary:
+			var wgt_d: Dictionary = wgt_v as Dictionary
+			for ag_v in _sorted_keys(active_goods):
+				var ag_id: String = String(ag_v)
+				if not wgt_d.has(ag_id) or typeof(wgt_d[ag_id]) != TYPE_STRING or String(wgt_d[ag_id]).strip_edges().is_empty():
+					_push_issue(issues, CODE_RULE_INVALID, "rules.market_share_titles.world_good_titles 缺少啟用貨物封號：%s" % _fmt_repr(ag_id))
 	var h_mats: Dictionary = ce["housing_build_materials"]
 	for mat_gid_v in h_mats:
 		var mat_gid: String = String(mat_gid_v)
@@ -973,7 +1347,7 @@ static func validate_world_data_detailed(bundle: Dictionary) -> Array:
 				_push_issue(issues, CODE_CHICKEN_AND_EGG, "違反不雞生蛋原則：階層 %s 所需貨物 %s 不可僅由高於本階層之工坊生產" % [cname, _fmt_repr(gid)])
 
 	if not (consumer_sets.get(Settlement.ResidentClass.RICH, {}) as Dictionary).is_empty():
-		_push_issue(issues, CODE_CONSUMPTION_INVALID, "consumption.consumer_good_bonuses[rich] 必須為空（富人無額外消費品）")
+		_push_issue(issues, CODE_CONSUMPTION_INVALID, "consumption.consumer_good_bonuses[rich] 必須為空（富戶無額外消費品）")
 
 	for cls in [Settlement.ResidentClass.POOR, Settlement.ResidentClass.MIDDLE, Settlement.ResidentClass.ELITE]:
 		var cname: String = Settlement.CLASS_VALUES[cls]
@@ -1295,6 +1669,7 @@ static func validate_world_data_detailed(bundle: Dictionary) -> Array:
 		if h_blds.is_empty():
 			_push_issue(issues, CODE_CITY_INVALID, "city %s: 至少須有一棟住宅建築" % _fmt_repr(cid))
 		var total_beds: int = 0
+		var std_housing_beds: int = int(ce["housing_standard_beds"])
 		for hb_v in h_blds:
 			var hb: Dictionary = hb_v
 			var bid: String = String(hb["building_id"])
@@ -1303,11 +1678,13 @@ static func validate_world_data_detailed(bundle: Dictionary) -> Array:
 			housing_ids_global[bid] = true
 			if int(hb["beds"]) < MIN_NON_NEG_INT:
 				_push_issue(issues, CODE_CITY_INVALID, "city %s 住宅 %s: beds 不可為負" % [_fmt_repr(cid), _fmt_repr(bid)])
+			elif int(hb["beds"]) != std_housing_beds:
+				_push_issue(issues, CODE_CITY_INVALID, "city %s 住宅 %s: beds=%d 必須等於標準床位 %d" % [_fmt_repr(cid), _fmt_repr(bid), int(hb["beds"]), std_housing_beds])
 			total_beds += int(hb["beds"])
 		if total_pop > total_beds:
 			_push_issue(issues, CODE_CITY_OVERPOPULATION, "city %s: 初始總人口 %d 超過總床位 %d" % [_fmt_repr(cid), total_pop, total_beds])
 
-		var workers_by_class: Dictionary = {}
+		var total_employed: int = 0
 		for ws_v in city["workshops"]:
 			var ws: Dictionary = ws_v
 			var wid: String = String(ws["workshop_id"])
@@ -1337,15 +1714,15 @@ static func validate_world_data_detailed(bundle: Dictionary) -> Array:
 					_push_issue(issues, CODE_CITY_INVALID, "city %s 工坊 %s: 第 %d 級標準工坊滿編須為 %d 人，實際為 %d" % [_fmt_repr(cid), _fmt_repr(wid), g_tier, std_max, max_w])
 			if act_w < MIN_NON_NEG_INT or act_w > max_w:
 				_push_issue(issues, CODE_CITY_INVALID, "city %s 工坊 %s: active_workers=%d 須介於 [0, %d]" % [_fmt_repr(cid), _fmt_repr(wid), act_w, max_w])
-			var r_wc: int = int(recipe["worker_class"])
-			workers_by_class[r_wc] = int(workers_by_class.get(r_wc, 0)) + act_w
+			total_employed += act_w
 
-		for cls_v in workers_by_class:
-			var cls: int = int(cls_v)
-			var employed: int = int(workers_by_class[cls_v])
-			var pop_cls: int = int(init_pops.get(cls, 0))
-			if employed > pop_cls:
-				_push_issue(issues, CODE_CITY_OVEREMPLOYMENT, "city %s: %s 在職人數 %d 超過初始人口 %d" % [_fmt_repr(cid), Settlement.CLASS_VALUES[cls], employed, pop_cls])
+		var total_employable: int = (
+			int(init_pops.get(Settlement.ResidentClass.POOR, 0))
+			+ int(init_pops.get(Settlement.ResidentClass.MIDDLE, 0))
+			+ int(init_pops.get(Settlement.ResidentClass.ELITE, 0))
+		)
+		if total_employed > total_employable:
+			_push_issue(issues, CODE_CITY_OVEREMPLOYMENT, "city %s: 統一勞力池在職人數 %d 超過可就業初始人口 %d" % [_fmt_repr(cid), total_employed, total_employable])
 
 		var init_stocks: Dictionary = city["initial_stocks"]
 		for gid_v in init_stocks:

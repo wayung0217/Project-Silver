@@ -1,0 +1,23 @@
+{
+  "asset_name": "City_Ming_Wall_Corner_1x1",
+  "wall_kind": "wall_corner",
+  "facing": "N",
+  "rotation_z_deg": 180,
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "lot_cells_w": 1,
+  "lot_cells_h": 1,
+  "ortho_scale_x100": 900,
+  "south_anchor_px": [
+    512,
+    821
+  ],
+  "ground_center_px": [
+    512,
+    660
+  ],
+  "lot_width_px": 644,
+  "lot_height_px": 322,
+  "sockets": [],
+  "smoke_emitters": []
+}

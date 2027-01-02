@@ -2249,6 +2249,14 @@ def _build_section6_real_world_16city(cross_check: bool = False) -> tuple[dict[s
         "preventive_restock_low_stock_days": bf_pair(cfg.preventive_restock_low_stock_days),
         "preventive_restock_priority_multiplier": bf_pair(cfg.preventive_restock_priority_multiplier),
         "preventive_restock_good_ids": sorted(cfg.preventive_restock_good_ids),
+        "perf_enabled": bool(cfg.perf_enabled),
+        "perf_idle_replan_cooldown_hours": int(cfg.perf_idle_replan_cooldown_hours),
+        "perf_advisor_replan_interval_days": int(cfg.perf_advisor_replan_interval_days),
+        "perf_max_fleet_evals_per_tick": int(cfg.perf_max_fleet_evals_per_tick),
+        "perf_enable_tick_intel_cache": bool(cfg.perf_enable_tick_intel_cache),
+        "perf_enable_fast_candidate_pruning": bool(cfg.perf_enable_fast_candidate_pruning),
+        "shipbuilding_ordnance_urgent_priority_mult": bf_pair(cfg.shipbuilding_ordnance_urgent_priority_mult),
+        "band4_glut_export_priority_mult": bf_pair(cfg.band4_glut_export_priority_mult),
     }
 
     return (

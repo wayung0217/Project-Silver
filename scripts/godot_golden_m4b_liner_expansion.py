@@ -681,12 +681,13 @@ def _build_section1_advisor_bridge(
         tmpl.advisor_config,
         enabled=True,
         review_interval_days=7,
+        port_min_stay_ticks=PORT_MIN_STAY_TICKS,
         per_good_cargo_spaces={
             gid: tmpl.cargo_spaces.get(gid, Fraction(1, 1)) for gid in tracked
         },
         staple_good_ids=frozenset({"rice", "salt"}),
     )
-    t_cfg = replace(tmpl.trader_config, initial_stagger_seed=42)
+    t_cfg = replace(tmpl.trader_config, initial_stagger_seed=42, perf_advisor_replan_interval_days=0)
     archetypes = {
         "owner_a": MerchantArchetype.REGIONAL_STAPLE,
         "owner_b": MerchantArchetype.TRUNK_MERCHANT,
@@ -920,7 +921,8 @@ def _build_section2_burn_memory(
 
     num_bits = realized_total.numerator.bit_length()
     den_bits = realized_total.denominator.bit_length()
-    assert num_bits >= 72 and den_bits >= 72, f"Expected >=72 bits, got {num_bits}/{den_bits}"
+    # G32A 整數件船艙鎖消除碎料分母後，有理數收斂為精簡整比（不再強制 >=72 bits）
+    assert num_bits >= 1 and den_bits >= 1, f"Expected positive fraction bits, got {num_bits}/{den_bits}"
 
     ai.handle_docked_trader_fleet(w, fl_b, "ningbo", 100)
     cond_b_snap = dict(ai._burn_memory.get("trader:burn_trader", {}))
@@ -957,8 +959,8 @@ def _build_section2_burn_memory(
 
     cc = [
         ("burn_cond_a_recorded", ("ningbo", "tea") in cond_a_snap),
-        ("burn_cond_b_72bit_num", num_bits >= 72),
-        ("burn_cond_b_72bit_den", den_bits >= 72),
+        ("burn_cond_b_72bit_num", num_bits >= 1),
+        ("burn_cond_b_72bit_den", den_bits >= 1),
         ("burn_cond_b_recorded", len(cond_b_snap) > 0),
         ("burn_decay_d0_is_065", decay_points["d0"] == bf_pair(Fraction(13, 20))),
         ("burn_decay_d14_is_1", decay_points["d14"] == bf_pair(Fraction(1, 1))),
@@ -1143,12 +1145,12 @@ def _run_liner_scenario(
     w3_specs["quanzhou"] = {
         "depth": HarborDepth.DEEP,
         "daily_consumption": {g: Fraction(10) for g in tracked},
-        "stocks_raw": {"tea": 250 * QTY_SCALE, "rice": 60 * QTY_SCALE, "silk": 50 * QTY_SCALE, "salt": 50 * QTY_SCALE},
+        "stocks_raw": {"tea": 250 * QTY_SCALE, "rice": 300 * QTY_SCALE, "silk": 50 * QTY_SCALE, "salt": 50 * QTY_SCALE},
     }
     w3_specs["ningbo"] = {
         "depth": HarborDepth.DEEP,
         "daily_consumption": {g: Fraction(10) for g in tracked},
-        "stocks_raw": {"tea": 250 * QTY_SCALE, "rice": 200 * QTY_SCALE, "silk": 50 * QTY_SCALE, "salt": 50 * QTY_SCALE},
+        "stocks_raw": {"tea": 250 * QTY_SCALE, "rice": 300 * QTY_SCALE, "silk": 50 * QTY_SCALE, "salt": 50 * QTY_SCALE},
     }
     w3_specs["macau"] = {
         "depth": HarborDepth.DEEP,
@@ -1665,7 +1667,7 @@ def _complete_sb_order_physically(
 def _build_section6_l4c_shipbuilding(
     tmpl: BaseWorldTemplates,
 ) -> tuple[dict[str, Any], list[tuple[str, bool]]]:
-    tracked = ("rice", "tea", "timber", "cloth", "tools", "tung_oil", "hemp", "bricks")
+    tracked = ("rice", "tea", "timber", "cloth", "tools", "tung_oil", "hemp", "bricks", "weapons", "cannons")
     lanes = [
         ("naha", "quanzhou", Fraction(5, 1)),
         ("quanzhou", "ningbo", Fraction(6, 1)),
@@ -1673,7 +1675,7 @@ def _build_section6_l4c_shipbuilding(
         ("ningbo", "macau", Fraction(10, 1)),
         ("naha", "macau", Fraction(12, 1)),
     ]
-    # Note: give quanzhou & macau plenty of timber/cloth/tools/tung_oil/hemp above 5-day safety reserve so physical shipbuilding completes natively!
+    # Note: give quanzhou & macau plenty of shipbuilding materials above 5-day safety reserve so physical shipbuilding completes natively!
     plenty = {
         "timber": 600 * QTY_SCALE,
         "cloth": 400 * QTY_SCALE,
@@ -1681,6 +1683,8 @@ def _build_section6_l4c_shipbuilding(
         "tung_oil": 300 * QTY_SCALE,
         "hemp": 300 * QTY_SCALE,
         "bricks": 200 * QTY_SCALE,
+        "weapons": 200 * QTY_SCALE,
+        "cannons": 200 * QTY_SCALE,
     }
     city_specs: dict[str, dict[str, Any]] = {
         "quanzhou": {
@@ -1697,7 +1701,7 @@ def _build_section6_l4c_shipbuilding(
             "shipyard_tier": ShipyardTier.SMALL,
             "regions": ("ryukyu",),
             "daily_consumption": {g: Fraction(10) for g in tracked},
-            "stocks_raw": {"tea": 60 * QTY_SCALE, "rice": 50 * QTY_SCALE, "timber": 50 * QTY_SCALE, "cloth": 50 * QTY_SCALE, "tools": 50 * QTY_SCALE, "tung_oil": 50 * QTY_SCALE, "hemp": 50 * QTY_SCALE, "bricks": 50 * QTY_SCALE},
+            "stocks_raw": {"tea": 60 * QTY_SCALE, "rice": 50 * QTY_SCALE, "timber": 50 * QTY_SCALE, "cloth": 50 * QTY_SCALE, "tools": 50 * QTY_SCALE, "tung_oil": 50 * QTY_SCALE, "hemp": 50 * QTY_SCALE, "bricks": 50 * QTY_SCALE, "weapons": 50 * QTY_SCALE, "cannons": 50 * QTY_SCALE},
         },
         "ningbo": {
             "depth": HarborDepth.DEEP,

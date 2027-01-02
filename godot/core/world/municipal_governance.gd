@@ -132,6 +132,35 @@ func set_enabled(flag: bool) -> void:
 	_enabled = flag
 
 
+## G32A：解析當前政商風氣三檔規則（供後續市政 AI 擴充查詢；不影響既有玩家市長權限）。
+static func resolve_politics_profile(world_ctx: Dictionary, politics_profile_override: Variant = null) -> Dictionary:
+	var src: Variant = politics_profile_override
+	if src == null:
+		src = world_ctx.get("politics_profile", null)
+	if src == null:
+		var dir_v: Variant = world_ctx.get("rival_tycoon_director", null)
+		if dir_v != null and (dir_v as Object).has_method("resolved_politics_profile"):
+			src = (dir_v as Object).call("resolved_politics_profile")
+	if src == null:
+		var w_v: Variant = world_ctx.get("world", null)
+		if w_v != null and (w_v as Object).has_method("rival_tycoon_director"):
+			var dir2: Variant = (w_v as Object).call("rival_tycoon_director")
+			if dir2 != null and (dir2 as Object).has_method("resolved_politics_profile"):
+				src = (dir2 as Object).call("resolved_politics_profile")
+	if not (src is Dictionary):
+		return {
+			"ai_governor_allow_tariff_hike": true,
+			"ai_governor_max_workshop_land_rent_mult": "",
+			"ai_governor_anti_rival_defense_enabled": true,
+		}
+	var sd: Dictionary = src as Dictionary
+	return {
+		"ai_governor_allow_tariff_hike": bool(sd.get("ai_governor_allow_tariff_hike", true)),
+		"ai_governor_max_workshop_land_rent_mult": String(sd.get("ai_governor_max_workshop_land_rent_mult", "")).strip_edges(),
+		"ai_governor_anti_rival_defense_enabled": bool(sd.get("ai_governor_anti_rival_defense_enabled", true)),
+	}
+
+
 func _add_city_acct_raw(store: Dictionary, city_id: String, acct_key: String, delta_raw: int) -> void:
 	if delta_raw <= 0:
 		return

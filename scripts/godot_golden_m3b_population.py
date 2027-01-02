@@ -4,7 +4,7 @@
 - allocate_largest_remainder 平手排序、零權重與錯誤案例
 - SatisfactionConfig / WorkshopLaborState / PopulationFlowConfig 驗證矩陣
 - update_class_satisfactions：方案 a 非線性扣減、消費品收斂、空階層重設，以及連續 45 天／震盪 100 天 >64-bit BigFrac 壓測
-- run_daily_population_flow：5 步順序、小數餘數滾存與三類歸零條件、步驟 4 同時降級、步驟 5 富人退級隔離、P1 單調貧民保底與 60 天震盪壓測
+- run_daily_population_flow：5 步順序、小數餘數滾存與三類歸零條件、步驟 4 同時降級、步驟 5 富戶退級隔離、P1 單調貧民保底與 60 天震盪壓測
 
 所有分數一律以十進位字串對 [分子字串, 分母字串] 儲存，確保超過 64-bit 仍 100% 精確無損。
 """
@@ -39,7 +39,7 @@ OUTPUT_PATH = REPO_ROOT / "godot" / "tests" / "golden" / "m3b_population.json"
 RULES_JSON_PATH = REPO_ROOT / "data" / "economy_rules.json"
 CONSUMPTION_JSON_PATH = REPO_ROOT / "data" / "consumption.json"
 
-SOURCE_TAG = "l4d-accepted"
+SOURCE_TAG = "g43-p7-c12-t3b"
 SCHEMA_VERSION = 1
 MONEY_SCALE = 100
 QTY_SCALE = 1000
@@ -73,7 +73,7 @@ def remainders_json(rem: PopulationRemainderBuckets) -> dict[str, Any]:
     }
 
 
-def _sat_cfg_json(cfg: SatisfactionConfig) -> dict[str, list[str]]:
+def _sat_cfg_json(cfg: SatisfactionConfig) -> dict[str, Any]:
     return {
         "sat_max": bf_pair(cfg.sat_max),
         "base_cap": bf_pair(cfg.base_cap),
@@ -81,6 +81,15 @@ def _sat_cfg_json(cfg: SatisfactionConfig) -> dict[str, list[str]]:
         "rise_step": bf_pair(cfg.rise_step),
         "fall_step": bf_pair(cfg.fall_step),
         "shortage_min_speed_ratio": bf_pair(cfg.shortage_min_speed_ratio),
+        "elite_t2_quorum_promote": cfg.elite_t2_quorum_promote,
+        "elite_t2_quorum_hold": cfg.elite_t2_quorum_hold,
+        "elite_t2_hold_cap": bf_pair(cfg.elite_t2_hold_cap),
+        "rich_t2_quorum_promote": cfg.rich_t2_quorum_promote,
+        "rich_t2_quorum_hold": cfg.rich_t2_quorum_hold,
+        "rich_t3_quorum_promote": cfg.rich_t3_quorum_promote,
+        "rich_t3_quorum_hold": cfg.rich_t3_quorum_hold,
+        "rich_hold_cap": bf_pair(cfg.rich_hold_cap),
+        "quorum_item_penalty": bf_pair(cfg.quorum_item_penalty),
     }
 
 
@@ -98,6 +107,15 @@ def _flow_cfg_json(cfg: PopulationFlowConfig) -> dict[str, Any]:
         "rich_demote_speed_per_point": bf_pair(cfg.rich_demote_speed_per_point),
         "poor_floor_vacancy_ratio": bf_pair(cfg.poor_floor_vacancy_ratio),
         "mothballed_poor_floor_weight": bf_pair(cfg.mothballed_poor_floor_weight),
+        "upgrade_rate_poor_to_middle": bf_pair(cfg.upgrade_rate_poor_to_middle),
+        "upgrade_rate_middle_to_elite": bf_pair(cfg.upgrade_rate_middle_to_elite),
+        "upgrade_rate_elite_to_rich": bf_pair(cfg.upgrade_rate_elite_to_rich),
+        "max_middle_ratio": bf_pair(cfg.max_middle_ratio),
+        "max_non_poor_ratio": bf_pair(cfg.max_non_poor_ratio),
+        "max_elite_ratio": bf_pair(cfg.max_elite_ratio),
+        "max_elite_plus_rich_ratio": bf_pair(cfg.max_elite_plus_rich_ratio),
+        "max_rich_ratio": bf_pair(cfg.max_rich_ratio),
+        "rich_promotion_requires_labor_surplus": cfg.rich_promotion_requires_labor_surplus,
     }
 
 
@@ -135,6 +153,7 @@ def _load_real_configs() -> tuple[
     cons = json.loads(CONSUMPTION_JSON_PATH.read_text(encoding="utf-8"))
     sr = rules["satisfaction"]
     pr = rules["population_flow"]
+    up_rates = pr.get("upgrade_rates_by_class", {})
     sat_cfg = SatisfactionConfig(
         sat_max=parse_dec(sr["sat_max"]),
         base_cap=parse_dec(sr["base_cap"]),
@@ -142,6 +161,15 @@ def _load_real_configs() -> tuple[
         rise_step=parse_dec(sr["rise_step"]),
         fall_step=parse_dec(sr["fall_step"]),
         shortage_min_speed_ratio=parse_dec(sr["shortage_min_speed_ratio"]),
+        elite_t2_quorum_promote=int(sr.get("elite_t2_quorum_promote", 3)),
+        elite_t2_quorum_hold=int(sr.get("elite_t2_quorum_hold", 2)),
+        elite_t2_hold_cap=parse_dec(sr.get("elite_t2_hold_cap", "75")),
+        rich_t2_quorum_promote=int(sr.get("rich_t2_quorum_promote", 3)),
+        rich_t2_quorum_hold=int(sr.get("rich_t2_quorum_hold", 2)),
+        rich_t3_quorum_promote=int(sr.get("rich_t3_quorum_promote", 2)),
+        rich_t3_quorum_hold=int(sr.get("rich_t3_quorum_hold", 1)),
+        rich_hold_cap=parse_dec(sr.get("rich_hold_cap", "65")),
+        quorum_item_penalty=parse_dec(sr.get("quorum_item_penalty", "3")),
     )
     flow_cfg = PopulationFlowConfig(
         sat_max=parse_dec(sr["sat_max"]),
@@ -156,6 +184,15 @@ def _load_real_configs() -> tuple[
         rich_demote_speed_per_point=parse_dec(pr["rich_demote_speed_per_point"]),
         poor_floor_vacancy_ratio=parse_dec(pr["poor_floor_vacancy_ratio"]),
         mothballed_poor_floor_weight=parse_dec(pr["mothballed_poor_floor_weight"]),
+        upgrade_rate_poor_to_middle=parse_dec(up_rates.get("poor", "0.008")),
+        upgrade_rate_middle_to_elite=parse_dec(up_rates.get("middle", "0.004")),
+        upgrade_rate_elite_to_rich=parse_dec(up_rates.get("elite", "0.003")),
+        max_middle_ratio=parse_dec(pr.get("max_middle_ratio", "0.30")),
+        max_non_poor_ratio=parse_dec(pr.get("max_non_poor_ratio", "0.60")),
+        max_elite_ratio=parse_dec(pr.get("max_elite_ratio", "0.20")),
+        max_elite_plus_rich_ratio=parse_dec(pr.get("max_elite_plus_rich_ratio", "0.30")),
+        max_rich_ratio=parse_dec(pr.get("max_rich_ratio", "0.10")),
+        rich_promotion_requires_labor_surplus=bool(pr.get("rich_promotion_requires_labor_surplus", True)),
     )
     nec: dict[ResidentClass, dict[str, Fraction]] = {
         ResidentClass(c): {gid: parse_dec(v) for gid, v in gmap.items()}
@@ -201,7 +238,11 @@ def _build_validation_cases(sat_cfg: SatisfactionConfig, flow_cfg: PopulationFlo
     sat_out: list[dict[str, Any]] = []
     for name, sp in sat_specs:
         try:
-            SatisfactionConfig(**{k: Fraction(int(v[0]), int(v[1])) for k, v in sp.items()})
+            sat_kw: dict[str, Any] = {
+                k: (v if isinstance(v, int) else Fraction(int(v[0]), int(v[1])))
+                for k, v in sp.items()
+            }
+            SatisfactionConfig(**sat_kw)
             r: dict[str, Any] = {"ok": True}
         except Exception as exc:
             r = {"ok": False, "error": err_name(exc)}
@@ -241,7 +282,11 @@ def _build_validation_cases(sat_cfg: SatisfactionConfig, flow_cfg: PopulationFlo
     for name, sp in flow_specs:
         try:
             kw: dict[str, Any] = {
-                k: (v if k == "unemployed_poor_migration_threshold" else Fraction(int(v[0]), int(v[1])))
+                k: (
+                    v
+                    if isinstance(v, (int, bool))
+                    else Fraction(int(v[0]), int(v[1]))
+                )
                 for k, v in sp.items()
             }
             PopulationFlowConfig(**kw)
@@ -341,6 +386,52 @@ def _build_satisfaction_cases(
         if day in (1, 20, 38, 60, 100):
             days_100_trace.append({"day": day, "satisfactions": bf_cls_map(cur_100)})
 
+    # 4) Quorum 矩陣（T2 4選3 / T3 4選2 / 保級封頂 75 與 65 / 跌破門檻扣分）
+    t1_all = ("rice", "salt", "tea", "sugar")
+    t2_all = ("meat", "liquor", "tools", "cloth")
+    t3_all = ("porcelain", "silk", "lacquerware", "spices")
+    quorum_specs: list[tuple[str, int, int, int, int]] = [
+        ("elite_t2_4_t3_2_max100", 4, 2, 4, 2),
+        ("elite_t2_3_t3_1_target93", 3, 1, 3, 1),
+        ("elite_t2_3_t3_0_target86", 3, 0, 3, 0),
+        ("elite_t2_2_hold75_rich_hold65", 2, 1, 2, 1),
+        ("elite_t2_1_pen3_rich_t2_1_pen3", 1, 1, 1, 1),
+        ("rich_t2_2_t3_0_pen3", 2, 0, 2, 0),
+    ]
+    quorum_out: list[dict[str, Any]] = []
+    for qname, et2, et3, rt2, rt3 in quorum_specs:
+        qpops = {c: 50 for c in RESIDENT_SUPPLY_PRIORITY}
+        qcur = {ResidentClass.POOR: Fraction(80), ResidentClass.MIDDLE: Fraction(80), ResidentClass.ELITE: Fraction(90), ResidentClass.RICH: Fraction(80)}
+        qrecs_list: list[ResidentConsumptionRecord] = []
+        for g in t1_all:
+            qrecs_list.append(_rec(ResidentClass.POOR, g, True))
+            qrecs_list.append(_rec(ResidentClass.MIDDLE, g, True))
+            qrecs_list.append(_rec(ResidentClass.ELITE, g, True))
+            qrecs_list.append(_rec(ResidentClass.RICH, g, True))
+        for i, g in enumerate(t2_all):
+            qrecs_list.append(_rec(ResidentClass.MIDDLE, g, i < et2))
+            qrecs_list.append(_rec(ResidentClass.ELITE, g, i < et2))
+            qrecs_list.append(_rec(ResidentClass.RICH, g, i < rt2))
+        for i, g in enumerate(t3_all):
+            qrecs_list.append(_rec(ResidentClass.ELITE, g, i < et3))
+            qrecs_list.append(_rec(ResidentClass.RICH, g, i < rt3))
+        qrecs = tuple(qrecs_list)
+        qexp = update_class_satisfactions(
+            populations=qpops,
+            current_satisfactions=qcur,
+            consumption_records=qrecs,
+            necessity_shortage_penalties=nec,
+            consumer_good_bonuses=bon,
+            config=sat_cfg,
+        )
+        quorum_out.append({
+            "name": qname,
+            "populations": int_cls_map(qpops),
+            "current_satisfactions": bf_cls_map(qcur),
+            "records": [{"resident_class": r.resident_class.value, "good_id": r.good_id, "satisfied": r.satisfied} for r in qrecs],
+            "expected": bf_cls_map(qexp),
+        })
+
     return {
         "config": _sat_cfg_json(sat_cfg),
         "necessity_shortage_penalties": {c.value: {g: bf_pair(v) for g, v in m.items()} for c, m in nec.items()},
@@ -351,6 +442,7 @@ def _build_satisfaction_cases(
             "records": [{"resident_class": r.resident_class.value, "good_id": r.good_id, "satisfied": r.satisfied} for r in recs_1],
             "expected": bf_cls_map(upd_1),
         },
+        "quorum_matrix": quorum_out,
         "consec_45_days_stress": {
             "populations": int_cls_map(pops_45),
             "init_satisfactions": bf_cls_map({c: Fraction(100) for c in RESIDENT_SUPPLY_PRIORITY}),
@@ -385,6 +477,7 @@ def _report_json(rep: Any) -> dict[str, Any]:
         "demoted_middle_to_poor": rep.demoted_middle_to_poor,
         "demoted_rich_to_elite": rep.demoted_rich_to_elite,
         "left_by_class": int_cls_map(rep.left_by_class),
+        "rich_labor_guard_triggered": rep.rich_labor_guard_triggered,
     }
 
 
@@ -396,7 +489,7 @@ def _build_flow_scenarios(
 ) -> list[dict[str, Any]]:
     scenarios: list[dict[str, Any]] = []
 
-    # 情境 1：5 步完整交互（精英升級騰空位同日由中產補進＋貧民遷入先補職再入失業閾＋步驟 4 同時降級＋步驟 5 富人退級隔離＋貧民保底）
+    # 情境 1：5 步完整交互（精英升級騰空位同日由中產補進＋貧民遷入先補職再入失業閾＋步驟 4 同時降級＋步驟 5 富戶退級隔離＋貧民保底）
     cfg1 = replace(flow_cfg, daily_upgrade_rate_cap=Fraction(20, 100), daily_unemployed_demote_ratio=Fraction(50, 100), leave_speed_per_point=Fraction(5, 100), rich_demote_speed_per_point=Fraction(5, 100), migration_speed_per_point=Fraction(1, 2), unemployed_poor_migration_threshold=5)
     ws1 = (
         WorkshopLaborState("ws_e1", ResidentClass.ELITE, 10, 10, False),
@@ -531,6 +624,96 @@ def _build_flow_scenarios(
         "even_records": [{"resident_class": r.resident_class.value, "good_id": r.good_id, "satisfied": r.satisfied} for r in recs_all_ok],
         "days": 60,
         "checkpoints": checkpoints_60,
+    })
+
+    # 情境 5：富戶餘裕勞力護欄觸發（滿員擋升＋餘數歸零）與解除後恢復晉升＋40-30-20-10 上限
+    cfg5 = replace(
+        flow_cfg,
+        upgrade_rate_poor_to_middle=Fraction(8, 1000),
+        upgrade_rate_middle_to_elite=Fraction(4, 1000),
+        upgrade_rate_elite_to_rich=Fraction(3, 1000),
+        rich_promotion_requires_labor_surplus=True,
+    )
+    ws5 = (
+        WorkshopLaborState("ws_u1", ResidentClass.POOR, 900, 900, False),
+    )
+    guard_days_spec: list[tuple[dict[ResidentClass, int], dict[ResidentClass, Fraction], int]] = [
+        # Day 1: employable = 900 == employed = 900, elite sat = 100, rich room > 0 => GUARD TRIGGERED
+        ({ResidentClass.RICH: 50, ResidentClass.ELITE: 150, ResidentClass.MIDDLE: 250, ResidentClass.POOR: 500},
+         {ResidentClass.RICH: Fraction(100), ResidentClass.ELITE: Fraction(100), ResidentClass.MIDDLE: Fraction(100), ResidentClass.POOR: Fraction(100)},
+         1200),
+        # Day 2: employable = 905 > employed = 900 => GUARD RELEASED, promote resumes within cap
+        ({ResidentClass.RICH: 50, ResidentClass.ELITE: 150, ResidentClass.MIDDLE: 250, ResidentClass.POOR: 505},
+         {ResidentClass.RICH: Fraction(100), ResidentClass.ELITE: Fraction(100), ResidentClass.MIDDLE: Fraction(100), ResidentClass.POOR: Fraction(100)},
+         1200),
+        # Day 3: rich already at 10% cap (100 of 1000) => blocked by pyramid cap, guard NOT triggered
+        ({ResidentClass.RICH: 100, ResidentClass.ELITE: 200, ResidentClass.MIDDLE: 300, ResidentClass.POOR: 400},
+         {ResidentClass.RICH: Fraction(100), ResidentClass.ELITE: Fraction(100), ResidentClass.MIDDLE: Fraction(100), ResidentClass.POOR: Fraction(100)},
+         1200),
+    ]
+    day_rows5: list[dict[str, Any]] = []
+    cur_r5: PopulationRemainderBuckets | None = None
+    for p5, s5, beds5 in guard_days_spec:
+        r5 = run_daily_population_flow(
+            populations=p5, satisfactions=s5, total_beds=beds5,
+            workshops=ws5, config=cfg5, remainders=cur_r5,
+        )
+        day_rows5.append({
+            "populations": int_cls_map(p5),
+            "satisfactions": bf_cls_map(s5),
+            "total_beds": beds5,
+            "workshops": [_ws_json(w) for w in ws5],
+            "report": _report_json(r5),
+        })
+        cur_r5 = r5.remainders
+    scenarios.append({"name": "rich_labor_guard_and_pyramid_40_30_20_10", "config": _flow_cfg_json(cfg5), "days": day_rows5})
+
+    # 情境 6：100 天真實參數滿意度＋人口流動閉環（含 >64-bit BigFrac 滾存桶逐日 0 diff 對齊）
+    ws6: tuple[WorkshopLaborState, ...] = (
+        WorkshopLaborState("ws_e1", ResidentClass.ELITE, 10, 15, False),
+        WorkshopLaborState("ws_m1", ResidentClass.MIDDLE, 25, 30, False),
+        WorkshopLaborState("ws_p1", ResidentClass.POOR, 40, 50, False, is_city_owned=True),
+        WorkshopLaborState("ws_p2", ResidentClass.POOR, 10, 20, False, is_city_owned=False),
+    )
+    pops6 = {ResidentClass.RICH: 15, ResidentClass.ELITE: 120, ResidentClass.MIDDLE: 220, ResidentClass.POOR: 500}
+    sats6 = {ResidentClass.RICH: Fraction(70), ResidentClass.ELITE: Fraction(90), ResidentClass.MIDDLE: Fraction(95), ResidentClass.POOR: Fraction(95)}
+    rem6 = PopulationRemainderBuckets.zero()
+    checkpoints_100: list[dict[str, Any]] = []
+    cur_p6 = dict(pops6)
+    cur_s6 = dict(sats6)
+    cur_ws6: tuple[WorkshopLaborState, ...] = ws6
+    cur_r6 = rem6
+    for day in range(1, 101):
+        cur_s6 = update_class_satisfactions(
+            populations=cur_p6,
+            current_satisfactions=cur_s6,
+            consumption_records=(recs_salt_short if day % 5 == 1 else recs_all_ok),
+            necessity_shortage_penalties=nec,
+            consumer_good_bonuses=bon,
+            config=sat_cfg,
+        )
+        rep6 = run_daily_population_flow(
+            populations=cur_p6, satisfactions=cur_s6, total_beds=1200,
+            workshops=cur_ws6, config=flow_cfg, remainders=cur_r6,
+        )
+        cur_p6 = rep6.populations
+        cur_s6 = rep6.satisfactions
+        cur_ws6 = rep6.workshops
+        cur_r6 = rep6.remainders
+        checkpoints_100.append({"day": day, "report": _report_json(rep6)})
+
+    scenarios.append({
+        "name": "loop_100_days_big_frac_stress",
+        "sat_config": _sat_cfg_json(sat_cfg),
+        "config": _flow_cfg_json(flow_cfg),
+        "init_populations": int_cls_map(pops6),
+        "init_satisfactions": bf_cls_map(sats6),
+        "total_beds": 1200,
+        "init_workshops": [_ws_json(w) for w in ws6],
+        "odd_records": [{"resident_class": r.resident_class.value, "good_id": r.good_id, "satisfied": r.satisfied} for r in recs_salt_short],
+        "even_records": [{"resident_class": r.resident_class.value, "good_id": r.good_id, "satisfied": r.satisfied} for r in recs_all_ok],
+        "days": 100,
+        "checkpoints": checkpoints_100,
     })
 
     return scenarios

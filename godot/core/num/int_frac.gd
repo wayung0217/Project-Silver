@@ -13,8 +13,13 @@ const ERR_OVERFLOW: String = "OverflowError"
 const SMALL_ADD_LIMIT: int = 1073741823
 
 
+static var ZERO: PackedInt64Array = PackedInt64Array([0, 1])
+static var ONE: PackedInt64Array = PackedInt64Array([1, 1])
+static var EMPTY: PackedInt64Array = PackedInt64Array()
+
+
 static func _empty() -> PackedInt64Array:
-	return PackedInt64Array()
+	return EMPTY
 
 
 static func is_valid(f: PackedInt64Array) -> bool:
@@ -22,15 +27,19 @@ static func is_valid(f: PackedInt64Array) -> bool:
 
 
 static func from_int(n: int) -> PackedInt64Array:
+	if n == 0:
+		return ZERO
+	if n == 1:
+		return ONE
 	return PackedInt64Array([n, 1])
 
 
 static func zero() -> PackedInt64Array:
-	return PackedInt64Array([0, 1])
+	return ZERO
 
 
 static func one() -> PackedInt64Array:
-	return PackedInt64Array([1, 1])
+	return ONE
 
 
 ## 由分子分母建立並約分；分母為 0 或約分後超出 int64 時失敗。

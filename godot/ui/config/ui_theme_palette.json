@@ -104,7 +104,15 @@
     "iso_hill_tint": "#D8CEBC",
     "iso_stone_wall": "#7A6D5E",
     "badge_mothballed": "#635A51",
-    "auto_route_loop_line": "#2B5B84"
+    "auto_route_loop_line": "#2B5B84",
+    "paper_well_bg": "#EFE6D5",
+    "paper_tooltip_bg": "#F7F2E7",
+    "seal_stamp_ink": "#8E261E",
+    "bronze_tab_ink": "#FFF8EB",
+    "bronze_primary_ink": "#1C1613",
+    "wood_well_text": "#EDE4D3",
+    "bead_jade": "#3B6E5C",
+    "placeholder_ink": "#6E5C4B"
   },
   "drawer_width": 510,
   "hud_topbar_height": 64,
@@ -134,20 +142,30 @@
   "auto_route_modal_y": 80,
   "auto_route_modal_width": 1480,
   "auto_route_modal_height": 960,
-  "auto_route_repair_threshold_options_pct": [30, 40, 50, 60, 70],
-  "auto_route_repair_target_options_pct": [80, 90, 100],
+  "auto_route_repair_threshold_options_pct": [
+    30,
+    40,
+    50,
+    60,
+    70
+  ],
+  "auto_route_repair_target_options_pct": [
+    80,
+    90,
+    100
+  ],
   "city_info_modal_x": 300,
-  "city_info_modal_y": 168,
+  "city_info_modal_y": 194,
   "city_info_modal_width": 940,
-  "city_info_modal_height": 704,
+  "city_info_modal_height": 660,
   "player_housing_modal_x": 40,
   "player_housing_modal_y": 80,
   "player_housing_modal_width": 1480,
   "player_housing_modal_height": 960,
-  "player_workshop_modal_x": 40,
-  "player_workshop_modal_y": 80,
-  "player_workshop_modal_width": 1480,
-  "player_workshop_modal_height": 960,
+  "player_workshop_modal_x": 140,
+  "player_workshop_modal_y": 110,
+  "player_workshop_modal_width": 1280,
+  "player_workshop_modal_height": 700,
   "yamen_treasury_modal_x": 40,
   "yamen_treasury_modal_y": 80,
   "yamen_treasury_modal_width": 1480,
@@ -156,6 +174,18 @@
   "broker_guild_modal_y": 80,
   "broker_guild_modal_width": 1480,
   "broker_guild_modal_height": 960,
+  "naval_combat_modal_x": 40,
+  "naval_combat_modal_y": 80,
+  "naval_combat_modal_width": 1480,
+  "naval_combat_modal_height": 960,
+  "tavern_modal_x": 140,
+  "tavern_modal_y": 170,
+  "tavern_modal_width": 1280,
+  "tavern_modal_height": 710,
+  "battle_report_modal_x": 340,
+  "battle_report_modal_y": 210,
+  "battle_report_modal_width": 880,
+  "battle_report_modal_height": 640,
   "placeholder_modal_x": 340,
   "placeholder_modal_y": 220,
   "placeholder_modal_width": 860,
@@ -167,12 +197,24 @@
   "system_menu_modal_width": 460,
   "system_menu_modal_height": 500,
   "price_history_max_days": 30,
-  "default_reputation_label": "頗具名望 (Lv.3)",
+  "default_reputation_label": "頗具名望 · 三階",
+  "steward_avatar_icon_key": "UI_Icon_Steward_Avatar",
+  "steward_bubble_size": 68,
+  "steward_bubble_margin_x": 18,
+  "steward_bubble_margin_bottom": 18,
+  "steward_toast_width": 410,
+  "steward_toast_height": 84,
+  "steward_toast_auto_hide_ms": 6000,
+  "steward_drawer_width": 600,
+  "steward_drawer_height": 468,
+  "steward_drawer_gap": 12,
   "font_cache_paths": [
+    "res://assets/fonts/MingTradeKai-Regular.ttf",
     "res://assets/fonts/NotoSerifCJKtc-Regular.otf",
     "res://assets/fonts/NotoSerifTC-Regular.otf"
   ],
   "font_bold_cache_paths": [
+    "res://assets/fonts/MingTradeKai-Bold.ttf",
     "res://assets/fonts/NotoSerifCJKtc-Bold.otf",
     "res://assets/fonts/NotoSerifTC-Bold.otf"
   ],
@@ -183,8 +225,8 @@
       "subdir": "Map",
       "filename": "Sea_Map_EastAsia_Base.png",
       "aliases": [],
-      "width": 3200,
-      "height": 2400,
+      "width": 6400,
+      "height": 4800,
       "gen_width": 800,
       "gen_height": 600,
       "label": "東亞古海圖"
@@ -202,8 +244,18 @@
       "prescale_width": 210,
       "prescale_height": 207,
       "slice_margin": 31,
-      "slice_margins": [31, 31, 31, 31],
-      "content_margins": [36, 36, 36, 36],
+      "slice_margins": [
+        31,
+        31,
+        31,
+        31
+      ],
+      "content_margins": [
+        36,
+        36,
+        36,
+        36
+      ],
       "opaque_backing_color": "#FCF6E2",
       "label": "宣紙卷軸底框"
     },
@@ -215,16 +267,73 @@
       "aliases": [
         "UI_Btn_Primary_Bronze_Normal.png.png"
       ],
-      "width": 156,
-      "height": 64,
-      "slice_margin": 14,
-      "slice_margins": [20, 20, 14, 14],
-      "content_margins": [16, 16, 6, 6],
-      "opaque_backing_color": "#8C7141",
+      "width": 1200,
+      "height": 320,
+      "prescale_width": 180,
+      "prescale_height": 48,
+      "slice_margin": 16,
+      "slice_margins": [
+        20,
+        20,
+        16,
+        16
+      ],
+      "content_margins": [
+        16,
+        16,
+        6,
+        6
+      ],
+      "opaque_backing_color": "#8F7046",
       "variants": {
-        "full": {"w": 156, "h": 64, "slice_margins": [20, 20, 14, 14], "content_margins": [16, 16, 6, 6]},
-        "regular": {"w": 88, "h": 36, "slice_margins": [11, 11, 7, 7], "content_margins": [10, 10, 3, 3]},
-        "compact": {"w": 68, "h": 28, "slice_margins": [9, 9, 5, 5], "content_margins": [8, 8, 2, 2]}
+        "full": {
+          "w": 180,
+          "h": 48,
+          "slice_margins": [
+            20,
+            20,
+            16,
+            16
+          ],
+          "content_margins": [
+            16,
+            16,
+            6,
+            6
+          ]
+        },
+        "regular": {
+          "w": 135,
+          "h": 36,
+          "slice_margins": [
+            15,
+            15,
+            12,
+            12
+          ],
+          "content_margins": [
+            10,
+            10,
+            3,
+            3
+          ]
+        },
+        "compact": {
+          "w": 105,
+          "h": 28,
+          "slice_margins": [
+            11,
+            11,
+            9,
+            9
+          ],
+          "content_margins": [
+            8,
+            8,
+            2,
+            2
+          ]
+        }
       },
       "label": "青銅金按鈕"
     },
@@ -236,16 +345,73 @@
       "aliases": [
         "UI_Btn_Secondary_Wood_Normal.png.png"
       ],
-      "width": 167,
-      "height": 64,
-      "slice_margin": 10,
-      "slice_margins": [14, 14, 10, 10],
-      "content_margins": [16, 16, 6, 6],
-      "opaque_backing_color": "#362824",
+      "width": 1200,
+      "height": 320,
+      "prescale_width": 180,
+      "prescale_height": 48,
+      "slice_margin": 15,
+      "slice_margins": [
+        21,
+        21,
+        15,
+        15
+      ],
+      "content_margins": [
+        16,
+        16,
+        6,
+        6
+      ],
+      "opaque_backing_color": "#372A21",
       "variants": {
-        "full": {"w": 167, "h": 64, "slice_margins": [14, 14, 10, 10], "content_margins": [16, 16, 6, 6]},
-        "regular": {"w": 94, "h": 36, "slice_margins": [8, 8, 6, 6], "content_margins": [10, 10, 3, 3]},
-        "compact": {"w": 73, "h": 28, "slice_margins": [6, 6, 4, 4], "content_margins": [8, 8, 2, 2]}
+        "full": {
+          "w": 180,
+          "h": 48,
+          "slice_margins": [
+            21,
+            21,
+            15,
+            15
+          ],
+          "content_margins": [
+            16,
+            16,
+            6,
+            6
+          ]
+        },
+        "regular": {
+          "w": 135,
+          "h": 36,
+          "slice_margins": [
+            16,
+            16,
+            12,
+            12
+          ],
+          "content_margins": [
+            10,
+            10,
+            3,
+            3
+          ]
+        },
+        "compact": {
+          "w": 105,
+          "h": 28,
+          "slice_margins": [
+            12,
+            12,
+            9,
+            9
+          ],
+          "content_margins": [
+            8,
+            8,
+            2,
+            2
+          ]
+        }
       },
       "label": "烏木按鈕"
     },
@@ -255,12 +421,24 @@
       "subdir": "UI",
       "filename": "UI_HUD_TopBar_Base.png",
       "aliases": [],
-      "width": 184,
-      "height": 64,
-      "slice_margin": 10,
-      "slice_margins": [24, 24, 10, 10],
-      "content_margins": [20, 20, 12, 12],
-      "opaque_backing_color": "#261F1E",
+      "width": 2560,
+      "height": 128,
+      "prescale_width": 1280,
+      "prescale_height": 64,
+      "slice_margin": 17,
+      "slice_margins": [
+        84,
+        84,
+        17,
+        17
+      ],
+      "content_margins": [
+        28,
+        28,
+        14,
+        14
+      ],
+      "opaque_backing_color": "#2D241C",
       "label": "頂欄木框"
     },
     {
@@ -368,8 +546,8 @@
       "filename": "Port_Marker_Lv1_Village.png",
       "aliases": [],
       "tier": 1,
-      "width": 256,
-      "height": 256,
+      "width": 512,
+      "height": 512,
       "label": "壹・村"
     },
     {
@@ -379,8 +557,8 @@
       "filename": "Port_Marker_Lv2_Town.png",
       "aliases": [],
       "tier": 2,
-      "width": 256,
-      "height": 256,
+      "width": 512,
+      "height": 512,
       "label": "貳・鎮"
     },
     {
@@ -390,8 +568,8 @@
       "filename": "Port_Marker_Lv3_Port.png",
       "aliases": [],
       "tier": 3,
-      "width": 256,
-      "height": 256,
+      "width": 512,
+      "height": 512,
       "label": "參・港"
     },
     {
@@ -401,8 +579,8 @@
       "filename": "Port_Marker_Lv4_City.png",
       "aliases": [],
       "tier": 4,
-      "width": 256,
-      "height": 256,
+      "width": 512,
+      "height": 512,
       "label": "肆・城"
     },
     {
@@ -412,8 +590,8 @@
       "filename": "Port_Marker_Lv5_Metropolis.png",
       "aliases": [],
       "tier": 5,
-      "width": 256,
-      "height": 256,
+      "width": 512,
+      "height": 512,
       "label": "伍・埠"
     },
     {
@@ -442,12 +620,24 @@
       "subdir": "UI",
       "filename": "UI_Badge_Fleet_Player.png",
       "aliases": [],
-      "width": 188,
-      "height": 64,
-      "slice_margin": 16,
-      "slice_margins": [50, 25, 0, 0],
-      "content_margins": [10, 10, 2, 2],
-      "label": "我方"
+      "width": 512,
+      "height": 160,
+      "slice_margin": 20,
+      "slice_margins": [
+        20,
+        20,
+        8,
+        8
+      ],
+      "content_margins": [
+        24,
+        24,
+        6,
+        6
+      ],
+      "label": "我方",
+      "prescale_width": 128,
+      "prescale_height": 40
     },
     {
       "key": "UI_Badge_Fleet_Merchant",
@@ -455,12 +645,24 @@
       "subdir": "UI",
       "filename": "UI_Badge_Fleet_Merchant.png",
       "aliases": [],
-      "width": 173,
-      "height": 64,
-      "slice_margin": 16,
-      "slice_margins": [20, 12, 0, 0],
-      "content_margins": [10, 10, 2, 2],
-      "label": "商"
+      "width": 448,
+      "height": 128,
+      "slice_margin": 11,
+      "slice_margins": [
+        11,
+        11,
+        6,
+        6
+      ],
+      "content_margins": [
+        15,
+        15,
+        4,
+        4
+      ],
+      "label": "商船",
+      "prescale_width": 112,
+      "prescale_height": 32
     },
     {
       "key": "UI_Badge_Fleet_Hostile",
@@ -468,12 +670,24 @@
       "subdir": "UI",
       "filename": "UI_Badge_Fleet_Hostile.png",
       "aliases": [],
-      "width": 192,
-      "height": 64,
+      "width": 512,
+      "height": 160,
       "slice_margin": 16,
-      "slice_margins": [44, 16, 0, 0],
-      "content_margins": [10, 10, 2, 2],
-      "label": "敵"
+      "slice_margins": [
+        16,
+        16,
+        8,
+        8
+      ],
+      "content_margins": [
+        18,
+        18,
+        6,
+        6
+      ],
+      "label": "海寇",
+      "prescale_width": 128,
+      "prescale_height": 40
     },
     {
       "key": "Icon_Good_Rice",
@@ -716,6 +930,5166 @@
       "width": 128,
       "height": 128,
       "label": "炮"
+    },
+    {
+      "key": "UI_Panel_Sidebar_Fleet",
+      "category": "core",
+      "subdir": "UI",
+      "filename": "UI_Panel_Sidebar_Fleet.png",
+      "aliases": [],
+      "width": 720,
+      "height": 1440,
+      "prescale_width": 360,
+      "prescale_height": 720,
+      "slice_margin": 66,
+      "slice_margins": [
+        66,
+        66,
+        66,
+        66
+      ],
+      "content_margins": [
+        34,
+        34,
+        34,
+        34
+      ],
+      "opaque_backing_color": "#EDE5D4",
+      "label": "右側船隊立櫃專框"
+    },
+    {
+      "key": "UI_Plaque_Header_Ebony",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Plaque_Header_Ebony.png",
+      "aliases": [],
+      "width": 1948,
+      "height": 392,
+      "prescale_width": 278,
+      "prescale_height": 56,
+      "slice_margin": 30,
+      "slice_margins": [
+        30,
+        30,
+        0,
+        0
+      ],
+      "content_margins": [
+        40,
+        40,
+        10,
+        10
+      ],
+      "label": "烏木題匾標題條"
+    },
+    {
+      "key": "UI_Tab_Active_Bronze",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Tab_Active_Bronze.png",
+      "aliases": [],
+      "width": 1204,
+      "height": 304,
+      "prescale_width": 158,
+      "prescale_height": 40,
+      "slice_margin": 16,
+      "slice_margins": [
+        16,
+        16,
+        9,
+        9
+      ],
+      "content_margins": [
+        20,
+        20,
+        8,
+        8
+      ],
+      "label": "啟用態青銅頁籤"
+    },
+    {
+      "key": "UI_Tab_Inactive_WoodWell",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Tab_Inactive_WoodWell.png",
+      "aliases": [],
+      "width": 1204,
+      "height": 304,
+      "prescale_width": 158,
+      "prescale_height": 40,
+      "slice_margin": 16,
+      "slice_margins": [
+        16,
+        16,
+        9,
+        9
+      ],
+      "content_margins": [
+        20,
+        20,
+        8,
+        8
+      ],
+      "label": "未選態胡桃木凹槽頁籤"
+    },
+    {
+      "key": "UI_Btn_Trade_Compact_Coin",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Btn_Trade_Compact_Coin.png",
+      "aliases": [],
+      "width": 1349,
+      "height": 489,
+      "prescale_width": 99,
+      "prescale_height": 36,
+      "slice_margin": 15,
+      "slice_margins": [
+        15,
+        15,
+        10,
+        10
+      ],
+      "content_margins": [
+        14,
+        14,
+        6,
+        6
+      ],
+      "label": "單行銅牌交易快按"
+    },
+    {
+      "key": "UI_Gauge_Beads_5States",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Gauge_Beads_5States.png",
+      "aliases": [],
+      "width": 1600,
+      "height": 320,
+      "label": "供需五態算珠圖集"
+    },
+    {
+      "key": "UI_Divider_InkRule_Brush",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Divider_InkRule_Brush.png",
+      "aliases": [],
+      "width": 2644,
+      "height": 100,
+      "prescale_width": 317,
+      "prescale_height": 12,
+      "slice_margin": 22,
+      "slice_margins": [
+        22,
+        22,
+        0,
+        0
+      ],
+      "content_margins": [
+        16,
+        16,
+        0,
+        0
+      ],
+      "label": "毛筆墨線分隔條"
+    },
+    {
+      "key": "UI_Chart_PaperGrid_Frame",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Chart_PaperGrid_Frame.png",
+      "aliases": [],
+      "width": 1344,
+      "height": 756,
+      "prescale_width": 672,
+      "prescale_height": 378,
+      "slice_margin": 30,
+      "slice_margins": [
+        30,
+        30,
+        30,
+        30
+      ],
+      "content_margins": [
+        28,
+        28,
+        28,
+        28
+      ],
+      "opaque_backing_color": "#F6F0E3",
+      "label": "朱絲格紙帳冊內框"
+    },
+    {
+      "key": "UI_Gauge_Bead_0_EmptyWood",
+      "category": "ui_bead",
+      "subdir": "UI",
+      "filename": "UI_Gauge_Bead_0_EmptyWood.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "算盤圓珠0空木槽"
+    },
+    {
+      "key": "UI_Gauge_Bead_1_CinnabarRed",
+      "category": "ui_bead",
+      "subdir": "UI",
+      "filename": "UI_Gauge_Bead_1_CinnabarRed.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "算盤圓珠1硃砂紅"
+    },
+    {
+      "key": "UI_Gauge_Bead_2_AmberOchre",
+      "category": "ui_bead",
+      "subdir": "UI",
+      "filename": "UI_Gauge_Bead_2_AmberOchre.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "算盤圓珠2琥珀赭"
+    },
+    {
+      "key": "UI_Gauge_Bead_3_MalachiteGreen",
+      "category": "ui_bead",
+      "subdir": "UI",
+      "filename": "UI_Gauge_Bead_3_MalachiteGreen.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "算盤圓珠3松石綠"
+    },
+    {
+      "key": "UI_Gauge_Bead_4_CobaltPorcelain",
+      "category": "ui_bead",
+      "subdir": "UI",
+      "filename": "UI_Gauge_Bead_4_CobaltPorcelain.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "算盤圓珠4青花藍"
+    },
+    {
+      "key": "UI_Icon_Close_Bronze",
+      "category": "ui_glyph",
+      "subdir": "UI",
+      "filename": "UI_Icon_Close_Bronze.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "古銅關閉方扣"
+    },
+    {
+      "key": "UI_Icon_Seal_Stamp",
+      "category": "ui_glyph",
+      "subdir": "UI",
+      "filename": "UI_Icon_Seal_Stamp.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "斑駁小朱印底框"
+    },
+    {
+      "key": "UI_Control_Glyphs",
+      "category": "ui_glyph",
+      "subdir": "UI",
+      "filename": "UI_Control_Glyphs.png",
+      "aliases": [],
+      "width": 256,
+      "height": 128,
+      "label": "控制項圖集"
+    },
+    {
+      "key": "UI_Glyph_Check_Cinnabar",
+      "category": "ui_glyph",
+      "subdir": "UI",
+      "filename": "UI_Glyph_Check_Cinnabar.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "硃砂毛筆勾記"
+    },
+    {
+      "key": "UI_Glyph_Dropdown_Arrow",
+      "category": "ui_glyph",
+      "subdir": "UI",
+      "filename": "UI_Glyph_Dropdown_Arrow.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "青銅下拉箭頭"
+    },
+    {
+      "key": "UI_Frame_Paper_Plain_Ruled",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Frame_Paper_Plain_Ruled.png",
+      "aliases": [],
+      "width": 1344,
+      "height": 756,
+      "prescale_width": 672,
+      "prescale_height": 378,
+      "slice_margin": 30,
+      "slice_margins": [
+        30,
+        30,
+        30,
+        30
+      ],
+      "content_margins": [
+        28,
+        28,
+        28,
+        28
+      ],
+      "opaque_backing_color": "#F3EDDC",
+      "label": "素底雙朱絲宣紙內框"
+    },
+    {
+      "key": "UI_Btn_Trade_Buy_Plate",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Btn_Trade_Buy_Plate.png",
+      "aliases": [],
+      "width": 720,
+      "height": 216,
+      "prescale_width": 180,
+      "prescale_height": 54,
+      "slice_margin": 14,
+      "slice_margins": [
+        14,
+        14,
+        11,
+        11
+      ],
+      "content_margins": [
+        12,
+        12,
+        4,
+        4
+      ],
+      "label": "買入松綠銅框牌"
+    },
+    {
+      "key": "UI_Btn_Trade_Sell_Plate",
+      "category": "ui_ext",
+      "subdir": "UI",
+      "filename": "UI_Btn_Trade_Sell_Plate.png",
+      "aliases": [],
+      "width": 720,
+      "height": 216,
+      "prescale_width": 180,
+      "prescale_height": 54,
+      "slice_margin": 14,
+      "slice_margins": [
+        14,
+        14,
+        11,
+        11
+      ],
+      "content_margins": [
+        12,
+        12,
+        4,
+        4
+      ],
+      "label": "賣出暗朱銅框牌"
+    },
+    {
+      "key": "UI_Badge_Port_Wing",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Badge_Port_Wing.png",
+      "aliases": [],
+      "width": 320,
+      "height": 112,
+      "prescale_width": 160,
+      "prescale_height": 56,
+      "slice_margin": 16,
+      "slice_margins": [
+        16,
+        16,
+        11,
+        11
+      ],
+      "content_margins": [
+        10,
+        10,
+        4,
+        4
+      ],
+      "label": "港口懸停雙翼籤條"
+    },
+    {
+      "key": "UI_Bar_Frame_WoodTrough",
+      "category": "ui_bar",
+      "subdir": "UI",
+      "filename": "UI_Bar_Frame_WoodTrough.png",
+      "aliases": [],
+      "width": 512,
+      "height": 64,
+      "prescale_width": 256,
+      "prescale_height": 32,
+      "slice_margin": 14,
+      "slice_margins": [
+        14,
+        14,
+        6,
+        6
+      ],
+      "content_margins": [
+        6,
+        6,
+        4,
+        4
+      ],
+      "label": "內凹烏木青銅量表槽"
+    },
+    {
+      "key": "UI_Bar_Fill_Hull_Timber",
+      "category": "ui_bar",
+      "subdir": "UI",
+      "filename": "UI_Bar_Fill_Hull_Timber.png",
+      "aliases": [],
+      "width": 384,
+      "height": 40,
+      "label": "船體堅木耐久條"
+    },
+    {
+      "key": "UI_Bar_Fill_Cargo_Crate",
+      "category": "ui_bar",
+      "subdir": "UI",
+      "filename": "UI_Bar_Fill_Cargo_Crate.png",
+      "aliases": [],
+      "width": 384,
+      "height": 40,
+      "label": "貨艙木箱滿載條"
+    },
+    {
+      "key": "UI_Bar_Fill_Progress_Ruler",
+      "category": "ui_bar",
+      "subdir": "UI",
+      "filename": "UI_Bar_Fill_Progress_Ruler.png",
+      "aliases": [],
+      "width": 384,
+      "height": 40,
+      "label": "銅尺刻度進度條"
+    },
+    {
+      "key": "UI_Icon_Trade_Buy",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Trade_Buy.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "買入圖示"
+    },
+    {
+      "key": "UI_Icon_Trade_Sell",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Trade_Sell.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "賣出圖示"
+    },
+    {
+      "key": "UI_Icon_Cargo_Load",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Cargo_Load.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "裝貨圖示"
+    },
+    {
+      "key": "UI_Icon_Cargo_Unload",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Cargo_Unload.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "卸貨圖示"
+    },
+    {
+      "key": "UI_Icon_City_Warehouse",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_City_Warehouse.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "本號已設棧圖示"
+    },
+    {
+      "key": "UI_Icon_City_UrgentOrder",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_City_UrgentOrder.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "港口急單圖示"
+    },
+    {
+      "key": "UI_Icon_City_Governor",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_City_Governor.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商首印璽圖示"
+    },
+    {
+      "key": "UI_Icon_Fleet_Docked",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Fleet_Docked.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "船隊停泊圖示"
+    },
+    {
+      "key": "UI_Icon_Fleet_Sailing",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Fleet_Sailing.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "船隊航行圖示"
+    },
+    {
+      "key": "UI_Icon_Fleet_AutoRoute",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Fleet_AutoRoute.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "自動航線圖示"
+    },
+    {
+      "key": "UI_Icon_Fleet_Repairing",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Fleet_Repairing.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "進塢整修圖示"
+    },
+    {
+      "key": "UI_Icon_Fleet_Damaged",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Fleet_Damaged.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "危船警戒圖示"
+    },
+    {
+      "key": "UI_Icon_Fleet_Combat",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Fleet_Combat.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "海戰戒備圖示"
+    },
+    {
+      "key": "UI_Icon_Slipway_Busy",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Slipway_Busy.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "占用船台圖示"
+    },
+    {
+      "key": "UI_Icon_Slipway_Empty",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Slipway_Empty.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "閒置船台圖示"
+    },
+    {
+      "key": "UI_Icon_Stat_Hull",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Stat_Hull.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "耐久屬性頭標"
+    },
+    {
+      "key": "UI_Icon_Stat_Cargo",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Stat_Cargo.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "貨艙屬性頭標"
+    },
+    {
+      "key": "UI_Icon_Stat_Build",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Stat_Build.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "工造屬性頭標"
+    },
+    {
+      "key": "Map_Node_TrackPoint_Dot",
+      "category": "map_node",
+      "subdir": "Map",
+      "filename": "Map_Node_TrackPoint_Dot.png",
+      "aliases": [],
+      "width": 64,
+      "height": 64,
+      "label": "針路小航點"
+    },
+    {
+      "key": "UI_Banner_Naval_RangeScroll",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Banner_Naval_RangeScroll.png",
+      "aliases": [],
+      "width": 1344,
+      "height": 256,
+      "label": "海戰海距橫卷"
+    },
+    {
+      "key": "UI_Banner_Toast_Notice",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Banner_Toast_Notice.png",
+      "aliases": [],
+      "width": 640,
+      "height": 128,
+      "slice_margins": [
+        60,
+        24,
+        18,
+        18
+      ],
+      "label": "商號消息橫籤"
+    },
+    {
+      "key": "UI_Bar_Fill_Sail_Canvas",
+      "category": "ui_bar",
+      "subdir": "UI",
+      "filename": "UI_Bar_Fill_Sail_Canvas.png",
+      "aliases": [],
+      "width": 384,
+      "height": 40,
+      "label": "船帆帆布耐久條"
+    },
+    {
+      "key": "UI_Icon_Polity_Charter",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Polity_Charter.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商圈商引徽記"
+    },
+    {
+      "key": "UI_Icon_Building_Tavern",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Building_Tavern.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "酒館建築圖示"
+    },
+    {
+      "key": "UI_Icon_Stat_Sail",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Stat_Sail.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "船帆屬性頭標"
+    },
+    {
+      "key": "UI_Icon_Stat_Crew",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Stat_Crew.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "水手屬性頭標"
+    },
+    {
+      "key": "UI_Icon_Stat_Armory",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Stat_Armory.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "軍械屬性頭標"
+    },
+    {
+      "key": "UI_Icon_Ammo_Solid",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Ammo_Solid.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "實心彈圖示"
+    },
+    {
+      "key": "UI_Icon_Ammo_Chain",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Ammo_Chain.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "鏈彈圖示"
+    },
+    {
+      "key": "UI_Icon_Ammo_Grape",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Ammo_Grape.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "霰彈圖示"
+    },
+    {
+      "key": "Naval_FX_BowWave_01",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_BowWave_01.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "船首破浪幀一"
+    },
+    {
+      "key": "Naval_FX_BowWave_02",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_BowWave_02.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "船首破浪幀二"
+    },
+    {
+      "key": "Naval_FX_GunSmoke",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_GunSmoke.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "側舷硝煙特效"
+    },
+    {
+      "key": "Naval_FX_MuzzleFlash",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_MuzzleFlash.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "側舷砲口火光"
+    },
+    {
+      "key": "Naval_FX_SailDamage_Mask",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_SailDamage_Mask.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "帆損破洞遮罩"
+    },
+    {
+      "key": "Naval_FX_WaterSplash",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_WaterSplash.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "落海水柱特效"
+    },
+    {
+      "key": "Naval_Flag_Merchant",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_Flag_Merchant.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商船燕尾旗"
+    },
+    {
+      "key": "Naval_Flag_Pirate",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_Flag_Pirate.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "海寇燕尾旗"
+    },
+    {
+      "key": "Naval_Flag_Player",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_Flag_Player.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "我方燕尾旗"
+    },
+    {
+      "key": "Naval_Sea_Base_Tile",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_Sea_Base_Tile.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "海戰工筆海面底紋"
+    },
+    {
+      "key": "Naval_Sea_Foam_Overlay_Tile",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_Sea_Foam_Overlay_Tile.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "海戰浪沫差速疊紋"
+    },
+    {
+      "key": "fuchuan_E_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_E_combined.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_E_combined"
+    },
+    {
+      "key": "fuchuan_E_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_E_hull.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_E_hull"
+    },
+    {
+      "key": "fuchuan_E_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_E_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_E_sail_full"
+    },
+    {
+      "key": "fuchuan_E_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_E_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_E_sail_furled"
+    },
+    {
+      "key": "fuchuan_NE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_NE_combined.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_NE_combined"
+    },
+    {
+      "key": "fuchuan_NE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_NE_hull.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_NE_hull"
+    },
+    {
+      "key": "fuchuan_NE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_NE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_NE_sail_full"
+    },
+    {
+      "key": "fuchuan_NE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_NE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_NE_sail_furled"
+    },
+    {
+      "key": "fuchuan_N_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_N_combined.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_N_combined"
+    },
+    {
+      "key": "fuchuan_N_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_N_hull.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_N_hull"
+    },
+    {
+      "key": "fuchuan_N_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_N_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_N_sail_full"
+    },
+    {
+      "key": "fuchuan_N_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_N_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_N_sail_furled"
+    },
+    {
+      "key": "fuchuan_SE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_SE_combined.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_SE_combined"
+    },
+    {
+      "key": "fuchuan_SE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_SE_hull.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_SE_hull"
+    },
+    {
+      "key": "fuchuan_SE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_SE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_SE_sail_full"
+    },
+    {
+      "key": "fuchuan_SE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_SE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_SE_sail_furled"
+    },
+    {
+      "key": "fuchuan_S_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_S_combined.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_S_combined"
+    },
+    {
+      "key": "fuchuan_S_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_S_hull.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_S_hull"
+    },
+    {
+      "key": "fuchuan_S_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_S_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_S_sail_full"
+    },
+    {
+      "key": "fuchuan_S_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/fuchuan",
+      "filename": "fuchuan_S_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "fuchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "fuchuan_S_sail_furled"
+    },
+    {
+      "key": "galleon_E_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_E_combined.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_E_combined"
+    },
+    {
+      "key": "galleon_E_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_E_hull.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_E_hull"
+    },
+    {
+      "key": "galleon_E_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_E_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_E_sail_full"
+    },
+    {
+      "key": "galleon_E_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_E_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_E_sail_furled"
+    },
+    {
+      "key": "galleon_NE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_NE_combined.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_NE_combined"
+    },
+    {
+      "key": "galleon_NE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_NE_hull.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_NE_hull"
+    },
+    {
+      "key": "galleon_NE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_NE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_NE_sail_full"
+    },
+    {
+      "key": "galleon_NE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_NE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_NE_sail_furled"
+    },
+    {
+      "key": "galleon_N_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_N_combined.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_N_combined"
+    },
+    {
+      "key": "galleon_N_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_N_hull.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_N_hull"
+    },
+    {
+      "key": "galleon_N_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_N_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_N_sail_full"
+    },
+    {
+      "key": "galleon_N_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_N_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_N_sail_furled"
+    },
+    {
+      "key": "galleon_SE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_SE_combined.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_SE_combined"
+    },
+    {
+      "key": "galleon_SE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_SE_hull.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_SE_hull"
+    },
+    {
+      "key": "galleon_SE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_SE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_SE_sail_full"
+    },
+    {
+      "key": "galleon_SE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_SE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_SE_sail_furled"
+    },
+    {
+      "key": "galleon_S_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_S_combined.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_S_combined"
+    },
+    {
+      "key": "galleon_S_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_S_hull.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_S_hull"
+    },
+    {
+      "key": "galleon_S_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_S_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_S_sail_full"
+    },
+    {
+      "key": "galleon_S_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/galleon",
+      "filename": "galleon_S_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "galleon",
+      "width": 1024,
+      "height": 1024,
+      "label": "galleon_S_sail_furled"
+    },
+    {
+      "key": "geobukseon_E_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_E_combined.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_E_combined"
+    },
+    {
+      "key": "geobukseon_E_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_E_hull.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_E_hull"
+    },
+    {
+      "key": "geobukseon_E_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_E_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_E_sail_full"
+    },
+    {
+      "key": "geobukseon_E_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_E_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_E_sail_furled"
+    },
+    {
+      "key": "geobukseon_NE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_NE_combined.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_NE_combined"
+    },
+    {
+      "key": "geobukseon_NE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_NE_hull.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_NE_hull"
+    },
+    {
+      "key": "geobukseon_NE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_NE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_NE_sail_full"
+    },
+    {
+      "key": "geobukseon_NE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_NE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_NE_sail_furled"
+    },
+    {
+      "key": "geobukseon_N_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_N_combined.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_N_combined"
+    },
+    {
+      "key": "geobukseon_N_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_N_hull.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_N_hull"
+    },
+    {
+      "key": "geobukseon_N_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_N_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_N_sail_full"
+    },
+    {
+      "key": "geobukseon_N_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_N_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_N_sail_furled"
+    },
+    {
+      "key": "geobukseon_SE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_SE_combined.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_SE_combined"
+    },
+    {
+      "key": "geobukseon_SE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_SE_hull.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_SE_hull"
+    },
+    {
+      "key": "geobukseon_SE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_SE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_SE_sail_full"
+    },
+    {
+      "key": "geobukseon_SE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_SE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_SE_sail_furled"
+    },
+    {
+      "key": "geobukseon_S_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_S_combined.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_S_combined"
+    },
+    {
+      "key": "geobukseon_S_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_S_hull.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_S_hull"
+    },
+    {
+      "key": "geobukseon_S_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_S_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_S_sail_full"
+    },
+    {
+      "key": "geobukseon_S_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/geobukseon",
+      "filename": "geobukseon_S_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "geobukseon",
+      "width": 1024,
+      "height": 1024,
+      "label": "geobukseon_S_sail_furled"
+    },
+    {
+      "key": "guangchuan_E_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_E_combined.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_E_combined"
+    },
+    {
+      "key": "guangchuan_E_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_E_hull.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_E_hull"
+    },
+    {
+      "key": "guangchuan_E_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_E_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_E_sail_full"
+    },
+    {
+      "key": "guangchuan_E_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_E_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_E_sail_furled"
+    },
+    {
+      "key": "guangchuan_NE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_NE_combined.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_NE_combined"
+    },
+    {
+      "key": "guangchuan_NE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_NE_hull.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_NE_hull"
+    },
+    {
+      "key": "guangchuan_NE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_NE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_NE_sail_full"
+    },
+    {
+      "key": "guangchuan_NE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_NE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_NE_sail_furled"
+    },
+    {
+      "key": "guangchuan_N_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_N_combined.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_N_combined"
+    },
+    {
+      "key": "guangchuan_N_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_N_hull.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_N_hull"
+    },
+    {
+      "key": "guangchuan_N_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_N_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_N_sail_full"
+    },
+    {
+      "key": "guangchuan_N_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_N_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_N_sail_furled"
+    },
+    {
+      "key": "guangchuan_SE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_SE_combined.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_SE_combined"
+    },
+    {
+      "key": "guangchuan_SE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_SE_hull.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_SE_hull"
+    },
+    {
+      "key": "guangchuan_SE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_SE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_SE_sail_full"
+    },
+    {
+      "key": "guangchuan_SE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_SE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_SE_sail_furled"
+    },
+    {
+      "key": "guangchuan_S_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_S_combined.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_S_combined"
+    },
+    {
+      "key": "guangchuan_S_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_S_hull.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_S_hull"
+    },
+    {
+      "key": "guangchuan_S_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_S_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_S_sail_full"
+    },
+    {
+      "key": "guangchuan_S_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/guangchuan",
+      "filename": "guangchuan_S_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "guangchuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "guangchuan_S_sail_furled"
+    },
+    {
+      "key": "lancaran_E_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_E_combined.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_E_combined"
+    },
+    {
+      "key": "lancaran_E_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_E_hull.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_E_hull"
+    },
+    {
+      "key": "lancaran_E_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_E_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_E_sail_full"
+    },
+    {
+      "key": "lancaran_E_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_E_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_E_sail_furled"
+    },
+    {
+      "key": "lancaran_NE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_NE_combined.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_NE_combined"
+    },
+    {
+      "key": "lancaran_NE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_NE_hull.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_NE_hull"
+    },
+    {
+      "key": "lancaran_NE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_NE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_NE_sail_full"
+    },
+    {
+      "key": "lancaran_NE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_NE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_NE_sail_furled"
+    },
+    {
+      "key": "lancaran_N_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_N_combined.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_N_combined"
+    },
+    {
+      "key": "lancaran_N_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_N_hull.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_N_hull"
+    },
+    {
+      "key": "lancaran_N_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_N_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_N_sail_full"
+    },
+    {
+      "key": "lancaran_N_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_N_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_N_sail_furled"
+    },
+    {
+      "key": "lancaran_SE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_SE_combined.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_SE_combined"
+    },
+    {
+      "key": "lancaran_SE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_SE_hull.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_SE_hull"
+    },
+    {
+      "key": "lancaran_SE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_SE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_SE_sail_full"
+    },
+    {
+      "key": "lancaran_SE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_SE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_SE_sail_furled"
+    },
+    {
+      "key": "lancaran_S_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_S_combined.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_S_combined"
+    },
+    {
+      "key": "lancaran_S_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_S_hull.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_S_hull"
+    },
+    {
+      "key": "lancaran_S_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_S_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_S_sail_full"
+    },
+    {
+      "key": "lancaran_S_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/lancaran",
+      "filename": "lancaran_S_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "lancaran",
+      "width": 1024,
+      "height": 1024,
+      "label": "lancaran_S_sail_furled"
+    },
+    {
+      "key": "niaochuan_E_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_E_combined.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_E_combined"
+    },
+    {
+      "key": "niaochuan_E_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_E_hull.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_E_hull"
+    },
+    {
+      "key": "niaochuan_E_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_E_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_E_sail_full"
+    },
+    {
+      "key": "niaochuan_E_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_E_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_E_sail_furled"
+    },
+    {
+      "key": "niaochuan_NE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_NE_combined.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_NE_combined"
+    },
+    {
+      "key": "niaochuan_NE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_NE_hull.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_NE_hull"
+    },
+    {
+      "key": "niaochuan_NE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_NE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_NE_sail_full"
+    },
+    {
+      "key": "niaochuan_NE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_NE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_NE_sail_furled"
+    },
+    {
+      "key": "niaochuan_N_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_N_combined.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_N_combined"
+    },
+    {
+      "key": "niaochuan_N_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_N_hull.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_N_hull"
+    },
+    {
+      "key": "niaochuan_N_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_N_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_N_sail_full"
+    },
+    {
+      "key": "niaochuan_N_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_N_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_N_sail_furled"
+    },
+    {
+      "key": "niaochuan_SE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_SE_combined.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_SE_combined"
+    },
+    {
+      "key": "niaochuan_SE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_SE_hull.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_SE_hull"
+    },
+    {
+      "key": "niaochuan_SE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_SE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_SE_sail_full"
+    },
+    {
+      "key": "niaochuan_SE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_SE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_SE_sail_furled"
+    },
+    {
+      "key": "niaochuan_S_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_S_combined.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_S_combined"
+    },
+    {
+      "key": "niaochuan_S_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_S_hull.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_S_hull"
+    },
+    {
+      "key": "niaochuan_S_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_S_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_S_sail_full"
+    },
+    {
+      "key": "niaochuan_S_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/niaochuan",
+      "filename": "niaochuan_S_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "niaochuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "niaochuan_S_sail_furled"
+    },
+    {
+      "key": "sekibune_E_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_E_combined.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_E_combined"
+    },
+    {
+      "key": "sekibune_E_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_E_hull.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_E_hull"
+    },
+    {
+      "key": "sekibune_E_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_E_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_E_sail_full"
+    },
+    {
+      "key": "sekibune_E_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_E_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_E_sail_furled"
+    },
+    {
+      "key": "sekibune_NE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_NE_combined.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_NE_combined"
+    },
+    {
+      "key": "sekibune_NE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_NE_hull.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_NE_hull"
+    },
+    {
+      "key": "sekibune_NE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_NE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_NE_sail_full"
+    },
+    {
+      "key": "sekibune_NE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_NE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_NE_sail_furled"
+    },
+    {
+      "key": "sekibune_N_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_N_combined.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_N_combined"
+    },
+    {
+      "key": "sekibune_N_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_N_hull.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_N_hull"
+    },
+    {
+      "key": "sekibune_N_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_N_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_N_sail_full"
+    },
+    {
+      "key": "sekibune_N_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_N_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_N_sail_furled"
+    },
+    {
+      "key": "sekibune_SE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_SE_combined.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_SE_combined"
+    },
+    {
+      "key": "sekibune_SE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_SE_hull.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_SE_hull"
+    },
+    {
+      "key": "sekibune_SE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_SE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_SE_sail_full"
+    },
+    {
+      "key": "sekibune_SE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_SE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_SE_sail_furled"
+    },
+    {
+      "key": "sekibune_S_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_S_combined.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_S_combined"
+    },
+    {
+      "key": "sekibune_S_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_S_hull.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_S_hull"
+    },
+    {
+      "key": "sekibune_S_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_S_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_S_sail_full"
+    },
+    {
+      "key": "sekibune_S_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/sekibune",
+      "filename": "sekibune_S_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "sekibune",
+      "width": 1024,
+      "height": 1024,
+      "label": "sekibune_S_sail_furled"
+    },
+    {
+      "key": "shachuan_E_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_E_combined.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_E_combined"
+    },
+    {
+      "key": "shachuan_E_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_E_hull.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_E_hull"
+    },
+    {
+      "key": "shachuan_E_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_E_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_E_sail_full"
+    },
+    {
+      "key": "shachuan_E_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_E_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_E_sail_furled"
+    },
+    {
+      "key": "shachuan_NE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_NE_combined.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_NE_combined"
+    },
+    {
+      "key": "shachuan_NE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_NE_hull.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_NE_hull"
+    },
+    {
+      "key": "shachuan_NE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_NE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_NE_sail_full"
+    },
+    {
+      "key": "shachuan_NE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_NE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_NE_sail_furled"
+    },
+    {
+      "key": "shachuan_N_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_N_combined.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_N_combined"
+    },
+    {
+      "key": "shachuan_N_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_N_hull.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_N_hull"
+    },
+    {
+      "key": "shachuan_N_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_N_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_N_sail_full"
+    },
+    {
+      "key": "shachuan_N_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_N_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_N_sail_furled"
+    },
+    {
+      "key": "shachuan_SE_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_SE_combined.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_SE_combined"
+    },
+    {
+      "key": "shachuan_SE_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_SE_hull.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_SE_hull"
+    },
+    {
+      "key": "shachuan_SE_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_SE_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_SE_sail_full"
+    },
+    {
+      "key": "shachuan_SE_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_SE_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_SE_sail_furled"
+    },
+    {
+      "key": "shachuan_S_combined",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_S_combined.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_S_combined"
+    },
+    {
+      "key": "shachuan_S_hull",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_S_hull.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_S_hull"
+    },
+    {
+      "key": "shachuan_S_sail_full",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_S_sail_full.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_S_sail_full"
+    },
+    {
+      "key": "shachuan_S_sail_furled",
+      "category": "ship_layer",
+      "subdir": "Ships/shachuan",
+      "filename": "shachuan_S_sail_furled.png",
+      "aliases": [],
+      "ship_type_id": "shachuan",
+      "width": 1024,
+      "height": 1024,
+      "label": "shachuan_S_sail_furled"
+    },
+    {
+      "key": "UI_Icon_Naval_Armory",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Naval_Armory.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "軍械桶圖示"
+    },
+    {
+      "key": "UI_Icon_Naval_AutoPilot",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Naval_AutoPilot.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "自動代管圖示"
+    },
+    {
+      "key": "UI_Icon_Naval_Cannon",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Naval_Cannon.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "火炮圖示"
+    },
+    {
+      "key": "UI_Icon_Naval_Collapse",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Naval_Collapse.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "收合戰場圖示"
+    },
+    {
+      "key": "UI_Icon_Naval_Crew",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Naval_Crew.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "水手圖示"
+    },
+    {
+      "key": "UI_Icon_Naval_Hull",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Naval_Hull.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "船體耐久圖示"
+    },
+    {
+      "key": "UI_Icon_Naval_Negotiate",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Naval_Negotiate.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "破財議和圖示"
+    },
+    {
+      "key": "UI_Icon_Naval_Sail",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Naval_Sail.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "帆力圖示"
+    },
+    {
+      "key": "UI_Icon_Naval_SyncFleet",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Naval_SyncFleet.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "全隊同步圖示"
+    },
+    {
+      "key": "UI_Icon_Order_Board",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Order_Board.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "接舷戰術圖示"
+    },
+    {
+      "key": "UI_Icon_Order_Retreat",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Order_Retreat.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "脫離戰術圖示"
+    },
+    {
+      "key": "UI_Icon_Order_Skirmish",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Order_Skirmish.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "周旋戰術圖示"
+    },
+    {
+      "key": "City_Ming_Infra_Foliage_Pine_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Foliage_Pine_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "迎客松"
+    },
+    {
+      "key": "City_Ming_Infra_Foliage_WillowBamboo_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Foliage_WillowBamboo_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "垂柳修竹"
+    },
+    {
+      "key": "City_Ming_Infra_Props_Well_1x1",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Infra_Props_Well_1x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "里坊古井"
+    },
+    {
+      "key": "UI_Icon_Captain",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Captain.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "船長徽章"
+    },
+    {
+      "key": "UI_Icon_Crew_Elite",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Crew_Elite.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "精銳水手徽章"
+    },
+    {
+      "key": "UI_Icon_Crew_Rookie",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Crew_Rookie.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "新手水手徽章"
+    },
+    {
+      "key": "UI_Icon_Crew_Veteran",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Crew_Veteran.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "熟練水手徽章"
+    },
+    {
+      "key": "UI_Naval_WhiteFlag",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Naval_WhiteFlag.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "投降白旗"
+    },
+    {
+      "key": "UI_Icon_Steward_Avatar",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Steward_Avatar.png",
+      "aliases": [],
+      "width": 256,
+      "height": 256,
+      "label": "大掌櫃圓像"
+    },
+    {
+      "key": "UI_Frame_Steward_Medallion",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Frame_Steward_Medallion.png",
+      "aliases": [],
+      "width": 256,
+      "height": 256,
+      "label": "大掌櫃銅徽框"
+    },
+    {
+      "key": "UI_Icon_Building_Workshop",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Building_Workshop.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "工坊圖示"
+    },
+    {
+      "key": "UI_Icon_Building_Housing",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Building_Housing.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "民居圖示"
+    },
+    {
+      "key": "UI_Seal_Battle_Victory",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Battle_Victory.png",
+      "aliases": [],
+      "width": 256,
+      "height": 256,
+      "label": "海戰大捷朱印"
+    },
+    {
+      "key": "UI_Seal_Battle_Defeat",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Battle_Defeat.png",
+      "aliases": [],
+      "width": 256,
+      "height": 256,
+      "label": "海戰失利朱印"
+    },
+    {
+      "key": "UI_Icon_HomePort_Pin",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_HomePort_Pin.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "本港旗標"
+    },
+    {
+      "key": "UI_Icon_HUD_Calendar",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_HUD_Calendar.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "頂欄曆法圖示"
+    },
+    {
+      "key": "UI_Icon_HUD_Ledger",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_HUD_Ledger.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "頂欄帳冊圖示"
+    },
+    {
+      "key": "UI_Map_Cartouche_Normal",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Map_Cartouche_Normal.png",
+      "aliases": [],
+      "width": 874,
+      "height": 274,
+      "label": "海圖城名牌常態"
+    },
+    {
+      "key": "UI_Map_Cartouche_Selected",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Map_Cartouche_Selected.png",
+      "aliases": [],
+      "width": 926,
+      "height": 230,
+      "label": "海圖城名牌選中"
+    },
+    {
+      "key": "Map_VFX_Cloud_Wisp",
+      "category": "core",
+      "subdir": "Map",
+      "filename": "Map_VFX_Cloud_Wisp.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "海圖流雲貼圖"
+    },
+    {
+      "key": "Map_VFX_Seagull_Sheet",
+      "category": "core",
+      "subdir": "Map",
+      "filename": "Map_VFX_Seagull_Sheet.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "海圖海鷗序列圖"
+    },
+    {
+      "key": "Map_VFX_Ship_Wake",
+      "category": "core",
+      "subdir": "Map",
+      "filename": "Map_VFX_Ship_Wake.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "海圖船尾浪紋"
+    },
+    {
+      "key": "Map_VFX_Harbor_Beacon",
+      "category": "core",
+      "subdir": "Map",
+      "filename": "Map_VFX_Harbor_Beacon.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "港口航燈光暈"
+    },
+    {
+      "key": "City_Ming_VFX_CloudShadow",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_VFX_CloudShadow.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景雲影貼圖"
+    },
+    {
+      "key": "City_Ming_VFX_PetalsLeaves_Sheet",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_VFX_PetalsLeaves_Sheet.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "落花飛葉序列圖"
+    },
+    {
+      "key": "City_BaseMap_01_Jiangnan_Estuary_Land",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_BaseMap_01_Jiangnan_Estuary_Land.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "地域陸地底圖 City_BaseMap_01_Jiangnan_Estuary_Land"
+    },
+    {
+      "key": "City_BaseMap_02_Fujian_MountainBay_Land",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_BaseMap_02_Fujian_MountainBay_Land.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "地域陸地底圖 City_BaseMap_02_Fujian_MountainBay_Land"
+    },
+    {
+      "key": "City_BaseMap_03_Kyushu_TerraceHarbor_Land",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_BaseMap_03_Kyushu_TerraceHarbor_Land.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "地域陸地底圖 City_BaseMap_03_Kyushu_TerraceHarbor_Land"
+    },
+    {
+      "key": "City_BaseMap_04_Nanyang_TropicalCove_Land",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_BaseMap_04_Nanyang_TropicalCove_Land.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "地域陸地底圖 City_BaseMap_04_Nanyang_TropicalCove_Land"
+    },
+    {
+      "key": "City_Ming_Core_Broker_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Broker_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Broker_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Core_Broker_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Broker_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Broker_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Core_Broker_T0_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Broker_T0_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Broker_T0_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Core_Broker_T0_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Broker_T0_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Broker_T0_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Core_Construct_Large_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Construct_Large_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Construct_Large_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Core_Construct_Large_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Construct_Large_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Construct_Large_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Core_Construct_Med_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Construct_Med_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Construct_Med_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Core_Construct_Med_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Construct_Med_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Construct_Med_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Core_Construct_Small_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Construct_Small_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Construct_Small_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Core_Construct_Small_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Construct_Small_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Construct_Small_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Core_Dock_Deep_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Dock_Deep_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Dock_Deep_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Core_Dock_Deep_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Dock_Deep_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Dock_Deep_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Core_Dock_Deep_T0_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Dock_Deep_T0_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Dock_Deep_T0_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Core_Dock_Deep_T0_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Dock_Deep_T0_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Dock_Deep_T0_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Core_Lighterage_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Lighterage_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Lighterage_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Core_Lighterage_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Lighterage_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Lighterage_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Core_Lighterage_T0_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Lighterage_T0_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Lighterage_T0_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Core_Lighterage_T0_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Lighterage_T0_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Lighterage_T0_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Core_Market_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Market_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Market_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Core_Market_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Market_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Market_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Core_Market_T0_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Market_T0_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Market_T0_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Core_Market_T0_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Market_T0_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Market_T0_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Core_Shipyard_Large_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Shipyard_Large_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Shipyard_Large_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Core_Shipyard_Large_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Shipyard_Large_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Shipyard_Large_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Core_Shipyard_Medium_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Shipyard_Medium_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Shipyard_Medium_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Core_Shipyard_Medium_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Shipyard_Medium_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Shipyard_Medium_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Core_Shipyard_Small_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Shipyard_Small_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Shipyard_Small_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Core_Shipyard_Small_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Shipyard_Small_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Shipyard_Small_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Core_Tavern_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Tavern_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Tavern_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Core_Tavern_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Tavern_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Tavern_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Core_Tavern_T0_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Tavern_T0_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Tavern_T0_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Core_Tavern_T0_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Tavern_T0_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Tavern_T0_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Core_Warehouse_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Warehouse_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Warehouse_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Core_Warehouse_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Warehouse_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Warehouse_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Core_Yamen_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Yamen_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Yamen_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Core_Yamen_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Yamen_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Yamen_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Core_Yamen_T0_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Yamen_T0_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Yamen_T0_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Core_Yamen_T0_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Core_Yamen_T0_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Core_Yamen_T0_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Plaza_Landmark_T0_1x1_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Plaza_Landmark_T0_1x1_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Plaza_Landmark_T0_1x1_SW"
+    },
+    {
+      "key": "City_Ming_Plaza_Landmark_T1T2_1x1_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Plaza_Landmark_T1T2_1x1_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Plaza_Landmark_T1T2_1x1_SE"
+    },
+    {
+      "key": "City_Ming_Plaza_Landmark_T1T2_1x1_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Plaza_Landmark_T1T2_1x1_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Plaza_Landmark_T1T2_1x1_SW"
+    },
+    {
+      "key": "City_Ming_Res_Inner_v1_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Inner_v1_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Inner_v1_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Res_Inner_v1_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Inner_v1_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Inner_v1_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Res_Inner_v2_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Inner_v2_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Inner_v2_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Res_Inner_v2_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Inner_v2_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Inner_v2_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Res_Outer_v1_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Outer_v1_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Outer_v1_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Res_Outer_v1_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Outer_v1_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Outer_v1_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Res_Outer_v2_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Outer_v2_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Outer_v2_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Res_Outer_v2_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Outer_v2_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Outer_v2_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Res_Suburb_Yard_v1_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Suburb_Yard_v1_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Suburb_Yard_v1_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Res_Suburb_Yard_v1_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Suburb_Yard_v1_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Suburb_Yard_v1_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Res_Suburb_v1_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Suburb_v1_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Suburb_v1_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Res_Suburb_v1_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Suburb_v1_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Suburb_v1_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Res_Suburb_v2_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Suburb_v2_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Suburb_v2_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Res_Suburb_v2_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Res_Suburb_v2_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Res_Suburb_v2_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wall_Construct_1x1_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Construct_1x1_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wall_Construct_1x1_SE"
+    },
+    {
+      "key": "City_Ming_Wall_Construct_1x1_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Construct_1x1_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wall_Construct_1x1_SW"
+    },
+    {
+      "key": "City_Ming_Wall_Gate_3x3_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Gate_3x3_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wall_Gate_3x3_SE"
+    },
+    {
+      "key": "City_Ming_Wall_Gate_3x3_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Gate_3x3_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wall_Gate_3x3_SW"
+    },
+    {
+      "key": "City_Ming_Wall_Straight_1x1_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Straight_1x1_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wall_Straight_1x1_SE"
+    },
+    {
+      "key": "City_Ming_Wall_Straight_1x1_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Straight_1x1_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wall_Straight_1x1_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Brick_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Brick_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Brick_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Brick_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Brick_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Brick_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Hemp_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Hemp_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Hemp_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Hemp_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Hemp_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Hemp_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Lumber_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Lumber_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Lumber_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Lumber_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Lumber_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Lumber_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Meat_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Meat_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Meat_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Meat_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Meat_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Meat_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Ore_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Ore_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Ore_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Ore_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Ore_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Ore_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T1_RawSilk_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_RawSilk_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_RawSilk_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T1_RawSilk_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_RawSilk_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_RawSilk_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Rice_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Rice_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Rice_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Rice_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Rice_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Rice_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Salt_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Salt_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Salt_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Salt_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Salt_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Salt_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Spice_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Spice_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Spice_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Spice_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Spice_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Spice_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Tea_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Tea_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Tea_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T1_Tea_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_Tea_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_Tea_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T1_TungOil_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_TungOil_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_TungOil_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T1_TungOil_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T1_TungOil_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T1_TungOil_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Cloth_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Cloth_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T2_Cloth_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Cloth_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Cloth_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T2_Cloth_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Sugar_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Sugar_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T2_Sugar_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Sugar_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Sugar_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T2_Sugar_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Tool_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Tool_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T2_Tool_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Tool_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Tool_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T2_Tool_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Weapons_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Weapons_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T2_Weapons_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Weapons_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Weapons_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T2_Weapons_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Wine_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Wine_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T2_Wine_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T2_Wine_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T2_Wine_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T2_Wine_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T3_Cannons_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T3_Cannons_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T3_Cannons_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T3_Cannons_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T3_Cannons_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T3_Cannons_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T3_Lacquer_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T3_Lacquer_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T3_Lacquer_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T3_Lacquer_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T3_Lacquer_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T3_Lacquer_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T3_Porcelain_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T3_Porcelain_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T3_Porcelain_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T3_Porcelain_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T3_Porcelain_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T3_Porcelain_2x2_SW"
+    },
+    {
+      "key": "City_Ming_Wks_T3_Silk_2x2_SE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T3_Silk_2x2_SE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T3_Silk_2x2_SE"
+    },
+    {
+      "key": "City_Ming_Wks_T3_Silk_2x2_SW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wks_T3_Silk_2x2_SW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景建築 City_Ming_Wks_T3_Silk_2x2_SW"
+    },
+    {
+      "key": "City_Sea_Tile_Seamless",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Sea_Tile_Seamless.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "無縫海面底圖 City_Sea_Tile_Seamless"
+    },
+    {
+      "key": "Sprite_Ming_Citizen_Commoner_4x4",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "Sprite_Ming_Citizen_Commoner_4x4.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "四向生態精靈 Sprite_Ming_Citizen_Commoner_4x4"
+    },
+    {
+      "key": "Sprite_Ming_Citizen_Merchant_4x4",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "Sprite_Ming_Citizen_Merchant_4x4.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "四向生態精靈 Sprite_Ming_Citizen_Merchant_4x4"
+    },
+    {
+      "key": "Sprite_Ming_Citizen_Porter_4x4",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "Sprite_Ming_Citizen_Porter_4x4.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "四向生態精靈 Sprite_Ming_Citizen_Porter_4x4"
+    },
+    {
+      "key": "Sprite_Ming_Sky_Seabird_4x4",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "Sprite_Ming_Sky_Seabird_4x4.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "四向生態精靈 Sprite_Ming_Sky_Seabird_4x4"
+    },
+    {
+      "key": "Sprite_Ming_Tier1_Woman_4x4",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "Sprite_Ming_Tier1_Woman_4x4.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "四向生態精靈 Sprite_Ming_Tier1_Woman_4x4"
+    },
+    {
+      "key": "Sprite_Ming_Tier2_Shopkeeper_4x4",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "Sprite_Ming_Tier2_Shopkeeper_4x4.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "四向生態精靈 Sprite_Ming_Tier2_Shopkeeper_4x4"
+    },
+    {
+      "key": "Sprite_Ming_Tier2_Townswoman_4x4",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "Sprite_Ming_Tier2_Townswoman_4x4.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "四向生態精靈 Sprite_Ming_Tier2_Townswoman_4x4"
+    },
+    {
+      "key": "Sprite_Ming_Tier3_Lady_4x4",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "Sprite_Ming_Tier3_Lady_4x4.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "四向生態精靈 Sprite_Ming_Tier3_Lady_4x4"
+    },
+    {
+      "key": "Sprite_Ming_Tier4_SedanChair_4x4",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "Sprite_Ming_Tier4_SedanChair_4x4.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "四向生態精靈 Sprite_Ming_Tier4_SedanChair_4x4"
+    },
+    {
+      "key": "Sprite_Ming_Tier4_Tycoon_4x4",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "Sprite_Ming_Tier4_Tycoon_4x4.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "四向生態精靈 Sprite_Ming_Tier4_Tycoon_4x4"
+    },
+    {
+      "key": "Sprite_Ming_Vehicle_Handcart_4x4",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "Sprite_Ming_Vehicle_Handcart_4x4.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "四向生態精靈 Sprite_Ming_Vehicle_Handcart_4x4"
+    },
+    {
+      "key": "Sprite_Ming_Water_Sampan_4x4",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "Sprite_Ming_Water_Sampan_4x4.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "四向生態精靈 Sprite_Ming_Water_Sampan_4x4"
+    },
+    {
+      "key": "foam_01",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "foam_01.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "拍岸浪沫切片 foam_01"
+    },
+    {
+      "key": "foam_02",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "foam_02.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "拍岸浪沫切片 foam_02"
+    },
+    {
+      "key": "foam_03",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "foam_03.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "拍岸浪沫切片 foam_03"
+    },
+    {
+      "key": "foam_04",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "foam_04.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "拍岸浪沫切片 foam_04"
+    },
+    {
+      "key": "plaza_01",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "plaza_01.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "廣場青石地磚 plaza_01"
+    },
+    {
+      "key": "plaza_02",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "plaza_02.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "廣場青石地磚 plaza_02"
+    },
+    {
+      "key": "plaza_03",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "plaza_03.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "廣場青石地磚 plaza_03"
+    },
+    {
+      "key": "plaza_04",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "plaza_04.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "廣場青石地磚 plaza_04"
+    },
+    {
+      "key": "plaza_edge_01",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "plaza_edge_01.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "廣場邊緣過渡磚 plaza_edge_01"
+    },
+    {
+      "key": "plaza_edge_02",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "plaza_edge_02.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "廣場邊緣過渡磚 plaza_edge_02"
+    },
+    {
+      "key": "quay_01",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "quay_01.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "石砌駁岸磚 quay_01"
+    },
+    {
+      "key": "quay_02",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "quay_02.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "石砌駁岸磚 quay_02"
+    },
+    {
+      "key": "quay_03",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "quay_03.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "石砌駁岸磚 quay_03"
+    },
+    {
+      "key": "quay_04",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "quay_04.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "石砌駁岸磚 quay_04"
+    },
+    {
+      "key": "road_bluestone_01",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "road_bluestone_01.png",
+      "aliases": [],
+      "width": 341,
+      "height": 512,
+      "label": "青石板官道磚 road_bluestone_01"
+    },
+    {
+      "key": "road_bluestone_02",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "road_bluestone_02.png",
+      "aliases": [],
+      "width": 341,
+      "height": 512,
+      "label": "青石板官道磚 road_bluestone_02"
+    },
+    {
+      "key": "road_bluestone_03",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "road_bluestone_03.png",
+      "aliases": [],
+      "width": 341,
+      "height": 512,
+      "label": "青石板官道磚 road_bluestone_03"
+    },
+    {
+      "key": "road_bluestone_04",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "road_bluestone_04.png",
+      "aliases": [],
+      "width": 341,
+      "height": 512,
+      "label": "青石板官道磚 road_bluestone_04"
+    },
+    {
+      "key": "road_bluestone_05",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "road_bluestone_05.png",
+      "aliases": [],
+      "width": 341,
+      "height": 512,
+      "label": "青石板官道磚 road_bluestone_05"
+    },
+    {
+      "key": "road_bluestone_06",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "road_bluestone_06.png",
+      "aliases": [],
+      "width": 341,
+      "height": 512,
+      "label": "青石板官道磚 road_bluestone_06"
+    },
+    {
+      "key": "road_dirt_01",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "road_dirt_01.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "夯土碎石路磚 road_dirt_01"
+    },
+    {
+      "key": "road_dirt_02",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "road_dirt_02.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "夯土碎石路磚 road_dirt_02"
+    },
+    {
+      "key": "road_dirt_03",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "road_dirt_03.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "夯土碎石路磚 road_dirt_03"
+    },
+    {
+      "key": "road_dirt_04",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "road_dirt_04.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "夯土碎石路磚 road_dirt_04"
+    },
+    {
+      "key": "road_dirt_05",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "road_dirt_05.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "夯土碎石路磚 road_dirt_05"
+    },
+    {
+      "key": "road_dirt_06",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "road_dirt_06.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "夯土碎石路磚 road_dirt_06"
+    },
+    {
+      "key": "UI_Card_Naval_Ship_Player",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Card_Naval_Ship_Player.png",
+      "aliases": [],
+      "width": 942,
+      "height": 326,
+      "prescale_width": 168,
+      "prescale_height": 58,
+      "slice_margin": 19,
+      "slice_margins": [
+        24,
+        24,
+        19,
+        19
+      ],
+      "content_margins": [
+        11,
+        11,
+        8,
+        8
+      ],
+      "opaque_backing_color": "#F1E9D7",
+      "label": "海戰我方隨船青銅銘牌"
+    },
+    {
+      "key": "UI_Card_Naval_Ship_Enemy",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Card_Naval_Ship_Enemy.png",
+      "aliases": [],
+      "width": 1012,
+      "height": 294,
+      "prescale_width": 200,
+      "prescale_height": 58,
+      "slice_margin": 20,
+      "slice_margins": [
+        24,
+        24,
+        20,
+        20
+      ],
+      "content_margins": [
+        12,
+        12,
+        9,
+        9
+      ],
+      "opaque_backing_color": "#ECE4D2",
+      "label": "海戰敵方隨船黑鐵戰牌"
+    },
+    {
+      "key": "UI_Plaque_MainMenu_HeroTitle",
+      "category": "ui_frame",
+      "subdir": "UI",
+      "filename": "UI_Plaque_MainMenu_HeroTitle.png",
+      "aliases": [],
+      "width": 1114,
+      "height": 422,
+      "label": "主選單白銀世紀書法大匾"
+    },
+    {
+      "key": "UI_Crest_Circle_Ming",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Crest_Circle_Ming.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "大明市舶圈徽章"
+    },
+    {
+      "key": "UI_Crest_Circle_Japan",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Crest_Circle_Japan.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "日本朱印圈徽章"
+    },
+    {
+      "key": "UI_Crest_Circle_EastSea",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Crest_Circle_EastSea.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "東海諸邦圈徽章"
+    },
+    {
+      "key": "UI_Crest_Circle_Nanyang",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Crest_Circle_Nanyang.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "南洋諸邦圈徽章"
+    },
+    {
+      "key": "UI_Crest_Circle_Western",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Crest_Circle_Western.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "泰西商館圈徽章"
+    },
+    {
+      "key": "UI_Seal_Standing_T0_None",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Standing_T0_None.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "無階木腰牌印"
+    },
+    {
+      "key": "UI_Seal_Standing_T1_Trader",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Standing_T1_Trader.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "一階商旅陰刻朱印"
+    },
+    {
+      "key": "UI_Seal_Standing_T2_Broker",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Standing_T2_Broker.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "二階牙商陽刻大印"
+    },
+    {
+      "key": "UI_Seal_Standing_T3_Chief",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Standing_T3_Chief.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "三階商首泥金官印"
+    },
+    {
+      "key": "UI_Empty_Vignette_DeedBox",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Empty_Vignette_DeedBox.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "紫檀地契木匣空態小景"
+    },
+    {
+      "key": "UI_Empty_Vignette_CargoDeck",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Empty_Vignette_CargoDeck.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "空樟木箱盤繩空態小景"
+    },
+    {
+      "key": "UI_Empty_Vignette_RolledScroll",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Empty_Vignette_RolledScroll.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "竹簡青銅鎮紙空態小景"
+    },
+    {
+      "key": "UI_Empty_Vignette_CalmCompass",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Empty_Vignette_CalmCompass.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "古海圖旱羅盤空態小景"
+    },
+    {
+      "key": "UI_Emblem_Start_Steady",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Emblem_Start_Steady.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "穩健行商圓徽"
+    },
+    {
+      "key": "UI_Emblem_Start_Explorer",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Emblem_Start_Explorer.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "遠洋拓荒圓徽"
+    },
+    {
+      "key": "UI_Emblem_Start_Magnate",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Emblem_Start_Magnate.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "實業巨賈圓徽"
+    },
+    {
+      "key": "UI_Emblem_Rival_Cutthroat",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Emblem_Rival_Cutthroat.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "群雄逐鹿圓徽"
+    },
+    {
+      "key": "UI_Seal_Monopoly_City",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Monopoly_City.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "一城獨佔古青銅方印"
+    },
+    {
+      "key": "UI_Seal_Monopoly_Circle",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Monopoly_Circle.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "一圈霸主鎦金圓印"
+    },
+    {
+      "key": "UI_Seal_Monopoly_World",
+      "category": "badge",
+      "subdir": "UI",
+      "filename": "UI_Seal_Monopoly_World.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "天下大戶硃砂寶印"
+    },
+    {
+      "key": "UI_Icon_Workshop_Rebuild",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Workshop_Rebuild.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "工坊拆舊改建圖示"
+    },
+    {
+      "key": "UI_Empty_Vignette_AbacusLedger",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Empty_Vignette_AbacusLedger.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "貨殖算盤帳冊空態小景"
+    },
+    {
+      "key": "Naval_FX_HitSplinter",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_HitSplinter.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "實心彈命中木屑火花"
+    },
+    {
+      "key": "Naval_FX_SailTearBurst",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_SailTearBurst.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "鏈彈撕裂風帆碎片"
+    },
+    {
+      "key": "Naval_FX_ShipFireSmoke",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_ShipFireSmoke.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "船身受損燃燒濃煙"
+    },
+    {
+      "key": "Naval_FX_BoardingClash",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_BoardingClash.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "接舷肉搏刀光火花"
+    },
+    {
+      "key": "Naval_FX_WaterSplash_Tall",
+      "category": "naval_fx",
+      "subdir": "Naval",
+      "filename": "Naval_FX_WaterSplash_Tall.png",
+      "aliases": [],
+      "width": 512,
+      "height": 512,
+      "label": "落空高聳水柱特效"
+    },
+    {
+      "key": "City_Ming_Wall_Straight_1x1_NE",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Straight_1x1_NE.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景城垣 City_Ming_Wall_Straight_1x1_NE"
+    },
+    {
+      "key": "City_Ming_Wall_Straight_1x1_NW",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Straight_1x1_NW.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景城垣 City_Ming_Wall_Straight_1x1_NW"
+    },
+    {
+      "key": "City_Ming_Wall_Corner_1x1_S",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Corner_1x1_S.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景城垣 City_Ming_Wall_Corner_1x1_S"
+    },
+    {
+      "key": "City_Ming_Wall_Corner_1x1_E",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Corner_1x1_E.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景城垣 City_Ming_Wall_Corner_1x1_E"
+    },
+    {
+      "key": "City_Ming_Wall_Corner_1x1_N",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Corner_1x1_N.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景城垣 City_Ming_Wall_Corner_1x1_N"
+    },
+    {
+      "key": "City_Ming_Wall_Corner_1x1_W",
+      "category": "city_iso",
+      "subdir": "City",
+      "filename": "City_Ming_Wall_Corner_1x1_W.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 1024,
+      "label": "城景城垣 City_Ming_Wall_Corner_1x1_W"
+    },
+    {
+      "key": "Prop_Ming_Banner_Flag_SE_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Banner_Flag_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Banner_Flag_SE_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Banner_Flag_SW_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Banner_Flag_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Banner_Flag_SW_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Cloth_Drape_SE_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Cloth_Drape_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Cloth_Drape_SE_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Cloth_Drape_SW_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Cloth_Drape_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Cloth_Drape_SW_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Crane_Hoist_SE_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Crane_Hoist_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Crane_Hoist_SE_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Crane_Hoist_SW_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Crane_Hoist_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Crane_Hoist_SW_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Red_Lantern_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Red_Lantern_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Red_Lantern_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Tavern_Sign_SE_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Tavern_Sign_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Tavern_Sign_SE_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Tavern_Sign_SW_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Tavern_Sign_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Tavern_Sign_SW_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Waterwheel_SE_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Waterwheel_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Waterwheel_SE_strip4x1"
+    },
+    {
+      "key": "Prop_Ming_Waterwheel_SW_strip4x1",
+      "category": "city_prop",
+      "subdir": "City/props_v3",
+      "filename": "Prop_Ming_Waterwheel_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景動態掛件 Prop_Ming_Waterwheel_SW_strip4x1"
+    },
+    {
+      "key": "Worker_Forge_Smith_SE_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Forge_Smith_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Forge_Smith_SE_strip4x1"
+    },
+    {
+      "key": "Worker_Forge_Smith_SW_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Forge_Smith_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Forge_Smith_SW_strip4x1"
+    },
+    {
+      "key": "Worker_Lumber_Sawyers_SE_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Lumber_Sawyers_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Lumber_Sawyers_SE_strip4x1"
+    },
+    {
+      "key": "Worker_Lumber_Sawyers_SW_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Lumber_Sawyers_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Lumber_Sawyers_SW_strip4x1"
+    },
+    {
+      "key": "Worker_Oil_Hammer_SE_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Oil_Hammer_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Oil_Hammer_SE_strip4x1"
+    },
+    {
+      "key": "Worker_Oil_Hammer_SW_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Oil_Hammer_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Oil_Hammer_SW_strip4x1"
+    },
+    {
+      "key": "Worker_Ore_MinerCart_SE_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Ore_MinerCart_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Ore_MinerCart_SE_strip4x1"
+    },
+    {
+      "key": "Worker_Ore_MinerCart_SW_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Ore_MinerCart_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Ore_MinerCart_SW_strip4x1"
+    },
+    {
+      "key": "Worker_Salt_Treadle_SE_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Salt_Treadle_SE_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Salt_Treadle_SE_strip4x1"
+    },
+    {
+      "key": "Worker_Salt_Treadle_SW_strip4x1",
+      "category": "city_worker",
+      "subdir": "City/workers_v3",
+      "filename": "Worker_Salt_Treadle_SW_strip4x1.png",
+      "aliases": [],
+      "width": 1024,
+      "height": 256,
+      "label": "城景作業工匠 Worker_Salt_Treadle_SW_strip4x1"
+    },
+    {
+      "key": "UI_Icon_Class_Poor",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Class_Poor.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "階層圖示：貧民"
+    },
+    {
+      "key": "UI_Icon_Class_Middle",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Class_Middle.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "階層圖示：中產"
+    },
+    {
+      "key": "UI_Icon_Class_Rich",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Class_Rich.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "階層圖示：富戶"
+    },
+    {
+      "key": "UI_Icon_Class_Elite",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Class_Elite.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "階層圖示：權貴"
+    },
+    {
+      "key": "UI_Icon_GoodRole_Necessity",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_GoodRole_Necessity.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商品用途：必需品"
+    },
+    {
+      "key": "UI_Icon_GoodRole_Consumer",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_GoodRole_Consumer.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商品用途：消費品"
+    },
+    {
+      "key": "UI_Icon_GoodRole_RawMaterial",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_GoodRole_RawMaterial.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商品用途：工坊原料"
+    },
+    {
+      "key": "UI_Icon_GoodRole_Shipbuilding",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_GoodRole_Shipbuilding.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商品用途：造船建材"
+    },
+    {
+      "key": "UI_Icon_Permit_MarketTax",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Permit_MarketTax.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商引來源：跨港納稅"
+    },
+    {
+      "key": "UI_Icon_Permit_UrgentOrder",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Permit_UrgentOrder.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商引來源：官府急單"
+    },
+    {
+      "key": "UI_Icon_Permit_AutoRoute",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Permit_AutoRoute.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商引來源：自動航線"
+    },
+    {
+      "key": "UI_Icon_Permit_PirateBounty",
+      "category": "ui_icon",
+      "subdir": "UI",
+      "filename": "UI_Icon_Permit_PirateBounty.png",
+      "aliases": [],
+      "width": 128,
+      "height": 128,
+      "label": "商引來源：剿寇懸賞"
     }
-  ]
+  ],
+  "steward_frame_icon_key": "UI_Frame_Steward_Medallion",
+  "steward_avatar_scale_pct": 85,
+  "home_port_pin_icon_key": "UI_Icon_HomePort_Pin",
+  "home_port_pin_anchor_px": [
+    64,
+    121
+  ],
+  "home_port_pin_display_size_px": 44,
+  "battle_report_seal_size_px": 96
 }

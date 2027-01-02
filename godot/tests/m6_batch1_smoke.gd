@@ -169,27 +169,36 @@ func _node_tree_contains_text(node: Node, needle: String) -> bool:
 
 func _test_assets_44_and_theme() -> void:
 	var ap: AssetProvider = UiRegistry.get_assets()
-	_assert_eq_int(ap.asset_count(), 44, "標準資產表應正好為 44 項")
+	const MIN_ASSETS: int = 100
+	_assert_true(ap.asset_count() >= MIN_ASSETS, "標準資產表註冊數應 >= %d（實測 %d）" % [MIN_ASSETS, ap.asset_count()])
 	_assert_eq_int(ap.hud_topbar_height(), 64, "HUD-1 頂欄高度設定應為 64")
 	_assert_eq_int(ap.fleet_sidebar_width(), 360, "HUD-2 右側船隊專欄寬度設定應為 360")
 	_assert_eq_int(ap.safe_right_edge_x(), 1560, "右側安全線設定應為 1560")
-	_assert_eq_str(ap.default_reputation_label(), "頗具名望 (Lv.3)", "預設聲望文案應符合規格")
+	_assert_eq_str(ap.default_reputation_label(), "頗具名望 · 三階", "預設聲望文案應符合規格")
 
 	var silk_entry: Dictionary = ap.asset_entry("Icon_Good_SilkFabric")
 	_assert_eq_str(String(silk_entry.get("filename", "")), "Icon_Good_SilkFabric.png", "silk 主檔名應為 Icon_Good_SilkFabric.png")
 	_assert_true((silk_entry.get("aliases", []) as Array).has("Icon_Good_Silk.png"), "silk 應含 Icon_Good_Silk.png 別名回退")
 
-	var stats: Dictionary = ap.preload_all_44_assets()
-	_assert_eq_int(int(stats["total"]), 44, "預載入總資產數應為 44")
-	_assert_eq_int(int(stats["png_count"]), 44, "44 項真圖資產應全數載入 PNG（不走過渡佔位）")
+	var stats: Dictionary = ap.preload_all_assets()
+	_assert_eq_int(int(stats["total"]), ap.asset_count(), "預載入總資產數應等於註冊數")
+	_assert_eq_int(int(stats["png_count"]), ap.asset_count(), "全部註冊資產應載入真 PNG（不走過渡佔位）")
 	_assert_eq_int(int(stats["procedural_count"]), 0, "程式合成佔位數應為 0")
 	for k in ap.ordered_asset_keys():
 		var tex: Texture2D = ap.get_texture(String(k))
 		_assert_true(tex != null and tex.get_width() > 0 and tex.get_height() > 0, "資產 %s 貼圖應有效" % String(k))
 
+	var disk_pngs: PackedStringArray = ap.list_disk_art_pngs()
+	var reg_paths: Dictionary = ap.registered_art_png_paths()
+	for dp in disk_pngs:
+		_assert_true(reg_paths.has(dp), "磁碟資產未登記於 ui_theme_palette.json：%s" % dp)
+	for rp_v in reg_paths.keys():
+		var rp: String = String(rp_v)
+		_assert_true(disk_pngs.has(rp), "資產總表幽靈路徑（磁碟不存在）：%s" % rp)
+
 	var map_tex: Texture2D = ap.get_texture("Sea_Map_EastAsia_Base")
-	_assert_eq_int(map_tex.get_width(), 3200, "海圖底板實測寬度應為 3200")
-	_assert_eq_int(map_tex.get_height(), 2400, "海圖底板實測高度應為 2400")
+	_assert_eq_int(map_tex.get_width(), 6400, "海圖底板實測寬度應為 6400")
+	_assert_eq_int(map_tex.get_height(), 4800, "海圖底板實測高度應為 4800")
 
 	var active_ring: Texture2D = ap.get_texture("Map_Node_Waypoint_Active")
 	var ring_img: Image = active_ring.get_image()
@@ -200,7 +209,14 @@ func _test_assets_44_and_theme() -> void:
 
 	var tb: ThemeBuilder = UiRegistry.get_theme_builder()
 	_assert_true(tb.theme() != null and tb.numeric_font() != null, "ThemeBuilder 與等寬數字字型應就緒")
-	print("[M6-Assets] font_source=%s assets=%s" % [tb.font_source(), str(stats)])
+	var fs: String = tb.font_source()
+	var has_mtk: bool = FileAccess.file_exists(ProjectSettings.globalize_path("res://assets/fonts/MingTradeKai-Regular.ttf"))
+	if has_mtk:
+		_assert_eq_str(fs, "ming_trade_kai", "存在 MingTradeKai 主字體時 font_source 應為 ming_trade_kai")
+		_assert_eq_str(tb.font_display_name(), "寒蟬正楷 × EB Garamond", "主字體顯示名稱應為 寒蟬正楷 × EB Garamond")
+	else:
+		_assert_true(fs == "cached_noto_serif" or fs == "system_fallback", "退回備援字體來源應合法（%s）" % fs)
+	print("[G8B-Assets] font_source=%s display=%s assets=%s disk_pngs=%d" % [fs, tb.font_display_name(), str(stats), disk_pngs.size()])
 
 
 func _test_scenes_main_menu_and_world_map() -> void:
@@ -217,14 +233,14 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	var bg_tr: TextureRect = _find_first_texture_rect(menu)
 	_assert_true(bg_tr != null and bg_tr.texture != null, "主選單應掛載海圖背景 TextureRect")
 	if bg_tr != null and bg_tr.texture != null:
-		_assert_eq_int(bg_tr.texture.get_width(), 3200, "主選單海圖背景寬度應為 3200")
-		_assert_eq_int(bg_tr.texture.get_height(), 2400, "主選單海圖背景高度應為 2400")
+		_assert_eq_int(bg_tr.texture.get_width(), 6400, "主選單海圖背景寬度應為 6400")
+		_assert_eq_int(bg_tr.texture.get_height(), 4800, "主選單海圖背景高度應為 4800")
 
 	var btns: Dictionary = menu.call("get_menu_buttons")
 	_assert_eq_int(btns.size(), 6, "主選單應有 6 顆按鈕")
-	for e_id in ["new_game", "load_game", "quit"]:
+	for e_id in ["new_game", "load_game", "options", "quit"]:
 		_assert_true(not (btns[e_id] as Button).disabled, "%s 應可按" % e_id)
-	for d_id in ["continue", "options", "mods"]:
+	for d_id in ["continue", "mods"]:
 		_assert_true((btns[d_id] as Button).disabled, "%s 在無存檔時應呈置灰禁用態" % d_id)
 
 	var start_res: Dictionary = menu.call("start_new_game_session", 42)
@@ -255,18 +271,19 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	_assert_true(session != null and session.is_ready(), "WorldMapScreen 應持有就緒之 GameSession")
 	session.set_sim_speed(0)
 
-	# 驗證 sea_map_layout.json 22 節點與 v7.2 座標對齊
+	# 驗證 sea_map_layout.json 31 節點（18 港 + 13 要衝）與 Stage 1 座標對齊
 	var lay_nodes: Dictionary = session.layout().get("nodes", {})
-	_assert_eq_int(lay_nodes.size(), 22, "海圖座標設定應包含全部 22 節點")
-	_assert_true(session.node_pixel_pos("hongkong").distance_to(Vector2(1363.0, 956.0)) < 0.5, "香港座標應為 (1363, 956)")
-	_assert_true(session.node_pixel_pos("nagasaki").distance_to(Vector2(2130.0, 498.0)) < 0.5, "長崎座標應為 (2130, 498)")
-	_assert_true(session.node_pixel_pos("wp_taiwan_strait").distance_to(Vector2(1570.0, 900.0)) < 0.5, "台灣海峽航點座標應為 (1570, 900)")
-	_assert_true(session.node_pixel_pos("wp_malacca_java").distance_to(Vector2(892.0, 1878.0)) < 0.5, "麻六甲航點座標應為 (892, 1878)")
+	_assert_eq_int(lay_nodes.size(), 31, "海圖座標設定應包含全部 31 節點（18 港 + 13 要衝）")
+	_assert_true(session.node_pixel_pos("hongkong").distance_to(Vector2(1300.0, 925.0)) < 0.5, "香港座標應為 (1300, 925)")
+	_assert_true(session.node_pixel_pos("nagasaki").distance_to(Vector2(2148.0, 458.0)) < 0.5, "長崎座標應為 (2148, 458)")
+	_assert_true(session.node_pixel_pos("cp_tw_strait").distance_to(Vector2(1555.0, 845.0)) < 0.5, "台灣海峽要衝座標應為 (1555, 845)")
+	_assert_true(session.node_pixel_pos("cp_longyamen").distance_to(Vector2(715.0, 1838.0)) < 0.5, "龍牙門要衝座標應為 (715, 1838)")
 
 	# HUD-1 頂欄規範與城內切換按鈕顯隱
 	_assert_true(absf(top_bar.offset_bottom - 64.0) < 0.5, "HUD-1 頂欄高度應為 64 px")
 	_assert_true("50,000.00" in (ctrls["silver_label"] as Label).text, "頂欄庫銀應顯示 50,000.00 兩")
-	_assert_true("初涉海貿 (Lv.1)" in (ctrls["reputation_label"] as Label).text, "頂欄應顯示即時商號聲望初涉海貿 (Lv.1)")
+	_assert_true("商引" in (ctrls["reputation_label"] as Label).text and "一階" in (ctrls["reputation_label"] as Label).text, "頂欄應顯示母港／當前港商圈商引與一階進度")
+	_assert_true(not ("Lv." in (ctrls["reputation_label"] as Label).text), "頂欄聲望不得包含 Lv. 字樣")
 	_assert_true("嘉靖元年" in (ctrls["date_label"] as Label).text, "頂欄應顯示嘉靖元年")
 	var btn_exit_sea: Button = ctrls["btn_exit_to_seamap"] as Button
 	_assert_true(btn_exit_sea != null and not btn_exit_sea.visible, "海圖模式應隱藏出海圖按鈕")
@@ -299,7 +316,8 @@ func _test_scenes_main_menu_and_world_map() -> void:
 	var ships_box: Control = sidebar.find_child("MgmtShipsBox", true, false) as Control
 	_assert_true(ships_box != null and ships_box.visible, "艦船明細子分頁應可見")
 	_assert_true(_node_tree_contains_text(ships_box, "福船"), "艦船明細應顯示福船")
-	_assert_true(_node_tree_contains_text(ships_box, "player_ship_1"), "艦船明細應顯示 player_ship_1")
+	_assert_true(_node_tree_contains_text(ships_box, "第1艦"), "艦船明細應顯示第1艦")
+	_assert_true(not _node_tree_contains_text(ships_box, "player_ship_1"), "艦船明細不得外露內部變數 player_ship_1")
 
 	sidebar.call("set_finance_subtab", FleetSidebar.FIN_TOTAL)
 	var fin_rows_box: Control = sb_ctrls["fin_rows_box"] as Control

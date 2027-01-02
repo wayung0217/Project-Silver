@@ -1,0 +1,108 @@
+{
+  "asset_name": "City_Ming_Core_Tavern_2x2",
+  "lot_type": "2x2",
+  "facing": "SW",
+  "rotation_z_deg": 0,
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "south_anchor_px": [
+    512,
+    837
+  ],
+  "ground_center_px": [
+    512,
+    656
+  ],
+  "lot_width_px": 724,
+  "hidden_parts": [
+    "AnimPart_Flag_WinePavilion:cloth_panel",
+    "AnimPart_Lantern_1",
+    "AnimPart_Lantern_2",
+    "AnimPart_Lantern_3",
+    "AnimPart_Lantern_4",
+    "AnimPart_Lantern_5",
+    "AnimPart_Lantern_6"
+  ],
+  "sockets": [
+    {
+      "socket_id": "AnimPart_Lantern_4",
+      "prop_kind": "lantern",
+      "anchor_x_px": 526,
+      "anchor_y_px": 283,
+      "bbox_x_px": 517,
+      "bbox_y_px": 270,
+      "bbox_w_px": 17,
+      "bbox_h_px": 26,
+      "z_order_hint": 10
+    },
+    {
+      "socket_id": "AnimPart_Lantern_5",
+      "prop_kind": "lantern",
+      "anchor_x_px": 424,
+      "anchor_y_px": 518,
+      "bbox_x_px": 416,
+      "bbox_y_px": 505,
+      "bbox_w_px": 17,
+      "bbox_h_px": 27,
+      "z_order_hint": 20
+    },
+    {
+      "socket_id": "AnimPart_Lantern_1",
+      "prop_kind": "lantern",
+      "anchor_x_px": 362,
+      "anchor_y_px": 364,
+      "bbox_x_px": 354,
+      "bbox_y_px": 351,
+      "bbox_w_px": 17,
+      "bbox_h_px": 27,
+      "z_order_hint": 30
+    },
+    {
+      "socket_id": "AnimPart_Lantern_3",
+      "prop_kind": "lantern",
+      "anchor_x_px": 738,
+      "anchor_y_px": 389,
+      "bbox_x_px": 730,
+      "bbox_y_px": 376,
+      "bbox_w_px": 17,
+      "bbox_h_px": 26,
+      "z_order_hint": 40
+    },
+    {
+      "socket_id": "AnimPart_Lantern_6",
+      "prop_kind": "lantern",
+      "anchor_x_px": 526,
+      "anchor_y_px": 569,
+      "bbox_x_px": 517,
+      "bbox_y_px": 556,
+      "bbox_w_px": 17,
+      "bbox_h_px": 26,
+      "z_order_hint": 50
+    },
+    {
+      "socket_id": "AnimPart_Flag_WinePavilion",
+      "prop_kind": "flag",
+      "anchor_x_px": 337,
+      "anchor_y_px": 404,
+      "bbox_x_px": 318,
+      "bbox_y_px": 356,
+      "bbox_w_px": 38,
+      "bbox_h_px": 95,
+      "z_order_hint": 60
+    },
+    {
+      "socket_id": "AnimPart_Lantern_2",
+      "prop_kind": "lantern",
+      "anchor_x_px": 576,
+      "anchor_y_px": 471,
+      "bbox_x_px": 567,
+      "bbox_y_px": 458,
+      "bbox_w_px": 17,
+      "bbox_h_px": 26,
+      "z_order_hint": 70
+    }
+  ],
+  "smoke_emitters": []
+}

@@ -50,7 +50,7 @@ const EVENT_CONSTRUCTION_DIRECT_BUY: String = "record_construction_direct_materi
 const CITY_SIDE_ACCOUNT_TYPES: PackedStringArray = ["city", "city_lord", "city_treasury"]
 const DIRECT_BUY_ACCOUNT_TYPES: PackedStringArray = ["city_lord", "city_treasury"]
 const WALLET_GATE_ACCOUNT_TYPES: PackedStringArray = ["city", "city_lord"]
-const ALLOWED_OWNER_TYPES: PackedStringArray = ["city", "city_lord", "city_treasury", "player"]
+const ALLOWED_OWNER_TYPES: PackedStringArray = ["city", "city_lord", "city_treasury", "player", "trader"]
 
 ## 編號前綴、寬度、分類帳備忘錄與預設參數邊界常數（來源：construction.py L197-202, L571, L622, L680, L1020 規格已定）。
 const PROJECT_ID_PREFIX: String = "proj_"
@@ -214,7 +214,7 @@ class HousingZoneQuota extends RefCounted:
 			return _outer_capacity - int(_used[RING_CITY_OUTER])
 		return null
 
-	func next_ring_for_beds(beds: Variant) -> Dictionary:
+	func next_ring_for_beds(beds: Variant, prefer_outer_suburb: bool = false) -> Dictionary:
 		if typeof(beds) != TYPE_INT:
 			Int128Math._fail(ERR_TYPE)
 			return {"ok": false, "error": ERR_TYPE}
@@ -223,7 +223,7 @@ class HousingZoneQuota extends RefCounted:
 			Int128Math._fail(ERR_VALUE)
 			return {"ok": false, "error": ERR_VALUE}
 		var ring: String
-		if int(_used[RING_INNER_CORE]) + b <= _inner_capacity:
+		if not prefer_outer_suburb and int(_used[RING_INNER_CORE]) + b <= _inner_capacity:
 			ring = RING_INNER_CORE
 		elif int(_used[RING_CITY_OUTER]) + b <= _outer_capacity:
 			ring = RING_CITY_OUTER
@@ -231,8 +231,8 @@ class HousingZoneQuota extends RefCounted:
 			ring = RING_SUBURB
 		return {"ok": true, "ring": ring, "score": _scores[ring]}
 
-	func allocate_for_beds(beds: Variant) -> Dictionary:
-		var res: Dictionary = next_ring_for_beds(beds)
+	func allocate_for_beds(beds: Variant, prefer_outer_suburb: bool = false) -> Dictionary:
+		var res: Dictionary = next_ring_for_beds(beds, prefer_outer_suburb)
 		if not res.get("ok", false):
 			return res
 		var ring: String = res["ring"]
@@ -619,7 +619,12 @@ func _validate_owner_and_warehouse(owner_account: Variant, owner_warehouse: Ware
 			Int128Math._fail(ERR_VALUE)
 			return false
 	else:
-		if owner_warehouse.owner_type != Warehouse.OwnerType.PLAYER:
+		var expected_wh_type: int = (
+			Warehouse.OwnerType.PLAYER
+			if String(acct[ACCT_TYPE_POS]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+			else Warehouse.OwnerType.TRADER
+		)
+		if owner_warehouse.owner_type != expected_wh_type:
 			Int128Math._fail(ERR_VALUE)
 			return false
 		if owner_warehouse.owner_id != acct[ACCT_ENTITY_POS]:
@@ -725,7 +730,10 @@ func _charge_construction_cost(
 
 	var nature: int = (
 		Ledger.ExpenseNature.ACTIVE
-		if owner_account[ACCT_TYPE_POS] == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+		if (
+			owner_account[ACCT_TYPE_POS] == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+			or owner_account[ACCT_TYPE_POS] == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+		)
 		else Ledger.ExpenseNature.PASSIVE
 	)
 	var ok_id: int = ledger.transfer(
@@ -867,7 +875,8 @@ func start_housing_project(
 		cash_cost_raw: Variant,
 		project_id: Variant = null,
 		building_id: Variant = null,
-		city_market: Variant = null) -> Dictionary:
+		city_market: Variant = null,
+		prefer_outer_suburb: bool = false) -> Dictionary:
 	Int128Math.clear_error()
 	if _housing_zone_quota == null:
 		return _fail_dict(ERR_VALUE)
@@ -900,7 +909,7 @@ func start_housing_project(
 		return _fail_dict(ERR_VALUE)
 
 	var quota: HousingZoneQuota = _housing_zone_quota
-	var ring_check: Dictionary = quota.next_ring_for_beds(beds)
+	var ring_check: Dictionary = quota.next_ring_for_beds(beds, prefer_outer_suburb)
 	if not ring_check.get("ok", false):
 		return ring_check
 
@@ -911,7 +920,7 @@ func start_housing_project(
 		return charge_res
 	var events: Array = (charge_res["accounting_events"] as Array).duplicate()
 
-	var alloc: Dictionary = quota.allocate_for_beds(beds)
+	var alloc: Dictionary = quota.allocate_for_beds(beds, prefer_outer_suburb)
 	if not alloc.get("ok", false):
 		return alloc
 	var pull_res: Dictionary = _initial_pull_and_post_orders(
@@ -952,6 +961,9 @@ func start_housing_project(
 		"buy_order_ids": pull_res["order_pairs"],
 		"housing_spec": h_spec,
 		"workshop_spec": null,
+		"fixed_gx": -1,
+		"fixed_gy": -1,
+		"fixed_facing": "",
 	}
 	_projects[resolved_pid] = project
 	_active_project_ids[resolved_pid] = true
@@ -989,11 +1001,30 @@ func start_workshop_project(
 		workshop_id: Variant = null,
 		recipe_id: Variant = null,
 		tier: Variant = MIN_TIER,
-		city_market: Variant = null) -> Dictionary:
+		city_market: Variant = null,
+		fixed_gx: Variant = -1,
+		fixed_gy: Variant = -1,
+		fixed_facing: String = "") -> Dictionary:
 	Int128Math.clear_error()
 	if not _validate_owner_and_warehouse(owner_account, owner_warehouse, ledger):
 		return _fail_state()
 	if buy_order_book.city_id() != _city_id or buy_order_book.qty_scale() != _qty_scale:
+		return _fail_dict(ERR_VALUE)
+
+	var eff_gx: int = -1
+	var eff_gy: int = -1
+	if fixed_gx != null:
+		if typeof(fixed_gx) != TYPE_INT:
+			return _fail_dict(ERR_TYPE)
+		eff_gx = int(fixed_gx)
+	if fixed_gy != null:
+		if typeof(fixed_gy) != TYPE_INT:
+			return _fail_dict(ERR_TYPE)
+		eff_gy = int(fixed_gy)
+	if (eff_gx >= 0) != (eff_gy >= 0):
+		return _fail_dict(ERR_VALUE)
+	var norm_facing: String = fixed_facing.strip_edges().to_upper()
+	if norm_facing != "" and norm_facing != "SW" and norm_facing != "SE":
 		return _fail_dict(ERR_VALUE)
 
 	var req_triples: Array = _validate_materials_and_build_params(
@@ -1076,6 +1107,9 @@ func start_workshop_project(
 		"buy_order_ids": pull_res["order_pairs"],
 		"housing_spec": null,
 		"workshop_spec": w_spec,
+		"fixed_gx": eff_gx,
+		"fixed_gy": eff_gy,
+		"fixed_facing": norm_facing,
 	}
 	_projects[resolved_pid] = project
 	_active_project_ids[resolved_pid] = true
@@ -1402,6 +1436,16 @@ func has_gathering_city_housing() -> bool:
 	return false
 
 
+func has_in_progress_merchant_housing() -> bool:
+	for p in active_projects():
+		if (
+			not is_city_side_account(p["owner_account"])
+			and p["kind"] == KIND_HOUSING
+		):
+			return true
+	return false
+
+
 func has_in_progress_city_workshop_for_good(good_id: String) -> bool:
 	for p in active_projects():
 		if (
@@ -1468,6 +1512,14 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	if String(st.get("city_id", "")) != _city_id or int(st.get("qty_scale", -1)) != _qty_scale or int(st.get("money_scale", -1)) != _money_scale:
 		return {"ok": false, "error": "ConstructionManager 識別不符"}
 	_projects = (st["projects"] as Dictionary).duplicate(true)
+	for pid_v in _projects:
+		var proj: Dictionary = _projects[pid_v]
+		if not proj.has("fixed_gx"):
+			proj["fixed_gx"] = -1
+		if not proj.has("fixed_gy"):
+			proj["fixed_gy"] = -1
+		if not proj.has("fixed_facing"):
+			proj["fixed_facing"] = ""
 	_active_project_ids = (st["active_project_ids"] as Dictionary).duplicate(true)
 	_used_building_ids = (st["used_building_ids"] as Dictionary).duplicate(true)
 	_used_workshop_ids = (st["used_workshop_ids"] as Dictionary).duplicate(true)

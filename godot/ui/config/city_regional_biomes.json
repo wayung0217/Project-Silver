@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "status": "stage_g35a_v2",
+  "description": "18 座港口地域無縫陸地底圖、海面紋理、海岸浪沫與道路廣場駁岸等距蒙版 UV 映射表（純整數與字串零浮點）",
+  "default_land_key": "City_BaseMap_01_Jiangnan_Estuary_Land",
+  "sea_tile_key": "City_Sea_Tile_Seamless",
+  "land_tile_size_px": 1024,
+  "sea_tile_size_px": 1024,
+  "port_land_map": {
+    "dengzhou": "City_BaseMap_01_Jiangnan_Estuary_Land",
+    "ningbo": "City_BaseMap_01_Jiangnan_Estuary_Land",
+    "sakai": "City_BaseMap_01_Jiangnan_Estuary_Land",
+    "anping": "City_BaseMap_01_Jiangnan_Estuary_Land",
+    "yuegang": "City_BaseMap_02_Fujian_MountainBay_Land",
+    "hongkong": "City_BaseMap_02_Fujian_MountainBay_Land",
+    "naha": "City_BaseMap_02_Fujian_MountainBay_Land",
+    "hoian": "City_BaseMap_02_Fujian_MountainBay_Land",
+    "nagasaki": "City_BaseMap_03_Kyushu_TerraceHarbor_Land",
+    "busan": "City_BaseMap_03_Kyushu_TerraceHarbor_Land",
+    "yazhou": "City_BaseMap_04_Nanyang_TropicalCove_Land",
+    "manila": "City_BaseMap_04_Nanyang_TropicalCove_Land",
+    "ayutthaya": "City_BaseMap_04_Nanyang_TropicalCove_Land",
+    "brunei": "City_BaseMap_04_Nanyang_TropicalCove_Land",
+    "makassar": "City_BaseMap_04_Nanyang_TropicalCove_Land",
+    "aceh": "City_BaseMap_04_Nanyang_TropicalCove_Land",
+    "melaka": "City_BaseMap_04_Nanyang_TropicalCove_Land",
+    "batavia": "City_BaseMap_04_Nanyang_TropicalCove_Land"
+  },
+  "foam_tile_keys": [
+    "foam_01",
+    "foam_02",
+    "foam_03",
+    "foam_04"
+  ],
+  "road_dirt_keys": [
+    "road_dirt_01",
+    "road_dirt_02",
+    "road_dirt_03",
+    "road_dirt_04",
+    "road_dirt_05",
+    "road_dirt_06"
+  ],
+  "road_bluestone_keys": [
+    "road_bluestone_01",
+    "road_bluestone_02",
+    "road_bluestone_03",
+    "road_bluestone_04",
+    "road_bluestone_05",
+    "road_bluestone_06"
+  ],
+  "plaza_tile_keys": [
+    "plaza_01",
+    "plaza_02",
+    "plaza_03",
+    "plaza_04"
+  ],
+  "plaza_edge_tile_keys": [
+    "plaza_edge_01",
+    "plaza_edge_02"
+  ],
+  "quay_tile_keys": [
+    "quay_01",
+    "quay_02",
+    "quay_03",
+    "quay_04"
+  ],
+  "tile_top_diamonds_px": {
+    "road_dirt_01": { "w": 512, "h": 512, "pts": [[256, 144], [460, 254], [254, 372], [48, 256]] },
+    "road_dirt_02": { "w": 512, "h": 512, "pts": [[256, 144], [464, 256], [258, 372], [52, 254]] },
+    "road_dirt_03": { "w": 512, "h": 512, "pts": [[256, 144], [460, 254], [254, 372], [48, 256]] },
+    "road_dirt_04": { "w": 512, "h": 512, "pts": [[256, 144], [464, 256], [258, 372], [52, 254]] },
+    "road_dirt_05": { "w": 512, "h": 512, "pts": [[256, 144], [460, 254], [254, 372], [48, 256]] },
+    "road_dirt_06": { "w": 512, "h": 512, "pts": [[256, 144], [464, 256], [258, 372], [52, 254]] },
+    "road_bluestone_01": { "w": 341, "h": 512, "pts": [[178, 244], [324, 330], [178, 416], [32, 330]] },
+    "road_bluestone_02": { "w": 341, "h": 512, "pts": [[170, 244], [316, 330], [171, 416], [25, 330]] },
+    "road_bluestone_03": { "w": 341, "h": 512, "pts": [[163, 244], [309, 330], [164, 416], [18, 330]] },
+    "road_bluestone_04": { "w": 341, "h": 512, "pts": [[178, 78], [324, 165], [178, 252], [32, 165]] },
+    "road_bluestone_05": { "w": 341, "h": 512, "pts": [[170, 78], [316, 165], [171, 252], [25, 165]] },
+    "road_bluestone_06": { "w": 341, "h": 512, "pts": [[164, 79], [309, 165], [164, 251], [18, 165]] },
+    "plaza_01": { "w": 512, "h": 512, "pts": [[256, 172], [477, 297], [256, 422], [34, 297]] },
+    "plaza_02": { "w": 512, "h": 512, "pts": [[255, 172], [477, 298], [256, 423], [34, 297]] },
+    "plaza_03": { "w": 512, "h": 512, "pts": [[256, 102], [477, 229], [256, 356], [34, 229]] },
+    "plaza_04": { "w": 512, "h": 512, "pts": [[255, 102], [476, 231], [255, 360], [34, 231]] },
+    "plaza_edge_01": { "w": 512, "h": 512, "pts": [[254, 139], [467, 258], [251, 387], [40, 258]] },
+    "plaza_edge_02": { "w": 512, "h": 512, "pts": [[258, 139], [472, 258], [261, 387], [45, 258]] }
+  },
+  "quay_face_uv_px": {
+    "quay_01": { "w": 1024, "h": 1024, "deck": [[214, 244], [946, 662], [810, 742], [78, 324]], "wall": [[78, 354], [810, 772], [810, 844], [78, 426]] },
+    "quay_02": { "w": 1024, "h": 1024, "deck": [[78, 662], [810, 244], [946, 324], [214, 742]], "wall": [[214, 772], [946, 354], [946, 426], [214, 844]] },
+    "quay_03": { "w": 1024, "h": 1024, "deck": [[294, 200], [942, 570], [732, 688], [84, 318]], "wall": [[84, 364], [732, 734], [732, 814], [84, 444]] },
+    "quay_04": { "w": 1024, "h": 1024, "deck": [[82, 570], [730, 200], [940, 318], [292, 688]], "wall": [[292, 734], [940, 364], [940, 444], [292, 814]] }
+  },
+  "port_tier_thresholds": {
+    "t0_max_port_tier": 2,
+    "t1_port_tier_all_bluestone": 4,
+    "t2_min_port_tier": 5
+  },
+  "coast_render": {
+    "sea_pad_cells_back": 28,
+    "sea_pad_cells_out": 36,
+    "quay_segment_cells": 3,
+    "quay_wall_height_px": 24,
+    "shore_bank_height_px": 18,
+    "foam_stride_cells": 2,
+    "foam_width_px": 148,
+    "foam_height_px": 106,
+    "foam_outward_offset_px": 26,
+    "foam_breathe_speed_permille": 1150,
+    "foam_alpha_base_permille": 560,
+    "foam_alpha_amp_permille": 220,
+    "foam_instant_alpha_permille": 620
+  },
+  "anim_render": {
+    "strip_fps_tenths": 38,
+    "max_delta_ms": 80,
+    "hash_mul_x": 73856093,
+    "hash_mul_y": 19349663,
+    "hash_mask_4": 3
+  }
+}

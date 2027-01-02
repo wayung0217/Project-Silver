@@ -186,6 +186,7 @@ def _serialize_config(sim: SingleCitySimulation) -> dict[str, Any]:
             "rise_step": _frac_pair(cfg.satisfaction_config.rise_step),
             "fall_step": _frac_pair(cfg.satisfaction_config.fall_step),
             "shortage_min_speed_ratio": _frac_pair(cfg.satisfaction_config.shortage_min_speed_ratio),
+            "rich_inherit_elite_consumer_quorum": bool(cfg.satisfaction_config.rich_inherit_elite_consumer_quorum),
         },
         "population_flow_config": {
             "sat_max": _frac_pair(cfg.population_flow_config.sat_max),
@@ -200,6 +201,7 @@ def _serialize_config(sim: SingleCitySimulation) -> dict[str, Any]:
             "rich_demote_speed_per_point": _frac_pair(cfg.population_flow_config.rich_demote_speed_per_point),
             "poor_floor_vacancy_ratio": _frac_pair(cfg.population_flow_config.poor_floor_vacancy_ratio),
             "mothballed_poor_floor_weight": _frac_pair(cfg.population_flow_config.mothballed_poor_floor_weight),
+            "rich_can_leave_city_directly": bool(cfg.population_flow_config.rich_can_leave_city_directly),
         },
         "local_production_reference_weight": _frac_pair(cfg.local_production_reference_weight),
         "inactive_city_workshop_production_weight": _frac_pair(cfg.inactive_city_workshop_production_weight),
@@ -210,6 +212,7 @@ def _serialize_config(sim: SingleCitySimulation) -> dict[str, Any]:
         "workshop_land_rent_by_tier": {str(k): _frac_pair(v) for k, v in sorted(cfg.workshop_land_rent_by_tier.items())},
         "housing_zone_scores": dict(sorted(cfg.housing_zone_scores.items())),
         "housing_standard_beds": cfg.housing_standard_beds,
+        "min_reference_rates_by_good": {k: _frac_pair(v) for k, v in sorted(cfg.min_reference_rates_by_good.items())},
     }
 
 
@@ -264,10 +267,10 @@ def _serialize_ship_type(bundle: WorldDataBundle) -> dict[str, Any]:
 
 def _build_four_account_60d(bundle: WorldDataBundle) -> dict[str, Any]:
     bw = build_world_from_data(bundle)
-    ref_city = bw.world.get_city("fuzhou")
+    ref_city = bw.world.get_city("yazhou")
     m_scale = ref_city.config.money_scale
     q_scale = ref_city.config.qty_scale
-    cid = "fuzhou"
+    cid = "yazhou"
 
     city_acct = AccountId(AccountType.CITY, cid)
     lord_acct = AccountId(AccountType.CITY_LORD, cid)
@@ -278,7 +281,7 @@ def _build_four_account_60d(bundle: WorldDataBundle) -> dict[str, Any]:
 
     init_bals_list: list[tuple[AccountId, int]] = [
         (city_acct, 0),
-        (lord_acct, 5_000_000),
+        (lord_acct, 25_000_000),
         (treasury_acct, 0),
         (gov_acct, 0),
         (player_acct, 10_000_000),
@@ -702,10 +705,10 @@ def _build_four_account_60d(bundle: WorldDataBundle) -> dict[str, Any]:
 
         if day == 25:
             # Throttle CITY_LORD hemp workshops to 1/2 + mothball ws_fuzhou_timber_2
-            sim.set_owner_good_capacity_ratio(owner_account=lord_acct, good_id="hemp", capacity_ratio=Fraction(1, 2), day=day)
-            sim.mothball_workshop("ws_fuzhou_timber_2", day=day)
-            pre_ops.append({"op": "set_cap_ratio", "owner_account": _acct_row(lord_acct), "good_id": "hemp", "capacity_ratio": _frac_pair(Fraction(1, 2)), "day": day})
-            pre_ops.append({"op": "mothball", "workshop_id": "ws_fuzhou_timber_2", "day": day})
+            sim.set_owner_good_capacity_ratio(owner_account=lord_acct, good_id="timber", capacity_ratio=Fraction(1, 2), day=day)
+            sim.mothball_workshop("ws_yazhou_timber_2", day=day)
+            pre_ops.append({"op": "set_cap_ratio", "owner_account": _acct_row(lord_acct), "good_id": "timber", "capacity_ratio": _frac_pair(Fraction(1, 2)), "day": day})
+            pre_ops.append({"op": "mothball", "workshop_id": "ws_yazhou_timber_2", "day": day})
 
         if day == 32:
             # CITY_LORD starts elite workshop ws_lord_elite_1 (porcelain T3, elite, 30 max)
@@ -750,10 +753,10 @@ def _build_four_account_60d(bundle: WorldDataBundle) -> dict[str, Any]:
         if two_stage:
             pre_snap = sim.advance_day_steps_1_to_8()
             if day == 35:
-                sim.reopen_workshop("ws_fuzhou_timber_2", day=35)
-                sim.set_owner_good_capacity_ratio(owner_account=lord_acct, good_id="hemp", capacity_ratio=Fraction(1, 1), day=35)
-                between_ops.append({"op": "reopen", "workshop_id": "ws_fuzhou_timber_2", "day": 35})
-                between_ops.append({"op": "set_cap_ratio", "owner_account": _acct_row(lord_acct), "good_id": "hemp", "capacity_ratio": _frac_pair(Fraction(1, 1)), "day": 35})
+                sim.reopen_workshop("ws_yazhou_timber_2", day=35)
+                sim.set_owner_good_capacity_ratio(owner_account=lord_acct, good_id="timber", capacity_ratio=Fraction(1, 1), day=35)
+                between_ops.append({"op": "reopen", "workshop_id": "ws_yazhou_timber_2", "day": 35})
+                between_ops.append({"op": "set_cap_ratio", "owner_account": _acct_row(lord_acct), "good_id": "timber", "capacity_ratio": _frac_pair(Fraction(1, 1)), "day": 35})
             dirty_before_step10 = sim._consumption_and_ref_dirty  # noqa: SLF001
             day_rep = sim.finalize_day_step_10(pre_snap)
             if day == 30:
@@ -954,10 +957,10 @@ def _build_four_account_60d(bundle: WorldDataBundle) -> dict[str, Any]:
 
 def _build_legacy_no_split_10d(bundle: WorldDataBundle) -> dict[str, Any]:
     bw = build_world_from_data(bundle)
-    ref_city = bw.world.get_city("fuzhou")
+    ref_city = bw.world.get_city("yazhou")
     m_scale = ref_city.config.money_scale
     q_scale = ref_city.config.qty_scale
-    cid = "fuzhou"
+    cid = "yazhou"
 
     from dataclasses import replace
     legacy_cfg = replace(
@@ -1218,21 +1221,21 @@ def _build_guardrail_rejections() -> dict[str, Any]:
             ["trader", "t_gov"],
         ],
         "rejected_governors": [
-            ["city", "fuzhou"],
-            ["city_lord", "fuzhou"],
-            ["city_treasury", "fuzhou"],
+            ["city", "yazhou"],
+            ["city_lord", "yazhou"],
+            ["city_treasury", "yazhou"],
             ["gov", "gov_ming"],
-            ["dockyard", "fuzhou"],
-            ["lighterage", "fuzhou"],
+            ["dockyard", "yazhou"],
+            ["lighterage", "yazhou"],
             ["mars_pool", "mars_pool"],
         ],
         "rejected_treasuries": [
-            ["city_lord", "fuzhou"],
+            ["city_lord", "yazhou"],
             ["player", "p_main"],
             ["gov", "gov_ming"],
         ],
         "rejected_lords": [
-            ["city_treasury", "fuzhou"],
+            ["city_treasury", "yazhou"],
             ["player", "p_main"],
             ["gov", "gov_ming"],
         ],

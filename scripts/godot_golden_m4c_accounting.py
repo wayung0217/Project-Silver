@@ -182,6 +182,15 @@ def _bucket_exact_to_json(
         payload["city_tax_income_text"] = _fmt_money_raw(b.city_tax_income_raw, money_scale)
         payload["capex_housing_text"] = _fmt_money_raw(b.capex_housing_raw, money_scale)
         payload["capex_workshop_text"] = _fmt_money_raw(b.capex_workshop_raw, money_scale)
+    if (
+        include_extended
+        or b.capex_property_acquisition_raw != 0
+        or b.property_disposal_income_raw != 0
+    ):
+        payload["capex_property_acquisition_raw"] = b.capex_property_acquisition_raw
+        payload["property_disposal_income_raw"] = b.property_disposal_income_raw
+    if include_extended or b.governor_dividend_income_raw != 0:
+        payload["governor_dividend_income_raw"] = b.governor_dividend_income_raw
     return payload
 
 
@@ -1557,6 +1566,8 @@ def _build_section4_settlement_and_large_transfer() -> dict[str, Any]:
                 "market_input_cost_raw": 0,
                 "city_warehouse_input_cogs_raw": 0,
                 "workshop_land_rent_raw": 0,
+                "capitalized_wages_raw": 0,
+                "capitalized_land_rent_raw": 0,
             }
         ],
         "workshop_records": [],
@@ -1612,6 +1623,8 @@ def _build_section4_settlement_and_large_transfer() -> dict[str, Any]:
                 "market_input_cost_raw": gs.market_input_cost_raw,
                 "city_warehouse_input_cogs_raw": gs.city_warehouse_input_cogs_raw,
                 "workshop_land_rent_raw": gs.workshop_land_rent_raw,
+                "capitalized_wages_raw": gs.capitalized_wages_raw,
+                "capitalized_land_rent_raw": gs.capitalized_land_rent_raw,
             }
             for gs in rep.workshop_group_summaries
         ],
@@ -1634,6 +1647,8 @@ def _build_section4_settlement_and_large_transfer() -> dict[str, Any]:
                 "market_input_cost_raw": wr.market_input_cost_raw,
                 "city_warehouse_input_cogs_raw": wr.city_warehouse_input_cogs_raw,
                 "workshop_land_rent_raw": wr.workshop_land_rent_raw,
+                "capitalized_wages_raw": wr.capitalized_wages_raw,
+                "capitalized_land_rent_raw": wr.capitalized_land_rent_raw,
             }
             for wr in rep.workshop_records
         ],

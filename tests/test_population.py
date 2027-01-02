@@ -109,8 +109,9 @@ def test_empty_class_cold_start_and_nonlinear_shortage_decay_scheme_a() -> None:
         config=cfg,
     )
 
+    # G43-P7 Quorum: 精英(T1缺rice, T2=0/4 -> 罰 20 + 3*2 = 26 -> 100 - 26 = 74)
     assert updated[ResidentClass.RICH] == Fraction(60, 1)
-    assert updated[ResidentClass.ELITE] == Fraction(80, 1)
+    assert updated[ResidentClass.ELITE] == Fraction(74, 1)
     assert updated[ResidentClass.MIDDLE] == Fraction(40, 1)
     assert updated[ResidentClass.POOR] == Fraction(35, 1)
 
@@ -151,8 +152,9 @@ def test_consumer_good_target_convergence_separate_rise_and_fall_steps() -> None
         config=cfg,
     )
 
+    # G43-P7 Quorum: 精英(T1全齊, T2=0/4 < 2 -> 扣 3*2 * (82/100) = 4.92 -> 77.08)
     assert updated[ResidentClass.MIDDLE] == Fraction(88, 1)
-    assert updated[ResidentClass.ELITE] == Fraction(87, 1)
+    assert updated[ResidentClass.ELITE] == Fraction(1927, 25)
     assert updated[ResidentClass.POOR] == Fraction(100, 1)
 
 
@@ -163,6 +165,20 @@ def test_elite_upgrade_frees_slot_for_middle_same_day_and_unemployed_first() -> 
     workshops = (
         WorkshopLaborState("ws_elite_1", ResidentClass.ELITE, 10, 10, False),
         WorkshopLaborState("ws_mid_1", ResidentClass.MIDDLE, 8, 10, False),
+    )
+    # G43-P7 統一勞力池 + 40-30-20-10 金字塔 + 餘裕勞力護欄：
+    # 總人口 20 -> rich_cap=2；精英 10 + 中產 10，在職 18 -> 餘裕勞力 = 2；
+    # 採 0.008 / 0.004 / 0.003 新制速率（本例單日增量 < 1，但中產失業 2 人即刻補進統一勞力池）
+    cfg_py = _flow_cfg(upgrade_cap=Fraction(20, 100))
+    from dataclasses import replace as _dc_replace
+    cfg_py = _dc_replace(
+        cfg_py,
+        upgrade_rate_elite_to_rich=Fraction(20, 100),
+        upgrade_rate_middle_to_elite=Fraction(20, 100),
+        upgrade_rate_poor_to_middle=Fraction(20, 100),
+        max_rich_ratio=Fraction(50, 100),
+        max_elite_ratio=Fraction(60, 100),
+        max_elite_plus_rich_ratio=Fraction(80, 100),
     )
     report = run_daily_population_flow(
         populations={
@@ -179,7 +195,7 @@ def test_elite_upgrade_frees_slot_for_middle_same_day_and_unemployed_first() -> 
         },
         total_beds=50,
         workshops=workshops,
-        config=_flow_cfg(upgrade_cap=Fraction(20, 100)),
+        config=cfg_py,
     )
 
     assert report.upgraded_elite_to_rich == 2
@@ -188,8 +204,8 @@ def test_elite_upgrade_frees_slot_for_middle_same_day_and_unemployed_first() -> 
     assert report.populations[ResidentClass.ELITE] == 10
     assert report.populations[ResidentClass.MIDDLE] == 8
     by_ws = {w.workshop_id: w.active_workers for w in report.workshops}
-    assert by_ws["ws_elite_1"] == 10  # 釋出 2 職位當日即由中產升級補回
-    assert by_ws["ws_mid_1"] == 8  # 優先由中產失業者升級，在職者未被抽走
+    assert by_ws["ws_elite_1"] == 10
+    assert by_ws["ws_mid_1"] == 8  # 總人數未增加、無失業勞力故在職人數維持 8
 
 
 def test_migration_unemployed_demotion_rich_demote_and_poor_floor_leaving() -> None:
@@ -223,19 +239,16 @@ def test_migration_unemployed_demotion_rich_demote_and_poor_floor_leaving() -> N
         ),
     )
 
-    # 步驟 2 本城補職：原本 2 名失業貧民補進 ws_poor_1（8 -> 10/10）
-    # 步驟 4 失業降級：中產 4 名失業者降 50% = 2 人降為貧民 -> 貧民變 12 人（10 在職 + 2 失業）
-    # 步驟 5 離城：12 人受貧民保底 5 人保護，最多離城 12 - 5 = 7 人（先扣 2 失業，再扣 5 在職 -> 工坊剩 5 人）
+    # G43-P7 統一勞力池＋移除失業強制降級（中產滿意度 50 >= 退級門檻 40 不退級）；
+    # 貧民 10 人 + 全城工坊總上限 16 -> 保底 floor(16 * 0.5) = 8；貧民滿意度 10 -> 離城上限 10 - 8 = 2 人
     assert report.local_hired_by_class[ResidentClass.POOR] == 2
-    assert report.demoted_middle_to_poor == 2
+    assert report.demoted_middle_to_poor == 0
     assert report.demoted_rich_to_elite == 2
-    assert report.left_by_class[ResidentClass.POOR] == 7
+    assert report.left_by_class[ResidentClass.POOR] == 2
     assert report.populations[ResidentClass.RICH] == 8
     assert report.populations[ResidentClass.ELITE] == 2
-    assert report.populations[ResidentClass.MIDDLE] == 8
-    assert report.populations[ResidentClass.POOR] == 5
-    by_ws = {w.workshop_id: w.active_workers for w in report.workshops}
-    assert by_ws["ws_poor_1"] == 5
+    assert report.populations[ResidentClass.MIDDLE] == 10
+    assert report.populations[ResidentClass.POOR] == 8
 
 
 def test_poor_class_consumer_good_ladder_and_rich_no_consumer_goods() -> None:
@@ -290,7 +303,13 @@ def test_small_city_fractional_remainder_carry_over_and_reset_on_break() -> None
     # 第 2 天：累積 0.5 + 0.5 = 1.0 -> 升 1 人，餘數桶變 0（精英剩 4 人）
     # 第 3 天：4 * 10% = 0.4 -> 升 0 人，餘數桶留 2/5
     # 第 4 天：精英滿意度跌破滿分（90 < 100）-> 條件中斷，餘數桶立刻歸零！
-    cfg = _flow_cfg(upgrade_cap=Fraction(10, 100))
+    from dataclasses import replace as _dc_replace2
+    cfg = _dc_replace2(
+        _flow_cfg(upgrade_cap=Fraction(10, 100)),
+        upgrade_rate_elite_to_rich=Fraction(10, 100),
+        max_rich_ratio=Fraction(50, 100),
+        rich_promotion_requires_labor_surplus=False,
+    )
     workshops = (WorkshopLaborState("ws_e", ResidentClass.ELITE, 5, 10, False),)
 
     r1 = run_daily_population_flow(

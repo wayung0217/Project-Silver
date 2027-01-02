@@ -117,6 +117,17 @@ def _serialize_ce_config(cfg: CityExpansionConfig) -> dict[str, Any]:
             if cfg.housing_construction_cash_cost_ratio_of_materials is not None
             else None
         ),
+        "workshop_construction_cash_cost_ratio_of_materials_by_tier": (
+            {
+                str(t): _bf(r)
+                for t, r in sorted(
+                    cfg.workshop_construction_cash_cost_ratio_of_materials_by_tier.items()
+                )
+            }
+            if cfg.workshop_construction_cash_cost_ratio_of_materials_by_tier
+            is not None
+            else None
+        ),
         "housing_build_materials": {
             k: _bf(v) for k, v in sorted(cfg.housing_build_materials.items())
         },
@@ -162,6 +173,27 @@ def _serialize_ce_config(cfg: CityExpansionConfig) -> dict[str, Any]:
         "workshop_land_rent_by_tier": {
             str(t): _bf(v) for t, v in sorted(cfg.workshop_land_rent_by_tier.items())
         },
+        "lord_allow_higher_tier_workshops": cfg.lord_allow_higher_tier_workshops,
+        "lord_fallback_housing_occupancy_ratio": (
+            _bf(cfg.lord_fallback_housing_occupancy_ratio)
+            if cfg.lord_fallback_housing_occupancy_ratio is not None
+            else None
+        ),
+        "excess_market_direct_buy_enabled": cfg.excess_market_direct_buy_enabled,
+        "excess_market_direct_buy_max_base_ratio": _bf(cfg.excess_market_direct_buy_max_base_ratio),
+        "band4_glut_throttle_enabled": cfg.band4_glut_throttle_enabled,
+        "band4_glut_throttle_trigger_stock_days": cfg.band4_glut_throttle_trigger_stock_days,
+        "band4_glut_throttle_recover_stock_days": cfg.band4_glut_throttle_recover_stock_days,
+        "band4_glut_throttle_zero_consume_daily_output_mult": cfg.band4_glut_throttle_zero_consume_daily_output_mult,
+        "band4_glut_throttle_output_rate_bps": cfg.band4_glut_throttle_output_rate_bps,
+        "band4_glut_exempt_goods": list(cfg.band4_glut_exempt_goods),
+        "price_floor_stop_bleed_enabled": cfg.price_floor_stop_bleed_enabled,
+        "price_floor_stop_bleed_ratio_of_base": _bf(cfg.price_floor_stop_bleed_ratio_of_base),
+        "price_floor_stop_bleed_days_trigger": cfg.price_floor_stop_bleed_days_trigger,
+        "price_floor_stop_bleed_min_stock_days": _bf(cfg.price_floor_stop_bleed_min_stock_days),
+        "price_floor_stop_bleed_grace_days": cfg.price_floor_stop_bleed_grace_days,
+        "price_floor_stop_bleed_cooldown_days": cfg.price_floor_stop_bleed_cooldown_days,
+        "price_floor_reopen_min_price_ratio_of_base": _bf(cfg.price_floor_reopen_min_price_ratio_of_base),
     }
 
 
@@ -1450,8 +1482,8 @@ def _case_b1_workshop_expansion_and_wallet_gate() -> dict[str, Any]:
 def _case_closed_loop_four_account_35d() -> dict[str, Any]:
     bundle = load_world_data(DATA_DIR, validate=True)
     built = build_world_from_data(bundle, seed_override=42)
-    fuzhou_data = bundle.cities_by_id()["fuzhou"]
-    ref_sim = built.world.get_city("fuzhou")
+    fuzhou_data = bundle.cities_by_id()["hongkong"]
+    ref_sim = built.world.get_city("hongkong")
     ce_cfg = built.city_expansion_config
     base_prices = {g.good_id: g.base_price for g in bundle.goods}
     recipes_by_out = {
@@ -1462,9 +1494,9 @@ def _case_closed_loop_four_account_35d() -> dict[str, Any]:
 
     # 建立獨立單城 fuzhou 環境，搭配真實四帳分離＋方案 A 地租＋獨立會計引擎跑 35 天
     led = Ledger(money_scale=ref_sim.config.money_scale)
-    city_acct = AccountId(AccountType.CITY, "fuzhou")
-    lord_acct = AccountId(AccountType.CITY_LORD, "fuzhou")
-    tr_acct = AccountId(AccountType.CITY_TREASURY, "fuzhou")
+    city_acct = AccountId(AccountType.CITY, "hongkong")
+    lord_acct = AccountId(AccountType.CITY_LORD, "hongkong")
+    tr_acct = AccountId(AccountType.CITY_TREASURY, "hongkong")
     gov_acct = AccountId(AccountType.GOV, fuzhou_data.gov_id)
     city_init_cash = (
         bundle.rules.city_expansion.initial_city_cash
@@ -1482,7 +1514,7 @@ def _case_closed_loop_four_account_35d() -> dict[str, Any]:
     led.register_account(gov_acct, Money.from_whole(0, MONEY_SCALE))
 
     wh_reg = WarehouseRegistry(qty_scale=QTY_SCALE, money_scale=MONEY_SCALE)
-    wh_id = WarehouseId(WarehouseOwnerType.CITY, "fuzhou", "fuzhou")
+    wh_id = WarehouseId(WarehouseOwnerType.CITY, "hongkong", "hongkong")
     city_wh = wh_reg.create_warehouse(wh_id)
     for gid in ref_sim.tracked_goods:
         q_raw = ref_sim.city_warehouse.quantity_of(gid).raw
@@ -1539,7 +1571,7 @@ def _case_closed_loop_four_account_35d() -> dict[str, Any]:
         for ws in ref_sim.workshops
     ]
     sim = SingleCitySimulation(
-        city_id="fuzhou",
+        city_id="hongkong",
         config=ref_sim.config,
         price_model=ref_sim.price_model,
         tracked_goods=ref_sim.tracked_goods,
@@ -1564,7 +1596,7 @@ def _case_closed_loop_four_account_35d() -> dict[str, Any]:
     acct_eng.capture_initial_baselines(
         cast(Any, type("_W", (), {
             "ledger": led,
-            "list_city_ids": lambda self: ["fuzhou"],
+            "list_city_ids": lambda self: ["hongkong"],
             "get_city": lambda self, cid: sim,
             "all_warehouses": lambda self: [wh_reg.get_warehouse(wid) for wid in wh_reg.list_warehouse_ids()],
             "fleet_registry": fleet_reg,
@@ -1638,7 +1670,7 @@ def _case_closed_loop_four_account_35d() -> dict[str, Any]:
     )
     return {
         "ce_config": _serialize_ce_config(ce_cfg),
-        "city_id": "fuzhou",
+        "city_id": "hongkong",
         "gov_id": fuzhou_data.gov_id,
         "tracked_goods": list(tracked),
         "specialty_goods": sorted(ref_sim.market.specialty_goods),

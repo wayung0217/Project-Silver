@@ -25,8 +25,11 @@ extends RefCounted
 
 const Int128Math = preload("res://core/num/int128_math.gd")
 const IntFrac = preload("res://core/num/int_frac.gd")
+const BigInt = preload("res://core/num/big_int.gd")
+const BigFrac = preload("res://core/num/big_frac.gd")
 const FixedPoint = preload("res://core/num/fixed_point.gd")
 const Ledger = preload("res://core/economy/ledger.gd")
+const SeaChart = preload("res://core/world/sea_chart.gd")
 
 const ERR_VALUE: String = "ValueError"
 const ERR_TYPE: String = "TypeError"
@@ -404,6 +407,46 @@ static func compute_voyage_hull_wear_ratio(route: Dictionary, actual_voyage_tick
 	var ratio: PackedInt64Array = to_frac(route["wear_ratio"])
 	var days: PackedInt64Array = fmake(actual_voyage_ticks, ticks_per_day)
 	return fmul(fmul(fmul(days, ratio), base), rough)
+
+
+## 中途改道防洗損耗：合併前段累計加權損耗距離與末段航路各段，以 BigFrac 回傳精確損耗比例（零 64 位元溢位風險）。
+static func compute_accumulated_voyage_hull_wear_ratio_big(
+	route: Dictionary,
+	actual_voyage_ticks: int,
+	ticks_per_day: int,
+	ship_type: Dictionary,
+	accumulated_sailed_cells_raw: int,
+	accumulated_weighted_wear_raw: int,
+	reroute_seg0_skip_cells: PackedInt64Array = PackedInt64Array()
+) -> Array:
+	if actual_voyage_ticks <= 0 or ticks_per_day <= 0:
+		Int128Math._fail(ERR_VALUE)
+		return []
+	var base: PackedInt64Array = to_frac(ship_type["base_wear_rate_per_sailing_day"])
+	if not IntFrac.is_valid(base):
+		return []
+	if base[0] == 0:
+		return BigFrac.zero()
+	var skip0: PackedInt64Array = to_frac(reroute_seg0_skip_cells) if not reroute_seg0_skip_cells.is_empty() else IntFrac.zero()
+	var total_sailed_raw: int = accumulated_sailed_cells_raw
+	var total_weighted_raw: int = accumulated_weighted_wear_raw
+	var segs_arr: Array = route["segments"] as Array
+	for idx in range(segs_arr.size()):
+		var seg: Dictionary = segs_arr[idx]
+		var eff_dist: PackedInt64Array = to_frac(seg["dist"])
+		if idx == 0 and skip0[0] > 0:
+			eff_dist = fmax(IntFrac.zero(), IntFrac.sub(eff_dist, skip0))
+		var pw: Array = SeaChart.compute_segment_wear_raw(eff_dist, to_frac(seg["wear"]))
+		total_sailed_raw += int(pw[0])
+		total_weighted_raw += int(pw[1])
+	if total_sailed_raw <= 0:
+		return BigFrac.zero()
+	var den_big: PackedInt64Array = BigInt.mul_i64(total_sailed_raw, SeaChart.WEAR_MULT_BPS_SCALE)
+	var weighted_mult: Array = BigFrac.make(BigInt.from_int(total_weighted_raw), den_big)
+	var days_bf: Array = BigFrac.make_ints(actual_voyage_ticks, ticks_per_day)
+	var base_bf: Array = BigFrac.from_int_frac(base)
+	var rough_bf: Array = BigFrac.from_int_frac(to_frac(ship_type["rough_sea_wear_factor"]))
+	return BigFrac.mul(BigFrac.mul(BigFrac.mul(days_bf, weighted_mult), base_bf), rough_bf)
 
 
 # ---------------------------------------------------------------- 工期

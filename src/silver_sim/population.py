@@ -1,9 +1,10 @@
-"""階層共用滿意度與同日人口流動系統（升級、補職、遷入、失業降級、富人退級與離城）。
+"""階層共用滿意度與同日人口流動系統（統一市民勞動力池、40-30-20-10 金字塔與 Quorum 規則）。
 
 規格依據：
-- docs/design/economy_v7.md §6（共用滿意度、非線性短缺扣減方案 a、消費品目標上限收斂、
-  冷啟動空階層、同日 5 步人口流動順序、升級速率上限、最大餘數法補職、失業降級比例、
-  升級與離城優先抽失業者、貧民保底暫定規則）
+- docs/design/economy_v15.md & G43-P7 C12+T3B 定案（貧民 → 中產 → 精英 → 富戶）
+- T2「4 選 3」與 T3「4 選 2」滿意度 Quorum、保級封頂 75 / 65
+- 統一可就業勞動力池（貧民 + 中產 + 精英；富戶不勞動）
+- 同日 5 步流動順序、40-30-20-10 比例上限、富戶餘裕勞力護欄、低滿意度逐級退級
 """
 
 from __future__ import annotations
@@ -75,6 +76,16 @@ class SatisfactionConfig:
     rise_step: Fraction
     fall_step: Fraction
     shortage_min_speed_ratio: Fraction
+    rich_inherit_elite_consumer_quorum: bool = False
+    elite_t2_quorum_promote: int = 3
+    elite_t2_quorum_hold: int = 2
+    elite_t2_hold_cap: Fraction = Fraction(75)
+    rich_t2_quorum_promote: int = 3
+    rich_t2_quorum_hold: int = 2
+    rich_t3_quorum_promote: int = 2
+    rich_t3_quorum_hold: int = 1
+    rich_hold_cap: Fraction = Fraction(65)
+    quorum_item_penalty: Fraction = Fraction(3)
 
     def __post_init__(self) -> None:
         if self.sat_max <= 0:
@@ -90,6 +101,18 @@ class SatisfactionConfig:
             or self.shortage_min_speed_ratio > 1
         ):
             raise ValueError("shortage_min_speed_ratio must be in (0, 1]")
+        if self.elite_t2_quorum_hold < 0 or self.elite_t2_quorum_promote < self.elite_t2_quorum_hold:
+            raise ValueError("elite T2 quorum thresholds invalid")
+        if self.rich_t2_quorum_hold < 0 or self.rich_t2_quorum_promote < self.rich_t2_quorum_hold:
+            raise ValueError("rich T2 quorum thresholds invalid")
+        if self.rich_t3_quorum_hold < 0 or self.rich_t3_quorum_promote < self.rich_t3_quorum_hold:
+            raise ValueError("rich T3 quorum thresholds invalid")
+        if self.elite_t2_hold_cap < 0 or self.elite_t2_hold_cap > self.sat_max:
+            raise ValueError("elite_t2_hold_cap must be in [0, sat_max]")
+        if self.rich_hold_cap < 0 or self.rich_hold_cap > self.sat_max:
+            raise ValueError("rich_hold_cap must be in [0, sat_max]")
+        if self.quorum_item_penalty < 0:
+            raise ValueError("quorum_item_penalty must be >= 0")
 
 
 def update_class_satisfactions(
@@ -101,21 +124,49 @@ def update_class_satisfactions(
     consumer_good_bonuses: dict[ResidentClass, dict[str, Fraction]],
     config: SatisfactionConfig,
 ) -> dict[ResidentClass, Fraction]:
-    """依本輪居民用貨結果更新各階層共用滿意度（economy_v7.md §6）。
+    """依本輪居民用貨結果更新各階層共用滿意度（T2 4選3 / T3 4選2 Quorum 規則）。
 
-    規則：
+    規則（G43-P7 C12+T3B 定案）：
     - 人口為 0 的空階層：滿意度固定等於 migration_threshold。
-    - 任一必需品未滿足：只計短缺扣分（多種短缺權重疊加），採方案 a 非線性扣減：
-      扣分 = 短缺總權重 × max(shortage_min_speed_ratio, 目前滿意度 / sat_max)，最低扣至 0。
-    - 必需品全數滿足：
-      - 無消費品階層（貧民、富人）：目標上限 = sat_max。
-      - 有消費品階層（中產、精英）：目標上限 = min(sat_max, base_cap + 已滿足消費品加成)。
-      - 低於目標則按 rise_step 上升至不超過目標；高於目標則按 fall_step 回落至不低於目標。
+    - 貧民：硬必需品（米 15、鹽 10）缺貨走非線性扣減；全齊時依消費品（茶、糖）加成收斂至目標上限。
+    - 中產：T1 四品（米 15、鹽 10、茶 6、糖 6）缺貨走非線性扣減；全齊時依 T2 四品加成收斂。
+    - 精英：T1 四品為硬必需；T1 缺貨或 T2 滿足 < hold(2) 時扣分；
+      T1 全齊且 T2 滿足 >= promote(3) 時依 T3 四奢加成收斂（齊 2 達 100）；
+      T1 全齊且 T2 滿足 == hold(2) 時收斂至 elite_t2_hold_cap(75) 保級。
+    - 富戶：T1 全齊且 T2 >= promote(3) 且 T3 >= promote(2) 時收斂至 sat_max(100)；
+      T1 全齊且 T2 >= hold(2) 且 T3 >= hold(1) 時收斂至 rich_hold_cap(65) 保級；
+      否則依 T1 缺口與 T2/T3 未達保級門檻數扣分。
     """
     sat_lookup: dict[tuple[ResidentClass, str], bool] = {
         (rec.resident_class, rec.good_id): rec.satisfied
         for rec in consumption_records
     }
+    sat_max = config.sat_max
+    base_cap = config.base_cap
+    rise_step = config.rise_step
+    fall_step = config.fall_step
+    min_speed = config.shortage_min_speed_ratio
+    q_pen = config.quorum_item_penalty
+
+    def _apply_penalty(cur: Fraction, penalty: Fraction) -> Fraction:
+        ratio = cur / sat_max
+        speed_factor = min_speed if min_speed > ratio else ratio
+        new_val = cur - penalty * speed_factor
+        return new_val if new_val > 0 else Fraction(0)
+
+    def _move_to_target(cur: Fraction, target: Fraction) -> Fraction:
+        if cur < target:
+            cand = cur + rise_step
+            return target if cand > target else cand
+        if cur > target:
+            cand = cur - fall_step
+            return target if cand < target else cand
+        return cur
+
+    t1_nec_map = necessity_shortage_penalties.get(ResidentClass.MIDDLE, {})
+    t2_bon_map = consumer_good_bonuses.get(ResidentClass.MIDDLE, {})
+    t3_bon_map = consumer_good_bonuses.get(ResidentClass.ELITE, {})
+    use_quorum = bool(t2_bon_map)
 
     updated: dict[ResidentClass, Fraction] = {}
     for cls in RESIDENT_SUPPLY_PRIORITY:
@@ -125,37 +176,69 @@ def update_class_satisfactions(
             continue
 
         cur = current_satisfactions.get(cls, config.migration_threshold)
-        nec_map = necessity_shortage_penalties.get(cls, {})
-        unmet_penalty = Fraction(0)
-        has_unmet_necessity = False
-
-        for good_id in sorted(nec_map.keys()):
-            if not sat_lookup.get((cls, good_id), False):
-                has_unmet_necessity = True
-                unmet_penalty += nec_map[good_id]
-
-        if has_unmet_necessity:
-            ratio = cur / config.sat_max
-            speed_factor = max(config.shortage_min_speed_ratio, ratio)
-            new_val = cur - unmet_penalty * speed_factor
-            updated[cls] = max(Fraction(0), new_val)
-        else:
-            cons_map = consumer_good_bonuses.get(cls, {})
-            if not cons_map:
-                target = config.sat_max
+        if cls is ResidentClass.POOR or cls is ResidentClass.MIDDLE or not use_quorum:
+            nec_map = necessity_shortage_penalties.get(cls, {})
+            unmet_penalty = Fraction(0)
+            for gid in sorted(nec_map.keys()):
+                if not sat_lookup.get((cls, gid), False):
+                    unmet_penalty += nec_map[gid]
+            if unmet_penalty > 0:
+                updated[cls] = _apply_penalty(cur, unmet_penalty)
             else:
-                bonus = Fraction(0)
-                for good_id in sorted(cons_map.keys()):
-                    if sat_lookup.get((cls, good_id), False):
-                        bonus += cons_map[good_id]
-                target = min(config.sat_max, config.base_cap + bonus)
-
-            if cur < target:
-                updated[cls] = min(target, cur + config.rise_step)
-            elif cur > target:
-                updated[cls] = max(target, cur - config.fall_step)
+                cons_map = consumer_good_bonuses.get(cls, {})
+                if not cons_map:
+                    target = sat_max
+                else:
+                    bonus = Fraction(0)
+                    for gid in sorted(cons_map.keys()):
+                        if sat_lookup.get((cls, gid), False):
+                            bonus += cons_map[gid]
+                    target = min(sat_max, base_cap + bonus)
+                updated[cls] = _move_to_target(cur, target)
+        elif cls is ResidentClass.ELITE:
+            t1_penalty = Fraction(0)
+            for gid in sorted(t1_nec_map.keys()):
+                if not sat_lookup.get((cls, gid), False):
+                    t1_penalty += t1_nec_map[gid]
+            t2_met = sum(1 for gid in t2_bon_map if sat_lookup.get((cls, gid), False))
+            t3_bonus = Fraction(0)
+            for gid in sorted(t3_bon_map.keys()):
+                if sat_lookup.get((cls, gid), False):
+                    t3_bonus += t3_bon_map[gid]
+            if t1_penalty > 0 or t2_met < config.elite_t2_quorum_hold:
+                t2_short = max(0, config.elite_t2_quorum_hold - t2_met)
+                updated[cls] = _apply_penalty(cur, t1_penalty + q_pen * t2_short)
+            elif t2_met >= config.elite_t2_quorum_promote:
+                target = min(sat_max, base_cap + t3_bonus)
+                updated[cls] = _move_to_target(cur, target)
             else:
-                updated[cls] = cur
+                updated[cls] = _move_to_target(cur, config.elite_t2_hold_cap)
+        else:  # ResidentClass.RICH
+            t1_penalty = Fraction(0)
+            for gid in sorted(t1_nec_map.keys()):
+                if not sat_lookup.get((cls, gid), False):
+                    t1_penalty += t1_nec_map[gid]
+            t2_met = sum(1 for gid in t2_bon_map if sat_lookup.get((cls, gid), False))
+            t3_met = sum(1 for gid in t3_bon_map if sat_lookup.get((cls, gid), False))
+            if (
+                t1_penalty == 0
+                and t2_met >= config.rich_t2_quorum_promote
+                and t3_met >= config.rich_t3_quorum_promote
+            ):
+                updated[cls] = _move_to_target(cur, sat_max)
+            elif (
+                t1_penalty == 0
+                and t2_met >= config.rich_t2_quorum_hold
+                and t3_met >= config.rich_t3_quorum_hold
+            ):
+                updated[cls] = _move_to_target(cur, config.rich_hold_cap)
+            else:
+                penalty = t1_penalty
+                if t2_met < config.rich_t2_quorum_hold:
+                    penalty += q_pen * (config.rich_t2_quorum_hold - t2_met)
+                if t3_met < config.rich_t3_quorum_hold:
+                    penalty += q_pen
+                updated[cls] = _apply_penalty(cur, penalty)
 
     return updated
 
@@ -225,6 +308,16 @@ class PopulationFlowConfig:
     rich_demote_speed_per_point: Fraction
     poor_floor_vacancy_ratio: Fraction
     mothballed_poor_floor_weight: Fraction = Fraction(0)
+    rich_can_leave_city_directly: bool = True
+    upgrade_rate_poor_to_middle: Fraction = Fraction(8, 1000)
+    upgrade_rate_middle_to_elite: Fraction = Fraction(4, 1000)
+    upgrade_rate_elite_to_rich: Fraction = Fraction(3, 1000)
+    max_middle_ratio: Fraction = Fraction(30, 100)
+    max_non_poor_ratio: Fraction = Fraction(60, 100)
+    max_elite_ratio: Fraction = Fraction(20, 100)
+    max_elite_plus_rich_ratio: Fraction = Fraction(30, 100)
+    max_rich_ratio: Fraction = Fraction(10, 100)
+    rich_promotion_requires_labor_surplus: bool = True
 
     def __post_init__(self) -> None:
         if self.sat_max <= 0:
@@ -251,6 +344,18 @@ class PopulationFlowConfig:
             or self.mothballed_poor_floor_weight > 1
         ):
             raise ValueError("mothballed_poor_floor_weight must be in [0, 1]")
+        for name, val in (
+            ("upgrade_rate_poor_to_middle", self.upgrade_rate_poor_to_middle),
+            ("upgrade_rate_middle_to_elite", self.upgrade_rate_middle_to_elite),
+            ("upgrade_rate_elite_to_rich", self.upgrade_rate_elite_to_rich),
+            ("max_middle_ratio", self.max_middle_ratio),
+            ("max_non_poor_ratio", self.max_non_poor_ratio),
+            ("max_elite_ratio", self.max_elite_ratio),
+            ("max_elite_plus_rich_ratio", self.max_elite_plus_rich_ratio),
+            ("max_rich_ratio", self.max_rich_ratio),
+        ):
+            if val < 0 or val > 1:
+                raise ValueError(f"{name} must be in [0, 1]")
 
 
 @dataclass(frozen=True)
@@ -321,6 +426,7 @@ class PopulationFlowReport:
     demoted_middle_to_poor: int
     demoted_rich_to_elite: int
     left_by_class: dict[ResidentClass, int]
+    rich_labor_guard_triggered: bool = False
 
 
 def run_daily_population_flow(
@@ -332,14 +438,14 @@ def run_daily_population_flow(
     config: PopulationFlowConfig,
     remainders: PopulationRemainderBuckets | None = None,
 ) -> PopulationFlowReport:
-    """嚴格依 economy_v7.md §6 五步順序執行同日人口流動（含小數餘數滾存與條件中斷歸零）。
+    """統一市民勞動力池（貧民+中產+精英）＋ 40-30-20-10 階梯金字塔 ＋ 富戶餘裕勞力護欄。
 
     順序：
-    1. 升級（由高至低：精英→富人、中產→精英、貧民→中產；優先挑失業者，再按在職比例抽調）
-    2. 本城補職（本城合資格失業者補進同階層職缺；最大餘數法，同分按建築 ID）
-    3. 貧民遷入（看貧民滿意度與空床；先補剩餘貧民職缺，無職缺看失業貧民閾值）
-    4. 本輪仍失業者降級（精英→中產、中產→貧民，同時判定只降一級，不當日補職）
-    5. 富人退級與各階層離城（離城優先挑失業者；貧民受貧民保底限制；空職與空床留到下輪）
+    1. 階梯晉升（精英→富戶、中產→精英、貧民→中產；受比例上限與富戶餘裕勞力護欄限制，工坊不因工人晉升拔除在職工位）
+    2. 本城統一勞動力池補職（以可就業總人口減在職總數對全城空缺執行最大餘數法，同分按 workshop_id 升冪）
+    3. 貧民遷入（看貧民滿意度、空床與全城總空缺及總待業空間）
+    4. 低滿意度逐級退級（精英→中產、中產→貧民，僅在 sat < rich_demote_threshold 時觸發）
+    5. 富戶退級、貧民保底與各階層離城（若離城後總在職 > 可就業總人口，依在職比例縮減）
     """
     if total_beds < 0:
         raise ValueError(f"total_beds must be >= 0, got {total_beds}")
@@ -374,164 +480,172 @@ def run_daily_population_flow(
 
     ws_workers: dict[str, int] = {}
     ws_target: dict[str, int] = {}
-    ws_by_class: dict[ResidentClass, list[WorkshopLaborState]] = {
-        cls: [] for cls in EMPLOYABLE_CLASSES
-    }
-    employed_by_class: dict[ResidentClass, int] = {
-        cls: 0 for cls in EMPLOYABLE_CLASSES
-    }
-    vacancies_by_class: dict[ResidentClass, int] = {
-        cls: 0 for cls in EMPLOYABLE_CLASSES
-    }
+    total_employed = 0
+    total_open_vac = 0
     for w in sorted_ws:
         wid = w.workshop_id
         act = w.active_workers
         tgt = w.target_max_workers
         ws_workers[wid] = act
         ws_target[wid] = tgt
-        wcls = w.worker_class
-        ws_by_class[wcls].append(w)
-        employed_by_class[wcls] += act
+        total_employed += act
         if tgt > act:
-            vacancies_by_class[wcls] += tgt - act
+            total_open_vac += tgt - act
 
-    def _employed(cls: ResidentClass) -> int:
-        return employed_by_class[cls]
+    def _total_employable() -> int:
+        return (
+            pops[ResidentClass.POOR]
+            + pops[ResidentClass.MIDDLE]
+            + pops[ResidentClass.ELITE]
+        )
 
-    def _unemployed(cls: ResidentClass) -> int:
-        return pops[cls] - employed_by_class[cls]
+    def _total_unemployed() -> int:
+        return max(0, _total_employable() - total_employed)
 
-    def _total_vacancies(cls: ResidentClass) -> int:
-        return vacancies_by_class[cls]
-
-    def _remove_from_class_workers(cls: ResidentClass, count: int) -> None:
-        """優先由失業者扣除，不足時按各工坊在職人數比例（最大餘數法，同分按建築 ID）抽調。"""
-        if count <= 0:
-            return
-        unemp = pops[cls] - employed_by_class[cls]
-        from_employed = count - unemp
-        if from_employed > 0:
-            active_weights = tuple(
-                (w.workshop_id, act)
-                for w in ws_by_class[cls]
-                if (act := ws_workers[w.workshop_id]) > 0
-            )
-            taken = allocate_largest_remainder(from_employed, active_weights)
-            emp_delta = 0
-            vac_delta = 0
-            for bid, dec in taken.items():
-                if dec > 0:
-                    old_act = ws_workers[bid]
-                    new_act = old_act - dec
-                    ws_workers[bid] = new_act
-                    emp_delta += dec
-                    tgt = ws_target[bid]
-                    old_vac = tgt - old_act
-                    if old_vac < 0:
-                        old_vac = 0
-                    new_vac = tgt - new_act
-                    if new_vac < 0:
-                        new_vac = 0
-                    vac_delta += new_vac - old_vac
-            employed_by_class[cls] -= emp_delta
-            vacancies_by_class[cls] += vac_delta
-
-    def _assign_to_class_vacancies(cls: ResidentClass, count: int) -> None:
-        if count <= 0:
-            return
+    def _assign_to_vacancies(count: int) -> int:
+        nonlocal total_employed, total_open_vac
+        actual = min(count, total_open_vac)
+        if actual <= 0:
+            return 0
         vac_weights = tuple(
             (w.workshop_id, vac)
-            for w in ws_by_class[cls]
+            for w in sorted_ws
             if (vac := ws_target[w.workshop_id] - ws_workers[w.workshop_id]) > 0
         )
-        added = allocate_largest_remainder(count, vac_weights)
-        emp_delta = 0
-        vac_delta = 0
+        added = allocate_largest_remainder(actual, vac_weights)
         for bid, inc in added.items():
             if inc > 0:
-                old_act = ws_workers[bid]
-                new_act = old_act + inc
-                ws_workers[bid] = new_act
-                emp_delta += inc
-                tgt = ws_target[bid]
-                old_vac = tgt - old_act
-                new_vac = tgt - new_act
-                vac_delta += (new_vac if new_vac > 0 else 0) - old_vac
-        employed_by_class[cls] += emp_delta
-        vacancies_by_class[cls] += vac_delta
+                ws_workers[bid] += inc
+                total_employed += inc
+                total_open_vac -= inc
+        return actual
 
-    # 驗證期初合法性（各階層在職人數不得超過該階層人口）
-    for cls in EMPLOYABLE_CLASSES:
-        if _employed(cls) > pops[cls]:
-            raise ValueError(
-                f"Initial employed({_employed(cls)}) > population({pops[cls]}) for {cls.value}"
-            )
+    def _trim_excess_workers(excess: int) -> None:
+        nonlocal total_employed, total_open_vac
+        if excess <= 0:
+            return
+        active_weights = tuple(
+            (w.workshop_id, act)
+            for w in sorted_ws
+            if (act := ws_workers[w.workshop_id]) > 0
+        )
+        taken = allocate_largest_remainder(excess, active_weights)
+        for bid, dec in taken.items():
+            if dec > 0:
+                old_act = ws_workers[bid]
+                new_act = old_act - dec
+                ws_workers[bid] = new_act
+                total_employed -= dec
+                tgt = ws_target[bid]
+                old_vac = tgt - old_act if tgt > old_act else 0
+                new_vac = tgt - new_act if tgt > new_act else 0
+                total_open_vac += new_vac - old_vac
+
+    if total_employed > _total_employable():
+        raise ValueError(
+            f"Unified labor pool violated: employed({total_employed}) > "
+            f"employable({_total_employable()})"
+        )
 
     start_total_pop = sum(pops.values())
-    # 離城當日釋出的床位不供同日遷入，故先在步驟 1–3 前鎖定空床基準
     empty_beds_for_today = max(0, total_beds - start_total_pop)
 
-    # === 步驟 1：升級（由高至低：精英→富人，中產→精英，貧民→中產） ===
+    # === 步驟 1：階梯晉升（40-30-20-10 金字塔，工坊不因工人晉升拔除工位） ===
+    # 1a. 精英 → 富戶（受 max_rich_ratio 與餘裕勞力護欄限制）
+    rich_cap = _floor_fraction(Fraction(start_total_pop, 1) * config.max_rich_ratio)
+    rich_room = max(0, rich_cap - pops[ResidentClass.RICH])
+    labor_surplus = _total_employable() - total_employed
+    rich_labor_guard_triggered = (
+        config.rich_promotion_requires_labor_surplus
+        and pops[ResidentClass.ELITE] > 0
+        and sats[ResidentClass.ELITE] >= config.sat_max
+        and rich_room > 0
+        and labor_surplus <= 0
+    )
+
+    e_to_r_cap = min(pops[ResidentClass.ELITE], rich_room)
+    if config.rich_promotion_requires_labor_surplus:
+        e_to_r_cap = min(e_to_r_cap, max(0, labor_surplus))
+
     upgraded_e_to_r, next_upgrade_rem[ResidentClass.ELITE] = _accumulate_and_take(
         prev_rem.upgrade_by_class.get(ResidentClass.ELITE, Fraction(0)),
-        Fraction(pops[ResidentClass.ELITE], 1) * config.daily_upgrade_rate_cap,
+        Fraction(pops[ResidentClass.ELITE], 1) * config.upgrade_rate_elite_to_rich,
         condition_met=(
             pops[ResidentClass.ELITE] > 0
             and sats[ResidentClass.ELITE] >= config.sat_max
+            and e_to_r_cap > 0
         ),
-        hard_cap=pops[ResidentClass.ELITE],
+        hard_cap=e_to_r_cap,
     )
     if upgraded_e_to_r > 0:
-        _remove_from_class_workers(ResidentClass.ELITE, upgraded_e_to_r)
         pops[ResidentClass.ELITE] -= upgraded_e_to_r
         pops[ResidentClass.RICH] += upgraded_e_to_r
 
-    elite_vac = _total_vacancies(ResidentClass.ELITE)
+    # 1b. 中產 → 精英（精英 <= 20% 且 精英+富戶 <= 30%）
+    elite_cap_self = _floor_fraction(Fraction(start_total_pop, 1) * config.max_elite_ratio)
+    elite_cap_cum = _floor_fraction(
+        Fraction(start_total_pop, 1) * config.max_elite_plus_rich_ratio
+    )
+    elite_room = max(
+        0,
+        min(
+            elite_cap_self - pops[ResidentClass.ELITE],
+            elite_cap_cum - (pops[ResidentClass.ELITE] + pops[ResidentClass.RICH]),
+        ),
+    )
     upgraded_m_to_e, next_upgrade_rem[ResidentClass.MIDDLE] = _accumulate_and_take(
         prev_rem.upgrade_by_class.get(ResidentClass.MIDDLE, Fraction(0)),
-        Fraction(pops[ResidentClass.MIDDLE], 1) * config.daily_upgrade_rate_cap,
+        Fraction(pops[ResidentClass.MIDDLE], 1) * config.upgrade_rate_middle_to_elite,
         condition_met=(
             pops[ResidentClass.MIDDLE] > 0
             and sats[ResidentClass.MIDDLE] >= config.sat_max
-            and elite_vac > 0
+            and elite_room > 0
         ),
-        hard_cap=min(pops[ResidentClass.MIDDLE], elite_vac),
+        hard_cap=min(pops[ResidentClass.MIDDLE], elite_room),
     )
     if upgraded_m_to_e > 0:
-        _remove_from_class_workers(ResidentClass.MIDDLE, upgraded_m_to_e)
         pops[ResidentClass.MIDDLE] -= upgraded_m_to_e
         pops[ResidentClass.ELITE] += upgraded_m_to_e
-        _assign_to_class_vacancies(ResidentClass.ELITE, upgraded_m_to_e)
 
-    middle_vac = _total_vacancies(ResidentClass.MIDDLE)
+    # 1c. 貧民 → 中產（中產 <= 30% 且 中+精+富 <= 60%）
+    middle_cap_self = _floor_fraction(Fraction(start_total_pop, 1) * config.max_middle_ratio)
+    middle_cap_cum = _floor_fraction(Fraction(start_total_pop, 1) * config.max_non_poor_ratio)
+    non_poor_now = (
+        pops[ResidentClass.MIDDLE] + pops[ResidentClass.ELITE] + pops[ResidentClass.RICH]
+    )
+    middle_room = max(
+        0,
+        min(
+            middle_cap_self - pops[ResidentClass.MIDDLE],
+            middle_cap_cum - non_poor_now,
+        ),
+    )
     upgraded_p_to_m, next_upgrade_rem[ResidentClass.POOR] = _accumulate_and_take(
         prev_rem.upgrade_by_class.get(ResidentClass.POOR, Fraction(0)),
-        Fraction(pops[ResidentClass.POOR], 1) * config.daily_upgrade_rate_cap,
+        Fraction(pops[ResidentClass.POOR], 1) * config.upgrade_rate_poor_to_middle,
         condition_met=(
             pops[ResidentClass.POOR] > 0
             and sats[ResidentClass.POOR] >= config.sat_max
-            and middle_vac > 0
+            and middle_room > 0
         ),
-        hard_cap=min(pops[ResidentClass.POOR], middle_vac),
+        hard_cap=min(pops[ResidentClass.POOR], middle_room),
     )
     if upgraded_p_to_m > 0:
-        _remove_from_class_workers(ResidentClass.POOR, upgraded_p_to_m)
         pops[ResidentClass.POOR] -= upgraded_p_to_m
         pops[ResidentClass.MIDDLE] += upgraded_p_to_m
-        _assign_to_class_vacancies(ResidentClass.MIDDLE, upgraded_p_to_m)
 
-    # === 步驟 2：本城補職 ===
-    local_hired: dict[ResidentClass, int] = {}
-    for cls in (ResidentClass.ELITE, ResidentClass.MIDDLE, ResidentClass.POOR):
-        hired = min(_unemployed(cls), _total_vacancies(cls))
-        _assign_to_class_vacancies(cls, hired)
-        local_hired[cls] = hired
+    # === 步驟 2：本城統一勞動力池補職 ===
+    hired_total = _assign_to_vacancies(_total_unemployed())
+    local_hired: dict[ResidentClass, int] = {
+        ResidentClass.ELITE: 0,
+        ResidentClass.MIDDLE: 0,
+        ResidentClass.POOR: hired_total,
+    }
 
     # === 步驟 3：貧民遷入 ===
-    poor_vac = _total_vacancies(ResidentClass.POOR)
-    unemp_poor_before_mig = _unemployed(ResidentClass.POOR)
-    unemp_room = max(0, config.unemployed_poor_migration_threshold - unemp_poor_before_mig)
-    max_mig_cap = min(empty_beds_for_today, poor_vac + unemp_room)
+    unemp_before_mig = _total_unemployed()
+    unemp_room = max(0, config.unemployed_poor_migration_threshold - unemp_before_mig)
+    max_mig_cap = min(empty_beds_for_today, total_open_vac + unemp_room)
     mig_excess = max(Fraction(0), sats[ResidentClass.POOR] - config.migration_threshold)
     total_mig_today, next_mig_rem = _accumulate_and_take(
         prev_rem.poor_migration,
@@ -542,51 +656,58 @@ def run_daily_population_flow(
         ),
         hard_cap=max_mig_cap,
     )
-    migrated_to_jobs = min(total_mig_today, poor_vac)
+    migrated_to_jobs = min(total_mig_today, total_open_vac)
     migrated_unemployed = total_mig_today - migrated_to_jobs
     if migrated_to_jobs > 0:
         pops[ResidentClass.POOR] += migrated_to_jobs
-        _assign_to_class_vacancies(ResidentClass.POOR, migrated_to_jobs)
+        _assign_to_vacancies(migrated_to_jobs)
         empty_beds_for_today -= migrated_to_jobs
     if migrated_unemployed > 0:
         pops[ResidentClass.POOR] += migrated_unemployed
         empty_beds_for_today -= migrated_unemployed
 
-    # === 步驟 4：本輪仍失業者降級（同時判定，每人至多降一級，當日不再補職） ===
-    unemp_elite_before_demote = _unemployed(ResidentClass.ELITE)
-    unemp_middle_before_demote = _unemployed(ResidentClass.MIDDLE)
+    # === 步驟 4：低滿意度逐級退級（移除失業強制降級） ===
+    pre_step4_pops = dict(pops)
+    demote_thresh = config.rich_demote_threshold
+    demote_speed = config.rich_demote_speed_per_point
 
+    elite_deficit = max(Fraction(0), demote_thresh - sats[ResidentClass.ELITE])
     demoted_e_to_m, next_unemp_demote_rem[ResidentClass.ELITE] = _accumulate_and_take(
         prev_rem.unemployed_demote_by_class.get(ResidentClass.ELITE, Fraction(0)),
-        Fraction(unemp_elite_before_demote, 1) * config.daily_unemployed_demote_ratio,
-        condition_met=(unemp_elite_before_demote > 0),
-        hard_cap=unemp_elite_before_demote,
+        Fraction(pre_step4_pops[ResidentClass.ELITE], 1) * elite_deficit * demote_speed,
+        condition_met=(
+            pre_step4_pops[ResidentClass.ELITE] > 0
+            and sats[ResidentClass.ELITE] < demote_thresh
+        ),
+        hard_cap=pre_step4_pops[ResidentClass.ELITE],
     )
+    middle_deficit = max(Fraction(0), demote_thresh - sats[ResidentClass.MIDDLE])
     demoted_m_to_p, next_unemp_demote_rem[ResidentClass.MIDDLE] = _accumulate_and_take(
         prev_rem.unemployed_demote_by_class.get(ResidentClass.MIDDLE, Fraction(0)),
-        Fraction(unemp_middle_before_demote, 1) * config.daily_unemployed_demote_ratio,
-        condition_met=(unemp_middle_before_demote > 0),
-        hard_cap=unemp_middle_before_demote,
+        Fraction(pre_step4_pops[ResidentClass.MIDDLE], 1) * middle_deficit * demote_speed,
+        condition_met=(
+            pre_step4_pops[ResidentClass.MIDDLE] > 0
+            and sats[ResidentClass.MIDDLE] < demote_thresh
+        ),
+        hard_cap=pre_step4_pops[ResidentClass.MIDDLE],
     )
 
     pops[ResidentClass.ELITE] -= demoted_e_to_m
     pops[ResidentClass.MIDDLE] += demoted_e_to_m - demoted_m_to_p
     pops[ResidentClass.POOR] += demoted_m_to_p
 
-    # === 步驟 5：富人退級與各階層離城 ===
+    # === 步驟 5：富戶退級與各階層離城 ===
     pre_step5_pops = dict(pops)
 
     rich_deficit = max(
-        Fraction(0), config.rich_demote_threshold - sats[ResidentClass.RICH]
+        Fraction(0), demote_thresh - sats[ResidentClass.RICH]
     )
     demoted_r_to_e, next_rich_demote_rem = _accumulate_and_take(
         prev_rem.rich_demote,
-        Fraction(pre_step5_pops[ResidentClass.RICH], 1)
-        * rich_deficit
-        * config.rich_demote_speed_per_point,
+        Fraction(pre_step5_pops[ResidentClass.RICH], 1) * rich_deficit * demote_speed,
         condition_met=(
             pre_step5_pops[ResidentClass.RICH] > 0
-            and sats[ResidentClass.RICH] < config.rich_demote_threshold
+            and sats[ResidentClass.RICH] < demote_thresh
         ),
         hard_cap=pre_step5_pops[ResidentClass.RICH],
     )
@@ -594,25 +715,30 @@ def run_daily_population_flow(
         pops[ResidentClass.RICH] -= demoted_r_to_e
         pops[ResidentClass.ELITE] += demoted_r_to_e
 
-    # 貧民保底（§6 暫定＋D1 鬼城防呆）：未達 25% 保底之一級城市工坊按 0.25 權重留守城鎮人口
+    # 貧民保底：按全城工坊計算最低留守勞動人口
     moth_weight = config.mothballed_poor_floor_weight
     m_num = moth_weight.numerator
     m_den = moth_weight.denominator
     vac_ratio = config.poor_floor_vacancy_ratio
     v_num = vac_ratio.numerator
     v_den = vac_ratio.denominator
-    scaled_poor_slots = 0
-    for w in ws_by_class[ResidentClass.POOR]:
+    scaled_slots = 0
+    for w in sorted_ws:
         if w.is_city_owned and m_num > 0:
             tgt_scaled = w.target_max_workers * m_den
             floor_scaled = w.max_workers * m_num
-            scaled_poor_slots += tgt_scaled if tgt_scaled >= floor_scaled else floor_scaled
+            scaled_slots += tgt_scaled if tgt_scaled >= floor_scaled else floor_scaled
         elif not w.is_mothballed:
-            scaled_poor_slots += w.target_max_workers * m_den
-    poor_floor = (scaled_poor_slots * v_num) // (m_den * v_den)
+            scaled_slots += w.target_max_workers * m_den
+    poor_floor = (scaled_slots * v_num) // (m_den * v_den)
 
+    rich_can_leave = config.rich_can_leave_city_directly
     left_by_class: dict[ResidentClass, int] = {}
     for cls in RESIDENT_SUPPLY_PRIORITY:
+        if cls is ResidentClass.RICH and not rich_can_leave:
+            left_by_class[cls] = 0
+            next_leave_rem[cls] = Fraction(0)
+            continue
         eligible_pop = (
             pops[ResidentClass.RICH]
             if cls is ResidentClass.RICH
@@ -635,12 +761,15 @@ def run_daily_population_flow(
             hard_cap=leave_cap,
         )
         if actual_leave > 0:
-            if cls in EMPLOYABLE_CLASSES:
-                _remove_from_class_workers(cls, actual_leave)
             pops[cls] -= actual_leave
         left_by_class[cls] = actual_leave
 
-    # 若有階層因流動變成空階層（0 人口），滿意度重設為遷入門檻（§6 冷啟動空階層）
+    # 若離城造成總在職人數 > 可就業總人口，依在職比例縮減
+    excess_workers = total_employed - _total_employable()
+    if excess_workers > 0:
+        _trim_excess_workers(excess_workers)
+
+    # 若有階層因流動變成空階層（0 人口），滿意度重設為遷入門檻
     for cls in RESIDENT_SUPPLY_PRIORITY:
         if pops[cls] == 0:
             sats[cls] = config.migration_threshold
@@ -693,4 +822,5 @@ def run_daily_population_flow(
         demoted_middle_to_poor=demoted_m_to_p,
         demoted_rich_to_elite=demoted_r_to_e,
         left_by_class=left_by_class,
+        rich_labor_guard_triggered=rich_labor_guard_triggered,
     )

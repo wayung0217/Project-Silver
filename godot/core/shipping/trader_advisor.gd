@@ -552,6 +552,10 @@ static func burn_multiplier(trade_memory: Variant, port_id: String, good_id: Str
 	return BigFrac.add(floor_ratio, BigFrac.mul(BigFrac.sub(one_bf, floor_ratio), recovery))
 
 
+const MAX_POW_CACHE_ENTRIES: int = 4096
+static var _global_pow_cache: Dictionary = {}
+
+
 ## 純整數精確計算 (total_ticks / ticks_per_day)^(p/q)，以 10^18 精度開 q 次方根並以 (total_ticks, p, q) 快取。
 static func compute_loop_days_power(total_ticks: int, ticks_per_day: int, alpha_bf: Array, pow_cache: Dictionary) -> Array:
 	var p: int = BigInt.to_int(alpha_bf[0])
@@ -559,6 +563,10 @@ static func compute_loop_days_power(total_ticks: int, ticks_per_day: int, alpha_
 	var ckey: String = "%d|%d|%d|%d" % [total_ticks, ticks_per_day, p, q]
 	if pow_cache.has(ckey):
 		return pow_cache[ckey]
+	if _global_pow_cache.has(ckey):
+		var cached_g: Array = _global_pow_cache[ckey]
+		pow_cache[ckey] = cached_g
+		return cached_g
 	var loop_days: Array = BigFrac.make_ints(total_ticks, ticks_per_day)
 	var ld_n: PackedInt64Array = loop_days[0]
 	var ld_d: PackedInt64Array = loop_days[1]
@@ -575,6 +583,9 @@ static func compute_loop_days_power(total_ticks: int, ticks_per_day: int, alpha_
 		var radicand: PackedInt64Array = BigInt.floor_div(BigInt.mul(num_p, scale_q), den_p)
 		var root_b: PackedInt64Array = BigInt.nth_root_floor(radicand, q)
 		res = BigFrac.zero() if BigInt.is_zero(root_b) else BigFrac.make(root_b, scale_b)
+	if _global_pow_cache.size() >= MAX_POW_CACHE_ENTRIES:
+		_global_pow_cache.clear()
+	_global_pow_cache[ckey] = res
 	pow_cache[ckey] = res
 	return res
 
@@ -627,7 +638,7 @@ static func _snap_spot_and_band(snap: Dictionary, good_id: String, caches: Varia
 		res = [pm.floor_price_big(good_id, is_spec), Pricing.BAND_4_GLUT]
 	else:
 		var days: Array = BigFrac.div(_snap_stock_bf(snap, good_id), cons_ref)
-		res = pm.eval_price_and_band_at_days_big(good_id, days, is_spec)
+		res = pm.eval_price_and_band_at_days_raw_big(good_id, days, is_spec)
 	if caches != null:
 		(caches as Dictionary)["spot"][skey] = res
 	return res
@@ -666,19 +677,27 @@ static func _new_score_caches() -> Dictionary:
 # ================================================================ 步驟 1：提煉港口供需檔案
 
 ## 步驟 1：提煉各已知港口的穩定出口源、進口缺口與民生缺糧警戒貨種。
-static func extract_port_supply_demand_profiles(known_intels: Dictionary, config: Dictionary) -> Dictionary:
+static func extract_port_supply_demand_profiles(known_intels: Dictionary, config: Dictionary, shared_profile_cache: Variant = null, snap_ids: Variant = null) -> Dictionary:
 	var low_stock_days: Array = config["staple_feeder_low_stock_days"]
 	var staple_set: Dictionary = config["staple_good_ids"]
 	var profiles: Dictionary = {}
 	var cids: Array = known_intels.keys()
 	cids.sort()
+	var use_prof_cache: bool = (shared_profile_cache is Dictionary) and (snap_ids is Dictionary)
 	for cid in cids:
 		var intel: Dictionary = known_intels[cid]
+		var prof_key: int = 0
+		if use_prof_cache and (snap_ids as Dictionary).has(cid):
+			prof_key = int((snap_ids as Dictionary)[cid])
+			if (shared_profile_cache as Dictionary).has(prof_key):
+				profiles[cid] = (shared_profile_cache as Dictionary)[prof_key]
+				continue
 		var pm: Pricing = intel["price_model"]
 		var surplus_set: Dictionary = {}
 		var deficit_set: Dictionary = {}
 		var staple_deficit_set: Dictionary = {}
 		var urgent_orders_set: Dictionary = {}
+		var glut_specialty_set: Dictionary = {}
 		var spec_set: Dictionary = intel["specialty_set"]
 		var buy_orders: Dictionary = intel["buy_orders_by_good"]
 
@@ -700,6 +719,8 @@ static func extract_port_supply_demand_profiles(known_intels: Dictionary, config
 				band == Pricing.BAND_2_EQUILIBRIUM and (is_spec or BigFrac.cmp(local_prod, true_cons) > 0)
 			):
 				surplus_set[gid] = true
+			if band == Pricing.BAND_4_GLUT and is_spec:
+				glut_specialty_set[gid] = true
 
 			var has_orders: bool = buy_orders.has(gid) and not (buy_orders[gid] as Array).is_empty()
 			if has_orders:
@@ -719,21 +740,28 @@ static func extract_port_supply_demand_profiles(known_intels: Dictionary, config
 		var deficit: Array = deficit_set.keys()
 		var staple_deficit: Array = staple_deficit_set.keys()
 		var urgent_orders: Array = urgent_orders_set.keys()
+		var glut_specialty: Array = glut_specialty_set.keys()
 		surplus.sort()
 		deficit.sort()
 		staple_deficit.sort()
 		urgent_orders.sort()
-		profiles[cid] = {
+		glut_specialty.sort()
+		var built_prof: Dictionary = {
 			"city_id": cid,
 			"surplus_goods": surplus,
 			"deficit_goods": deficit,
 			"staple_deficit_goods": staple_deficit,
 			"urgent_buy_order_goods": urgent_orders,
+			"glut_specialty_goods": glut_specialty,
 			"surplus_set": surplus_set,
 			"deficit_set": deficit_set,
 			"staple_deficit_set": staple_deficit_set,
 			"urgent_buy_order_set": urgent_orders_set,
+			"glut_specialty_set": glut_specialty_set,
 		}
+		profiles[cid] = built_prof
+		if use_prof_cache and prof_key != 0:
+			(shared_profile_cache as Dictionary)[prof_key] = built_prof
 	return profiles
 
 
@@ -781,7 +809,11 @@ static func generate_candidate_loops(anchor_port_id: String, known_port_ids: Arr
 	for p in valid_ports:
 		if profiles.has(p):
 			var prof: Dictionary = profiles[p]
-			if not (prof["staple_deficit_goods"] as Array).is_empty() or not (prof["urgent_buy_order_goods"] as Array).is_empty():
+			if (
+				not (prof["staple_deficit_goods"] as Array).is_empty()
+				or not (prof["urgent_buy_order_goods"] as Array).is_empty()
+				or not (prof.get("glut_specialty_goods", []) as Array).is_empty()
+			):
 				pool_set[p] = true
 	var pool: Array = pool_set.keys()
 	pool.sort()
@@ -879,91 +911,200 @@ static func _build_leg_candidates(origin_intel: Dictionary, dest_intel: Dictiona
 	var arch_staple_mult: Array = one_bf
 	var arch_trunk_mult: Array = one_bf
 	var arch_urgent_mult: Array = one_bf
+	var has_arch_staple_mult: bool = false
+	var has_arch_trunk_mult: bool = false
+	var has_arch_urgent_mult: bool = false
 	if config["enable_archetypes"]:
 		arch_staple_mult = config["staple_score_multiplier_by_archetype"][archetype]
 		arch_trunk_mult = config["trunk_specialty_multiplier_by_archetype"][archetype]
 		arch_urgent_mult = config["urgent_shortage_multiplier_by_archetype"][archetype]
+		has_arch_staple_mult = not (BigInt.is_one(arch_staple_mult[0]) and BigInt.is_one(arch_staple_mult[1]))
+		has_arch_trunk_mult = not (BigInt.is_one(arch_trunk_mult[0]) and BigInt.is_one(arch_trunk_mult[1]))
+		has_arch_urgent_mult = not (BigInt.is_one(arch_urgent_mult[0]) and BigInt.is_one(arch_urgent_mult[1]))
 
 	var has_burn_mem: bool = trade_memory != null and config["enable_burn_memory"] and not ((trade_memory as Dictionary)["records_by_key"] as Dictionary).is_empty()
 	var dest_staple_def_set: Dictionary = (dest_profile as Dictionary)["staple_deficit_set"] if dest_profile != null else {}
 
+	var orig_cost_cache: Variant = null
+	var dest_meta_cache: Variant = null
+	var dest_proj_cache: Variant = null
+	var orig_city_id: String = origin_intel["city_id"]
+	var dest_proj_prefix: String = dest_city_id + KEY_SEP + str(travel_ticks) + KEY_SEP
+	var dest_meta_prefix: String = dest_city_id + KEY_SEP
+	var orig_cost_prefix: String = orig_city_id + KEY_SEP
+	if caches != null:
+		var cdict: Dictionary = caches
+		if cdict.has("shared_orig_cost") and cdict.has("snap_ids"):
+			var sid_map: Dictionary = cdict["snap_ids"]
+			if sid_map.has(orig_city_id) and sid_map.has(dest_city_id):
+				var osid: String = str(int(sid_map[orig_city_id]))
+				var dsid: String = str(int(sid_map[dest_city_id]))
+				orig_cost_cache = cdict["shared_orig_cost"]
+				dest_meta_cache = cdict["shared_dest_meta"]
+				dest_proj_cache = cdict["shared_dest_proj"]
+				orig_cost_prefix = osid + KEY_SEP
+				dest_meta_prefix = dsid + KEY_SEP
+				dest_proj_prefix = dsid + KEY_SEP + str(travel_ticks) + KEY_SEP
+		if orig_cost_cache == null:
+			if not cdict.has("orig_cost"):
+				cdict["orig_cost"] = {}
+			if not cdict.has("dest_meta"):
+				cdict["dest_meta"] = {}
+			if not cdict.has("dest_proj"):
+				cdict["dest_proj"] = {}
+			orig_cost_cache = cdict["orig_cost"]
+			dest_meta_cache = cdict["dest_meta"]
+			dest_proj_cache = cdict["dest_proj"]
+
 	var candidates: Array = []
 	for gid in origin_intel["tradable_goods"]:
 		var avail_qty: Array = _snap_stock_bf(origin_intel, gid)
-		if BigFrac.sign_of(avail_qty) <= 0:
+		if (avail_qty[0] as PackedInt64Array)[0] <= 0:
 			continue
 		var unit_sp: Array = pg_sp[gid] if pg_sp.has(gid) else def_sp
-		if BigFrac.sign_of(unit_sp) <= 0:
+		if (unit_sp[0] as PackedInt64Array)[0] <= 0:
 			continue
-		var orig_spot_and_band: Array = _snap_spot_and_band(origin_intel, gid, caches)
-		var orig_cost: Array = BigFrac.mul(orig_spot_and_band[0], k_buy)
-		if BigFrac.sign_of(orig_cost) <= 0:
+		var orig_cost: Array
+		if orig_cost_cache != null:
+			var oc_key: String = orig_cost_prefix + String(gid)
+			var oc_d: Dictionary = orig_cost_cache
+			if oc_d.has(oc_key):
+				orig_cost = oc_d[oc_key]
+			else:
+				var osb: Array = _snap_spot_and_band(origin_intel, gid, caches)
+				orig_cost = BigFrac.mul(osb[0], k_buy)
+				oc_d[oc_key] = orig_cost
+		else:
+			var orig_spot_and_band: Array = _snap_spot_and_band(origin_intel, gid, caches)
+			orig_cost = BigFrac.mul(orig_spot_and_band[0], k_buy)
+		if (orig_cost[0] as PackedInt64Array)[0] <= 0:
 			continue
 
-		var dest_stock: Array = _snap_stock_bf(dest_intel, gid)
-		var drawdown: Array = _snap_net_drawdown_bf(dest_intel, gid, caches)
-		var draw: Array = BigFrac.mul(drawdown, voyage_days)
-		var proj_stock: Array = BigFrac.sub(dest_stock, draw) if BigFrac.cmp(dest_stock, draw) > 0 else BigFrac.zero()
 		var cons_ref: Array = _snap_cons_ref_bf(dest_intel, gid)
-		var is_dest_spec: bool = dest_spec_set.has(gid)
-
 		var proj_spot: Array
 		var dest_band: int
-		if BigFrac.sign_of(cons_ref) <= 0:
-			proj_spot = dest_pm.floor_price_big(gid, is_dest_spec)
-			dest_band = Pricing.BAND_4_GLUT
-		elif BigFrac.eq(proj_stock, dest_stock):
-			var dsb: Array = _snap_spot_and_band(dest_intel, gid, caches)
-			proj_spot = dsb[0]
-			dest_band = int(dsb[1])
+		if dest_proj_cache != null:
+			var dp_key: String = dest_proj_prefix + String(gid)
+			var dp_d: Dictionary = dest_proj_cache
+			if dp_d.has(dp_key):
+				var dp_pair: Array = dp_d[dp_key]
+				proj_spot = dp_pair[0]
+				dest_band = int(dp_pair[1])
+			else:
+				var dest_stock_c: Array = _snap_stock_bf(dest_intel, gid)
+				var drawdown_c: Array = _snap_net_drawdown_bf(dest_intel, gid, caches)
+				var draw_c: Array = BigFrac.mul(drawdown_c, voyage_days)
+				var proj_stock_c: Array = BigFrac.sub(dest_stock_c, draw_c) if BigFrac.cmp(dest_stock_c, draw_c) > 0 else BigFrac.zero()
+				var is_dest_spec_c: bool = dest_spec_set.has(gid)
+				if (cons_ref[0] as PackedInt64Array)[0] <= 0:
+					proj_spot = dest_pm.floor_price_big(gid, is_dest_spec_c)
+					dest_band = Pricing.BAND_4_GLUT
+				elif BigFrac.eq(proj_stock_c, dest_stock_c):
+					var dsb_c: Array = _snap_spot_and_band(dest_intel, gid, caches)
+					proj_spot = dsb_c[0]
+					dest_band = int(dsb_c[1])
+				else:
+					var proj_days_c: Array = BigFrac.div(proj_stock_c, cons_ref)
+					var peb_c: Array = dest_pm.eval_price_and_band_at_days_raw_big(gid, proj_days_c, is_dest_spec_c)
+					proj_spot = peb_c[0]
+					dest_band = int(peb_c[1])
+				dp_d[dp_key] = [proj_spot, dest_band]
 		else:
-			var proj_days: Array = BigFrac.div(proj_stock, cons_ref)
-			var peb: Array = dest_pm.eval_price_and_band_at_days_big(gid, proj_days, is_dest_spec)
-			proj_spot = peb[0]
-			dest_band = int(peb[1])
+			var dest_stock: Array = _snap_stock_bf(dest_intel, gid)
+			var drawdown: Array = _snap_net_drawdown_bf(dest_intel, gid, caches)
+			var draw: Array = BigFrac.mul(drawdown, voyage_days)
+			var proj_stock: Array = BigFrac.sub(dest_stock, draw) if BigFrac.cmp(dest_stock, draw) > 0 else BigFrac.zero()
+			var is_dest_spec: bool = dest_spec_set.has(gid)
+			if (cons_ref[0] as PackedInt64Array)[0] <= 0:
+				proj_spot = dest_pm.floor_price_big(gid, is_dest_spec)
+				dest_band = Pricing.BAND_4_GLUT
+			elif BigFrac.eq(proj_stock, dest_stock):
+				var dsb: Array = _snap_spot_and_band(dest_intel, gid, caches)
+				proj_spot = dsb[0]
+				dest_band = int(dsb[1])
+			else:
+				var proj_days: Array = BigFrac.div(proj_stock, cons_ref)
+				var peb: Array = dest_pm.eval_price_and_band_at_days_raw_big(gid, proj_days, is_dest_spec)
+				proj_spot = peb[0]
+				dest_band = int(peb[1])
 
-		var orders: Array = dest_orders_map.get(gid, [])
-		var order_rem: Array = BigFrac.zero()
-		var top_order_px: Array = BigFrac.zero()
-		if not orders.is_empty():
-			var total_ord_raw: int = 0
-			for o in orders:
-				total_ord_raw += int(o["remaining_qty_raw"])
-				var opx: Array = o["effective_unit_price"]
-				if BigFrac.cmp(opx, top_order_px) > 0:
-					top_order_px = opx
-			if total_ord_raw > 0:
-				order_rem = BigFrac.make_ints(total_ord_raw, dest_qty_scale)
+		var orders: Array
+		var order_rem: Array
+		var top_order_px: Array
+		var dest_cap_qty: Array
+		if dest_meta_cache != null:
+			var dm_key: String = dest_meta_prefix + String(gid)
+			var dm_d: Dictionary = dest_meta_cache
+			if dm_d.has(dm_key):
+				var dm_arr: Array = dm_d[dm_key]
+				orders = dm_arr[0]
+				order_rem = dm_arr[1]
+				top_order_px = dm_arr[2]
+				dest_cap_qty = dm_arr[3]
+			else:
+				orders = dest_orders_map.get(gid, [])
+				order_rem = BigFrac.zero()
+				top_order_px = BigFrac.zero()
+				if not orders.is_empty():
+					var total_ord_raw_c: int = 0
+					for o in orders:
+						total_ord_raw_c += int(o["remaining_qty_raw"])
+						var opx_c: Array = o["effective_unit_price"]
+						if BigFrac.cmp(opx_c, top_order_px) > 0:
+							top_order_px = opx_c
+					if total_ord_raw_c > 0:
+						order_rem = BigFrac.make_ints(total_ord_raw_c, dest_qty_scale)
+				dest_cap_qty = BigFrac.mul(cons_ref, depth_days)
+				if BigFrac.cmp(order_rem, dest_cap_qty) > 0:
+					dest_cap_qty = order_rem
+				dm_d[dm_key] = [orders, order_rem, top_order_px, dest_cap_qty]
+		else:
+			orders = dest_orders_map.get(gid, [])
+			order_rem = BigFrac.zero()
+			top_order_px = BigFrac.zero()
+			if not orders.is_empty():
+				var total_ord_raw: int = 0
+				for o in orders:
+					total_ord_raw += int(o["remaining_qty_raw"])
+					var opx: Array = o["effective_unit_price"]
+					if BigFrac.cmp(opx, top_order_px) > 0:
+						top_order_px = opx
+				if total_ord_raw > 0:
+					order_rem = BigFrac.make_ints(total_ord_raw, dest_qty_scale)
+			dest_cap_qty = BigFrac.mul(cons_ref, depth_days)
+			if BigFrac.cmp(order_rem, dest_cap_qty) > 0:
+				dest_cap_qty = order_rem
 
-		var eff_sell_px: Array = top_order_px if (BigFrac.sign_of(order_rem) > 0 and BigFrac.cmp(top_order_px, proj_spot) > 0) else proj_spot
-		var margin_unit: Array = BigFrac.sub(BigFrac.mul(eff_sell_px, k_sell), orig_cost)
-		if BigFrac.sign_of(margin_unit) <= 0:
+		var eff_sell_px: Array = top_order_px if ((order_rem[0] as PackedInt64Array)[0] > 0 and BigFrac.cmp(top_order_px, proj_spot) > 0) else proj_spot
+		var eff_sell_net: Array = BigFrac.mul(eff_sell_px, k_sell)
+		if BigFrac.cmp(eff_sell_net, orig_cost) <= 0:
 			continue
-
-		var dest_cap_qty: Array = BigFrac.mul(cons_ref, depth_days)
-		if BigFrac.cmp(order_rem, dest_cap_qty) > 0:
-			dest_cap_qty = order_rem
-		if BigFrac.sign_of(dest_cap_qty) <= 0:
+		var margin_unit: Array = BigFrac.sub(eff_sell_net, orig_cost)
+		if (dest_cap_qty[0] as PackedInt64Array)[0] <= 0:
 			continue
 		var usable_qty: Array = avail_qty if BigFrac.cmp(avail_qty, dest_cap_qty) < 0 else dest_cap_qty
 		var usable_space: Array = BigFrac.mul(usable_qty, unit_sp)
-		if BigFrac.sign_of(usable_space) <= 0:
+		if (usable_space[0] as PackedInt64Array)[0] <= 0:
 			continue
 
 		var mult: Array = one_bf
 		if staple_set.has(gid):
-			mult = BigFrac.mul(mult, arch_staple_mult)
+			if has_arch_staple_mult:
+				mult = BigFrac.mul(mult, arch_staple_mult)
 		elif orig_spec_set.has(gid):
-			mult = BigFrac.mul(mult, arch_trunk_mult)
+			if has_arch_trunk_mult:
+				mult = BigFrac.mul(mult, arch_trunk_mult)
 		var has_urgent: bool = (not orders.is_empty()) or dest_band == Pricing.BAND_0_CRITICAL
-		if has_urgent:
+		if has_urgent and has_arch_urgent_mult:
 			mult = BigFrac.mul(mult, arch_urgent_mult)
 		if has_burn_mem:
 			var bm: Array = burn_multiplier(trade_memory, dest_city_id, gid, current_tick, config)
-			if not BigFrac.eq(bm, one_bf):
+			if not (BigInt.is_one(bm[0]) and BigInt.is_one(bm[1])):
 				mult = BigFrac.mul(mult, bm)
 
-		var weighted_mps: Array = BigFrac.mul(BigFrac.div(margin_unit, unit_sp), mult)
+		var weighted_mps: Array = BigFrac.div(margin_unit, unit_sp)
+		if not (BigInt.is_one(mult[0]) and BigInt.is_one(mult[1])):
+			weighted_mps = BigFrac.mul(weighted_mps, mult)
 		var is_feeder_good: bool = staple_set.has(gid) and pos_prod_set.has(gid) and dest_staple_def_set.has(gid)
 		candidates.append([weighted_mps, usable_space, gid, is_feeder_good, has_urgent])
 
@@ -979,7 +1120,7 @@ static func _build_leg_candidates(origin_intel: Dictionary, dest_intel: Dictiona
 
 
 static func _pack_leg_candidates(candidates: Array, cap_bf: Array) -> Array:
-	if candidates.is_empty() or BigFrac.sign_of(cap_bf) <= 0:
+	if candidates.is_empty() or (cap_bf[0] as PackedInt64Array)[0] <= 0:
 		return [BigFrac.zero(), false, {}, false]
 	var rem_space: Array = cap_bf
 	var leg_score: Array = BigFrac.zero()
@@ -987,7 +1128,7 @@ static func _pack_leg_candidates(candidates: Array, cap_bf: Array) -> Array:
 	var has_urgent_hit: bool = false
 	var top_goods: Dictionary = {}
 	for cand in candidates:
-		if BigFrac.sign_of(rem_space) <= 0:
+		if (rem_space[0] as PackedInt64Array)[0] <= 0:
 			break
 		var w_mps: Array = cand[0]
 		var max_sp: Array = cand[1]
@@ -1018,20 +1159,35 @@ static func score_candidate_loop(loop_ports: Array, fleet: Dictionary, archetype
 
 	var cap_bf: Array = fleet["cargo_capacity"]
 	var spd_bf: Array = fleet["speed_cells_per_tick"]
-	var spd_tag: String = (
-		"%d/%d" % [BigInt._small_to_int(spd_bf[0]), BigInt._small_to_int(spd_bf[1])]
-		if (spd_bf[0] as PackedInt64Array).size() <= BigInt.SMALL_BIGINT_MAX_LEN and (spd_bf[1] as PackedInt64Array).size() <= BigInt.SMALL_BIGINT_MAX_LEN
-		else "%s/%s" % [BigInt.to_text(spd_bf[0]), BigInt.to_text(spd_bf[1])]
-	)
-	var cap_tag: String = (
-		"%d/%d" % [BigInt._small_to_int(cap_bf[0]), BigInt._small_to_int(cap_bf[1])]
-		if (cap_bf[0] as PackedInt64Array).size() <= BigInt.SMALL_BIGINT_MAX_LEN and (cap_bf[1] as PackedInt64Array).size() <= BigInt.SMALL_BIGINT_MAX_LEN
-		else "%s/%s" % [BigInt.to_text(cap_bf[0]), BigInt.to_text(cap_bf[1])]
-	)
+	var fleet_tag_cache: Dictionary
+	if local_caches.has("fleet_tags"):
+		fleet_tag_cache = local_caches["fleet_tags"]
+	else:
+		fleet_tag_cache = {}
+		local_caches["fleet_tags"] = fleet_tag_cache
+	var fl_id_s: String = String(fleet["fleet_id"])
+	var spd_tag: String
+	var cap_tag: String
+	if fleet_tag_cache.has(fl_id_s):
+		var tags: Array = fleet_tag_cache[fl_id_s]
+		spd_tag = tags[0]
+		cap_tag = tags[1]
+	else:
+		spd_tag = (
+			"%d/%d" % [BigInt._small_to_int(spd_bf[0]), BigInt._small_to_int(spd_bf[1])]
+			if (spd_bf[0] as PackedInt64Array).size() <= BigInt.SMALL_BIGINT_MAX_LEN and (spd_bf[1] as PackedInt64Array).size() <= BigInt.SMALL_BIGINT_MAX_LEN
+			else "%s/%s" % [BigInt.to_text(spd_bf[0]), BigInt.to_text(spd_bf[1])]
+		)
+		cap_tag = (
+			"%d/%d" % [BigInt._small_to_int(cap_bf[0]), BigInt._small_to_int(cap_bf[1])]
+			if (cap_bf[0] as PackedInt64Array).size() <= BigInt.SMALL_BIGINT_MAX_LEN and (cap_bf[1] as PackedInt64Array).size() <= BigInt.SMALL_BIGINT_MAX_LEN
+			else "%s/%s" % [BigInt.to_text(cap_bf[0]), BigInt.to_text(cap_bf[1])]
+		)
+		fleet_tag_cache[fl_id_s] = [spd_tag, cap_tag]
 
 	var has_deep: bool = bool(fleet["has_deep_draft_ship"])
 	var deep_lighterage_fee: Array = BigFrac.zero()
-	if has_deep and not lighterage_fee_per_deep_cap.is_empty() and BigFrac.sign_of(lighterage_fee_per_deep_cap) > 0:
+	if has_deep and not lighterage_fee_per_deep_cap.is_empty() and (lighterage_fee_per_deep_cap[0] as PackedInt64Array)[0] > 0:
 		deep_lighterage_fee = BigFrac.mul(fleet["deep_draft_cargo_capacity"], lighterage_fee_per_deep_cap)
 
 	var min_vt: int = int(config["min_voyage_ticks"])
@@ -1048,7 +1204,8 @@ static func score_candidate_loop(loop_ports: Array, fleet: Dictionary, archetype
 		var orig_intel: Dictionary = known_intels[orig_id]
 		var dest_intel: Dictionary = known_intels[dest_id]
 
-		var vt_key: String = "%s%s%s|%s" % [orig_id, PAIR_SEP, dest_id, spd_tag]
+		var base_pair: String = orig_id + PAIR_SEP + dest_id
+		var vt_key: String = base_pair + "|" + spd_tag
 		var travel_ticks: int
 		if vt_cache.has(vt_key):
 			travel_ticks = int(vt_cache[vt_key])
@@ -1066,19 +1223,79 @@ static func score_candidate_loop(loop_ports: Array, fleet: Dictionary, archetype
 				total_ticks += lighterage_extra_stay_ticks
 			total_potential = BigFrac.sub(total_potential, deep_lighterage_fee)
 
-		var leg_key: String = "%s%s%s|%s|%s" % [orig_id, PAIR_SEP, dest_id, cap_tag, spd_tag]
+		var leg_key: String = base_pair + "|" + cap_tag + "|" + spd_tag
 		var packed: Array
 		if leg_cache.has(leg_key):
 			packed = leg_cache[leg_key]
 		else:
-			var cand_key: String = "%s%s%s|%d" % [orig_id, PAIR_SEP, dest_id, travel_ticks]
+			var cand_key: String = base_pair + "|" + str(travel_ticks)
 			var ranked: Array
 			if leg_cand_cache.has(cand_key):
 				ranked = leg_cand_cache[cand_key]
 			else:
-				ranked = _build_leg_candidates(
-					orig_intel, dest_intel, profiles.get(dest_id, null),
-					travel_ticks, archetype, current_tick, config, trade_memory, local_caches)
+				var shared_leg_cands: Variant = local_caches.get("shared_leg_cands", null)
+				var s_ids: Variant = local_caches.get("snap_ids", null)
+				var burn_ports: Variant = local_caches.get("burn_ports", null)
+				var dest_has_burn: bool = (burn_ports != null and (burn_ports as Dictionary).has(dest_id))
+				var shared_ckey: String = ""
+				var can_use_shared: bool = (
+					shared_leg_cands is Dictionary
+					and s_ids is Dictionary
+					and (s_ids as Dictionary).has(orig_id)
+					and (s_ids as Dictionary).has(dest_id)
+				)
+				if can_use_shared:
+					shared_ckey = "%d|%d|%d|%s" % [int((s_ids as Dictionary)[orig_id]), int((s_ids as Dictionary)[dest_id]), travel_ticks, archetype]
+				if can_use_shared and (shared_leg_cands as Dictionary).has(shared_ckey):
+					var base_ranked: Array = (shared_leg_cands as Dictionary)[shared_ckey]
+					if not dest_has_burn or base_ranked.is_empty():
+						ranked = base_ranked
+					else:
+						var adjusted: Array = []
+						adjusted.resize(base_ranked.size())
+						for ri in range(base_ranked.size()):
+							var row: Array = base_ranked[ri]
+							var bm: Array = burn_multiplier(trade_memory, dest_id, String(row[2]), current_tick, config)
+							if BigInt.is_one(bm[0]) and BigInt.is_one(bm[1]):
+								adjusted[ri] = row
+							else:
+								adjusted[ri] = [BigFrac.mul(row[0], bm), row[1], row[2], row[3], row[4]]
+						adjusted.sort_custom(func(a: Array, b: Array) -> bool:
+							var c: int = BigFrac.cmp(a[0], b[0])
+							if c != 0:
+								return c > 0
+							return String(a[2]) > String(b[2]))
+						ranked = adjusted
+				else:
+					if can_use_shared and dest_has_burn:
+						var base_r: Array = _build_leg_candidates(
+							orig_intel, dest_intel, profiles.get(dest_id, null),
+							travel_ticks, archetype, current_tick, config, null, local_caches)
+						(shared_leg_cands as Dictionary)[shared_ckey] = base_r
+						if base_r.is_empty():
+							ranked = base_r
+						else:
+							var adj2: Array = []
+							adj2.resize(base_r.size())
+							for ri2 in range(base_r.size()):
+								var row2: Array = base_r[ri2]
+								var bm2: Array = burn_multiplier(trade_memory, dest_id, String(row2[2]), current_tick, config)
+								if BigInt.is_one(bm2[0]) and BigInt.is_one(bm2[1]):
+									adj2[ri2] = row2
+								else:
+									adj2[ri2] = [BigFrac.mul(row2[0], bm2), row2[1], row2[2], row2[3], row2[4]]
+							adj2.sort_custom(func(a: Array, b: Array) -> bool:
+								var c: int = BigFrac.cmp(a[0], b[0])
+								if c != 0:
+									return c > 0
+								return String(a[2]) > String(b[2]))
+							ranked = adj2
+					else:
+						ranked = _build_leg_candidates(
+							orig_intel, dest_intel, profiles.get(dest_id, null),
+							travel_ticks, archetype, current_tick, config, trade_memory, local_caches)
+						if can_use_shared:
+							(shared_leg_cands as Dictionary)[shared_ckey] = ranked
 				leg_cand_cache[cand_key] = ranked
 			packed = _pack_leg_candidates(ranked, cap_bf)
 			leg_cache[leg_key] = packed
@@ -1283,7 +1500,7 @@ static func _has_same_keys(d1: Dictionary, arr: Array) -> bool:
 # ================================================================ 步驟 4：商會委任派班
 
 ## 步驟 4：依商會情報與船隊結構產生全商會「班輪＋機動」雙軌不重疊航線委任狀。
-static func assign_guild_mandates(_owner_key: String, archetype: String, home_port_id: Variant, fleets: Array, known_intels: Dictionary, distance_cells_by_pair: Dictionary, current_tick: int, config: Dictionary, existing_mandates: Variant = null, trade_memory: Variant = null, broken_fleet_ids: Dictionary = {}, shallow_port_ids: Dictionary = {}, lighterage_extra_stay_ticks: int = 0, lighterage_fee_per_deep_cap: Array = []) -> Dictionary:
+static func assign_guild_mandates(_owner_key: String, archetype: String, home_port_id: Variant, fleets: Array, known_intels: Dictionary, distance_cells_by_pair: Dictionary, current_tick: int, config: Dictionary, existing_mandates: Variant = null, trade_memory: Variant = null, broken_fleet_ids: Dictionary = {}, shallow_port_ids: Dictionary = {}, lighterage_extra_stay_ticks: int = 0, lighterage_fee_per_deep_cap: Array = [], shared_day_ctx: Variant = null) -> Dictionary:
 	if fleets.is_empty():
 		return {}
 
@@ -1294,11 +1511,35 @@ static func assign_guild_mandates(_owner_key: String, archetype: String, home_po
 			result[fid] = make_mandate(fid, ROLE_OPPORTUNIST_ROAMER, [], [], current_tick, 0, REASON_ROAMER_DISABLED)
 		return result
 
-	var profiles: Dictionary = extract_port_supply_demand_profiles(known_intels, config)
+	var shared_prof_cache: Variant = null
+	var shared_snap_ids: Variant = null
+	if shared_day_ctx is Dictionary:
+		var sd: Dictionary = shared_day_ctx
+		shared_prof_cache = sd.get("profile_cache", null)
+		shared_snap_ids = sd.get("snap_ids", null)
+	var profiles: Dictionary = extract_port_supply_demand_profiles(known_intels, config, shared_prof_cache, shared_snap_ids)
 	var known_port_ids: Array = known_intels.keys()
 	known_port_ids.sort()
 	var loop_pool_by_anchor: Dictionary = {}
 	var caches: Dictionary = _new_score_caches()
+	if shared_day_ctx is Dictionary:
+		var sd2: Dictionary = shared_day_ctx
+		caches["shared_leg_cands"] = sd2["shared_leg_cands"]
+		caches["shared_orig_cost"] = sd2["shared_orig_cost"]
+		caches["shared_dest_meta"] = sd2["shared_dest_meta"]
+		caches["shared_dest_proj"] = sd2["shared_dest_proj"]
+		caches["snap_ids"] = shared_snap_ids
+		var burn_ports: Dictionary = {}
+		if trade_memory != null and config["enable_burn_memory"]:
+			var recs: Dictionary = (trade_memory as Dictionary)["records_by_key"]
+			if not recs.is_empty():
+				var horizon_ticks: int = int(config["burn_memory_horizon_days"]) * int(config["ticks_per_day"])
+				for bk in recs:
+					var rec: Dictionary = recs[bk]
+					var age_t: int = current_tick - int(rec["last_burn_tick"])
+					if age_t >= 0 and age_t < horizon_ticks:
+						burn_ports[String(rec["port_id"])] = true
+		caches["burn_ports"] = burn_ports
 
 	var n_fleets: int = fleets.size()
 	var reuse_roles: bool = (

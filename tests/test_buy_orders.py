@@ -689,7 +689,7 @@ def test_player_buy_order_cash_gate_atomicity_and_batch_fallback() -> None:
         5, TEST_QTY_SCALE
     )
 
-    # 批次交貨時自動依玩家可負擔金額 25 元僅買 2.5 單位，剩餘 2.5 單位無縫流給後面城市單
+    # 批次交貨時遵循 G32A 船艙整數件防幽靈尾差規則：玩家可負擔 2.5 單位，向下取整交付 2 單位，剩餘 3 單位流給後面城市單
     const_log: list[tuple[str, int]] = []
     receipts = book.execute_fleet_delivery(
         fleet=trader_fleet,
@@ -702,14 +702,14 @@ def test_player_buy_order_cash_gate_atomicity_and_batch_fallback() -> None:
     )
     assert len(receipts) == 2
     assert receipts[0].quote.order_id == "o_p1"
-    assert receipts[0].quote.quantity == Quantity(raw=2500, scale=TEST_QTY_SCALE)
-    assert receipts[0].quote.gross_amount == Money.from_whole(25, TEST_MONEY_SCALE)
+    assert receipts[0].quote.quantity == Quantity(raw=2000, scale=TEST_QTY_SCALE)
+    assert receipts[0].quote.gross_amount == Money.from_whole(20, TEST_MONEY_SCALE)
     assert receipts[1].quote.order_id == "o_c1"
-    assert receipts[1].quote.quantity == Quantity(raw=2500, scale=TEST_QTY_SCALE)
-    assert ledger.balance_of(player_acct) == Money.zero(TEST_MONEY_SCALE)
-    assert const_log == [("c_house", 2500)]
+    assert receipts[1].quote.quantity == Quantity(raw=3000, scale=TEST_QTY_SCALE)
+    assert ledger.balance_of(player_acct) == Money.from_whole(5, TEST_MONEY_SCALE)
+    assert const_log == [("c_house", 3000)]
     assert book.get_order(c_order.order_id).remaining_qty == Quantity(
-        raw=2500, scale=TEST_QTY_SCALE
+        raw=2000, scale=TEST_QTY_SCALE
     )
 
     # 驗算航行中與非本港停泊船隊禁止交貨、貨艙不足報錯

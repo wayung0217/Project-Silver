@@ -1,59 +1,59 @@
 {
   "schema_version": "1.0",
-  "status": "待定（L3B v4 全工坊 30 人溫和消耗配平）",
-  "description": "《白銀世紀》四階層每日消耗與滿意度階梯（L3B v4 依全工坊統一 30 人產能配平至 ~1.2x–1.3x 溫和拉動；木材與磚瓦採微量日常修繕消耗且不扣滿意度）",
+  "status": "規格已定（G43-P7 C12+T3B 百人整數消耗與 Quorum 規則）",
+  "description": "《白銀世紀》四階層每日消耗與滿意度階梯（G43-P7 C12+T3B 定案：每百人整數消耗制＋T2 四選三、T3 四選二 Quorum；貧民→中產→精英→富戶）",
   "per_capita_daily": {
     "poor": {
-      "rice": "0.048",
-      "salt": "0.018",
-      "tea": "0.011",
-      "sugar": "0.011",
-      "timber": "0.003",
-      "bricks": "0.006"
+      "rice": "0.05",
+      "salt": "0.02",
+      "tea": "0.01",
+      "sugar": "0.01",
+      "timber": "0.005",
+      "bricks": "0.005"
     },
     "middle": {
-      "rice": "0.048",
-      "salt": "0.018",
-      "tea": "0.013",
-      "sugar": "0.013",
-      "meat": "0.032",
-      "liquor": "0.028",
-      "tools": "0.022",
-      "cloth": "0.028",
-      "timber": "0.004",
-      "bricks": "0.009"
+      "rice": "0.05",
+      "salt": "0.02",
+      "tea": "0.015",
+      "sugar": "0.015",
+      "meat": "0.03",
+      "liquor": "0.03",
+      "tools": "0.02",
+      "cloth": "0.03",
+      "timber": "0.005",
+      "bricks": "0.01"
     },
     "elite": {
-      "rice": "0.048",
-      "salt": "0.018",
-      "tea": "0.016",
-      "sugar": "0.016",
-      "meat": "0.040",
-      "liquor": "0.035",
-      "tools": "0.028",
-      "cloth": "0.035",
-      "porcelain": "0.026",
-      "silk": "0.026",
-      "lacquerware": "0.026",
-      "spices": "0.026",
-      "timber": "0.006",
-      "bricks": "0.012"
+      "rice": "0.05",
+      "salt": "0.02",
+      "tea": "0.02",
+      "sugar": "0.02",
+      "meat": "0.04",
+      "liquor": "0.04",
+      "tools": "0.03",
+      "cloth": "0.04",
+      "porcelain": "0.01",
+      "silk": "0.01",
+      "lacquerware": "0.01",
+      "spices": "0.01",
+      "timber": "0.005",
+      "bricks": "0.01"
     },
     "rich": {
-      "rice": "0.072",
-      "salt": "0.024",
-      "tea": "0.021",
-      "sugar": "0.021",
-      "meat": "0.060",
-      "liquor": "0.055",
-      "tools": "0.042",
-      "cloth": "0.050",
-      "porcelain": "0.052",
-      "silk": "0.052",
-      "lacquerware": "0.052",
-      "spices": "0.046",
-      "timber": "0.008",
-      "bricks": "0.018"
+      "rice": "0.06",
+      "salt": "0.03",
+      "tea": "0.02",
+      "sugar": "0.02",
+      "meat": "0.06",
+      "liquor": "0.06",
+      "tools": "0.04",
+      "cloth": "0.06",
+      "porcelain": "0.02",
+      "silk": "0.02",
+      "lacquerware": "0.02",
+      "spices": "0.02",
+      "timber": "0.01",
+      "bricks": "0.015"
     }
   },
   "necessity_shortage_penalties": {
@@ -72,42 +72,42 @@
       "salt": "10",
       "tea": "6",
       "sugar": "6",
-      "meat": "6",
-      "liquor": "5",
-      "tools": "5",
-      "cloth": "5"
+      "meat": "1.5",
+      "liquor": "1.5",
+      "tools": "1.5",
+      "cloth": "1.5"
     },
     "rich": {
       "rice": "15",
       "salt": "10",
       "tea": "6",
       "sugar": "6",
-      "meat": "6",
-      "liquor": "5",
-      "tools": "5",
-      "cloth": "5",
-      "porcelain": "5",
-      "silk": "5",
-      "lacquerware": "5",
-      "spices": "5"
+      "meat": "1",
+      "liquor": "1",
+      "tools": "1",
+      "cloth": "1",
+      "porcelain": "0.5",
+      "silk": "0.5",
+      "lacquerware": "0.5",
+      "spices": "0.5"
     }
   },
   "consumer_good_bonuses": {
     "poor": {
-      "tea": "10",
-      "sugar": "10"
+      "tea": "14",
+      "sugar": "14"
     },
     "middle": {
-      "meat": "5",
-      "liquor": "5",
-      "tools": "5",
-      "cloth": "5"
+      "meat": "7",
+      "liquor": "7",
+      "tools": "7",
+      "cloth": "7"
     },
     "elite": {
-      "porcelain": "5",
-      "silk": "5",
-      "lacquerware": "5",
-      "spices": "5"
+      "porcelain": "7",
+      "silk": "7",
+      "lacquerware": "7",
+      "spices": "7"
     },
     "rich": {}
   }

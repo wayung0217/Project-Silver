@@ -44,16 +44,24 @@ enum MoneyFlowCategory {
 	SHIP_PURCHASE,
 	SHIP_REPAIR,
 	HARBOR_LIGHTERAGE,
+	TREASURY_TRIBUTE,
+	SAILOR_RECRUITMENT,
+	PIRATE_RANSOM,
+	NAVAL_BOUNTY,
+	PROPERTY_ACQUISITION,
+	GOVERNOR_DIVIDEND,
 }
 
 const CATEGORY_VALUES: PackedStringArray = [
 	"resident_payment", "wage", "rent", "land_rent", "market_trade", "trade_tax", "crew_wage",
-	"construction_cost", "ship_purchase", "ship_repair", "harbor_lighterage",
+	"construction_cost", "ship_purchase", "ship_repair", "harbor_lighterage", "treasury_tribute",
+	"sailor_recruitment", "pirate_ransom", "naval_bounty", "property_acquisition",
+	"governor_dividend",
 ]
 
-## M7-3 Godot 擴充金流分類（索引 11+，保留 CATEGORY_VALUES 原 11 項不變以維持 M2 黃金零回歸）。
-const EXT_CATEGORY_MUNICIPAL_DONATION: int = 11
-const EXT_CATEGORY_REGIME_TRIBUTE: int = 12
+## M7-3 Godot 擴充金流分類（索引 17+，保留 CATEGORY_VALUES 與 Python 17 項同步）。
+const EXT_CATEGORY_MUNICIPAL_DONATION: int = 17
+const EXT_CATEGORY_REGIME_TRIBUTE: int = 18
 const EXT_CATEGORY_VALUES: PackedStringArray = [
 	"municipal_donation", "regime_tribute",
 ]
@@ -103,24 +111,30 @@ const _T_DOCKYARD: int = 1 << AccountType.DOCKYARD
 const _T_LIGHTERAGE: int = 1 << AccountType.LIGHTERAGE
 const _T_MARS: int = 1 << AccountType.MARS_POOL
 
-## 各類別允許的付款方／收款方帳戶類型位元遮罩（索引 = MoneyFlowCategory）。規格來源：economy_v15.md §4。
+## 各類別允許的付款方／收款方帳戶類型位元遮罩（索引 = MoneyFlowCategory）。規格來源：economy_v15.md §4 + Stage 2 G9B + G27BA + G28A。
 const FLOW_FROM_MASK: Array[int] = [
 	_T_MARS,
 	_T_CITY | _T_LORD | _T_PLAYER | _T_TRADER,
 	_T_MARS,
 	_T_LORD | _T_PLAYER | _T_TRADER,
-	_T_CITY | _T_LORD | _T_TREASURY | _T_PLAYER | _T_TRADER | _T_DOCKYARD,
+	_T_CITY | _T_LORD | _T_TREASURY | _T_GOV | _T_PLAYER | _T_TRADER | _T_DOCKYARD,
 	_T_PLAYER | _T_TRADER,
 	_T_PLAYER | _T_TRADER,
-	_T_CITY | _T_LORD | _T_TREASURY | _T_PLAYER,
+	_T_CITY | _T_LORD | _T_TREASURY | _T_PLAYER | _T_TRADER,
 	_T_PLAYER | _T_TRADER | _T_DOCKYARD,
 	_T_PLAYER | _T_TRADER,
 	_T_PLAYER | _T_TRADER,
+	_T_TREASURY | _T_CITY,
+	_T_PLAYER | _T_TRADER,
+	_T_PLAYER | _T_TRADER,
+	_T_GOV,
+	_T_PLAYER | _T_TRADER,
+	_T_TREASURY | _T_CITY,
 ]
 const FLOW_TO_MASK: Array[int] = [
 	_T_CITY,
 	_T_MARS,
-	_T_CITY | _T_LORD | _T_TREASURY | _T_PLAYER,
+	_T_CITY | _T_LORD | _T_TREASURY | _T_PLAYER | _T_TRADER,
 	_T_TREASURY | _T_CITY,
 	_T_CITY | _T_LORD | _T_PLAYER | _T_TRADER,
 	_T_GOV | _T_CITY | _T_TREASURY,
@@ -129,6 +143,12 @@ const FLOW_TO_MASK: Array[int] = [
 	_T_MARS | _T_DOCKYARD | _T_CITY | _T_TREASURY | _T_GOV | _T_PLAYER,
 	_T_DOCKYARD | _T_CITY | _T_TREASURY | _T_GOV | _T_PLAYER | _T_MARS,
 	_T_LIGHTERAGE | _T_CITY | _T_TREASURY | _T_GOV | _T_MARS,
+	_T_GOV,
+	_T_MARS,
+	_T_MARS,
+	_T_PLAYER | _T_TRADER,
+	_T_TREASURY | _T_CITY | _T_LORD | _T_TRADER,
+	_T_PLAYER | _T_TRADER,
 ]
 ## SHIP_PURCHASE 特例：玩家／散商付款時，收款方只能是火星池或船塢。
 const SHIP_PURCHASE_PAYER_MASK: int = _T_PLAYER | _T_TRADER
@@ -328,6 +348,8 @@ func _validate_spec(spec: Array) -> String:
 		return ERR_INVALID_FLOW
 	if (FLOW_TO_MASK[cat] & to_bit) == 0:
 		return ERR_INVALID_FLOW
+	if cat == MoneyFlowCategory.PROPERTY_ACQUISITION and spec[SPEC_NATURE] != ExpenseNature.ACTIVE:
+		return ERR_INVALID_FLOW
 	if cat == MoneyFlowCategory.SHIP_PURCHASE:
 		if (SHIP_PURCHASE_PAYER_MASK & from_bit) != 0 and (SHIP_PURCHASE_PAYER_TO_MASK & to_bit) == 0:
 			return ERR_INVALID_FLOW
@@ -358,7 +380,8 @@ func transfer_atomic(round_index: int, specs: Array) -> int:
 	var outflows: Dictionary = {}
 	for spec in specs:
 		var from_idx: int = spec[SPEC_FROM]
-		if spec[SPEC_NATURE] == ExpenseNature.ACTIVE and ((1 << _acct_type[from_idx]) & _checked_active_mask) != 0:
+		var is_checked_active: bool = spec[SPEC_NATURE] == ExpenseNature.ACTIVE and ((1 << _acct_type[from_idx]) & _checked_active_mask) != 0
+		if is_checked_active or spec[SPEC_CATEGORY] == MoneyFlowCategory.PROPERTY_ACQUISITION:
 			outflows[from_idx] = outflows.get(from_idx, 0) + spec[SPEC_AMOUNT]
 	for idx in outflows:
 		if _balance[idx] < outflows[idx]:
@@ -667,6 +690,20 @@ func inject_shareholder_capital(to_idx: int, amount_raw: int) -> Dictionary:
 
 
 func export_save_state() -> Dictionary:
+	var memo_dict: Array = []
+	var memo_lookup: Dictionary = {}
+	var memo_idx := PackedInt64Array()
+	var n_em: int = _e_memo.size()
+	memo_idx.resize(n_em)
+	for i in range(n_em):
+		var ms: String = _e_memo[i]
+		if memo_lookup.has(ms):
+			memo_idx[i] = int(memo_lookup[ms])
+		else:
+			var mid: int = memo_dict.size()
+			memo_dict.append(ms)
+			memo_lookup[ms] = mid
+			memo_idx[i] = mid
 	return {
 		"money_scale": money_scale,
 		"trader_allow_negative_buy": trader_allow_negative_buy,
@@ -685,7 +722,8 @@ func export_save_state() -> Dictionary:
 		"e_to": _e_to.duplicate(),
 		"e_amount": _e_amount.duplicate(),
 		"e_nature": _e_nature.duplicate(),
-		"e_memo": _e_memo.duplicate(),
+		"e_memo_dict": memo_dict,
+		"e_memo_idx": memo_idx,
 		"archived_entry_count": _archived_entry_count,
 		"wallet_net": _wallet_net,
 		"mars_net": _mars_net,
@@ -719,8 +757,24 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	var et: PackedInt64Array = st["e_to"]
 	var ea: PackedInt64Array = st["e_amount"]
 	var en: PackedInt64Array = st["e_nature"]
-	var em: PackedStringArray = st["e_memo"]
 	var n_ent: int = er.size()
+	var em := PackedStringArray()
+	if st.has("e_memo_dict") and st.has("e_memo_idx"):
+		var md_v: Array = st["e_memo_dict"] as Array
+		var mi_v: PackedInt64Array = st["e_memo_idx"] as PackedInt64Array
+		if mi_v.size() != n_ent:
+			return {"ok": false, "error": "Ledger e_memo_idx 長度不一致"}
+		em.resize(n_ent)
+		var md_sz: int = md_v.size()
+		for i in range(n_ent):
+			var mid: int = int(mi_v[i])
+			if mid < 0 or mid >= md_sz:
+				return {"ok": false, "error": "Ledger e_memo_idx 越界"}
+			em[i] = String(md_v[mid])
+	elif st.has("e_memo"):
+		em = st["e_memo"]
+	else:
+		return {"ok": false, "error": "Ledger 缺少 e_memo 欄位"}
 	if ec.size() != n_ent or ef.size() != n_ent or et.size() != n_ent or ea.size() != n_ent or en.size() != n_ent or em.size() != n_ent:
 		return {"ok": false, "error": "Ledger 分錄陣列長度不一致"}
 

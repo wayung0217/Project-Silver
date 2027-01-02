@@ -20,6 +20,7 @@ const HarborLighterage = preload("res://core/shipping/harbor_lighterage.gd")
 const Shipbuilding = preload("res://core/shipping/shipbuilding.gd")
 const TraderAdvisor = preload("res://core/shipping/trader_advisor.gd")
 const SeaChart = preload("res://core/world/sea_chart.gd")
+const MarketShareEngine = preload("res://core/economy/market_share.gd")
 
 const ERR_VALIDATION: String = "WorldDataValidationError"
 
@@ -58,10 +59,15 @@ const DEF_PREVENTIVE_LOW_STOCK_DAYS_STR: String = "15"
 const DEF_PREVENTIVE_PRIORITY_MULT_STR: String = "1.5"
 const DEF_DEPARTURE_PROJ_WEIGHT_STR: String = "0.75"
 const DEF_DEPARTURE_HORIZON_DAYS: int = 7
+const DEF_MACRO_SHORT_WINDOW_DAYS: int = 30
+const DEF_MACRO_LONG_WINDOW_DAYS: int = 360
+const DEF_MACRO_STALE_AGE_DAYS: int = 15
 const DEF_HOUSING_MAX_NEW_PER_REVIEW: int = 1
 const DEF_MIN_EXTERNAL_PORTS: int = 1
 const DEF_DEFAULT_BUILD_DAYS: int = 0
 const DEF_DEFAULT_CANNONS: int = 0
+const DEF_STOP_LOSS_MAX_RELOC_TICKS: int = 120
+const DEF_STOP_LOSS_SMALL_CARGO_STR: String = "0.15"
 
 const DECIMAL_BASE_INT: int = 10
 const ASCII_ZERO: int = 48
@@ -223,7 +229,7 @@ static func _parse_resident_class(raw: String, context: String) -> Dictionary:
 
 
 static func _parse_node_type(raw: String, context: String) -> Dictionary:
-	if raw != SeaChart.NODE_PORT and raw != SeaChart.NODE_WAYPOINT:
+	if raw != SeaChart.NODE_PORT and raw != SeaChart.NODE_WAYPOINT and raw != SeaChart.NODE_CHOKEPOINT:
 		return _err("%s: 未知海圖節點類型 '%s'" % [context, raw])
 	return _ok(raw)
 
@@ -285,6 +291,83 @@ static func _parse_land_rent_rules(raw_lr: Variant) -> Dictionary:
 	})
 
 
+static func _parse_auto_route_rules(raw_ar: Variant) -> Dictionary:
+	if raw_ar == null:
+		return _ok(null)
+	if not (raw_ar is Dictionary):
+		return _err("auto_route 須為 JSON 物件")
+	var d: Dictionary = raw_ar
+	var keys: PackedStringArray = [
+		"smart_hold_buffer_pct",
+		"smart_hold_min_stop_share_pct",
+		"workshop_keep_safety_days",
+		"workshop_unload_target_days",
+		"transit_warehouse_default_target_qty",
+		"market_demand_horizon_pad_days",
+		"market_sell_max_consumption_days",
+		"unexplored_port_fallback_demand_qty",
+		"smart_hold_max_reserve_pct",
+		"sell_hold_for_better_port_min_gain_bps",
+		"sell_hold_lookahead_max_stops",
+		"buy_min_profit_margin_bps",
+	]
+	var out: Dictionary = {}
+	for k_s in keys:
+		if not d.has(k_s):
+			return _err("auto_route 缺少必填參數: %s" % k_s)
+		var iv_r: Dictionary = parse_strict_int(d[k_s], "auto_route.%s" % k_s)
+		if not iv_r["ok"]:
+			return iv_r
+		out[k_s] = int(iv_r["value"])
+	if d.has("default_stalled_loops_stop_loss_threshold"):
+		var sl_r: Dictionary = parse_strict_int(d["default_stalled_loops_stop_loss_threshold"], "auto_route.default_stalled_loops_stop_loss_threshold")
+		if not sl_r["ok"]:
+			return sl_r
+		out["default_stalled_loops_stop_loss_threshold"] = int(sl_r["value"])
+	return _ok(out)
+
+
+static func _parse_trader_ai_perf_rules(raw_tp: Variant) -> Dictionary:
+	if raw_tp == null:
+		return _ok(null)
+	if not (raw_tp is Dictionary):
+		return _err("trader_ai_perf 須為 JSON 物件")
+	var d: Dictionary = raw_tp
+	var out: Dictionary = {}
+	for bk in ["enabled", "enable_tick_intel_cache", "enable_fast_candidate_pruning"]:
+		if not d.has(bk):
+			return _err("trader_ai_perf 缺少必填參數: %s" % bk)
+		var br: Dictionary = parse_strict_bool(d[bk], "trader_ai_perf.%s" % bk)
+		if not br["ok"]:
+			return br
+		out[bk] = bool(br["value"])
+	for ik in ["idle_replan_cooldown_hours", "advisor_replan_interval_days", "max_fleet_evals_per_tick"]:
+		if not d.has(ik):
+			return _err("trader_ai_perf 缺少必填參數: %s" % ik)
+		var ir: Dictionary = parse_strict_int(d[ik], "trader_ai_perf.%s" % ik)
+		if not ir["ok"]:
+			return ir
+		out[ik] = int(ir["value"])
+	return _ok(out)
+
+
+static func _parse_save_retention_rules(raw_sr: Variant) -> Dictionary:
+	if raw_sr == null:
+		return _ok(null)
+	if not (raw_sr is Dictionary):
+		return _err("save_retention 須為 JSON 物件")
+	var d: Dictionary = raw_sr
+	var out: Dictionary = {}
+	for ik in ["ledger_retain_days", "city_expansion_max_events", "broker_macro_history_max_days"]:
+		if not d.has(ik):
+			return _err("save_retention 缺少必填參數: %s" % ik)
+		var ir: Dictionary = parse_strict_int(d[ik], "save_retention.%s" % ik)
+		if not ir["ok"]:
+			return ir
+		out[ik] = int(ir["value"])
+	return _ok(out)
+
+
 static func _parse_broker_intel_rules(raw_bi: Variant) -> Dictionary:
 	if raw_bi == null:
 		return _ok(null)
@@ -299,7 +382,13 @@ static func _parse_broker_intel_rules(raw_bi: Variant) -> Dictionary:
 		if not br["ok"]:
 			return br
 		out[k] = br["value"]
-	for ik in [["reversion_horizon_days", null], ["local_departure_horizon_days", DEF_DEPARTURE_HORIZON_DAYS]]:
+	for ik in [
+		["reversion_horizon_days", null],
+		["local_departure_horizon_days", DEF_DEPARTURE_HORIZON_DAYS],
+		["macro_stats_short_window_days", DEF_MACRO_SHORT_WINDOW_DAYS],
+		["macro_stats_long_window_days", DEF_MACRO_LONG_WINDOW_DAYS],
+		["macro_stats_stale_age_days", DEF_MACRO_STALE_AGE_DAYS],
+	]:
 		var k: String = String(ik[0])
 		var v: Variant = d.get(k, ik[1]) if ik[1] != null else d.get(k, null)
 		var ir: Dictionary = parse_strict_int(v, "broker_intel.%s" % k)
@@ -607,13 +696,34 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 		"housing_build_materials": h_mats,
 		"workshop_build_materials_by_tier": ws_mats_by_tier,
 	}
-	for bk in [["enabled", null], ["city_wallet_gate_enabled", null], ["separate_city_treasury_enabled", false]]:
+	for bk in [
+		["enabled", null],
+		["city_wallet_gate_enabled", null],
+		["separate_city_treasury_enabled", false],
+		["workshop_cash_distress_stop_loss_enabled", true],
+		["lord_allow_higher_tier_workshops", true],
+		["excess_market_direct_buy_enabled", false],
+		["band4_glut_throttle_enabled", false],
+	]:
 		var k: String = String(bk[0])
 		var v: Variant = raw_ce.get(k, bk[1]) if bk[1] != null else raw_ce.get(k, null)
 		var br: Dictionary = parse_strict_bool(v, "city_expansion.%s" % k)
 		if not br["ok"]:
 			return br
 		ce_out[k] = br["value"]
+
+	var wcb_r: Dictionary = parse_strict_int(raw_ce.get("workshop_chronic_loss_bypass_glut_days", 14), "city_expansion.workshop_chronic_loss_bypass_glut_days")
+	if not wcb_r["ok"]:
+		return wcb_r
+	ce_out["workshop_chronic_loss_bypass_glut_days"] = wcb_r["value"]
+
+	if raw_ce.has("lord_fallback_housing_occupancy_ratio") and raw_ce["lord_fallback_housing_occupancy_ratio"] != null:
+		var lf_r: Dictionary = parse_exact_fraction(raw_ce["lord_fallback_housing_occupancy_ratio"], "city_expansion.lord_fallback_housing_occupancy_ratio")
+		if not lf_r["ok"]:
+			return lf_r
+		ce_out["lord_fallback_housing_occupancy_ratio"] = lf_r["value"]
+	else:
+		ce_out["lord_fallback_housing_occupancy_ratio"] = null
 
 	var sev_grace_def: Variant = raw_ce.get("workshop_post_start_grace_days", null)
 	for ik in [
@@ -628,6 +738,10 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 		["workshop_reopen_cooldown_days", null], ["workshop_t1_emergency_reopen_cooldown_days", null],
 		["ping_pong_window_days", null], ["min_external_consumer_ports", DEF_MIN_EXTERNAL_PORTS],
 		["min_external_producer_ports", DEF_MIN_EXTERNAL_PORTS],
+		["band4_glut_throttle_trigger_stock_days", 60],
+		["band4_glut_throttle_recover_stock_days", 35],
+		["band4_glut_throttle_zero_consume_daily_output_mult", 60],
+		["band4_glut_throttle_output_rate_bps", 5000],
 	]:
 		var k: String = String(ik[0])
 		var v: Variant = raw_ce.get(k, ik[1]) if ik[1] != null else raw_ce.get(k, null)
@@ -650,6 +764,7 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 		["severe_loss_margin_threshold", null], ["mothball_extreme_glut_stock_days", null],
 		["reopen_min_input_buffer_days", null], ["reopen_local_max_stock_days", null],
 		["reopen_export_max_stock_days", null],
+		["excess_market_direct_buy_max_base_ratio", DEF_ONE_STR],
 	]:
 		var k: String = String(fk[0])
 		var v: Variant = raw_ce.get(k, fk[1]) if fk[1] != null else raw_ce.get(k, null)
@@ -666,6 +781,104 @@ static func _parse_city_expansion_rules(raw_ce: Dictionary) -> Dictionary:
 		if not hcr_r["ok"]:
 			return hcr_r
 		ce_out["housing_construction_cash_cost_ratio_of_materials"] = hcr_r["value"]
+
+	var wscr_raw: Variant = raw_ce.get("workshop_construction_cash_cost_ratio_of_materials_by_tier", null)
+	if wscr_raw == null:
+		ce_out["workshop_construction_cash_cost_ratio_of_materials_by_tier"] = null
+	else:
+		if not (wscr_raw is Dictionary):
+			return _err("economy_rules.city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier: 須為 JSON 物件")
+		var wscr_out: Dictionary = {}
+		for t_str in (wscr_raw as Dictionary):
+			var tk_r2: Dictionary = _parse_tier_key_str(t_str, "economy_rules.city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier")
+			if not tk_r2["ok"]:
+				return tk_r2
+			var t_num2: int = int(tk_r2["value"])
+			var rv: Dictionary = parse_exact_fraction(
+				(wscr_raw as Dictionary)[t_str],
+				"city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier.%s" % String(t_str)
+			)
+			if not rv["ok"]:
+				return rv
+			wscr_out[t_num2] = rv["value"]
+		ce_out["workshop_construction_cash_cost_ratio_of_materials_by_tier"] = wscr_out
+
+	var exempt_goods: Array = []
+	var exempt_raw: Variant = raw_ce.get("band4_glut_exempt_goods", null)
+	if exempt_raw != null:
+		if not (exempt_raw is Array):
+			return _err("city_expansion.band4_glut_exempt_goods: 須為字串陣列")
+		for e_idx in range((exempt_raw as Array).size()):
+			var eg_v: Variant = (exempt_raw as Array)[e_idx]
+			if typeof(eg_v) != TYPE_STRING or String(eg_v).is_empty():
+				return _err("city_expansion.band4_glut_exempt_goods[%d]: 須為非空字串" % e_idx)
+			exempt_goods.append(String(eg_v))
+	ce_out["band4_glut_exempt_goods"] = exempt_goods
+
+	var pf_en_r: Dictionary = parse_strict_bool(raw_ce.get("price_floor_stop_bleed_enabled", false), "city_expansion.price_floor_stop_bleed_enabled")
+	if not pf_en_r["ok"]:
+		return pf_en_r
+	ce_out["price_floor_stop_bleed_enabled"] = bool(pf_en_r["value"])
+
+	var pf_ratio_r: Dictionary = parse_exact_fraction(raw_ce.get("price_floor_stop_bleed_ratio_of_base", "0.35"), "city_expansion.price_floor_stop_bleed_ratio_of_base")
+	if not pf_ratio_r["ok"]:
+		return pf_ratio_r
+	ce_out["price_floor_stop_bleed_ratio_of_base"] = pf_ratio_r["value"]
+
+	var pf_days_r: Dictionary = parse_strict_int(raw_ce.get("price_floor_stop_bleed_days_trigger", 10), "city_expansion.price_floor_stop_bleed_days_trigger")
+	if not pf_days_r["ok"]:
+		return pf_days_r
+	ce_out["price_floor_stop_bleed_days_trigger"] = int(pf_days_r["value"])
+
+	var pf_min_sd_r: Dictionary = parse_exact_fraction(raw_ce.get("price_floor_stop_bleed_min_stock_days", "25"), "city_expansion.price_floor_stop_bleed_min_stock_days")
+	if not pf_min_sd_r["ok"]:
+		return pf_min_sd_r
+	ce_out["price_floor_stop_bleed_min_stock_days"] = pf_min_sd_r["value"]
+
+	var pf_grace_r: Dictionary = parse_strict_int(raw_ce.get("price_floor_stop_bleed_grace_days", 14), "city_expansion.price_floor_stop_bleed_grace_days")
+	if not pf_grace_r["ok"]:
+		return pf_grace_r
+	ce_out["price_floor_stop_bleed_grace_days"] = int(pf_grace_r["value"])
+
+	var pf_cd_r: Dictionary = parse_strict_int(raw_ce.get("price_floor_stop_bleed_cooldown_days", 14), "city_expansion.price_floor_stop_bleed_cooldown_days")
+	if not pf_cd_r["ok"]:
+		return pf_cd_r
+	ce_out["price_floor_stop_bleed_cooldown_days"] = int(pf_cd_r["value"])
+
+	var pf_reopen_r: Dictionary = parse_exact_fraction(raw_ce.get("price_floor_reopen_min_price_ratio_of_base", "0.55"), "city_expansion.price_floor_reopen_min_price_ratio_of_base")
+	if not pf_reopen_r["ok"]:
+		return pf_reopen_r
+	ce_out["price_floor_reopen_min_price_ratio_of_base"] = pf_reopen_r["value"]
+
+	var wr_en_r: Dictionary = parse_strict_bool(raw_ce.get("workshop_rebuild_enabled", true), "city_expansion.workshop_rebuild_enabled")
+	if not wr_en_r["ok"]:
+		return wr_en_r
+	ce_out["workshop_rebuild_enabled"] = bool(wr_en_r["value"])
+
+	var wr_cash_r: Dictionary = parse_exact_fraction(raw_ce.get("workshop_rebuild_cash_cost_multiplier", "1.00"), "city_expansion.workshop_rebuild_cash_cost_multiplier")
+	if not wr_cash_r["ok"]:
+		return wr_cash_r
+	ce_out["workshop_rebuild_cash_cost_multiplier"] = wr_cash_r["value"]
+
+	var wr_cd_r: Dictionary = parse_strict_int(raw_ce.get("workshop_rebuild_cooldown_days", 90), "city_expansion.workshop_rebuild_cooldown_days")
+	if not wr_cd_r["ok"]:
+		return wr_cd_r
+	ce_out["workshop_rebuild_cooldown_days"] = int(wr_cd_r["value"])
+
+	var wr_lw_r: Dictionary = parse_strict_int(raw_ce.get("workshop_rebuild_loss_window_days", 30), "city_expansion.workshop_rebuild_loss_window_days")
+	if not wr_lw_r["ok"]:
+		return wr_lw_r
+	ce_out["workshop_rebuild_loss_window_days"] = int(wr_lw_r["value"])
+
+	var wr_buf_r: Dictionary = parse_exact_fraction(raw_ce.get("workshop_rebuild_ai_material_buffer_multiplier", "2.00"), "city_expansion.workshop_rebuild_ai_material_buffer_multiplier")
+	if not wr_buf_r["ok"]:
+		return wr_buf_r
+	ce_out["workshop_rebuild_ai_material_buffer_multiplier"] = wr_buf_r["value"]
+
+	var mw_r: Dictionary = parse_strict_int(raw_ce.get("max_workshops_per_city", 38), "city_expansion.max_workshops_per_city")
+	if not mw_r["ok"]:
+		return mw_r
+	ce_out["max_workshops_per_city"] = int(mw_r["value"])
 
 	return _ok(ce_out)
 
@@ -757,6 +970,66 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 	var lr_r: Dictionary = _parse_land_rent_rules(raw.get("land_rent", null))
 	if not lr_r["ok"]:
 		return lr_r
+	var ar_r: Dictionary = _parse_auto_route_rules(raw.get("auto_route", null))
+	if not ar_r["ok"]:
+		return ar_r
+	var tp_r: Dictionary = _parse_trader_ai_perf_rules(raw.get("trader_ai_perf", null))
+	if not tp_r["ok"]:
+		return tp_r
+	var sr_r: Dictionary = _parse_save_retention_rules(raw.get("save_retention", null))
+	if not sr_r["ok"]:
+		return sr_r
+
+	var mst_parsed: Variant = null
+	if raw.get("market_share_titles", null) != null:
+		var mst_r: Dictionary = MarketShareEngine.parse_config(raw.get("market_share_titles", null))
+		if not mst_r["ok"]:
+			return mst_r
+		mst_parsed = mst_r["config"]
+
+	var os_raw_v: Variant = raw.get("official_staple_service", null)
+	if os_raw_v != null:
+		if not (os_raw_v is Dictionary):
+			return _err("rules.official_staple_service 須為 JSON 物件")
+		var os_d: Dictionary = os_raw_v as Dictionary
+		for os_fk in [
+			"commercial_emergency_stock_days",
+			"commercial_emergency_target_stock_days",
+			"commercial_origin_min_reserve_days",
+		]:
+			if os_d.has(os_fk):
+				var os_fr: Dictionary = parse_exact_fraction(os_d[os_fk], "rules.official_staple_service.%s" % os_fk)
+				if not os_fr["ok"]:
+					return os_fr
+		if os_d.has("commercial_route_cooldown_ticks"):
+			var os_ir: Dictionary = parse_strict_int(os_d["commercial_route_cooldown_ticks"], "rules.official_staple_service.commercial_route_cooldown_ticks")
+			if not os_ir["ok"]:
+				return os_ir
+
+	var er_raw_v: Variant = raw.get("emergency_relief", null)
+	if er_raw_v != null:
+		if not (er_raw_v is Dictionary):
+			return _err("rules.emergency_relief 須為 JSON 物件")
+		var er_d: Dictionary = er_raw_v as Dictionary
+		if er_d.has("enabled") and typeof(er_d["enabled"]) != TYPE_BOOL:
+			return _err("rules.emergency_relief.enabled 須為布林值")
+		for er_fk in ["low_cash_threshold_taels", "relief_stipend_taels"]:
+			if er_d.has(er_fk):
+				var er_fr: Dictionary = parse_exact_fraction(er_d[er_fk], "rules.emergency_relief.%s" % er_fk)
+				if not er_fr["ok"]:
+					return er_fr
+		for er_ik in [
+			"cooldown_days",
+			"max_grants_per_player",
+			"standing_floor_points",
+			"permit_relief_standing_grant_points",
+			"permit_relief_cooldown_days",
+			"max_permit_grants_per_circle",
+		]:
+			if er_d.has(er_ik):
+				var er_ir: Dictionary = parse_strict_int(er_d[er_ik], "rules.emergency_relief.%s" % er_ik)
+				if not er_ir["ok"]:
+					return er_ir
 
 	var out: Dictionary = {
 		"schema_version": sv_r["value"],
@@ -771,7 +1044,59 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		"harbor_lighterage": hl_r["value"],
 		"shipbuilding": sb_r["value"],
 		"land_rent": lr_r["value"],
+		"auto_route": ar_r["value"],
+		"trader_ai_perf": tp_r["value"],
+		"save_retention": sr_r["value"],
+		"market_share_titles": mst_parsed,
+		"maritime_network_raw": raw.get("maritime_network", null),
+		"polity_governance_raw": raw.get("polity_governance", null),
+		"official_procurement_raw": raw.get("official_procurement", null),
+		"port_projects_raw": raw.get("port_projects", null),
+		"tavern_raw": raw.get("tavern", null),
+		"naval_combat_raw": raw.get("naval_combat", null),
+		"pirate_director_raw": raw.get("pirate_director", null),
+		"official_staple_service_raw": raw.get("official_staple_service", null),
+		"rival_tycoon_raw": raw.get("rival_tycoon", null),
+		"property_acquisition_raw": raw.get("property_acquisition", null),
+		"emergency_relief_raw": er_raw_v,
+		"warehouse_keeper_raw": raw.get("warehouse_keeper", null),
+		"steward_comms_raw": raw.get("steward_comms", null),
 	}
+
+	var wk_cap_raw: Variant = raw.get("warehouse_keeper", null)
+	if wk_cap_raw is Dictionary:
+		var wk_cap_r: Dictionary = parse_strict_int((wk_cap_raw as Dictionary).get("default_max_stock_cap", 0), "warehouse_keeper.default_max_stock_cap")
+		if not wk_cap_r["ok"]:
+			return wk_cap_r
+		out["warehouse_keeper_default_max_stock_cap"] = int(wk_cap_r["value"])
+	else:
+		out["warehouse_keeper_default_max_stock_cap"] = 0
+
+	var sc_raw: Variant = raw.get("steward_comms", null)
+	if sc_raw is Dictionary:
+		var sc_arch_r: Dictionary = parse_strict_int((sc_raw as Dictionary).get("normal_message_auto_archive_days", 15), "steward_comms.normal_message_auto_archive_days")
+		if not sc_arch_r["ok"]:
+			return sc_arch_r
+		out["steward_normal_message_auto_archive_days"] = int(sc_arch_r["value"])
+	else:
+		out["steward_normal_message_auto_archive_days"] = 15
+
+	var up_rates_raw: Variant = pop_flow.get("upgrade_rates_by_class", {})
+	var up_rates_d: Dictionary = up_rates_raw as Dictionary if up_rates_raw is Dictionary else {}
+	for ur_pair in [
+		["upgrade_rate_poor_to_middle", "poor", "0.008"],
+		["upgrade_rate_middle_to_elite", "middle", "0.004"],
+		["upgrade_rate_elite_to_rich", "elite", "0.003"],
+	]:
+		var ur_r: Dictionary = parse_exact_fraction(up_rates_d.get(ur_pair[1], ur_pair[2]), "population_flow.upgrade_rates_by_class.%s" % ur_pair[1])
+		if not ur_r["ok"]:
+			return ur_r
+		out[ur_pair[0]] = ur_r["value"]
+
+	var zps_raw: Variant = time_sec.get("zero_port_stay_without_cargo", false)
+	if typeof(zps_raw) != TYPE_BOOL:
+		return {"ok": false, "error": "time.zero_port_stay_without_cargo 須為布林值"}
+	out["zero_port_stay_without_cargo"] = bool(zps_raw)
 
 	var int_specs: Array = [
 		["money_scale", precision, "money_scale", "precision.money_scale", null],
@@ -791,6 +1116,13 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		["trader_home_port_max_away_hops", trader, "home_port_max_away_hops", "trader_ai.home_port_max_away_hops", null],
 		["trader_freshness_discount_horizon_days", trader, "freshness_discount_horizon_days", "trader_ai.freshness_discount_horizon_days", DEF_FRESHNESS_HORIZON_DAYS],
 		["trader_dispersion_top_k", trader, "dispersion_top_k", "trader_ai.dispersion_top_k", DEF_DISPERSION_TOP_K],
+		["trader_stop_loss_max_relocation_voyage_ticks", trader, "stop_loss_max_relocation_voyage_ticks", "trader_ai.stop_loss_max_relocation_voyage_ticks", DEF_STOP_LOSS_MAX_RELOC_TICKS],
+		["elite_t2_quorum_promote", sat, "elite_t2_quorum_promote", "satisfaction.elite_t2_quorum_promote", 3],
+		["elite_t2_quorum_hold", sat, "elite_t2_quorum_hold", "satisfaction.elite_t2_quorum_hold", 2],
+		["rich_t2_quorum_promote", sat, "rich_t2_quorum_promote", "satisfaction.rich_t2_quorum_promote", 3],
+		["rich_t2_quorum_hold", sat, "rich_t2_quorum_hold", "satisfaction.rich_t2_quorum_hold", 2],
+		["rich_t3_quorum_promote", sat, "rich_t3_quorum_promote", "satisfaction.rich_t3_quorum_promote", 2],
+		["rich_t3_quorum_hold", sat, "rich_t3_quorum_hold", "satisfaction.rich_t3_quorum_hold", 1],
 	]
 	for sp in int_specs:
 		var v: Variant = (sp[1] as Dictionary).get(sp[2], sp[4]) if sp[4] != null else (sp[1] as Dictionary).get(sp[2], null)
@@ -808,6 +1140,10 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		["trader_enable_freshness_risk_discount", trader, "enable_freshness_risk_discount", "trader_ai.enable_freshness_risk_discount", false],
 		["trader_enable_top_k_route_dispersion", trader, "enable_top_k_route_dispersion", "trader_ai.enable_top_k_route_dispersion", false],
 		["trader_enable_home_port_preventive_restock", trader, "enable_home_port_preventive_restock", "trader_ai.enable_home_port_preventive_restock", false],
+		["trader_stop_loss_relocation_require_gain_above_wages", trader, "stop_loss_relocation_require_gain_above_wages", "trader_ai.stop_loss_relocation_require_gain_above_wages", true],
+		["rich_inherit_elite_consumer_quorum", sat, "rich_inherit_elite_consumer_quorum", "satisfaction.rich_inherit_elite_consumer_quorum", false],
+		["rich_can_leave_city_directly", pop_flow, "rich_can_leave_city_directly", "population_flow.rich_can_leave_city_directly", true],
+		["rich_promotion_requires_labor_surplus", pop_flow, "rich_promotion_requires_labor_surplus", "population_flow.rich_promotion_requires_labor_surplus", true],
 	]
 	for sp in bool_specs:
 		var v: Variant = (sp[1] as Dictionary).get(sp[2], sp[4]) if sp[4] != null else (sp[1] as Dictionary).get(sp[2], null)
@@ -847,6 +1183,14 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		["rich_demote_speed_per_point", pop_flow, "rich_demote_speed_per_point", "population_flow.rich_demote_speed_per_point", null],
 		["poor_floor_vacancy_ratio", pop_flow, "poor_floor_vacancy_ratio", "population_flow.poor_floor_vacancy_ratio", null],
 		["mothballed_poor_floor_weight", pop_flow, "mothballed_poor_floor_weight", "population_flow.mothballed_poor_floor_weight", DEF_ZERO_STR],
+		["elite_t2_hold_cap", sat, "elite_t2_hold_cap", "satisfaction.elite_t2_hold_cap", "75"],
+		["rich_hold_cap", sat, "rich_hold_cap", "satisfaction.rich_hold_cap", "65"],
+		["quorum_item_penalty", sat, "quorum_item_penalty", "satisfaction.quorum_item_penalty", "3"],
+		["max_middle_ratio", pop_flow, "max_middle_ratio", "population_flow.max_middle_ratio", "0.30"],
+		["max_non_poor_ratio", pop_flow, "max_non_poor_ratio", "population_flow.max_non_poor_ratio", "0.60"],
+		["max_elite_ratio", pop_flow, "max_elite_ratio", "population_flow.max_elite_ratio", "0.20"],
+		["max_elite_plus_rich_ratio", pop_flow, "max_elite_plus_rich_ratio", "population_flow.max_elite_plus_rich_ratio", "0.30"],
+		["max_rich_ratio", pop_flow, "max_rich_ratio", "population_flow.max_rich_ratio", "0.10"],
 		["trader_min_dispatch_profit", trader, "min_dispatch_profit", "trader_ai.min_dispatch_profit", null],
 		["trader_min_dispatch_roi", trader, "min_dispatch_roi", "trader_ai.min_dispatch_roi", null],
 		["trader_hop_discount_step", trader, "hop_discount_step", "trader_ai.hop_discount_step", null],
@@ -862,6 +1206,10 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		["trader_dispersion_score_min_ratio", trader, "dispersion_score_min_ratio", "trader_ai.dispersion_score_min_ratio", DEF_DISPERSION_MIN_RATIO_STR],
 		["trader_preventive_restock_low_stock_days", trader, "preventive_restock_low_stock_days", "trader_ai.preventive_restock_low_stock_days", DEF_PREVENTIVE_LOW_STOCK_DAYS_STR],
 		["trader_preventive_restock_priority_multiplier", trader, "preventive_restock_priority_multiplier", "trader_ai.preventive_restock_priority_multiplier", DEF_PREVENTIVE_PRIORITY_MULT_STR],
+		["trader_stop_loss_local_small_cargo_ratio", trader, "stop_loss_local_small_cargo_ratio", "trader_ai.stop_loss_local_small_cargo_ratio", DEF_STOP_LOSS_SMALL_CARGO_STR],
+		["trader_stop_loss_dust_clear_ratio", trader, "stop_loss_dust_clear_ratio", "trader_ai.stop_loss_dust_clear_ratio", DEF_ZERO_STR],
+		["trader_shipbuilding_ordnance_urgent_priority_mult", trader, "shipbuilding_ordnance_urgent_priority_mult", "trader_ai.shipbuilding_ordnance_urgent_priority_mult", DEF_ONE_STR],
+		["trader_band4_glut_export_priority_mult", trader, "band4_glut_export_priority_mult", "trader_ai.band4_glut_export_priority_mult", DEF_ONE_STR],
 		["default_good_cargo_space", shipping, "default_good_cargo_space", "shipping.default_good_cargo_space", null],
 		["sailor_wage_per_day", shipping, "sailor_wage_per_day", "shipping.sailor_wage_per_day", null],
 	]
@@ -871,6 +1219,22 @@ static func parse_rules(raw: Dictionary) -> Dictionary:
 		if not fr["ok"]:
 			return fr
 		out[sp[0]] = fr["value"]
+
+	var min_ref_rates: Dictionary = {}
+	var raw_mrr_v: Variant = pricing.get("min_reference_rates_by_good", null)
+	if raw_mrr_v != null:
+		if not (raw_mrr_v is Dictionary):
+			return _err("pricing.min_reference_rates_by_good: 須為 JSON 物件")
+		var raw_mrr: Dictionary = raw_mrr_v
+		for gid_k in raw_mrr:
+			var gid_s: String = String(gid_k)
+			if gid_s.strip_edges().is_empty():
+				return _err("pricing.min_reference_rates_by_good: 貨物編號不可為空")
+			var mr_r: Dictionary = parse_exact_fraction(raw_mrr[gid_k], "pricing.min_reference_rates_by_good.%s" % gid_s)
+			if not mr_r["ok"]:
+				return mr_r
+			min_ref_rates[gid_s] = mr_r["value"]
+	out["min_reference_rates_by_good"] = min_ref_rates
 
 	return _ok(out)
 
@@ -1318,6 +1682,19 @@ static func parse_world_map(raw: Dictionary) -> Dictionary:
 		for r in [fn_r, tn_r, dc_r, bi_r, st_r, wm_r]:
 			if not (r as Dictionary)["ok"]:
 				return r
+		var parsed_tps: Array = []
+		var raw_tps: Variant = entry.get("track_points", null)
+		if raw_tps is Array:
+			for t_i in range((raw_tps as Array).size()):
+				var pt_v: Variant = (raw_tps as Array)[t_i]
+				if pt_v is Array and (pt_v as Array).size() == 2:
+					var px_r: Dictionary = parse_strict_int((pt_v as Array)[0], "%s.track_points[%d][0]" % [ctx, t_i])
+					var py_r: Dictionary = parse_strict_int((pt_v as Array)[1], "%s.track_points[%d][1]" % [ctx, t_i])
+					if not px_r["ok"]:
+						return px_r
+					if not py_r["ok"]:
+						return py_r
+					parsed_tps.append([int(px_r["value"]), int(py_r["value"])])
 		lanes.append({
 			"from_node_id": fn_r["value"],
 			"to_node_id": tn_r["value"],
@@ -1325,6 +1702,9 @@ static func parse_world_map(raw: Dictionary) -> Dictionary:
 			"bidirectional": bi_r["value"],
 			"status": st_r["value"],
 			"sea_condition_wear_mult": wm_r["value"],
+			"lane_id": String(entry.get("lane_id", "")),
+			"lane_category": String(entry.get("lane_category", SeaChart.LANE_CATEGORY_COASTAL)),
+			"track_points": parsed_tps,
 		})
 
 	var cities_r: Dictionary = _require_list(raw, "cities", "world_map")
@@ -1475,6 +1855,16 @@ static func parse_world_map(raw: Dictionary) -> Dictionary:
 			if not (r as Dictionary)["ok"]:
 				return r
 
+		var tc_id: String = String(entry.get("trade_circle_id", ""))
+		if tc_id.is_empty():
+			tc_id = String(cgid_r["value"])
+		var lp_label: String = String(entry.get("local_polity_label", ""))
+		if lp_label.is_empty():
+			lp_label = String(cnm_r["value"])
+		var gov_title: String = String(entry.get("governor_title", ""))
+		if gov_title.is_empty():
+			gov_title = "甲必丹"
+
 		cities.append({
 			"city_id": cid_r["value"],
 			"name_zh_tw": cnm_r["value"],
@@ -1494,6 +1884,9 @@ static func parse_world_map(raw: Dictionary) -> Dictionary:
 			"governor_account": gov_acct_val,
 			"shipyard_tier": sy_tier,
 			"shipyard_regions": sy_regions,
+			"trade_circle_id": tc_id,
+			"local_polity_label": lp_label,
+			"governor_title": gov_title,
 		})
 
 	var tr_r: Dictionary = _require_list(raw, "traders", "world_map")
@@ -1551,13 +1944,40 @@ static func parse_world_map(raw: Dictionary) -> Dictionary:
 			if TraderAdvisor.ALL_ARCHETYPES.find(archetype) < 0:
 				return _err("%s.archetype: 未知流派 '%s'" % [ctx, archetype])
 
+		var actor_tier: String = "rival_tycoon"
+		if entry.has("actor_tier"):
+			var at_r: Dictionary = _require_str(entry, "actor_tier", ctx)
+			if not at_r["ok"]:
+				return at_r
+			actor_tier = String(at_r["value"])
+			if actor_tier != "official_staple" and actor_tier != "rival_tycoon":
+				return _err("%s.actor_tier: 未知層級 '%s'" % [ctx, actor_tier])
+		var display_name_zh: String = String(entry.get("display_name_zh", ""))
+		var doctrine: String = String(entry.get("doctrine", ""))
+		var fixed_route_ports: Array = []
+		if entry.has("fixed_route_ports") and entry["fixed_route_ports"] is Array:
+			for fp_v in (entry["fixed_route_ports"] as Array):
+				var fp_s: String = String(fp_v)
+				if not fp_s.is_empty():
+					fixed_route_ports.append(fp_s)
+
 		var tid_r: Dictionary = _require_str(entry, "trader_id", ctx)
 		var ic_r: Dictionary = parse_exact_fraction(entry.get("initial_cash", null), "%s.initial_cash" % ctx)
 		var tst_r: Dictionary = _require_str(entry, "status", ctx)
 		for r in [tid_r, ic_r, tst_r]:
 			if not (r as Dictionary)["ok"]:
 				return r
-		traders.append({"trader_id": tid_r["value"], "initial_cash": ic_r["value"], "fleets": fleets, "status": tst_r["value"], "archetype": archetype})
+		traders.append({
+			"trader_id": tid_r["value"],
+			"initial_cash": ic_r["value"],
+			"fleets": fleets,
+			"status": tst_r["value"],
+			"archetype": archetype,
+			"actor_tier": actor_tier,
+			"display_name_zh": display_name_zh,
+			"doctrine": doctrine,
+			"fixed_route_ports": fixed_route_ports,
+		})
 
 	return _ok({
 		"governments": govs,

@@ -20,7 +20,7 @@ import json
 import resource
 import time
 from collections import Counter, defaultdict, deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -793,6 +793,11 @@ def run_l4a_diagnostic(
     l4c_observer = L4CDailyMaterialObserver(built)
     trader_acct_to_id = {acct: tid for tid, acct in built.trader_accounts.items()}
     trader_accts = set(built.trader_accounts.values())
+    ai_trader_accts = {
+        acct
+        for tid, acct in built.trader_accounts.items()
+        if tid not in world.official_staple_trader_ids
+    }
     last_ledger_seq = 0
     buy_spend_raw = 0
     sell_rev_raw = 0
@@ -836,9 +841,9 @@ def run_l4a_diagnostic(
         nonlocal sb_ledger_margin_split_raw
         for entry in ledger.iter_entries_since(last_ledger_seq):
             if entry.category is MoneyFlowCategory.MARKET_TRADE:
-                if entry.from_account in trader_accts:
+                if entry.from_account in ai_trader_accts:
                     buy_spend_raw += entry.amount.raw
-                if entry.to_account in trader_accts:
+                if entry.to_account in ai_trader_accts:
                     sell_rev_raw += entry.amount.raw
                 if entry.memo.startswith("shipbuilding_direct:"):
                     sb_ledger_direct_buy_raw += entry.amount.raw
@@ -848,7 +853,7 @@ def run_l4a_diagnostic(
                 ):
                     sb_ledger_buy_order_raw += entry.amount.raw
             elif entry.category is MoneyFlowCategory.TRADE_TAX:
-                if entry.from_account in trader_accts:
+                if entry.from_account in ai_trader_accts:
                     trade_tax_raw += entry.amount.raw
             elif entry.category is MoneyFlowCategory.CREW_WAGE:
                 tid_from = trader_acct_to_id.get(entry.from_account)
@@ -1077,6 +1082,15 @@ def run_l4a_diagnostic(
         sum_lot_exp_profit_raw = 0
         sum_plan_clamp_diff_raw = 0
 
+        eff_origin_tau = world.get_city(port_id).market.effective_trade_tax_rate(
+            fleet.owner_account
+        )
+        origin_live_before_eff = (
+            replace(origin_live_before, trade_tax_rate=eff_origin_tau)
+            if eff_origin_tau != origin_live_before.trade_tax_rate
+            else origin_live_before
+        )
+
         for gid, planned_qty in plan.buy_quantities:
             after_raw = fleet.cargo_hold.quantity_of(gid).raw
             bought_raw = max(0, after_raw - cargo_before.get(gid, 0))
@@ -1089,7 +1103,7 @@ def run_l4a_diagnostic(
                 continue
 
             bought_qty = Quantity(raw=bought_raw, scale=q_scale)
-            buy_cost = origin_live_before.quote_buy_total(gid, bought_qty)[2].raw
+            buy_cost = origin_live_before_eff.quote_buy_total(gid, bought_qty)[2].raw
             r_exp = (
                 planned_r_exp
                 if bought_raw == planned_qty.raw

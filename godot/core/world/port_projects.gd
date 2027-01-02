@@ -45,10 +45,23 @@ const ERR_INSUFFICIENT_STOCK: String = "InsufficientStockError"
 const TYPE_SHIPYARD_TO_MEDIUM: String = "shipyard_to_medium"
 const TYPE_HARBOR_DREDGE: String = "harbor_dredge"
 const TYPE_SHIPYARD_TO_LARGE: String = "shipyard_to_large"
+const TYPE_WALL_TO_INNER: String = "wall_to_inner"
+const TYPE_WALL_TO_OUTER: String = "wall_to_outer"
+const CORE_PROJECT_TYPES: PackedStringArray = [
+	TYPE_HARBOR_DREDGE,
+	TYPE_SHIPYARD_TO_MEDIUM,
+	TYPE_SHIPYARD_TO_LARGE,
+]
+const OPTIONAL_PROJECT_TYPES: PackedStringArray = [
+	TYPE_WALL_TO_INNER,
+	TYPE_WALL_TO_OUTER,
+]
 const PROJECT_TYPES: PackedStringArray = [
 	TYPE_HARBOR_DREDGE,
 	TYPE_SHIPYARD_TO_MEDIUM,
 	TYPE_SHIPYARD_TO_LARGE,
+	TYPE_WALL_TO_INNER,
+	TYPE_WALL_TO_OUTER,
 ]
 
 const STATUS_AVAILABLE: String = "AVAILABLE"
@@ -219,7 +232,11 @@ static func parse_config(raw_v: Variant) -> Dictionary:
 	var parsed_projs: Dictionary = {}
 	for pt_s in PROJECT_TYPES:
 		var pt: String = String(pt_s)
-		if not raw_projs.has(pt) or not (raw_projs[pt] is Dictionary):
+		if not raw_projs.has(pt):
+			if pt in OPTIONAL_PROJECT_TYPES:
+				continue
+			return _fail_res(ERR_KEY, "港務工程設定缺少工程型別：%s" % pt)
+		if not (raw_projs[pt] is Dictionary):
 			return _fail_res(ERR_KEY, "港務工程設定缺少工程型別：%s" % pt)
 		var rp: Dictionary = raw_projs[pt]
 		for pk in ["display_name_zh", "cash_fee", "build_days", "required_materials"]:
@@ -254,6 +271,9 @@ static func parse_config(raw_v: Variant) -> Dictionary:
 			"required_current_shipyard_tier": String(rp.get("required_current_shipyard_tier", "")),
 			"target_shipyard_tier": String(rp.get("target_shipyard_tier", "")),
 			"require_deep_harbor": bool(rp.get("require_deep_harbor", false)),
+			"required_current_wall_stage": int(rp.get("required_current_wall_stage", -1)),
+			"target_wall_stage": int(rp.get("target_wall_stage", -1)),
+			"min_population": int(rp.get("min_population", 0)),
 			"required_materials": mats_bf,
 		}
 
@@ -304,6 +324,8 @@ static func create(
 	var cfg_projs: Dictionary = cfg["projects"]
 	for pt_s in PROJECT_TYPES:
 		var pt: String = String(pt_s)
+		if not cfg_projs.has(pt):
+			continue
 		var pspec: Dictionary = cfg_projs[pt]
 		var fee_raw: int = Pricing.big_frac_to_money_raw(
 			pspec["cash_fee"], money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES
@@ -413,9 +435,29 @@ func _current_shipyard_tier(world_ctx: Dictionary, city_id: String) -> String:
 	return String(fac.get("tier", ""))
 
 
-func _is_target_already_satisfied(project_type: String, current_depth: String, current_tier: String) -> bool:
+func _current_wall_stage(world_ctx: Dictionary, city_id: String) -> int:
+	var cb: Variant = world_ctx.get("city_wall_stage_of", null)
+	if cb is Callable and (cb as Callable).is_valid():
+		return int((cb as Callable).call(city_id))
+	return 0
+
+
+func _current_city_population(world_ctx: Dictionary, city_id: String) -> int:
+	var city_sims: Dictionary = world_ctx.get("city_sims", {})
+	if city_sims.has(city_id):
+		var sim: Object = city_sims[city_id] as Object
+		if sim != null and sim.has_method("total_population"):
+			return int(sim.call("total_population"))
+	return 0
+
+
+func _is_target_already_satisfied(project_type: String, current_depth: String, current_tier: String, current_wall_stage: int = 0) -> bool:
 	if project_type == TYPE_HARBOR_DREDGE:
 		return current_depth == HarborLighterage.DEPTH_DEEP
+	if project_type == TYPE_WALL_TO_INNER:
+		return current_wall_stage >= 1
+	if project_type == TYPE_WALL_TO_OUTER:
+		return current_wall_stage >= 2
 	if current_tier.is_empty() or not Shipbuilding.TIER_RANKS.has(current_tier):
 		return false
 	var cur_rank: int = int(Shipbuilding.TIER_RANKS[current_tier])
@@ -426,10 +468,23 @@ func _is_target_already_satisfied(project_type: String, current_depth: String, c
 	return false
 
 
-func _check_prereq_message(project_type: String, current_depth: String, current_tier: String) -> String:
+func _check_prereq_message(project_type: String, current_depth: String, current_tier: String, current_wall_stage: int = 0, current_pop: int = 0) -> String:
 	if project_type == TYPE_HARBOR_DREDGE:
 		if current_depth == HarborLighterage.DEPTH_DEEP:
 			return "此港已屬深水良港，無須再次疏浚"
+		return ""
+	if project_type == TYPE_WALL_TO_INNER:
+		if current_wall_stage >= 1:
+			return "此港已修築內城牆或更高階城垣"
+		return ""
+	if project_type == TYPE_WALL_TO_OUTER:
+		if current_wall_stage < 1:
+			return "需先完成內城牆修築，方可擴築外郭大城牆"
+		if current_wall_stage >= 2:
+			return "此港已具備外郭雙重城垣"
+		var min_p: int = int((_project_specs.get(project_type, {}) as Dictionary).get("min_population", 0))
+		if min_p > 0 and current_pop < min_p:
+			return "擴築外郭大城牆需港口人口達 %d 人（現為 %d 人）" % [min_p, current_pop]
 		return ""
 	if current_tier.is_empty():
 		return "此港尚未設置官辦造船廠"
@@ -555,6 +610,8 @@ func quote_project(world_ctx: Dictionary, city_id: String, project_type: String)
 	var bo_book: BuyOrders = port_ctx["buy_order_book"]
 	var cur_depth: String = _current_harbor_depth(world_ctx, city_id)
 	var cur_tier: String = _current_shipyard_tier(world_ctx, city_id)
+	var cur_wall: int = _current_wall_stage(world_ctx, city_id)
+	var cur_pop: int = _current_city_population(world_ctx, city_id)
 	var existing: Dictionary = _find_city_project_by_type(city_id, project_type)
 
 	var resolved_status: String = STATUS_AVAILABLE
@@ -579,7 +636,7 @@ func quote_project(world_ctx: Dictionary, city_id: String, project_type: String)
 			direct_cost_raw = int(existing.get("direct_supply_cost_raw", 0))
 			created_day = int(existing.get("created_day", -1))
 			building_started_day = int(existing.get("building_started_day", -1))
-		elif st_s == STATUS_COMPLETED or _is_target_already_satisfied(project_type, cur_depth, cur_tier):
+		elif st_s == STATUS_COMPLETED or _is_target_already_satisfied(project_type, cur_depth, cur_tier, cur_wall):
 			resolved_status = STATUS_COMPLETED
 			proj_for_rows = existing
 			proj_id = String(existing["project_id"])
@@ -589,11 +646,11 @@ func quote_project(world_ctx: Dictionary, city_id: String, project_type: String)
 			created_day = int(existing.get("created_day", -1))
 			building_started_day = int(existing.get("building_started_day", -1))
 			completed_day = int(existing.get("completed_day", -1))
-	elif _is_target_already_satisfied(project_type, cur_depth, cur_tier):
+	elif _is_target_already_satisfied(project_type, cur_depth, cur_tier, cur_wall):
 		resolved_status = STATUS_COMPLETED
 		rem_build_days = 0
 	else:
-		locked_reason = _check_prereq_message(project_type, cur_depth, cur_tier)
+		locked_reason = _check_prereq_message(project_type, cur_depth, cur_tier, cur_wall, cur_pop)
 		if not locked_reason.is_empty():
 			resolved_status = STATUS_LOCKED_PREREQ
 
@@ -622,6 +679,7 @@ func quote_project(world_ctx: Dictionary, city_id: String, project_type: String)
 			"locked_reason": locked_reason,
 			"harbor_depth": cur_depth,
 			"shipyard_tier": cur_tier,
+			"wall_stage": cur_wall,
 			"sponsor_account": sponsor_acct,
 			"cash_fee_raw": int(spec["cash_fee_raw"]),
 			"build_days": int(spec["build_days"]),
@@ -637,20 +695,29 @@ func quote_project(world_ctx: Dictionary, city_id: String, project_type: String)
 	}
 
 
-func inspect_port_projects(world_ctx: Dictionary, city_id: String) -> Dictionary:
+func inspect_port_projects(world_ctx: Dictionary, city_id: String, include_wall_projects: bool = false) -> Dictionary:
 	Int128Math.clear_error()
 	var cities: Dictionary = world_ctx.get("cities", {})
 	if not cities.has(city_id):
 		return _fail_res(ERR_KEY, "找不到港口：%s" % city_id)
+	var target_types: PackedStringArray = PROJECT_TYPES if include_wall_projects else CORE_PROJECT_TYPES
+	var target_set: Dictionary = {}
 	var quotes: Array = []
-	for pt_s in PROJECT_TYPES:
-		var q_res: Dictionary = quote_project(world_ctx, city_id, String(pt_s))
+	for pt_s in target_types:
+		var pt: String = String(pt_s)
+		if not _project_specs.has(pt):
+			continue
+		target_set[pt] = true
+		var q_res: Dictionary = quote_project(world_ctx, city_id, pt)
 		if not bool(q_res.get("ok", false)):
 			return q_res
 		quotes.append(q_res["quote"])
 	var active: Array = []
 	for p in list_projects(city_id, null):
-		var st_s: String = String((p as Dictionary)["status"])
+		var pd: Dictionary = p
+		if not target_set.has(String(pd.get("project_type", ""))):
+			continue
+		var st_s: String = String(pd["status"])
 		if st_s == STATUS_GATHERING_MATERIALS or st_s == STATUS_BUILDING:
 			active.append(p)
 	return {
@@ -1164,6 +1231,13 @@ func run_daily_settlement_step(world_ctx: Dictionary, day_index: int) -> Diction
 						var hl: Variant = world_ctx.get("harbor_lighterage_manager", null)
 						if hl == null or (hl as HarborLighterage).upgrade_harbor_to_deep(city_id) == null:
 							return _fail_from_state("港道疏浚竣工升級失敗：%s" % city_id)
+				elif pt == TYPE_WALL_TO_INNER or pt == TYPE_WALL_TO_OUTER:
+					var target_ws: int = int(spec.get("target_wall_stage", 1 if pt == TYPE_WALL_TO_INNER else 2))
+					var wall_cb: Variant = world_ctx.get("upgrade_city_wall_stage", null)
+					if wall_cb is Callable and (wall_cb as Callable).is_valid():
+						var w_res: Dictionary = (wall_cb as Callable).call(city_id, target_ws)
+						if not bool(w_res.get("ok", false)):
+							return _fail_res(ERR_VALUE, "城牆築城竣工升級失敗：%s" % city_id)
 				else:
 					var target_tier: String = String(spec["target_shipyard_tier"])
 					var sy_cb: Variant = world_ctx.get("upgrade_shipyard_tier", null)

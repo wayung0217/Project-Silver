@@ -1,0 +1,84 @@
+{
+  "asset_name": "City_Ming_Core_Broker_2x2",
+  "lot_type": "2x2",
+  "facing": "SE",
+  "rotation_z_deg": 90,
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "lot_cells_w": 2,
+  "lot_cells_h": 2,
+  "south_anchor_px": [
+    512,
+    837
+  ],
+  "ground_center_px": [
+    512,
+    656
+  ],
+  "lot_width_px": 724,
+  "hidden_parts": [
+    "AnimPart_Flag_Guild:cloth_panel",
+    "AnimPart_Lantern_1",
+    "AnimPart_Lantern_2",
+    "AnimPart_Lantern_3",
+    "AnimPart_Lantern_4"
+  ],
+  "sockets": [
+    {
+      "socket_id": "AnimPart_Lantern_4",
+      "prop_kind": "lantern",
+      "anchor_x_px": 598,
+      "anchor_y_px": 387,
+      "bbox_x_px": 590,
+      "bbox_y_px": 375,
+      "bbox_w_px": 16,
+      "bbox_h_px": 24,
+      "z_order_hint": 10
+    },
+    {
+      "socket_id": "AnimPart_Flag_Guild",
+      "prop_kind": "flag",
+      "anchor_x_px": 740,
+      "anchor_y_px": 423,
+      "bbox_x_px": 724,
+      "bbox_y_px": 381,
+      "bbox_w_px": 33,
+      "bbox_h_px": 84,
+      "z_order_hint": 20
+    },
+    {
+      "socket_id": "AnimPart_Lantern_2",
+      "prop_kind": "lantern",
+      "anchor_x_px": 685,
+      "anchor_y_px": 598,
+      "bbox_x_px": 677,
+      "bbox_y_px": 586,
+      "bbox_w_px": 16,
+      "bbox_h_px": 25,
+      "z_order_hint": 30
+    },
+    {
+      "socket_id": "AnimPart_Lantern_1",
+      "prop_kind": "lantern",
+      "anchor_x_px": 606,
+      "anchor_y_px": 638,
+      "bbox_x_px": 598,
+      "bbox_y_px": 626,
+      "bbox_w_px": 16,
+      "bbox_h_px": 25,
+      "z_order_hint": 40
+    },
+    {
+      "socket_id": "AnimPart_Lantern_3",
+      "prop_kind": "lantern",
+      "anchor_x_px": 467,
+      "anchor_y_px": 452,
+      "bbox_x_px": 459,
+      "bbox_y_px": 440,
+      "bbox_w_px": 16,
+      "bbox_h_px": 25,
+      "z_order_hint": 50
+    }
+  ],
+  "smoke_emitters": []
+}

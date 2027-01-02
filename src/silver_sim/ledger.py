@@ -58,6 +58,12 @@ class MoneyFlowCategory(str, Enum):
     SHIP_PURCHASE = "ship_purchase"  # 購船／船塢動態造船訂金、未啟用軍械外包費與開工前退款
     SHIP_REPAIR = "ship_repair"  # 船塢維修費：船隊業主錢包（玩家／散商） -> 船塢業主／分流帳戶（預設 100% 歸 DOCKYARD）
     HARBOR_LIGHTERAGE = "harbor_lighterage"  # 淺港駁船費：船隊業主錢包（玩家／散商） -> 駁船專戶／分流帳戶（預設 100% 歸 LIGHTERAGE）
+    TREASURY_TRIBUTE = "treasury_tribute"  # 市政金庫盈餘上貢：CITY_TREASURY / CITY -> 所屬通商圈 GOV 錢包
+    SAILOR_RECRUITMENT = "sailor_recruitment"  # 酒館招募水手安家費：PLAYER / TRADER -> MARS_POOL
+    PIRATE_RANSOM = "pirate_ransom"  # 海戰破財議和買路銀：PLAYER / TRADER -> MARS_POOL
+    NAVAL_BOUNTY = "naval_bounty"  # 剿匪賞銀（零印鈔實支）：所屬通商圈 GOV -> PLAYER / TRADER
+    PROPERTY_ACQUISITION = "property_acquisition"  # 建築產權併購價款（買方 -> 原業主，禁收購 PLAYER）
+    GOVERNOR_DIVIDEND = "governor_dividend"  # 特許商首／總督轄港稅租分紅：市政公庫 -> 現任商首私庫
 
 
 class ExpenseNature(str, Enum):
@@ -152,6 +158,7 @@ _ALLOWED_FLOWS: dict[
                 AccountType.CITY_LORD,
                 AccountType.CITY_TREASURY,
                 AccountType.PLAYER,
+                AccountType.TRADER,
             }
         ),
     ),
@@ -165,6 +172,7 @@ _ALLOWED_FLOWS: dict[
                 AccountType.CITY,
                 AccountType.CITY_LORD,
                 AccountType.CITY_TREASURY,
+                AccountType.GOV,
                 AccountType.PLAYER,
                 AccountType.TRADER,
                 AccountType.DOCKYARD,
@@ -189,6 +197,7 @@ _ALLOWED_FLOWS: dict[
                 AccountType.CITY_LORD,
                 AccountType.CITY_TREASURY,
                 AccountType.PLAYER,
+                AccountType.TRADER,
             }
         ),
         frozenset({AccountType.MARS_POOL}),
@@ -231,6 +240,37 @@ _ALLOWED_FLOWS: dict[
             }
         ),
     ),
+    MoneyFlowCategory.TREASURY_TRIBUTE: (
+        frozenset({AccountType.CITY_TREASURY, AccountType.CITY}),
+        frozenset({AccountType.GOV}),
+    ),
+    MoneyFlowCategory.SAILOR_RECRUITMENT: (
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
+        frozenset({AccountType.MARS_POOL}),
+    ),
+    MoneyFlowCategory.PIRATE_RANSOM: (
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
+        frozenset({AccountType.MARS_POOL}),
+    ),
+    MoneyFlowCategory.NAVAL_BOUNTY: (
+        frozenset({AccountType.GOV}),
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
+    ),
+    MoneyFlowCategory.PROPERTY_ACQUISITION: (
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
+        frozenset(
+            {
+                AccountType.CITY_TREASURY,
+                AccountType.CITY,
+                AccountType.CITY_LORD,
+                AccountType.TRADER,
+            }
+        ),
+    ),
+    MoneyFlowCategory.GOVERNOR_DIVIDEND: (
+        frozenset({AccountType.CITY_TREASURY, AccountType.CITY}),
+        frozenset({AccountType.PLAYER, AccountType.TRADER}),
+    ),
 }
 
 
@@ -257,6 +297,13 @@ def _validate_flow_rule(spec: TransferSpec) -> None:
         raise InvalidMoneyFlowError(
             f"Category {spec.category.value} does not allow receiver type "
             f"{spec.to_account.account_type.value}"
+        )
+    if (
+        spec.category is MoneyFlowCategory.PROPERTY_ACQUISITION
+        and spec.nature is not ExpenseNature.ACTIVE
+    ):
+        raise InvalidMoneyFlowError(
+            f"PROPERTY_ACQUISITION only allows ACTIVE expense nature, got {spec.nature.value}"
         )
     if (
         spec.category is MoneyFlowCategory.SHIP_PURCHASE
@@ -474,9 +521,13 @@ class Ledger:
         checked_active_types = self._checked_active_types
         active_outflows_raw: dict[AccountId, int] = {}
         for spec in specs:
-            if (
+            is_checked_active = (
                 spec.nature is ExpenseNature.ACTIVE
                 and spec.from_account.account_type in checked_active_types
+            )
+            if (
+                is_checked_active
+                or spec.category is MoneyFlowCategory.PROPERTY_ACQUISITION
             ):
                 active_outflows_raw[spec.from_account] = (
                     active_outflows_raw.get(spec.from_account, 0) + spec.amount.raw

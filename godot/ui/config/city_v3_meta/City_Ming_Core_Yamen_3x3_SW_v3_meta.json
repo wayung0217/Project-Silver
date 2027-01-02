@@ -1,0 +1,96 @@
+{
+  "asset_name": "City_Ming_Core_Yamen_3x3",
+  "lot_type": "3x3",
+  "facing": "SW",
+  "rotation_z_deg": 0,
+  "canvas_w": 1024,
+  "canvas_h": 1024,
+  "lot_cells_w": 3,
+  "lot_cells_h": 3,
+  "south_anchor_px": [
+    512,
+    833
+  ],
+  "ground_center_px": [
+    512,
+    652
+  ],
+  "lot_width_px": 724,
+  "hidden_parts": [
+    "AnimPart_Flag_1:cloth_panel",
+    "AnimPart_Flag_2:cloth_panel",
+    "AnimPart_Lantern_1",
+    "AnimPart_Lantern_2",
+    "AnimPart_Lantern_3",
+    "AnimPart_Lantern_4"
+  ],
+  "sockets": [
+    {
+      "socket_id": "AnimPart_Lantern_3",
+      "prop_kind": "lantern",
+      "anchor_x_px": 422,
+      "anchor_y_px": 560,
+      "bbox_x_px": 416,
+      "bbox_y_px": 551,
+      "bbox_w_px": 11,
+      "bbox_h_px": 18,
+      "z_order_hint": 10
+    },
+    {
+      "socket_id": "AnimPart_Flag_1",
+      "prop_kind": "flag",
+      "anchor_x_px": 348,
+      "anchor_y_px": 520,
+      "bbox_x_px": 336,
+      "bbox_y_px": 488,
+      "bbox_w_px": 23,
+      "bbox_h_px": 65,
+      "z_order_hint": 20
+    },
+    {
+      "socket_id": "AnimPart_Lantern_4",
+      "prop_kind": "lantern",
+      "anchor_x_px": 503,
+      "anchor_y_px": 600,
+      "bbox_x_px": 497,
+      "bbox_y_px": 591,
+      "bbox_w_px": 12,
+      "bbox_h_px": 19,
+      "z_order_hint": 30
+    },
+    {
+      "socket_id": "AnimPart_Lantern_1",
+      "prop_kind": "lantern",
+      "anchor_x_px": 327,
+      "anchor_y_px": 622,
+      "bbox_x_px": 321,
+      "bbox_y_px": 613,
+      "bbox_w_px": 12,
+      "bbox_h_px": 19,
+      "z_order_hint": 40
+    },
+    {
+      "socket_id": "AnimPart_Lantern_2",
+      "prop_kind": "lantern",
+      "anchor_x_px": 404,
+      "anchor_y_px": 661,
+      "bbox_x_px": 398,
+      "bbox_y_px": 652,
+      "bbox_w_px": 12,
+      "bbox_h_px": 18,
+      "z_order_hint": 50
+    },
+    {
+      "socket_id": "AnimPart_Flag_2",
+      "prop_kind": "flag",
+      "anchor_x_px": 489,
+      "anchor_y_px": 592,
+      "bbox_x_px": 478,
+      "bbox_y_px": 559,
+      "bbox_w_px": 22,
+      "bbox_h_px": 65,
+      "z_order_hint": 60
+    }
+  ],
+  "smoke_emitters": []
+}

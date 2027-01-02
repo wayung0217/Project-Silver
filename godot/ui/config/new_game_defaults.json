@@ -18,7 +18,9 @@
   "days_per_solar_term": 15,
   "ledger_retain_days": 30,
   "city_expansion_max_events": 500,
-  "allowed_starting_ship_roles": ["trade"],
+  "allowed_starting_ship_roles": [
+    "trade"
+  ],
   "starting_silver_min": "10000",
   "starting_silver_max": "200000",
   "starting_silver_step": "5000",
@@ -56,16 +58,102 @@
       "ship_type_id": "shachuan"
     }
   ],
+  "rival_count_options": [
+    4,
+    6,
+    8,
+    12
+  ],
+  "default_rival_count": 8,
+  "default_rival_starting_preset_id": "humble",
+  "rival_aggression_presets": [
+    "gentle",
+    "standard",
+    "cutthroat"
+  ],
+  "default_rival_aggression": "standard",
   "speed_step_intervals_ms": {
     "0": 0,
     "1": 600,
     "2": 250,
     "3": 90
   },
+  "naval_combat_speed_intervals_ms": {
+    "0": 0,
+    "1": 1200,
+    "2": 600,
+    "3": 250
+  },
   "dev_tools": {
     "enabled_outside_release": true,
     "default_silver_grant_taels": 1000000,
     "quick_step_days_short": 1,
     "quick_step_days_long": 10
+  },
+  "mirror_player_start": true,
+  "default_rival_difficulty": "standard",
+  "rival_difficulty_presets": [
+    "relaxed",
+    "standard",
+    "cutthroat",
+    "custom"
+  ],
+  "rival_difficulty_labels": {
+    "relaxed": "寬裕試航",
+    "standard": "標準商戰",
+    "cutthroat": "群雄逐鹿",
+    "custom": "自訂格局"
+  },
+  "rival_trade_fleet_options": [
+    {
+      "id": "relaxed",
+      "label": "悠閒行商"
+    },
+    {
+      "id": "standard",
+      "label": "標準競航"
+    },
+    {
+      "id": "cutthroat",
+      "label": "急行搶市"
+    }
+  ],
+  "rival_industry_options": [
+    {
+      "id": "maritime_only",
+      "label": "純航海商號"
+    },
+    {
+      "id": "steady",
+      "label": "穩健實業"
+    },
+    {
+      "id": "tycoon",
+      "label": "豪門巨賈"
+    }
+  ],
+  "rival_politics_options": [
+    {
+      "id": "benevolent",
+      "label": "仁政安商"
+    },
+    {
+      "id": "pragmatic",
+      "label": "務實徵調"
+    },
+    {
+      "id": "ruthless",
+      "label": "鐵腕排他"
+    }
+  ],
+  "founding_booklet_rules": {
+    "net_worth_growth_target_taels": 15000,
+    "ship_count_target": 2,
+    "auto_route_count_target": 1,
+    "foreign_warehouse_target": 1,
+    "workshop_count_target": 1,
+    "fleet_count_target": 3,
+    "market_share_title_target": 1,
+    "merchant_rank_target": 3
   }
 }

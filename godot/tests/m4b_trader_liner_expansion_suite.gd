@@ -254,6 +254,15 @@ static func _build_trader_config(
 	var rules: Dictionary = tmpl["rules"]
 	var raw: Dictionary = (rules["trader_ai"] as Dictionary).duplicate(true)
 	raw["preventive_restock_good_ids"] = (tmpl["staple_goods"] as Array).duplicate()
+	var perf_raw: Variant = rules.get("trader_ai_perf", null)
+	if perf_raw is Dictionary:
+		var pd: Dictionary = perf_raw
+		raw["perf_enabled"] = bool(pd["enabled"])
+		raw["perf_idle_replan_cooldown_hours"] = int(pd["idle_replan_cooldown_hours"])
+		raw["perf_advisor_replan_interval_days"] = int(pd["advisor_replan_interval_days"])
+		raw["perf_max_fleet_evals_per_tick"] = int(pd["max_fleet_evals_per_tick"])
+		raw["perf_enable_tick_intel_cache"] = bool(pd["enable_tick_intel_cache"])
+		raw["perf_enable_fast_candidate_pruning"] = bool(pd["enable_fast_candidate_pruning"])
 	for k in overrides:
 		raw[k] = overrides[k]
 	if exp_override != null:
@@ -587,6 +596,7 @@ static func _run_section1(sec: Dictionary, tmpl: Dictionary, fails: Array) -> Di
 	}, fails)
 	var t_cfg: Dictionary = _build_trader_config(tmpl, {
 		"initial_stagger_seed": int(sec["advisor_seed"]),
+		"perf_advisor_replan_interval_days": 0,
 	}, null, fails)
 	var provider: _MockGuildProvider = _MockGuildProvider.new()
 	var ai: TraderAI = TraderAI.new(t_cfg, provider, adv_cfg, sec["archetypes"])

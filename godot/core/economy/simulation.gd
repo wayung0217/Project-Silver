@@ -72,7 +72,7 @@ const ACCT_TRADER_STR: String = "trader"
 const TREASURY_ALLOWED_TYPES: PackedStringArray = [ACCT_CITY_STR, ACCT_CITY_TREASURY_STR]
 const GOVERNOR_ALLOWED_TYPES: PackedStringArray = [ACCT_PLAYER_STR, ACCT_TRADER_STR]
 const LORD_ALLOWED_TYPES: PackedStringArray = [ACCT_CITY_STR, ACCT_CITY_LORD_STR]
-const HOUSING_OWNER_ALLOWED_TYPES: PackedStringArray = [ACCT_CITY_STR, ACCT_CITY_LORD_STR, ACCT_PLAYER_STR]
+const HOUSING_OWNER_ALLOWED_TYPES: PackedStringArray = [ACCT_CITY_STR, ACCT_CITY_LORD_STR, ACCT_PLAYER_STR, ACCT_TRADER_STR]
 const CITY_SIDE_OWNER_TYPES: PackedStringArray = [ACCT_CITY_STR, ACCT_CITY_LORD_STR, ACCT_CITY_TREASURY_STR]
 
 const WORKSHOP_OPTIONAL_FRAC_DEFAULTS: PackedStringArray = []
@@ -203,6 +203,7 @@ class WorkshopState:
 	var last_throttled_day: Variant = null
 	var recipe_id: String = ""
 	var tier: int = 1
+	var last_acquired_day: Variant = null
 
 	func is_city_owned() -> bool:
 		var ot: String = String(owner_account[0])
@@ -302,6 +303,7 @@ class WorkshopState:
 		nxt.last_throttled_day = last_throttled_day
 		nxt.recipe_id = recipe_id
 		nxt.tier = tier
+		nxt.last_acquired_day = last_acquired_day
 		return nxt
 
 	func with_active_workers(new_workers: int) -> WorkshopState:
@@ -376,6 +378,7 @@ class WorkshopState:
 			"last_throttled_day": last_throttled_day,
 			"recipe_id": recipe_id,
 			"tier": tier,
+			"last_acquired_day": last_acquired_day,
 		}
 
 	static func restore_save_state(st: Dictionary) -> WorkshopState:
@@ -404,6 +407,7 @@ class WorkshopState:
 		ws.last_throttled_day = st.get("last_throttled_day", null)
 		ws.recipe_id = String(st["recipe_id"])
 		ws.tier = int(st["tier"])
+		ws.last_acquired_day = st.get("last_acquired_day", null)
 		return ws
 
 
@@ -414,6 +418,8 @@ class HousingBuildingSpec:
 	var beds: int = 0
 	var location_score: int = 0
 	var zone_ring: Variant = null
+	var completed_day: int = 0
+	var last_acquired_day: Variant = null
 
 	func with_location_score(new_score: int) -> Dictionary:
 		if typeof(new_score) != TYPE_INT:
@@ -425,6 +431,8 @@ class HousingBuildingSpec:
 		nxt.beds = beds
 		nxt.location_score = new_score
 		nxt.zone_ring = zone_ring
+		nxt.completed_day = completed_day
+		nxt.last_acquired_day = last_acquired_day
 		return {"ok": true, "building": nxt}
 
 	func export_save_state() -> Dictionary:
@@ -434,6 +442,8 @@ class HousingBuildingSpec:
 			"beds": beds,
 			"location_score": location_score,
 			"zone_ring": zone_ring,
+			"completed_day": completed_day,
+			"last_acquired_day": last_acquired_day,
 		}
 
 	static func restore_save_state(st: Dictionary) -> HousingBuildingSpec:
@@ -444,6 +454,8 @@ class HousingBuildingSpec:
 		hb.beds = int(st["beds"])
 		hb.location_score = int(st["location_score"])
 		hb.zone_ring = st.get("zone_ring", null)
+		hb.completed_day = int(st.get("completed_day", 0))
+		hb.last_acquired_day = st.get("last_acquired_day", null)
 		return hb
 
 
@@ -535,6 +547,7 @@ static func make_workshop_state(raw: Dictionary, ledger: Variant = null) -> Dict
 	ws.last_throttled_day = raw.get("last_throttled_day", null)
 	ws.recipe_id = resolved_recipe
 	ws.tier = int(tier_v)
+	ws.last_acquired_day = raw.get("last_acquired_day", null)
 	return {"ok": true, "workshop": ws}
 
 
@@ -565,6 +578,8 @@ static func make_housing_building_spec(raw: Dictionary, ledger: Variant = null) 
 	hb.beds = int(raw["beds"])
 	hb.location_score = int(raw["location_score"])
 	hb.zone_ring = String(zr_v) if zr_v != null else null
+	hb.completed_day = int(raw.get("completed_day", DEFAULT_COMPLETED_DAY))
+	hb.last_acquired_day = raw.get("last_acquired_day", null)
 	return {"ok": true, "building": hb}
 
 
@@ -693,6 +708,10 @@ static func make_config(raw: Dictionary) -> Dictionary:
 	if std_beds != null:
 		std_beds = int(std_beds)
 
+	var min_ref_rates_norm: Dictionary = Pricing.parse_min_reference_rates_by_good(raw.get("min_reference_rates_by_good", {}))
+	if Int128Math.last_error != "":
+		return _fail_from_state()
+
 	return {
 		"ok": true,
 		"config": {
@@ -716,6 +735,7 @@ static func make_config(raw: Dictionary) -> Dictionary:
 			"workshop_land_rent_by_tier": w_lr_norm,
 			"housing_zone_scores": h_scores_norm,
 			"housing_standard_beds": std_beds,
+			"min_reference_rates_by_good": min_ref_rates_norm,
 		},
 	}
 
@@ -965,6 +985,8 @@ var _city_account: Array = []
 var _city_lord_account: Array = []
 var _municipal_treasury_account: Array = []
 var _governor_account: Variant = null
+var _governor_self_land_rent_mult: Array = BigFrac.one()
+var _non_governor_workshop_land_rent_mult: Array = BigFrac.one()
 var _gov_account: Array = []
 var _city_warehouse: Warehouse = null
 var _housing_buildings: Array = []
@@ -982,6 +1004,10 @@ var _cached_pricing_reference_rate: Variant = null
 var _cached_consumption_populations: Variant = null
 var _cached_consumption_workshops_version: int = -1
 var _satisfactions: Dictionary = {}
+const ROLLING_PROFIT_WINDOW_DAYS: int = 30
+var _last_resident_consumption_satisfied: Dictionary = {}
+var _workshop_daily_ebitda_history: Dictionary = {}
+var _housing_daily_noi_history: Dictionary = {}
 var _remainders: Dictionary = {}
 var _current_round: int = START_ROUND_INDEX
 var _buy_order_book: BuyOrders = null
@@ -991,6 +1017,9 @@ var _construction_manager: Variant = null
 var _market: Market = null
 var _pending_construction_consumed_raw: Dictionary = {}
 var _pending_shipbuilding_consumed_raw: Dictionary = {}
+var _pending_official_procurement_consumed_raw: Dictionary = {}
+var _polity_governance: Variant = null
+var _official_procurement_engine: Variant = null
 var _shipbuilding_delivery_callback: Callable = Callable()
 var _port_project_delivery_callback: Callable = Callable()
 var _accounting_engine: Variant = null
@@ -1231,12 +1260,134 @@ func set_governor_account(raw_gov_lord: Variant) -> Dictionary:
 	return {"ok": true, "governor_account": _copy_acct(ga)}
 
 func set_trade_tax_rate(new_rate: PackedInt64Array) -> Dictionary:
-	if not IntFrac.is_valid(new_rate) or IntFrac.sign(new_rate) < 0:
-		return {"ok": false, "error": ERR_VALUE, "message": "貿易稅率必須為非負精確分數"}
+	if not IntFrac.is_valid(new_rate) or IntFrac.sign(new_rate) < 0 or IntFrac.cmp(new_rate, IntFrac.make(1, 5)) > 0:
+		return {"ok": false, "error": ERR_VALUE, "message": "貿易稅率必須介於 0% 至 20% 之間"}
 	_config["trade_tax_rate"] = new_rate.duplicate()
 	if _market != null:
-		_market.trade_tax_rate = new_rate.duplicate()
+		var m_res: Dictionary = _market.set_trade_tax_rate(new_rate)
+		if not bool(m_res.get("ok", false)):
+			return m_res
 	return {"ok": true, "trade_tax_rate": new_rate.duplicate()}
+
+func governor_self_land_rent_mult() -> Array:
+	return _governor_self_land_rent_mult.duplicate(true)
+
+func non_governor_workshop_land_rent_mult() -> Array:
+	return _non_governor_workshop_land_rent_mult.duplicate(true)
+
+func set_governor_land_rent_policy(
+		raw_governor_account: Variant,
+		governor_self_mult: Variant = null,
+		non_governor_workshop_mult: Variant = null) -> Dictionary:
+	var self_bf: Array = BigFrac.one() if governor_self_mult == null else _to_big_frac(governor_self_mult)
+	if self_bf.is_empty() or not BigFrac.is_valid(self_bf) or BigFrac.sign_of(self_bf) < 0:
+		return {"ok": false, "error": ERR_VALUE, "message": "商首自繳地租乘數必須 >= 0"}
+	var ws_bf: Array = BigFrac.one() if non_governor_workshop_mult == null else _to_big_frac(non_governor_workshop_mult)
+	if ws_bf.is_empty() or not BigFrac.is_valid(ws_bf) or BigFrac.sign_of(ws_bf) < 0:
+		return {"ok": false, "error": ERR_VALUE, "message": "外商工坊地租乘數必須 >= 0"}
+	var gov_res: Dictionary = set_governor_account(raw_governor_account)
+	if not bool(gov_res.get("ok", false)):
+		return gov_res
+	_governor_self_land_rent_mult = self_bf
+	_non_governor_workshop_land_rent_mult = ws_bf
+	return {
+		"ok": true,
+		"governor_account": governor_account(),
+		"governor_self_land_rent_mult": _governor_self_land_rent_mult.duplicate(true),
+		"non_governor_workshop_land_rent_mult": _non_governor_workshop_land_rent_mult.duplicate(true),
+	}
+
+func _effective_housing_land_rent_multiplier(owner_ref: Array) -> Array:
+	var base_mult: Array = (
+		(_polity_governance as Object).call("land_rent_multiplier", _city_id, owner_ref)
+		if _polity_governance != null and bool((_polity_governance as Object).call("enabled"))
+		else BigFrac.one()
+	)
+	if _governor_account != null and _acct_key_str(owner_ref) == _acct_key_str(_governor_account as Array):
+		return BigFrac.mul(base_mult, _governor_self_land_rent_mult)
+	return base_mult
+
+func _effective_workshop_land_rent_multiplier(owner_ref: Array) -> Array:
+	var base_mult: Array = (
+		(_polity_governance as Object).call("land_rent_multiplier", _city_id, owner_ref)
+		if _polity_governance != null and bool((_polity_governance as Object).call("enabled"))
+		else BigFrac.one()
+	)
+	if _governor_account != null:
+		if _acct_key_str(owner_ref) == _acct_key_str(_governor_account as Array):
+			return BigFrac.mul(base_mult, _governor_self_land_rent_mult)
+		var otype: String = String(owner_ref[ACCT_TYPE_POS])
+		if otype == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER] or otype == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
+			return BigFrac.mul(base_mult, _non_governor_workshop_land_rent_mult)
+	return base_mult
+
+func merchant_base_land_rent_breakdown() -> Dictionary:
+	if not bool(_config.get("land_rent_enabled", false)):
+		return {}
+	var m_scale: int = int(_config["money_scale"])
+	var std_beds: Variant = _config.get("housing_standard_beds", null)
+	var z_scores: Dictionary = _config["housing_zone_scores"]
+	var h_lr_map: Dictionary = _config["housing_land_rent_by_zone"]
+	var w_lr_map: Dictionary = _config["workshop_land_rent_by_tier"]
+	var big_zero: Array = BigFrac.zero()
+	var player_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]
+	var trader_str: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]
+	var out: Dictionary = {}
+	var h_counts: Dictionary = {}
+	for hb_v in _housing_buildings:
+		var hb: HousingBuildingSpec = hb_v
+		var bt: String = String(hb.owner_account[ACCT_TYPE_POS])
+		if bt != player_str and bt != trader_str:
+			continue
+		var ak: String = _acct_key_str(hb.owner_account)
+		if not out.has(ak):
+			out[ak] = {"account": _copy_acct(hb.owner_account), "ws_base_raw": 0, "housing_base_raw": 0, "ws_count": 0}
+		var zr: String = resolve_housing_zone_ring(hb, z_scores)
+		if not h_counts.has(ak):
+			h_counts[ak] = {}
+		var om: Dictionary = h_counts[ak]
+		var prev_cb: Array = om.get(zr, [0, 0])
+		om[zr] = [int(prev_cb[0]) + 1, int(prev_cb[1]) + hb.beds]
+	for ws_v in _workshops:
+		var ws: WorkshopState = ws_v
+		var wt: String = String(ws.owner_account[ACCT_TYPE_POS])
+		if wt != player_str and wt != trader_str:
+			continue
+		var wak: String = _acct_key_str(ws.owner_account)
+		if not out.has(wak):
+			out[wak] = {"account": _copy_acct(ws.owner_account), "ws_base_raw": 0, "housing_base_raw": 0, "ws_count": 0}
+		var unit_raw: int = Pricing.big_frac_to_money_raw(
+			w_lr_map.get(ws.tier, big_zero) as Array,
+			m_scale,
+			FixedPoint.MoneyRounding.CITY_RECEIVES
+		)
+		var entry_w: Dictionary = out[wak]
+		entry_w["ws_base_raw"] = int(entry_w["ws_base_raw"]) + unit_raw
+		entry_w["ws_count"] = int(entry_w["ws_count"]) + 1
+	for ak_v in h_counts:
+		var ak2: String = String(ak_v)
+		var om2: Dictionary = h_counts[ak2]
+		var zkeys: Array = om2.keys()
+		zkeys.sort()
+		var total_h: int = 0
+		for zr2_v in zkeys:
+			var zr2: String = String(zr2_v)
+			var cb: Array = om2[zr2]
+			var b_cnt: int = int(cb[0])
+			var b_beds: int = int(cb[1])
+			var equiv_units: Array = (
+				BigFrac.make_ints(b_beds, int(std_beds))
+				if std_beds != null and int(std_beds) > 0
+				else BigFrac.from_int(b_cnt)
+			)
+			total_h += Pricing.big_frac_to_money_raw(
+				BigFrac.mul(equiv_units, h_lr_map.get(zr2, big_zero) as Array),
+				m_scale,
+				FixedPoint.MoneyRounding.CITY_RECEIVES
+			)
+		var entry_h: Dictionary = out[ak2]
+		entry_h["housing_base_raw"] = total_h
+	return out
 
 func municipal_treasury_account() -> Array:
 	return _copy_acct(_municipal_treasury_account)
@@ -1303,6 +1454,12 @@ func total_population() -> int:
 
 func satisfactions() -> Dictionary:
 	return _satisfactions.duplicate()
+
+func last_resident_consumption_satisfied() -> Dictionary:
+	return _last_resident_consumption_satisfied.duplicate(true)
+
+func has_last_resident_consumption_snapshot() -> bool:
+	return not _last_resident_consumption_satisfied.is_empty()
 
 func workshops() -> Array:
 	return _workshops.duplicate()
@@ -1455,7 +1612,7 @@ func _compute_current_consumption_and_pricing_ref() -> Array:
 		daily_cons,
 		cap_specs,
 		_config["local_production_reference_weight"],
-		{},
+		_config.get("min_reference_rates_by_good", {}),
 		_config["inactive_city_workshop_production_weight"],
 		_config["active_city_workshop_min_reference_ratio"],
 		q_scale
@@ -1493,6 +1650,44 @@ func consume_pending_shipbuilding_consumed() -> Dictionary:
 	var snap: Dictionary = _pending_shipbuilding_consumed_raw.duplicate()
 	_pending_shipbuilding_consumed_raw.clear()
 	return snap
+
+
+func set_polity_governance(gov: Variant) -> void:
+	_polity_governance = gov
+	if _market != null:
+		_market.set_polity_governance(gov)
+
+
+func set_official_procurement_engine(eng: Variant) -> void:
+	_official_procurement_engine = eng
+
+
+func record_official_procurement_consumed(good_id: String, qty_raw: int) -> void:
+	if qty_raw > 0:
+		_pending_official_procurement_consumed_raw[good_id] = int(_pending_official_procurement_consumed_raw.get(good_id, 0)) + qty_raw
+
+
+func consume_pending_official_procurement_consumed() -> Dictionary:
+	var snap: Dictionary = _pending_official_procurement_consumed_raw.duplicate()
+	_pending_official_procurement_consumed_raw.clear()
+	return snap
+
+
+static func _on_official_procurement_delivery_static(
+		order_id: String,
+		procurement_kind: String,
+		good_id: String,
+		qty_raw: int,
+		gross_amount_raw: int,
+		order_closed: bool,
+		bag: Dictionary) -> void:
+	var op_v: Variant = bag.get("op", null)
+	if op_v != null:
+		(op_v as Object).call("on_delivery", order_id, procurement_kind, good_id, qty_raw, gross_amount_raw)
+		if order_closed:
+			(op_v as Object).call("on_order_closed", order_id)
+	var consumed: Dictionary = bag["op_consumed"] as Dictionary
+	consumed[good_id] = int(consumed.get(good_id, 0)) + qty_raw
 
 
 func has_gathering_city_construction_for_good(good_id: String) -> bool:
@@ -1555,7 +1750,8 @@ func start_housing_construction(p: Dictionary) -> Dictionary:
 		p["cash_cost_raw"],
 		p.get("project_id", null),
 		bid_v,
-		_market
+		_market,
+		bool(p.get("prefer_outer_suburb", false))
 	)
 	if not res.get("ok", false):
 		return res
@@ -1613,7 +1809,10 @@ func start_workshop_construction(p: Dictionary) -> Dictionary:
 		wid_v,
 		p.get("recipe_id", null),
 		p.get("tier", DEFAULT_TIER),
-		_market
+		_market,
+		p.get("fixed_gx", -1),
+		p.get("fixed_gy", -1),
+		String(p.get("fixed_facing", ""))
 	)
 	if not res.get("ok", false):
 		return res
@@ -1656,6 +1855,9 @@ func supply_construction_project_from_warehouse(
 	var p_otype: String = String(p_owner[ACCT_TYPE_POS])
 	if warehouse.owner_type == Warehouse.OwnerType.PLAYER:
 		if p_otype != ACCT_PLAYER_STR or String(p_owner[1]) != warehouse.owner_id:
+			return _fail_dict(ERR_VALUE)
+	elif warehouse.owner_type == Warehouse.OwnerType.TRADER:
+		if p_otype != ACCT_TRADER_STR or String(p_owner[1]) != warehouse.owner_id:
 			return _fail_dict(ERR_VALUE)
 	elif CITY_SIDE_OWNER_TYPES.find(p_otype) < 0:
 		return _fail_dict(ERR_VALUE)
@@ -1776,6 +1978,11 @@ func supply_construction_project_from_fleet(
 
 
 static func _on_construction_delivery_static(project_id: String, good_id: String, qty_raw: int, bag: Dictionary) -> Dictionary:
+	var pg_v: Variant = bag.get("pg", null)
+	if pg_v != null and bool((pg_v as Object).call("on_construction_delivery", String(bag.get("city_id", "")), project_id, good_id, qty_raw)):
+		var consumed_pg: Dictionary = bag["consumed"] as Dictionary
+		consumed_pg[good_id] = int(consumed_pg.get(good_id, 0)) + qty_raw
+		return {}
 	var cm_v: Variant = bag.get("cm", null)
 	if cm_v != null and (cm_v as Construction).has_project(project_id):
 		var res: Dictionary = (cm_v as Construction).receive_buy_order_delivery(project_id, good_id, qty_raw)
@@ -1822,8 +2029,10 @@ func deliver_fleet_to_buy_order(
 	Int128Math.clear_error()
 	var resolved_round: int = _current_round + DAY_STEP_INCREMENT if round_index < 0 else round_index
 	var c_cb: Callable = Callable()
-	if _construction_manager != null or _port_project_delivery_callback.is_valid():
+	if _construction_manager != null or _port_project_delivery_callback.is_valid() or _polity_governance != null:
 		c_cb = Callable(get_script(), "_on_construction_delivery_static").bind({
+			"pg": _polity_governance,
+			"city_id": _city_id,
 			"cm": _construction_manager,
 			"pp_cb": _port_project_delivery_callback,
 			"consumed": _pending_construction_consumed_raw,
@@ -1834,6 +2043,12 @@ func deliver_fleet_to_buy_order(
 			"cb": _shipbuilding_delivery_callback,
 			"sb_consumed": _pending_shipbuilding_consumed_raw,
 		})
+	var op_cb: Callable = Callable()
+	if _official_procurement_engine != null:
+		op_cb = Callable(get_script(), "_on_official_procurement_delivery_static").bind({
+			"op": _official_procurement_engine,
+			"op_consumed": _pending_official_procurement_consumed_raw,
+		})
 	var res: Dictionary = _buy_order_book.execute_fleet_delivery_to_order(
 		order_id,
 		fleet,
@@ -1842,7 +2057,8 @@ func deliver_fleet_to_buy_order(
 		qty_raw,
 		_all_warehouses_map(),
 		c_cb,
-		s_cb
+		s_cb,
+		op_cb
 	)
 	if res.is_empty():
 		return _fail_from_state()
@@ -1862,8 +2078,10 @@ func deliver_fleet_to_buy_orders(
 	Int128Math.clear_error()
 	var resolved_round: int = _current_round + DAY_STEP_INCREMENT if round_index < 0 else round_index
 	var c_cb: Callable = Callable()
-	if _construction_manager != null or _port_project_delivery_callback.is_valid():
+	if _construction_manager != null or _port_project_delivery_callback.is_valid() or _polity_governance != null:
 		c_cb = Callable(get_script(), "_on_construction_delivery_static").bind({
+			"pg": _polity_governance,
+			"city_id": _city_id,
 			"cm": _construction_manager,
 			"pp_cb": _port_project_delivery_callback,
 			"consumed": _pending_construction_consumed_raw,
@@ -1874,6 +2092,12 @@ func deliver_fleet_to_buy_orders(
 			"cb": _shipbuilding_delivery_callback,
 			"sb_consumed": _pending_shipbuilding_consumed_raw,
 		})
+	var op_cb: Callable = Callable()
+	if _official_procurement_engine != null:
+		op_cb = Callable(get_script(), "_on_official_procurement_delivery_static").bind({
+			"op": _official_procurement_engine,
+			"op_consumed": _pending_official_procurement_consumed_raw,
+		})
 	var res: Dictionary = _buy_order_book.execute_fleet_delivery(
 		fleet,
 		_market,
@@ -1882,7 +2106,8 @@ func deliver_fleet_to_buy_orders(
 		max_quantity_raw,
 		_all_warehouses_map(),
 		c_cb,
-		s_cb
+		s_cb,
+		op_cb
 	)
 	if not res.get("ok", false):
 		return res
@@ -1941,6 +2166,24 @@ func reopen_workshop(workshop_id: String, day: int = UNSET_ROUND_SENTINEL) -> Di
 	return {"ok": true, "workshop": target_ws}
 
 
+func remove_workshop(workshop_id: String) -> Dictionary:
+	Int128Math.clear_error()
+	var remaining: Array = []
+	var removed: WorkshopState = null
+	for ws_v in _workshops:
+		var ws: WorkshopState = ws_v
+		if ws.workshop_id == workshop_id and removed == null:
+			removed = ws
+		else:
+			remaining.append(ws)
+	if removed == null:
+		return {}
+	_workshops = _sort_workshops(remaining)
+	_invalidate_workshop_caches()
+	_workshop_daily_ebitda_history.erase(workshop_id)
+	return {"ok": true, "workshop": removed}
+
+
 func owner_good_capacity_ratio(owner_account: Variant, good_id: String) -> Array:
 	var acct: Array = _normalize_acct_ref(owner_account, _ledger)
 	if acct.is_empty():
@@ -1994,6 +2237,283 @@ func set_owner_good_capacity_ratio(
 	_workshops = _sort_workshops(updated_list)
 	_invalidate_workshop_caches()
 	return {"ok": true, "workshops": changed}
+
+
+## 單獨調整指定工坊之產能檔位（不影響同城其他工坊與已封存工坊）。
+func set_workshop_capacity_ratio(
+		workshop_id: String,
+		capacity_ratio_v: Variant,
+		day: int = UNSET_ROUND_SENTINEL) -> Dictionary:
+	Int128Math.clear_error()
+	var cap_ratio: Array = _to_big_frac(capacity_ratio_v)
+	if cap_ratio.is_empty():
+		return _fail_from_state()
+	if BigFrac.cmp(cap_ratio, BigFrac.zero()) < 0 or BigFrac.cmp(cap_ratio, BigFrac.one()) > 0:
+		return _fail_dict(ERR_VALUE)
+	var resolved_day: int = _current_round if day < 0 else day
+	var updated_list: Array = []
+	var target_ws: WorkshopState = null
+	for ws_v in _workshops:
+		var ws: WorkshopState = ws_v
+		if ws.workshop_id == workshop_id:
+			var r: Dictionary = ws.with_capacity_ratio(cap_ratio, resolved_day)
+			if not r.get("ok", false):
+				return r
+			target_ws = r["workshop"]
+			updated_list.append(target_ws)
+		else:
+			updated_list.append(ws)
+	if target_ws == null:
+		return _fail_dict(ERR_KEY)
+	_workshops = _sort_workshops(updated_list)
+	_invalidate_workshop_caches()
+	return {"ok": true, "workshop": target_ws}
+
+
+func _equilibrium_stock_raw_for_price_ratio(good_id: String, max_base_ratio_bf: Array) -> int:
+	if _market.price_model == null or not _market.price_model.has_method("clamped_days_knots_big"):
+		return -1
+	var ref_raw: Variant = _market.pricing_reference_rate.get(good_id, IntFrac.zero())
+	var ref_rate: Array = _to_big_frac(ref_raw)
+	if ref_rate.is_empty() or BigFrac.sign_of(ref_rate) <= 0:
+		return 0
+	var prof: Dictionary = _market.price_model.call("profile_of", good_id)
+	if prof.is_empty():
+		return -1
+	var base_px: Array = prof["base_price"]
+	if not BigFrac.is_valid(base_px):
+		base_px = BigFrac.from_int_frac(base_px)
+	var target_px: Array = BigFrac.mul(base_px, max_base_ratio_bf)
+	var knots: Array = _market.price_model.call("clamped_days_knots_big", good_id, _market.is_specialty(good_id))
+	if knots.is_empty():
+		return -1
+	var last_pt: Array = knots[knots.size() - 1]
+	if BigFrac.cmp(last_pt[1], target_px) > 0:
+		return -1
+	var d_eq: Array = last_pt[0]
+	var first_pt: Array = knots[0]
+	if BigFrac.cmp(first_pt[1], target_px) <= 0:
+		d_eq = first_pt[0]
+	else:
+		for idx in range(knots.size() - 1):
+			var xa: Array = knots[idx][0]
+			var ya: Array = knots[idx][1]
+			var xb: Array = knots[idx + 1][0]
+			var yb: Array = knots[idx + 1][1]
+			if BigFrac.cmp(ya, target_px) >= 0 and BigFrac.cmp(target_px, yb) >= 0:
+				if BigFrac.eq(ya, target_px) or BigFrac.eq(ya, yb):
+					d_eq = xa
+				else:
+					d_eq = BigFrac.add(xa, BigFrac.div(
+						BigFrac.mul(BigFrac.sub(xb, xa), BigFrac.sub(ya, target_px)),
+						BigFrac.sub(ya, yb)))
+				break
+	var qs_bf: Array = BigFrac.from_int(_market.city_warehouse.qty_scale)
+	var eq_bf: Array = BigFrac.mul(BigFrac.mul(d_eq, ref_rate), qs_bf)
+	return maxi(0, BigFrac.ceil_int(eq_bf))
+
+
+func _execute_shipyard_direct_buy_any_account(
+		round_index: int,
+		buyer_idx: int,
+		good_id: String,
+		qty_raw: int,
+		memo: String,
+		accounting_events_out: Array = []) -> int:
+	var btype: int = _ledger.account_type_of(buyer_idx)
+	if (
+		btype == Ledger.AccountType.DOCKYARD
+		or btype == Ledger.AccountType.CITY
+		or btype == Ledger.AccountType.CITY_TREASURY
+		or btype == Ledger.AccountType.PLAYER
+	):
+		var receipt: Dictionary = _market.execute_shipyard_direct_buy(round_index, buyer_idx, good_id, qty_raw, memo)
+		if receipt.is_empty():
+			return -1
+		for ev_v in receipt.get("accounting_events", []):
+			accounting_events_out.append(ev_v)
+		var rq: Dictionary = receipt["quote"] as Dictionary
+		return int(rq["trade_amount_raw"])
+	var stock_before_raw: int = _market.city_warehouse.quantity_of(good_id)
+	if qty_raw > stock_before_raw:
+		return -1
+	var ref_rate: PackedInt64Array = _market.pricing_reference_rate.get(good_id, IntFrac.zero())
+	var tv: Array = _market.price_model.call(
+		"trade_value_big", good_id,
+		stock_before_raw,
+		stock_before_raw - qty_raw,
+		ref_rate, _market.is_specialty(good_id)
+	)
+	var trade_amount_raw: int = Pricing.big_frac_to_money_raw(tv, _ledger.money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+	var city_idx: int = _find_acct_idx(_ledger, _city_account)
+	if trade_amount_raw > 0 and buyer_idx != city_idx:
+		_ledger.transfer(
+			round_index,
+			Ledger.make_spec(
+				Ledger.MoneyFlowCategory.MARKET_TRADE,
+				buyer_idx,
+				city_idx,
+				trade_amount_raw,
+				Ledger.ExpenseNature.PASSIVE,
+				memo
+			)
+		)
+		if Int128Math.last_error != "":
+			Int128Math.take_error()
+			return -1
+	var wd: Array = _market.city_warehouse.withdraw_with_accounting(good_id, qty_raw)
+	if wd.is_empty():
+		return -1
+	var buyer_ref: Array = [
+		Ledger.ACCOUNT_TYPE_VALUES[_ledger.account_type_of(buyer_idx)],
+		_ledger.entity_id_of(buyer_idx),
+	]
+	accounting_events_out.append({
+		"kind": Market.EVENT_SHIPYARD_DIRECT_BUY,
+		"round": round_index,
+		"city_account": _city_account.duplicate(),
+		"buyer_account": buyer_ref,
+		"trade_amount_raw": trade_amount_raw,
+		"city_cogs_raw": int(wd[1]),
+	})
+	return trade_amount_raw
+
+
+## 每日掃描本地 CITY_LORD / CITY_TREASURY 之未滿城建／造船收購單。
+## 僅當市價 <= base_price * max_base_ratio 時，消化高於均衡庫存之過剩量。
+func settle_excess_market_direct_buys(
+		day_index: int,
+		max_base_ratio_v: Variant = null,
+		safety_reserve_raw: int = 0,
+		accounting_events_out: Array = []) -> Dictionary:
+	if _buy_order_book.is_empty():
+		return {}
+	if _market.price_model == null or not _market.price_model.has_method("clamped_days_knots_big"):
+		return {}
+	var ratio_bf: Array = BigFrac.one() if max_base_ratio_v == null else _to_big_frac(max_base_ratio_v)
+	if ratio_bf.is_empty() or BigFrac.sign_of(ratio_bf) <= 0:
+		return {}
+	var c_cb: Callable = Callable()
+	if _construction_manager != null or _port_project_delivery_callback.is_valid() or _polity_governance != null:
+		c_cb = Callable(get_script(), "_on_construction_delivery_static").bind({
+			"pg": _polity_governance,
+			"city_id": _city_id,
+			"cm": _construction_manager,
+			"pp_cb": _port_project_delivery_callback,
+			"consumed": _pending_construction_consumed_raw,
+		})
+	var s_cb: Callable = Callable()
+	if _shipbuilding_delivery_callback.is_valid():
+		s_cb = Callable(get_script(), "_on_shipbuilding_delivery_static").bind({
+			"cb": _shipbuilding_delivery_callback,
+			"sb_consumed": _pending_shipbuilding_consumed_raw,
+		})
+	var qty_scale: int = _market.city_warehouse.qty_scale
+	var money_scale: int = _ledger.money_scale
+	var city_lord_type_s: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_LORD]
+	var city_treas_type_s: String = Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]
+	var bought_by_good: Dictionary = {}
+
+	var orders: Array = _buy_order_book.list_active_orders()
+	for ord_v in orders:
+		var order: Dictionary = ord_v as Dictionary
+		var owner_ref: Array = order["owner_account"]
+		var ot_s: String = String(owner_ref[0])
+		if ot_s != city_lord_type_s and ot_s != city_treas_type_s:
+			continue
+		var purpose: String = String(order["purpose"])
+		if purpose != BuyOrders.PURPOSE_CONSTRUCTION and purpose != BuyOrders.PURPOSE_SHIPBUILDING:
+			continue
+		if purpose == BuyOrders.PURPOSE_CONSTRUCTION and not c_cb.is_valid():
+			continue
+		if purpose == BuyOrders.PURPOSE_SHIPBUILDING and not s_cb.is_valid():
+			continue
+
+		var gid: String = String(order["good_id"])
+		var prof: Dictionary = _market.price_model.call("profile_of", gid)
+		if prof.is_empty():
+			continue
+		var base_px: Array = prof["base_price"]
+		if not BigFrac.is_valid(base_px):
+			base_px = BigFrac.from_int_frac(base_px)
+		var target_px: Array = BigFrac.mul(base_px, ratio_bf)
+		var cur_px_raw: Variant = _market.current_price(gid)
+		var cur_px: Array = cur_px_raw as Array if (cur_px_raw is Array and BigFrac.is_valid(cur_px_raw)) else BigFrac.from_int_frac(cur_px_raw)
+		if BigFrac.cmp(cur_px, target_px) > 0:
+			continue
+
+		var eq_stock_raw: int = _equilibrium_stock_raw_for_price_ratio(gid, ratio_bf)
+		if eq_stock_raw < 0:
+			continue
+		var stock_before_raw: int = _market.city_warehouse.quantity_of(gid)
+		var excess_raw: int = stock_before_raw - eq_stock_raw
+		if excess_raw <= 0:
+			continue
+		var max_buy_raw: int = mini(excess_raw, int(order["remaining_qty_raw"]))
+		if max_buy_raw <= 0:
+			continue
+
+		var b_type: int = Ledger.AccountType.CITY_LORD if ot_s == city_lord_type_s else Ledger.AccountType.CITY_TREASURY
+		var buyer_idx: int = _ledger.find_account(b_type, String(owner_ref[1]))
+		if buyer_idx < 0:
+			continue
+		var city_acct_idx: int = _find_acct_idx(_ledger, _city_account)
+		if buyer_idx != city_acct_idx:
+			var avail_cash_raw: int = _ledger.balance_of(buyer_idx) - maxi(0, safety_reserve_raw)
+			if avail_cash_raw <= 0:
+				continue
+			var ref_rate: PackedInt64Array = _market.pricing_reference_rate.get(gid, IntFrac.zero())
+			var is_spec: bool = _market.is_specialty(gid)
+			var tv_full: Array = _market.price_model.call(
+				"trade_value_big", gid, stock_before_raw,
+				stock_before_raw - max_buy_raw,
+				ref_rate, is_spec
+			)
+			var full_cost_raw: int = Pricing.big_frac_to_money_raw(tv_full, money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+			if full_cost_raw > avail_cash_raw:
+				var lo: int = 1
+				var hi: int = max_buy_raw
+				var best_r: int = 0
+				while lo <= hi:
+					var mid: int = lo + ((hi - lo) >> 1)
+					var tv: Array = _market.price_model.call(
+						"trade_value_big", gid, stock_before_raw,
+						stock_before_raw - mid,
+						ref_rate, is_spec
+					)
+					var cost_r: int = Pricing.big_frac_to_money_raw(tv, money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+					if cost_r <= avail_cash_raw:
+						best_r = mid
+						lo = mid + 1
+					else:
+						hi = mid - 1
+				max_buy_raw = best_r
+			if max_buy_raw <= 0:
+				continue
+
+		var oid: String = String(order["order_id"])
+		var memo: String = "excess_direct:%s:%s" % [oid, gid]
+		if purpose == BuyOrders.PURPOSE_CONSTRUCTION:
+			var is_housing: bool = String(order.get("construction_kind", "")) == "housing"
+			var receipt_c: Dictionary = _market.execute_construction_direct_buy(
+				day_index, buyer_idx, gid, max_buy_raw, is_housing, memo
+			)
+			if receipt_c.is_empty():
+				continue
+			for ev_c in receipt_c.get("accounting_events", []):
+				accounting_events_out.append(ev_c)
+			_buy_order_book.reduce_order(oid, max_buy_raw)
+			c_cb.call(String(order["target_id"]), gid, max_buy_raw)
+		else:
+			var paid_raw: int = _execute_shipyard_direct_buy_any_account(
+				day_index, buyer_idx, gid, max_buy_raw, memo, accounting_events_out
+			)
+			if paid_raw < 0:
+				continue
+			_buy_order_book.reduce_order(oid, max_buy_raw)
+			s_cb.call(String(order["target_id"]), gid, max_buy_raw, paid_raw)
+		bought_by_good[gid] = int(bought_by_good.get(gid, 0)) + max_buy_raw
+	return bought_by_good
 
 
 func update_housing_location_scores(score_updates: Dictionary) -> Dictionary:
@@ -2092,6 +2612,7 @@ func _build_land_rent_charges() -> Array:
 		var h_map: Dictionary = h_counts_by_owner.get(ak, {})
 		var h_zkeys: Array = h_map.keys()
 		h_zkeys.sort()
+		var h_lr_mult: Array = _effective_housing_land_rent_multiplier(ref)
 		var h_charge_list: Array = []
 		for zr in h_zkeys:
 			var zr_str: String = String(zr)
@@ -2103,7 +2624,7 @@ func _build_land_rent_charges() -> Array:
 				if std_beds != null and int(std_beds) > 0
 				else BigFrac.from_int(b_cnt)
 			)
-			var unit_rent: Array = h_lr_map.get(zr_str, big_zero)
+			var unit_rent: Array = BigFrac.mul(h_lr_map.get(zr_str, big_zero), h_lr_mult)
 			var zone_charge: int = Pricing.big_frac_to_money_raw(
 				BigFrac.mul(equiv_units, unit_rent),
 				m_scale,
@@ -2116,11 +2637,12 @@ func _build_land_rent_charges() -> Array:
 		var w_map: Dictionary = w_counts_by_owner.get(ak, {})
 		var t_keys: Array = w_map.keys()
 		t_keys.sort()
+		var w_lr_mult: Array = _effective_workshop_land_rent_multiplier(ref)
 		var w_charge_list: Array = []
 		for t_lvl_v in t_keys:
 			var t_lvl: int = int(t_lvl_v)
 			var w_cnt: int = int(w_map[t_lvl])
-			var t_rent: Array = w_lr_map.get(t_lvl, big_zero)
+			var t_rent: Array = BigFrac.mul(w_lr_map.get(t_lvl, big_zero), w_lr_mult)
 			var unit_w_charge: int = Pricing.big_frac_to_money_raw(
 				t_rent,
 				m_scale,
@@ -2222,6 +2744,27 @@ func advance_day_steps_1_to_8() -> Dictionary:
 	})
 	if settlement_report.is_empty() or Int128Math.last_error != "":
 		return _fail_from_state()
+	var snap_sat: Dictionary = {}
+	for rec_v in settlement_report.get("resident_records", []):
+		var rec: Dictionary = rec_v
+		var rc_k: String = String(rec.get("resident_class", ""))
+		var gid_k: String = String(rec.get("good_id", ""))
+		if rc_k.is_empty() or gid_k.is_empty():
+			continue
+		if not snap_sat.has(rc_k):
+			snap_sat[rc_k] = {}
+		(snap_sat[rc_k] as Dictionary)[gid_k] = bool(rec.get("satisfied", false))
+	_last_resident_consumption_satisfied = snap_sat
+	_record_rolling_profit_history(locked_prices, settlement_report)
+	if _polity_governance != null and bool((_polity_governance as Object).call("enabled")):
+		var is_treas_lr: bool = String(_municipal_treasury_account[0]) == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.CITY_TREASURY]
+		for lr_rec_v in settlement_report.get("land_rent_records", []):
+			var lr_rec: Dictionary = lr_rec_v
+			var paid_raw: int = int(lr_rec.get("housing_land_rent_raw", 0)) + int(lr_rec.get("workshop_land_rent_raw", 0))
+			if paid_raw > 0:
+				if is_treas_lr and (_polity_governance as Object).has_method("record_daily_land_rent"):
+					(_polity_governance as Object).call("record_daily_land_rent", _city_id, paid_raw)
+				(_polity_governance as Object).call("record_contribution", _city_id, lr_rec["owner_account"], paid_raw, "land_rent")
 
 	if _accounting_engine != null:
 		var eng: Accounting = _accounting_engine as Accounting
@@ -2316,6 +2859,7 @@ func advance_day_steps_1_to_8() -> Dictionary:
 						"beds": h_spec["beds"],
 						"location_score": h_spec["location_score"],
 						"zone_ring": h_spec["zone_ring"],
+						"completed_day": round_idx,
 					}, _ledger)
 					if not hb_res.get("ok", false):
 						return hb_res
@@ -2485,6 +3029,7 @@ func export_save_state() -> Dictionary:
 		"workshops": ws_out,
 		"pending_construction_consumed_raw": _pending_construction_consumed_raw.duplicate(true),
 		"pending_shipbuilding_consumed_raw": _pending_shipbuilding_consumed_raw.duplicate(true),
+		"pending_official_procurement_consumed_raw": _pending_official_procurement_consumed_raw.duplicate(true),
 		"auto_record_settlement": _auto_record_settlement,
 		"warehouse_registry": _warehouse_registry.export_save_state(),
 		"market": _market.export_save_state(),
@@ -2492,6 +3037,10 @@ func export_save_state() -> Dictionary:
 		"construction_manager": _construction_manager.export_save_state() if _construction_manager != null else null,
 		"housing_zone_quota_fallback": _housing_zone_quota.export_save_state() if (_construction_manager == null and _housing_zone_quota != null) else null,
 		"governor_account": governor_account(),
+		"governor_self_land_rent_mult": _governor_self_land_rent_mult.duplicate(true),
+		"non_governor_workshop_land_rent_mult": _non_governor_workshop_land_rent_mult.duplicate(true),
+		"workshop_daily_ebitda_history": _workshop_daily_ebitda_history.duplicate(true),
+		"housing_daily_noi_history": _housing_daily_noi_history.duplicate(true),
 	}
 
 
@@ -2516,6 +3065,7 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 
 	_pending_construction_consumed_raw = (st["pending_construction_consumed_raw"] as Dictionary).duplicate(true)
 	_pending_shipbuilding_consumed_raw = (st["pending_shipbuilding_consumed_raw"] as Dictionary).duplicate(true)
+	_pending_official_procurement_consumed_raw = (st.get("pending_official_procurement_consumed_raw", {}) as Dictionary).duplicate(true)
 	_auto_record_settlement = bool(st["auto_record_settlement"])
 
 	var wh_reg_in: Variant = st.get("warehouse_registry", null)
@@ -2542,6 +3092,22 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	else:
 		_governor_account = null
 
+	if st.has("governor_self_land_rent_mult"):
+		var g_self_bf: Array = _to_big_frac(st["governor_self_land_rent_mult"])
+		if g_self_bf.is_empty() or not BigFrac.is_valid(g_self_bf) or BigFrac.sign_of(g_self_bf) < 0:
+			return {"ok": false, "error": "SingleCitySimulation governor_self_land_rent_mult 無效"}
+		_governor_self_land_rent_mult = g_self_bf
+	else:
+		_governor_self_land_rent_mult = BigFrac.one()
+
+	if st.has("non_governor_workshop_land_rent_mult"):
+		var ng_ws_bf: Array = _to_big_frac(st["non_governor_workshop_land_rent_mult"])
+		if ng_ws_bf.is_empty() or not BigFrac.is_valid(ng_ws_bf) or BigFrac.sign_of(ng_ws_bf) < 0:
+			return {"ok": false, "error": "SingleCitySimulation non_governor_workshop_land_rent_mult 無效"}
+		_non_governor_workshop_land_rent_mult = ng_ws_bf
+	else:
+		_non_governor_workshop_land_rent_mult = BigFrac.one()
+
 	var bo_res: Dictionary = _buy_order_book.restore_save_state(st["buy_order_book"] as Dictionary)
 	if not bool(bo_res.get("ok", false)):
 		return bo_res
@@ -2557,6 +3123,28 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 			if not bool(hz_res.get("ok", false)):
 				return hz_res
 
+	var ws_hist_in: Dictionary = st.get("workshop_daily_ebitda_history", {})
+	var ws_hist_restored: Dictionary = {}
+	for wk in ws_hist_in:
+		var arr_in: Array = ws_hist_in[wk]
+		var arr_out: Array = []
+		var start_i: int = maxi(0, arr_in.size() - ROLLING_PROFIT_WINDOW_DAYS)
+		for i in range(start_i, arr_in.size()):
+			arr_out.append(int(arr_in[i]))
+		ws_hist_restored[String(wk)] = arr_out
+	_workshop_daily_ebitda_history = ws_hist_restored
+
+	var h_hist_in: Dictionary = st.get("housing_daily_noi_history", {})
+	var h_hist_restored: Dictionary = {}
+	for hk in h_hist_in:
+		var harr_in: Array = h_hist_in[hk]
+		var harr_out: Array = []
+		var hstart_i: int = maxi(0, harr_in.size() - ROLLING_PROFIT_WINDOW_DAYS)
+		for i in range(hstart_i, harr_in.size()):
+			harr_out.append(int(harr_in[i]))
+		h_hist_restored[String(hk)] = harr_out
+	_housing_daily_noi_history = h_hist_restored
+
 	_workshops_version += 1
 	_cached_active_daily_production = null
 	_cached_active_workshop_counts = null
@@ -2568,3 +3156,324 @@ func restore_save_state(st: Dictionary) -> Dictionary:
 	_cached_consumption_workshops_version = -1
 	_consumption_and_ref_dirty = true
 	return {"ok": true}
+
+
+# ================================================================ G27BA: 30 日滾動營業利益與原址無損過戶
+
+static func _ceil_div_big(num: PackedInt64Array, den: PackedInt64Array) -> int:
+	var one_b: PackedInt64Array = BigInt.from_int(1)
+	var adj: PackedInt64Array = BigInt.add(num, BigInt.sub(den, one_b))
+	return BigInt.to_int(BigInt.floor_div(adj, den))
+
+
+static func _mul_qty_price_raw(qty_raw: int, price_v: Variant, m_scale: int, q_scale: int, round_up: bool) -> int:
+	if qty_raw <= 0:
+		return 0
+	var p_num: PackedInt64Array
+	var p_den: PackedInt64Array
+	if price_v is PackedInt64Array:
+		var ip: PackedInt64Array = price_v
+		p_num = BigInt.from_int(int(ip[0]))
+		p_den = BigInt.from_int(int(ip[1]))
+	else:
+		var bp: Array = price_v
+		p_num = bp[0]
+		p_den = bp[1]
+	var num: PackedInt64Array = BigInt.mul(
+		BigInt.mul(BigInt.from_int(qty_raw), p_num),
+		BigInt.from_int(m_scale)
+	)
+	var den: PackedInt64Array = BigInt.mul(p_den, BigInt.from_int(q_scale))
+	if round_up:
+		return _ceil_div_big(num, den)
+	return BigInt.to_int(BigInt.floor_div(num, den))
+
+
+static func _round_frac_money_ceil(bf: Array, m_scale: int) -> int:
+	var num: PackedInt64Array = BigInt.mul(bf[0], BigInt.from_int(m_scale))
+	var den: PackedInt64Array = bf[1]
+	return _ceil_div_big(num, den)
+
+
+static func _push_rolling_window(hist_map: Dictionary, key: String, val_raw: int) -> void:
+	if not hist_map.has(key):
+		hist_map[key] = [val_raw]
+		return
+	var arr: Array = hist_map[key]
+	arr.append(val_raw)
+	if arr.size() > ROLLING_PROFIT_WINDOW_DAYS:
+		arr.pop_front()
+
+
+func compute_housing_daily_noi_by_building() -> Dictionary:
+	if _housing_buildings.is_empty():
+		return {}
+	var m_scale: int = int(_config["money_scale"])
+	var m_scale_bf: Array = BigFrac.from_int(m_scale)
+	var rents_by_class: Dictionary = _config["rents_by_class"]
+	var zone_scores: Dictionary = _config["housing_zone_scores"]
+	var std_beds: Variant = _config["housing_standard_beds"]
+	var big_zero: Array = BigFrac.zero()
+
+	var remaining_pop: Dictionary = {}
+	for cls in Settlement.RESIDENT_SUPPLY_PRIORITY:
+		remaining_pop[cls] = int(_populations.get(cls, 0))
+	var p_idx: int = 0
+	var n_cls: int = Settlement.RESIDENT_SUPPLY_PRIORITY.size()
+
+	var per_b_rent_frac: Dictionary = {}
+	var by_owner: Dictionary = {}
+	for hb_v in _housing_buildings:
+		var hb: HousingBuildingSpec = hb_v
+		var ok: String = _acct_key_str(hb.owner_account)
+		if not by_owner.has(ok):
+			by_owner[ok] = []
+		(by_owner[ok] as Array).append(hb)
+		var avail: int = hb.beds
+		var b_frac: Array = big_zero
+		while avail > 0 and p_idx < n_cls:
+			var cls_cur: int = Settlement.RESIDENT_SUPPLY_PRIORITY[p_idx]
+			var rem: int = int(remaining_pop[cls_cur])
+			if rem <= 0:
+				p_idx += 1
+				continue
+			var seated: int = mini(rem, avail)
+			if seated > 0:
+				var rent_rate: Array = rents_by_class[cls_cur]
+				b_frac = BigFrac.add(b_frac, BigFrac.mul(BigFrac.from_int(seated), rent_rate))
+				remaining_pop[cls_cur] = rem - seated
+				avail -= seated
+		per_b_rent_frac[hb.building_id] = b_frac
+
+	var rent_by_b: Dictionary = {}
+	for ok in by_owner:
+		var b_list: Array = by_owner[ok]
+		var total_frac: Array = big_zero
+		var alloc_rows: Array = []
+		var floor_sum: int = 0
+		for hb_v in b_list:
+			var hb: HousingBuildingSpec = hb_v
+			var bf: Array = per_b_rent_frac[hb.building_id]
+			total_frac = BigFrac.add(total_frac, bf)
+			var scaled: Array = BigFrac.mul(bf, m_scale_bf)
+			var f_val: int = BigInt.to_int(BigInt.floor_div(scaled[0], scaled[1]))
+			var rem_bf: Array = BigFrac.sub(scaled, BigFrac.from_int(f_val))
+			alloc_rows.append([hb.building_id, hb.location_score, f_val, rem_bf])
+			floor_sum += f_val
+		var owner_rent_raw: int = _round_frac_money_ceil(total_frac, m_scale)
+		var extra: int = owner_rent_raw - floor_sum
+		var bonus_ids: Dictionary = {}
+		if extra > 0 and not alloc_rows.is_empty():
+			alloc_rows.sort_custom(func(a: Array, b: Array) -> bool:
+				var rc: int = BigFrac.cmp(a[3], b[3])
+				if rc != 0:
+					return rc > 0
+				if int(a[1]) != int(b[1]):
+					return int(a[1]) > int(b[1])
+				return String(a[0]) < String(b[0])
+			)
+			for i in range(mini(extra, alloc_rows.size())):
+				bonus_ids[String(alloc_rows[i][0])] = true
+		for row in alloc_rows:
+			var bid: String = String(row[0])
+			rent_by_b[bid] = int(row[2]) + (1 if bonus_ids.has(bid) else 0)
+
+	var lr_by_b: Dictionary = {}
+	for hb_v in _housing_buildings:
+		var hb: HousingBuildingSpec = hb_v
+		lr_by_b[hb.building_id] = 0
+	if bool(_config["land_rent_enabled"]):
+		var treas_key: String = _acct_key_str(_municipal_treasury_account)
+		var h_lr_map: Dictionary = _config["housing_land_rent_by_zone"]
+		var by_owner_zone: Dictionary = {}
+		var oz_meta: Dictionary = {}
+		for hb_v in _housing_buildings:
+			var hb: HousingBuildingSpec = hb_v
+			var ok2: String = _acct_key_str(hb.owner_account)
+			if ok2 == treas_key:
+				continue
+			var zr: String = resolve_housing_zone_ring(hb, zone_scores)
+			var ozk: String = "%s|%s" % [ok2, zr]
+			if not by_owner_zone.has(ozk):
+				by_owner_zone[ozk] = []
+				oz_meta[ozk] = [hb.owner_account, zr]
+			(by_owner_zone[ozk] as Array).append(hb)
+		for ozk in by_owner_zone:
+			var b_list2: Array = by_owner_zone[ozk]
+			var meta: Array = oz_meta[ozk]
+			var lr_owner: Array = meta[0]
+			var zr2: String = String(meta[1])
+			var lr_mult: Array = _effective_housing_land_rent_multiplier(lr_owner)
+			var unit_rent: Array = BigFrac.mul(h_lr_map.get(zr2, big_zero), lr_mult)
+			var total_lr_frac: Array = big_zero
+			var alloc_lr: Array = []
+			var floor_lr_sum: int = 0
+			for hb_v in b_list2:
+				var hb: HousingBuildingSpec = hb_v
+				var equiv_units: Array = BigFrac.make_ints(hb.beds, int(std_beds)) if (std_beds != null and int(std_beds) > 0) else BigFrac.one()
+				var bf_lr: Array = BigFrac.mul(equiv_units, unit_rent)
+				total_lr_frac = BigFrac.add(total_lr_frac, bf_lr)
+				var scaled_lr: Array = BigFrac.mul(bf_lr, m_scale_bf)
+				var f_lr: int = BigInt.to_int(BigInt.floor_div(scaled_lr[0], scaled_lr[1]))
+				var rem_lr: Array = BigFrac.sub(scaled_lr, BigFrac.from_int(f_lr))
+				alloc_lr.append([hb.building_id, hb.location_score, f_lr, rem_lr])
+				floor_lr_sum += f_lr
+			var zone_charge_raw: int = _round_frac_money_ceil(total_lr_frac, m_scale)
+			var extra_lr: int = zone_charge_raw - floor_lr_sum
+			var bonus_lr_ids: Dictionary = {}
+			if extra_lr > 0 and not alloc_lr.is_empty():
+				alloc_lr.sort_custom(func(a: Array, b: Array) -> bool:
+					var rc: int = BigFrac.cmp(a[3], b[3])
+					if rc != 0:
+						return rc > 0
+					if int(a[1]) != int(b[1]):
+						return int(a[1]) > int(b[1])
+					return String(a[0]) < String(b[0])
+				)
+				for i in range(mini(extra_lr, alloc_lr.size())):
+					bonus_lr_ids[String(alloc_lr[i][0])] = true
+			for row in alloc_lr:
+				var bid2: String = String(row[0])
+				lr_by_b[bid2] = int(row[2]) + (1 if bonus_lr_ids.has(bid2) else 0)
+
+	var out: Dictionary = {}
+	for hb_v in _housing_buildings:
+		var hb: HousingBuildingSpec = hb_v
+		out[hb.building_id] = int(rent_by_b.get(hb.building_id, 0)) - int(lr_by_b.get(hb.building_id, 0))
+	return out
+
+
+func _record_rolling_profit_history(locked_prices: Dictionary, settlement_report: Dictionary) -> void:
+	var m_scale: int = int(_config["money_scale"])
+	var q_scale: int = int(_config["qty_scale"])
+	for rec_v in settlement_report.get("workshop_records", []):
+		var rec: Dictionary = rec_v
+		var ws_id: String = String(rec["workshop_id"])
+		var act_raw: int = int(rec["output_quantity"])
+		var out_val_raw: int = 0
+		if act_raw > 0:
+			var out_gid: String = String(rec["output_good_id"])
+			out_val_raw = _mul_qty_price_raw(act_raw, locked_prices[out_gid], m_scale, q_scale, false)
+		var in_val_raw: int = 0
+		for inp_v in rec["inputs_consumed"]:
+			var inp_pair: Array = inp_v
+			var iq_raw: int = int(inp_pair[1])
+			if iq_raw <= 0:
+				continue
+			var inp_gid: String = String(inp_pair[0])
+			in_val_raw += _mul_qty_price_raw(iq_raw, locked_prices[inp_gid], m_scale, q_scale, true)
+		var wages_raw: int = int(rec["wages_paid"])
+		var ws_lr_raw: int = int(rec["workshop_land_rent_raw"])
+		var daily_ebitda_raw: int = out_val_raw - in_val_raw - wages_raw - ws_lr_raw
+		_push_rolling_window(_workshop_daily_ebitda_history, ws_id, daily_ebitda_raw)
+
+	var noi_map: Dictionary = compute_housing_daily_noi_by_building()
+	for bid_k in noi_map:
+		_push_rolling_window(_housing_daily_noi_history, String(bid_k), int(noi_map[bid_k]))
+
+
+func get_workshop_rolling_ebitda(workshop_id: String) -> Dictionary:
+	if not _workshop_daily_ebitda_history.has(workshop_id):
+		return {"recorded_days": 0, "sum_profit_raw": 0}
+	var arr: Array = _workshop_daily_ebitda_history[workshop_id]
+	var total: int = 0
+	for v in arr:
+		total += int(v)
+	return {"recorded_days": arr.size(), "sum_profit_raw": total}
+
+
+func get_housing_rolling_noi(building_id: String) -> Dictionary:
+	if not _housing_daily_noi_history.has(building_id):
+		return {"recorded_days": 0, "sum_profit_raw": 0}
+	var arr: Array = _housing_daily_noi_history[building_id]
+	var total: int = 0
+	for v in arr:
+		total += int(v)
+	return {"recorded_days": arr.size(), "sum_profit_raw": total}
+
+
+func _validate_owner_warehouse(owner_acct: Array, wh_ref: Array) -> Dictionary:
+	var ot_str: String = String(wh_ref[0])
+	var w_city: String = String(wh_ref[1])
+	var w_owner: String = String(wh_ref[2])
+	if w_city != _city_id:
+		return {"ok": false, "error": "WarehouseCityMismatch"}
+	var ot_int: int = Warehouse.OWNER_TYPE_VALUES.find(ot_str)
+	if ot_int < 0:
+		return {"ok": false, "error": "InvalidWarehouseOwnerType"}
+	if _warehouse_registry.get_warehouse(ot_int, w_city, w_owner) == null:
+		return {"ok": false, "error": "WarehouseNotFound"}
+	var acct_t: String = String(owner_acct[0])
+	var acct_id: String = String(owner_acct[1])
+	if acct_t == "player" or acct_t == "trader":
+		if ot_str != acct_t or w_owner != acct_id:
+			return {"ok": false, "error": "WarehouseOwnerMismatch"}
+	elif acct_t == "city" or acct_t == "city_lord":
+		if ot_str != "city" or w_owner != _city_id:
+			return {"ok": false, "error": "CityWarehouseOwnerMismatch"}
+	else:
+		return {"ok": false, "error": "UnsupportedWorkshopOwnerType"}
+	return {"ok": true}
+
+
+func transfer_workshop_ownership(
+		workshop_id: String,
+		new_owner_account: Variant,
+		new_warehouse_id: Array,
+		acquired_day: int) -> Dictionary:
+	if typeof(acquired_day) != TYPE_INT or acquired_day < 0:
+		return {"ok": false, "error": ERR_VALUE}
+	var owner_acct: Array = _normalize_acct_ref(new_owner_account, _ledger)
+	if owner_acct.is_empty():
+		return {"ok": false, "error": ERR_VALUE}
+	var wh_ref: Array = _normalize_wh_ref(new_warehouse_id)
+	if wh_ref.is_empty():
+		return {"ok": false, "error": ERR_VALUE}
+	var wh_chk: Dictionary = _validate_owner_warehouse(owner_acct, wh_ref)
+	if not bool(wh_chk.get("ok", false)):
+		return wh_chk
+	var found_idx: int = -1
+	for i in range(_workshops.size()):
+		if (_workshops[i] as WorkshopState).workshop_id == workshop_id:
+			found_idx = i
+			break
+	if found_idx < 0:
+		return {"ok": false, "error": ERR_KEY}
+	var nxt: WorkshopState = (_workshops[found_idx] as WorkshopState)._clone_base()
+	nxt.owner_account = _copy_acct(owner_acct)
+	nxt.warehouse_id = [String(wh_ref[0]), String(wh_ref[1]), String(wh_ref[2])]
+	nxt.last_acquired_day = acquired_day
+	_workshops[found_idx] = nxt
+	_invalidate_workshop_caches()
+	return {"ok": true, "workshop": nxt}
+
+
+func transfer_housing_ownership(
+		building_id: String,
+		new_owner_account: Variant,
+		acquired_day: int) -> Dictionary:
+	if typeof(acquired_day) != TYPE_INT or acquired_day < 0:
+		return {"ok": false, "error": ERR_VALUE}
+	var owner_acct: Array = _normalize_acct_ref(new_owner_account, _ledger)
+	if owner_acct.is_empty():
+		return {"ok": false, "error": ERR_VALUE}
+	if HOUSING_OWNER_ALLOWED_TYPES.find(String(owner_acct[ACCT_TYPE_POS])) < 0:
+		return {"ok": false, "error": ERR_VALUE}
+	var found_idx: int = -1
+	for i in range(_housing_buildings.size()):
+		if (_housing_buildings[i] as HousingBuildingSpec).building_id == building_id:
+			found_idx = i
+			break
+	if found_idx < 0:
+		return {"ok": false, "error": ERR_KEY}
+	var old_hb: HousingBuildingSpec = _housing_buildings[found_idx]
+	var nxt := HousingBuildingSpec.new()
+	nxt.building_id = old_hb.building_id
+	nxt.owner_account = _copy_acct(owner_acct)
+	nxt.beds = old_hb.beds
+	nxt.location_score = old_hb.location_score
+	nxt.zone_ring = old_hb.zone_ring
+	nxt.completed_day = old_hb.completed_day
+	nxt.last_acquired_day = acquired_day
+	_housing_buildings[found_idx] = nxt
+	return {"ok": true, "building": nxt}

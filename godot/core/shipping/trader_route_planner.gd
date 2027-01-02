@@ -245,6 +245,25 @@ static func build_good_marginal_segments(
 		return {"ok": true, "segments": [], "was_quick_rejected": false}
 
 	var stock_b_eff_raw: int = dest_intel.stock_of(good_id) + dest_stock_offset_raw
+	var k_a_s: int = origin_intel.k_buy_scaled()
+	var k_b_s: int = dest_intel.k_sell_scaled()
+	if k_b_s <= 0:
+		return {"ok": true, "segments": [], "was_quick_rejected": true}
+	if dest_stock_offset_raw == 0:
+		var pa_s: int = origin_intel.spot_price_scaled(good_id)
+		var pb_s: int = dest_intel.spot_price_scaled(good_id)
+		var ord_s: Array = dest_intel.buy_orders_scaled_of(good_id)
+		var pb_top_s: int = maxi(pb_s, int(ord_s[0][1])) if not ord_s.is_empty() else pb_s
+		var sq_lim_g: int = Int128Math.SAFE_SQ_FACTOR_LIMIT
+		var pb_hi: int = pb_top_s + 2
+		var kb_hi: int = k_b_s + 2
+		var pa_lo: int = maxi(0, pa_s - 2)
+		var ka_lo: int = maxi(0, k_a_s - 2)
+		if pb_hi <= sq_lim_g and kb_hi <= sq_lim_g and pa_lo <= sq_lim_g and ka_lo <= sq_lim_g:
+			if pb_hi * kb_hi <= pa_lo * ka_lo:
+				return {"ok": true, "segments": [], "was_quick_rejected": true}
+		elif Int128Math.cmp_mul_i64(pb_hi, kb_hi, pa_lo, ka_lo) <= 0:
+			return {"ok": true, "segments": [], "was_quick_rejected": true}
 	var p_b: Array = dest_intel.current_price_big(good_id) if dest_stock_offset_raw == 0 else dest_intel.current_price_big(good_id, stock_b_eff_raw)
 	var orders_b: Array = dest_intel.buy_orders_of(good_id)
 	var p_a: Array = origin_intel.current_price_big(good_id)
@@ -628,23 +647,39 @@ static func _alloc_to_quantities_raw(
 			continue
 		var sp: Array = alloc_space[gid]
 		if BigFrac.sign_of(sp) > 0:
-			var raw: int = BigFrac.floor_int(BigFrac.div(BigFrac.mul(sp, qs_bf), unit_spaces[gid]))
-			if raw > 0:
-				qtys[gid] = raw
+			var whole_units: int = BigFrac.floor_int(BigFrac.div(sp, unit_spaces[gid]))
+			if whole_units > 0:
+				qtys[gid] = whole_units * qty_scale
 	return qtys
 
 
 static func _total_buy_cost_raw(
 		origin_intel: TraderIntel.CityMarketIntel,
-		qtys_raw: Dictionary) -> Dictionary:
+		qtys_raw: Dictionary,
+		quote_cache: Variant = null) -> Dictionary:
 	var total: int = 0
+	var use_cache: bool = quote_cache is Dictionary
 	for gid_v in qtys_raw:
 		var q_raw: int = int(qtys_raw[gid_v])
 		if q_raw > 0:
-			var r: Dictionary = origin_intel.quote_buy_total(String(gid_v), q_raw)
-			if not r.get("ok", false):
-				return r
-			total += int(r["total_cost_raw"])
+			var gs: String = String(gid_v)
+			if use_cache:
+				var ckey: String = "%s|%d" % [gs, q_raw]
+				var qc: Dictionary = quote_cache
+				if qc.has(ckey):
+					total += int(qc[ckey])
+					continue
+				var rc: Dictionary = origin_intel.quote_buy_total(gs, q_raw)
+				if not rc.get("ok", false):
+					return rc
+				var cost_c: int = int(rc["total_cost_raw"])
+				qc[ckey] = cost_c
+				total += cost_c
+			else:
+				var r: Dictionary = origin_intel.quote_buy_total(gs, q_raw)
+				if not r.get("ok", false):
+					return r
+				total += int(r["total_cost_raw"])
 	return {"ok": true, "total": total}
 
 
@@ -678,6 +713,84 @@ static func _current_good_marginal_per_space(
 
 # ---------------------------------------------------------------- A -> B 完整混裝路線規劃（L2143-L2518）
 
+static func _filter_top_goods_int(
+		segs_by_good: Dictionary,
+		unit_spaces: Dictionary,
+		good_curve_meta: Dictionary,
+		good_rem_orders: Dictionary,
+		max_goods: int) -> void:
+	## 依單位艙容邊際淨利（最高段 y0）由高至低保留最多 max_goods 種商品，同分依 good_id 升序打破平手。
+	if max_goods <= 0 or segs_by_good.size() <= max_goods:
+		return
+	var ranked: Array = []
+	for gid_v in segs_by_good:
+		var gid: String = String(gid_v)
+		var slist: Array = segs_by_good[gid_v] as Array
+		var best_y: int = int((slist[0] as Array)[2])
+		for si in range(1, slist.size()):
+			var sy: int = int((slist[si] as Array)[2])
+			if sy > best_y:
+				best_y = sy
+		ranked.append([best_y, gid])
+	ranked.sort_custom(func(a: Array, b: Array) -> bool:
+		var ay: int = int(a[0])
+		var by: int = int(b[0])
+		if ay != by:
+			return ay > by
+		return String(a[1]) < String(b[1])
+	)
+	var keep: Dictionary = {}
+	for ki in range(max_goods):
+		keep[String((ranked[ki] as Array)[1])] = true
+	var to_drop: Array = []
+	for gid_v2 in segs_by_good:
+		var gid2: String = String(gid_v2)
+		if not keep.has(gid2):
+			to_drop.append(gid2)
+	for drop_g in to_drop:
+		segs_by_good.erase(drop_g)
+		unit_spaces.erase(drop_g)
+		good_curve_meta.erase(drop_g)
+		good_rem_orders.erase(drop_g)
+
+
+static func _filter_top_goods_exact(
+		segments_by_good: Dictionary,
+		unit_spaces: Dictionary,
+		max_goods: int) -> void:
+	## 精確 BigFrac 版 top-N 貨種截斷（最高段 y0 降序，good_id 升序打破平手）。
+	if max_goods <= 0 or segments_by_good.size() <= max_goods:
+		return
+	var ranked: Array = []
+	const SEG_EXACT_Y0: int = 3  # [gid, x0, x1, y0, y1]
+	for gid_v in segments_by_good:
+		var gid: String = String(gid_v)
+		var slist: Array = segments_by_good[gid_v] as Array
+		var best_y: Array = (slist[0] as Array)[SEG_EXACT_Y0]
+		for si in range(1, slist.size()):
+			var sy: Array = (slist[si] as Array)[SEG_EXACT_Y0]
+			if BigFrac.cmp(sy, best_y) > 0:
+				best_y = sy
+		ranked.append([best_y, gid])
+	ranked.sort_custom(func(a: Array, b: Array) -> bool:
+		var c: int = BigFrac.cmp(a[0] as Array, b[0] as Array)
+		if c != 0:
+			return c > 0
+		return String(a[1]) < String(b[1])
+	)
+	var keep: Dictionary = {}
+	for ki in range(max_goods):
+		keep[String((ranked[ki] as Array)[1])] = true
+	var to_drop: Array = []
+	for gid_v2 in segments_by_good:
+		var gid2: String = String(gid_v2)
+		if not keep.has(gid2):
+			to_drop.append(gid2)
+	for drop_g in to_drop:
+		segments_by_good.erase(drop_g)
+		unit_spaces.erase(drop_g)
+
+
 ## 規劃單條 A -> B 航線之最佳混裝載貨方案與評分。
 static func plan_trade_route(params: Dictionary) -> Dictionary:
 	Int128Math.clear_error()
@@ -689,6 +802,7 @@ static func plan_trade_route(params: Dictionary) -> Dictionary:
 	var projection_ticks: Variant = params.get("projection_ticks", null)
 	var dest_lighterage_extra_ticks: int = int(params.get("dest_lighterage_extra_ticks", 0))
 	var dest_lighterage_fee_raw: int = int(params.get("dest_lighterage_fee_raw", 0))
+	var max_goods_per_dispatch: int = maxi(0, int(params.get("max_goods_per_dispatch", 0)))
 
 	if travel_ticks < MIN_TRAVEL_TICKS or port_min_stay_ticks < 0 or ticks_per_day < 1:
 		return _err(ERR_VALUE)
@@ -773,168 +887,257 @@ static func plan_trade_route(params: Dictionary) -> Dictionary:
 		dest_intel if dest_stock_offsets.is_empty() else dest_intel.with_consumed_self_sale(dest_stock_offsets)
 	)
 
-	# Step B：蒐集各貨從 A -> B 之邊際淨利線段
-	var candidate_goods: PackedStringArray = origin_intel.list_tradable_goods()
-	var segments_by_good: Dictionary = {}
-	var unit_spaces: Dictionary = {}
 	var quick_rejects: int = 0
-
-	if BigFrac.sign_of(remaining_cargo_space_bf) > 0:
-		for gid in candidate_goods:
-			var unit_sp: Array = _resolve_unit_space_big(gid, per_good_spaces, default_space_bf)
-			if unit_sp.is_empty():
-				return _err(Int128Math.take_error())
-			var max_qty_for_sp: Array = (
-				remaining_cargo_space_bf if _is_big_one(unit_sp) else BigFrac.div(remaining_cargo_space_bf, unit_sp)
-			)
-			var seg_r: Dictionary = build_good_marginal_segments(
-				origin_intel, dest_intel_for_new, gid, 0, max_qty_for_sp, unit_sp)
-			if not seg_r.get("ok", false):
-				return seg_r
-			if bool(seg_r["was_quick_rejected"]):
-				quick_rejects += 1
-			elif not (seg_r["segments"] as Array).is_empty():
-				segments_by_good[gid] = seg_r["segments"]
-				unit_spaces[gid] = unit_sp
-
-	# Step C：純艙位限制下之精確水平線掃描混裝
-	var active_arr: Array = segments_by_good.keys()
-	active_arr.sort()
-	var active_goods: PackedStringArray = PackedStringArray(active_arr)
-	var wf_res: Dictionary = waterfill_space_trajectory(active_goods, segments_by_good, remaining_cargo_space_bf)
-	var alloc_space: Dictionary = wf_res["alloc"]
-	var snapshots: Array = wf_res["snapshots"]
-	var chosen_qtys: Dictionary = _alloc_to_quantities_raw(active_goods, alloc_space, unit_spaces, qty_scale)
-
-	# Step D：若不允許透支買貨，沿最優邊際路徑精確縮放並分配餘額
-	if not unlimited_cash and not chosen_qtys.is_empty():
-		if available_cash_raw <= 0:
-			chosen_qtys = {}
-		else:
-			var full_cost_r: Dictionary = _total_buy_cost_raw(origin_intel, chosen_qtys)
-			if not full_cost_r.get("ok", false):
-				return full_cost_r
-			if int(full_cost_r["total"]) > available_cash_raw:
-				var cross_idx: int = snapshots.size() - 1
-				var prev_qtys: Dictionary = {}
-				for snap_idx in range(snapshots.size() - 1):
-					var qtys_next: Dictionary = _alloc_to_quantities_raw(
-						active_goods, snapshots[snap_idx + 1], unit_spaces, qty_scale)
-					var cost_r: Dictionary = _total_buy_cost_raw(origin_intel, qtys_next)
-					if not cost_r.get("ok", false):
-						return cost_r
-					if int(cost_r["total"]) > available_cash_raw:
-						cross_idx = snap_idx
+	var chosen_qtys: Dictionary = {}
+	var used_fast_int_alloc: bool = (
+		bool(config.get("perf_enabled", false))
+		and bool(config.get("perf_enable_fast_candidate_pruning", false))
+		and BigFrac.sign_of(remaining_cargo_space_bf) > 0
+		and (unlimited_cash or available_cash_raw > 0)
+	)
+	if used_fast_int_alloc:
+		var sp_scale_bf: Array = BigFrac.from_int(SCREEN_SPACE_SCALE)
+		var rem_sp_micro: int = BigFrac.floor_int(BigFrac.mul(remaining_cargo_space_bf, sp_scale_bf))
+		var def_sp_micro: int = BigFrac.floor_int(BigFrac.mul(default_space_bf, sp_scale_bf))
+		var pg_micro: Dictionary = {}
+		if per_good_spaces is Dictionary:
+			for pg_k in (per_good_spaces as Dictionary):
+				var pg_bf: Array = TraderIntel.parse_big_frac((per_good_spaces as Dictionary)[pg_k])
+				if not pg_bf.is_empty():
+					pg_micro[String(pg_k)] = BigFrac.floor_int(BigFrac.mul(pg_bf, sp_scale_bf))
+		var fast_scr: Dictionary = fast_screen_route_int_direct(
+			origin_intel, dest_intel_for_new, rem_sp_micro, available_cash_raw,
+			unlimited_cash, pg_micro, def_sp_micro, null, config, 0, true, max_goods_per_dispatch)
+		quick_rejects = int(fast_scr.get("quick_rejects", 0))
+		chosen_qtys = (fast_scr.get("est_buy_qty_raw", {}) as Dictionary).duplicate()
+		if not unlimited_cash and not chosen_qtys.is_empty():
+			var fq_keys: Array = chosen_qtys.keys()
+			fq_keys.sort()
+			var tot_c_chk: int = 0
+			var c_by_g: Dictionary = {}
+			for fg in fq_keys:
+				var q_fg: int = int(chosen_qtys[fg])
+				if q_fg <= 0:
+					chosen_qtys.erase(fg)
+					continue
+				var qbr: Dictionary = origin_intel.quote_buy_total(String(fg), q_fg)
+				if bool(qbr.get("ok", false)):
+					var cfg_raw: int = int(qbr["total_cost_raw"])
+					c_by_g[fg] = cfg_raw
+					tot_c_chk += cfg_raw
+			if tot_c_chk > available_cash_raw:
+				for fg in fq_keys:
+					if tot_c_chk <= available_cash_raw:
 						break
-					prev_qtys = qtys_next
-
-				var snap_lo: Dictionary = snapshots[cross_idx]
-				var snap_hi: Dictionary = snapshots[cross_idx + 1]
-				var step_max: int = STEP_SENTINEL_ONE
-				var qs_bf: Array = BigFrac.from_int(qty_scale)
-				for gid in active_goods:
-					var diff_sp: Array = BigFrac.sub(snap_hi.get(gid, zero_bf), snap_lo.get(gid, zero_bf))
-					if BigFrac.sign_of(diff_sp) > 0:
-						step_max += BigFrac.ceil_int(BigFrac.div(BigFrac.mul(diff_sp, qs_bf), unit_spaces[gid]))
-
-				var best_qtys: Dictionary = prev_qtys
-				var lo: int = 0
-				var hi: int = step_max
-				while lo <= hi:
-					var mid: int = lo + ((hi - lo) >> 1)
-					var t_bf: Array = BigFrac.make_ints(mid, step_max)
-					var interp: Dictionary = {}
-					for gid in active_goods:
-						var s0: Array = snap_lo.get(gid, zero_bf)
-						var s1: Array = snap_hi.get(gid, zero_bf)
-						interp[gid] = BigFrac.add(s0, BigFrac.mul(BigFrac.sub(s1, s0), t_bf))
-					var cand_qtys: Dictionary = _alloc_to_quantities_raw(active_goods, interp, unit_spaces, qty_scale)
-					var c_r: Dictionary = _total_buy_cost_raw(origin_intel, cand_qtys)
-					if not c_r.get("ok", false):
-						return c_r
-					if int(c_r["total"]) <= available_cash_raw:
-						best_qtys = cand_qtys
-						lo = mid + 1
+					if not chosen_qtys.has(fg):
+						continue
+					var cur_q_fg: int = int(chosen_qtys[fg])
+					var old_cg: int = int(c_by_g.get(fg, 0))
+					var excess: int = tot_c_chk - available_cash_raw
+					var lo_fg: int = 0
+					var hi_fg: int = cur_q_fg - 1
+					var keep_fg: int = 0
+					var keep_cg: int = 0
+					var target_cg: int = maxi(0, old_cg - excess)
+					while lo_fg <= hi_fg:
+						var mid_fg: int = lo_fg + ((hi_fg - lo_fg) >> 1)
+						if mid_fg == 0:
+							keep_fg = 0
+							keep_cg = 0
+							lo_fg = 1
+							continue
+						var m_r: Dictionary = origin_intel.quote_buy_total(String(fg), mid_fg)
+						var m_c: int = int(m_r.get("total_cost_raw", old_cg + 1)) if bool(m_r.get("ok", false)) else (old_cg + 1)
+						if m_c <= target_cg:
+							keep_fg = mid_fg
+							keep_cg = m_c
+							lo_fg = mid_fg + 1
+						else:
+							hi_fg = mid_fg - 1
+					tot_c_chk = tot_c_chk - old_cg + keep_cg
+					if keep_fg > 0:
+						chosen_qtys[fg] = keep_fg
 					else:
-						hi = mid - 1
+						chosen_qtys.erase(fg)
+	else:
+		# Step B：蒐集各貨從 A -> B 之邊際淨利線段
+		var candidate_goods: PackedStringArray = origin_intel.list_tradable_goods()
+		var segments_by_good: Dictionary = {}
+		var unit_spaces: Dictionary = {}
 
-				chosen_qtys = best_qtys.duplicate()
-				var used_r: Dictionary = _total_buy_cost_raw(origin_intel, chosen_qtys)
-				if not used_r.get("ok", false):
-					return used_r
-				var rem_cash_raw: int = maxi(0, available_cash_raw - int(used_r["total"]))
-				var used_sp: Array = zero_bf
-				for g_v in chosen_qtys:
-					var gs: String = String(g_v)
-					used_sp = BigFrac.add(used_sp, BigFrac.mul(
-						BigFrac.make_ints(int(chosen_qtys[g_v]), qty_scale), unit_spaces[gs]))
-				var rem_sp: Array = BigFrac.max_val(zero_bf, BigFrac.sub(remaining_cargo_space_bf, used_sp))
+		if BigFrac.sign_of(remaining_cargo_space_bf) > 0:
+			for gid in candidate_goods:
+				var unit_sp: Array = _resolve_unit_space_big(gid, per_good_spaces, default_space_bf)
+				if unit_sp.is_empty():
+					return _err(Int128Math.take_error())
+				var max_qty_for_sp: Array = (
+					remaining_cargo_space_bf if _is_big_one(unit_sp) else BigFrac.div(remaining_cargo_space_bf, unit_sp)
+				)
+				var seg_r: Dictionary = build_good_marginal_segments(
+					origin_intel, dest_intel_for_new, gid, 0, max_qty_for_sp, unit_sp)
+				if not seg_r.get("ok", false):
+					return seg_r
+				if bool(seg_r["was_quick_rejected"]):
+					quick_rejects += 1
+				elif not (seg_r["segments"] as Array).is_empty():
+					segments_by_good[gid] = seg_r["segments"]
+					unit_spaces[gid] = unit_sp
 
-				if rem_cash_raw > 0 and BigFrac.sign_of(rem_sp) > 0:
-					var ranked: Array = []
+		# Step C：純艙位限制下之精確水平線掃描混裝
+		_filter_top_goods_exact(segments_by_good, unit_spaces, max_goods_per_dispatch)
+		var active_arr: Array = segments_by_good.keys()
+		active_arr.sort()
+		var active_goods: PackedStringArray = PackedStringArray(active_arr)
+		var wf_res: Dictionary = waterfill_space_trajectory(active_goods, segments_by_good, remaining_cargo_space_bf)
+		var alloc_space: Dictionary = wf_res["alloc"]
+		var snapshots: Array = wf_res["snapshots"]
+		chosen_qtys = _alloc_to_quantities_raw(active_goods, alloc_space, unit_spaces, qty_scale)
+
+		# Step D：若不允許透支買貨，沿最優邊際路徑精確縮放並分配餘額
+		if not unlimited_cash and not chosen_qtys.is_empty():
+			if available_cash_raw <= 0:
+				chosen_qtys = {}
+			else:
+				var buy_quote_cache: Dictionary = {}
+				var full_cost_r: Dictionary = _total_buy_cost_raw(origin_intel, chosen_qtys, buy_quote_cache)
+				if not full_cost_r.get("ok", false):
+					return full_cost_r
+				if int(full_cost_r["total"]) > available_cash_raw and snapshots.size() >= 2:
+					var cross_idx: int = snapshots.size() - 2
+					var prev_qtys: Dictionary = {}
+					var s_lo: int = 0
+					var s_hi: int = snapshots.size() - 2
+					while s_lo <= s_hi:
+						var s_mid: int = s_lo + ((s_hi - s_lo) >> 1)
+						var qtys_next: Dictionary = _alloc_to_quantities_raw(
+							active_goods, snapshots[s_mid + 1], unit_spaces, qty_scale)
+						var cost_r: Dictionary = _total_buy_cost_raw(origin_intel, qtys_next, buy_quote_cache)
+						if not cost_r.get("ok", false):
+							return cost_r
+						if int(cost_r["total"]) > available_cash_raw:
+							cross_idx = s_mid
+							s_hi = s_mid - 1
+						else:
+							prev_qtys = qtys_next
+							s_lo = s_mid + 1
+
+					var snap_lo: Dictionary = snapshots[cross_idx]
+					var snap_hi: Dictionary = snapshots[cross_idx + 1]
+					var step_max: int = STEP_SENTINEL_ONE
+					var qs_bf: Array = BigFrac.from_int(qty_scale)
 					for gid in active_goods:
-						var segs: Array = segments_by_good[gid]
-						var u_sp: Array = unit_spaces[gid]
-						var x1: Array = segs[segs.size() - 1][2]
-						var seg_max_raw: int = 0
-						if BigFrac.sign_of(x1) > 0:
-							seg_max_raw = BigFrac.floor_int(BigFrac.div(BigFrac.mul(x1, qs_bf), u_sp))
-						var cur_raw: int = int(chosen_qtys.get(gid, 0))
-						if cur_raw >= seg_max_raw:
-							continue
-						var marg: Array = _current_good_marginal_per_space(
-							origin_intel, dest_intel_for_new, gid, cur_raw, 0, u_sp)
-						if BigFrac.sign_of(marg) > 0:
-							ranked.append([marg, gid])
-					ranked.sort_custom(func(a: Array, b: Array) -> bool:
-						var c: int = BigFrac.cmp(a[0], b[0])
-						if c != 0:
-							return c > 0
-						return String(a[1]) < String(b[1]))
+						var diff_sp: Array = BigFrac.sub(snap_hi.get(gid, zero_bf), snap_lo.get(gid, zero_bf))
+						if BigFrac.sign_of(diff_sp) > 0:
+							step_max += BigFrac.ceil_int(BigFrac.div(BigFrac.mul(diff_sp, qs_bf), unit_spaces[gid]))
 
-					for r_item in ranked:
-						if rem_cash_raw <= 0 or BigFrac.sign_of(rem_sp) <= 0:
-							break
-						var rgid: String = String(r_item[1])
-						var rsegs: Array = segments_by_good[rgid]
-						var ru_sp: Array = unit_spaces[rgid]
-						var rx1: Array = rsegs[rsegs.size() - 1][2]
-						var rseg_max_raw: int = 0
-						if BigFrac.sign_of(rx1) > 0:
-							rseg_max_raw = BigFrac.floor_int(BigFrac.div(BigFrac.mul(rx1, qs_bf), ru_sp))
-						var rcur_raw: int = int(chosen_qtys.get(rgid, 0))
-						var rspace_cap_raw: int = 0
-						if BigFrac.sign_of(rem_sp) > 0:
-							rspace_cap_raw = BigFrac.floor_int(BigFrac.div(BigFrac.mul(rem_sp, qs_bf), ru_sp))
-						var rextra_cap_raw: int = mini(rseg_max_raw - rcur_raw, rspace_cap_raw)
-						if rextra_cap_raw <= 0:
-							continue
-						var rprev_buy: int = 0
-						if rcur_raw > 0:
-							var pb_r: Dictionary = origin_intel.quote_buy_total(rgid, rcur_raw)
-							rprev_buy = int(pb_r["total_cost_raw"])
-						var rmax_total: int = mini(origin_intel.stock_of(rgid), rcur_raw + rextra_cap_raw)
-						if rmax_total <= rcur_raw:
-							continue
-						var b_lo: int = rcur_raw
-						var b_hi: int = rmax_total
-						while b_lo < b_hi:
-							var b_mid: int = b_lo + ((b_hi - b_lo + BINARY_SEARCH_ROUND_UP) >> 1)
-							var cb_r: Dictionary = origin_intel.quote_buy_total(rgid, b_mid)
-							if int(cb_r["total_cost_raw"]) - rprev_buy <= rem_cash_raw:
-								b_lo = b_mid
-							else:
-								b_hi = b_mid - 1
-						if b_lo > rcur_raw:
-							var new_buy: int = int(origin_intel.quote_buy_total(rgid, b_lo)["total_cost_raw"])
-							var new_sell: int = int(dest_intel_for_new.quote_sell_net(rgid, b_lo)["net_proceeds_raw"])
-							var old_sell: int = int(dest_intel_for_new.quote_sell_net(rgid, rcur_raw)["net_proceeds_raw"]) if rcur_raw > 0 else 0
-							if (new_sell - new_buy) > (old_sell - rprev_buy):
-								var added_raw: int = b_lo - rcur_raw
-								var added_sp: Array = BigFrac.mul(BigFrac.make_ints(added_raw, qty_scale), ru_sp)
-								rem_cash_raw -= new_buy - rprev_buy
-								rem_sp = BigFrac.max_val(zero_bf, BigFrac.sub(rem_sp, added_sp))
-								chosen_qtys[rgid] = b_lo
+					var best_qtys: Dictionary = prev_qtys
+					var last_eval_qtys: Dictionary = prev_qtys
+					var last_eval_ok: bool = true
+					var lo: int = 0
+					var hi: int = step_max
+					while lo <= hi:
+						var mid: int = lo + ((hi - lo) >> 1)
+						var t_bf: Array = BigFrac.make_ints(mid, step_max)
+						var interp: Dictionary = {}
+						for gid in active_goods:
+							var s0: Array = snap_lo.get(gid, zero_bf)
+							var s1: Array = snap_hi.get(gid, zero_bf)
+							interp[gid] = BigFrac.add(s0, BigFrac.mul(BigFrac.sub(s1, s0), t_bf))
+						var cand_qtys: Dictionary = _alloc_to_quantities_raw(active_goods, interp, unit_spaces, qty_scale)
+						var fits: bool
+						if cand_qtys == last_eval_qtys:
+							fits = last_eval_ok
+						else:
+							var c_r: Dictionary = _total_buy_cost_raw(origin_intel, cand_qtys, buy_quote_cache)
+							if not c_r.get("ok", false):
+								return c_r
+							fits = int(c_r["total"]) <= available_cash_raw
+							last_eval_qtys = cand_qtys
+							last_eval_ok = fits
+						if fits:
+							best_qtys = cand_qtys
+							lo = mid + 1
+						else:
+							hi = mid - 1
+
+					chosen_qtys = best_qtys.duplicate()
+					var used_r: Dictionary = _total_buy_cost_raw(origin_intel, chosen_qtys, buy_quote_cache)
+					if not used_r.get("ok", false):
+						return used_r
+					var rem_cash_raw: int = maxi(0, available_cash_raw - int(used_r["total"]))
+					var used_sp: Array = zero_bf
+					for g_v in chosen_qtys:
+						var gs: String = String(g_v)
+						used_sp = BigFrac.add(used_sp, BigFrac.mul(
+							BigFrac.make_ints(int(chosen_qtys[g_v]), qty_scale), unit_spaces[gs]))
+					var rem_sp: Array = BigFrac.max_val(zero_bf, BigFrac.sub(remaining_cargo_space_bf, used_sp))
+
+					if rem_cash_raw > 0 and BigFrac.sign_of(rem_sp) > 0:
+						var ranked: Array = []
+						for gid in active_goods:
+							var segs: Array = segments_by_good[gid]
+							var u_sp: Array = unit_spaces[gid]
+							var x1: Array = segs[segs.size() - 1][2]
+							var seg_max_raw: int = 0
+							if BigFrac.sign_of(x1) > 0:
+								seg_max_raw = BigFrac.floor_int(BigFrac.div(BigFrac.mul(x1, qs_bf), u_sp))
+							var cur_raw: int = int(chosen_qtys.get(gid, 0))
+							if cur_raw >= seg_max_raw:
+								continue
+							var marg: Array = _current_good_marginal_per_space(
+								origin_intel, dest_intel_for_new, gid, cur_raw, 0, u_sp)
+							if BigFrac.sign_of(marg) > 0:
+								ranked.append([marg, gid])
+						ranked.sort_custom(func(a: Array, b: Array) -> bool:
+							var c: int = BigFrac.cmp(a[0], b[0])
+							if c != 0:
+								return c > 0
+							return String(a[1]) < String(b[1]))
+
+						for r_item in ranked:
+							if rem_cash_raw <= 0 or BigFrac.sign_of(rem_sp) <= 0:
+								break
+							var rgid: String = String(r_item[1])
+							var rsegs: Array = segments_by_good[rgid]
+							var ru_sp: Array = unit_spaces[rgid]
+							var rx1: Array = rsegs[rsegs.size() - 1][2]
+							var rseg_max_raw: int = 0
+							if BigFrac.sign_of(rx1) > 0:
+								rseg_max_raw = BigFrac.floor_int(BigFrac.div(BigFrac.mul(rx1, qs_bf), ru_sp))
+							var rcur_raw: int = int(chosen_qtys.get(rgid, 0))
+							var rspace_cap_raw: int = 0
+							if BigFrac.sign_of(rem_sp) > 0:
+								rspace_cap_raw = BigFrac.floor_int(BigFrac.div(BigFrac.mul(rem_sp, qs_bf), ru_sp))
+							var rextra_cap_raw: int = mini(rseg_max_raw - rcur_raw, rspace_cap_raw)
+							if rextra_cap_raw <= 0:
+								continue
+							var rprev_buy: int = 0
+							if rcur_raw > 0:
+								var pb_r: Dictionary = origin_intel.quote_buy_total(rgid, rcur_raw)
+								rprev_buy = int(pb_r["total_cost_raw"])
+							var rmax_total: int = mini(origin_intel.stock_of(rgid), rcur_raw + rextra_cap_raw)
+							if rmax_total <= rcur_raw:
+								continue
+							var b_lo: int = rcur_raw
+							var b_hi: int = rmax_total
+							while b_lo < b_hi:
+								var b_mid: int = b_lo + ((b_hi - b_lo + BINARY_SEARCH_ROUND_UP) >> 1)
+								var cb_r: Dictionary = origin_intel.quote_buy_total(rgid, b_mid)
+								if int(cb_r["total_cost_raw"]) - rprev_buy <= rem_cash_raw:
+									b_lo = b_mid
+								else:
+									b_hi = b_mid - 1
+							b_lo = (b_lo / qty_scale) * qty_scale
+							if b_lo > rcur_raw:
+								var new_buy: int = int(origin_intel.quote_buy_total(rgid, b_lo)["total_cost_raw"])
+								var new_sell: int = int(dest_intel_for_new.quote_sell_net(rgid, b_lo)["net_proceeds_raw"])
+								var old_sell: int = int(dest_intel_for_new.quote_sell_net(rgid, rcur_raw)["net_proceeds_raw"]) if rcur_raw > 0 else 0
+								if (new_sell - new_buy) > (old_sell - rprev_buy):
+									var added_raw: int = b_lo - rcur_raw
+									var added_sp: Array = BigFrac.mul(BigFrac.make_ints(added_raw, qty_scale), ru_sp)
+									rem_cash_raw -= new_buy - rprev_buy
+									rem_sp = BigFrac.max_val(zero_bf, BigFrac.sub(rem_sp, added_sp))
+									chosen_qtys[rgid] = b_lo
 
 	# Step E：逐項精確雙端積分驗證真實淨利與出航門檻檢查
 	var verified_buys: Array = []
@@ -980,6 +1183,45 @@ static func plan_trade_route(params: Dictionary) -> Dictionary:
 		else travel_ticks + extra_stay_lt
 	)
 	var score: Array = BigFrac.div(eff_gain_bf, BigFrac.from_int(score_denom)) if qualifies else zero_bf
+	if qualifies and not verified_buys.is_empty():
+		var route_prio_mult: Array = one_bf
+		var ord_mult_cfg: Array = TraderIntel.parse_big_frac(config.get("shipbuilding_ordnance_urgent_priority_mult", BigFrac.one()))
+		var glut_mult_cfg: Array = TraderIntel.parse_big_frac(config.get("band4_glut_export_priority_mult", BigFrac.one()))
+		var dest_ord_goods: Variant = params.get("dest_ordnance_urgent_goods", null)
+		var dest_ord_map: Dictionary = (dest_ord_goods as Dictionary) if dest_ord_goods is Dictionary else {}
+		if not ord_mult_cfg.is_empty() and BigFrac.cmp(ord_mult_cfg, one_bf) > 0:
+			for vb in verified_buys:
+				var vgid: String = String((vb as Array)[0])
+				if vgid == "cannons" or vgid == "weapons":
+					var matched_ord: bool = dest_ord_map.has(vgid)
+					if not matched_ord:
+						for do_v in dest_intel_for_new.buy_orders_of(vgid):
+							if do_v is Dictionary and String((do_v as Dictionary).get("purpose", "")) == "shipbuilding":
+								matched_ord = true
+								break
+					if matched_ord:
+						if BigFrac.cmp(ord_mult_cfg, route_prio_mult) > 0:
+							route_prio_mult = ord_mult_cfg
+						break
+		if not glut_mult_cfg.is_empty() and BigFrac.cmp(glut_mult_cfg, route_prio_mult) > 0:
+			for vb in verified_buys:
+				var ogid: String = String((vb as Array)[0])
+				var o_band: int
+				if origin_intel.is_five_band:
+					var o_daily: Array = origin_intel.consumption_of(ogid)
+					if BigFrac.sign_of(o_daily) <= 0:
+						o_band = Pricing.BAND_4_GLUT
+					else:
+						var o_days: Array = BigFrac.div(BigFrac.make_ints(origin_intel.stock_of(ogid), qty_scale), o_daily)
+						o_band = int(origin_intel.price_model.call("band_at_days_big", ogid, o_days, origin_intel.is_specialty(ogid)))
+				else:
+					o_band = int(origin_intel.price_model.call(
+						"band_at", ogid, origin_intel.stock_of(ogid), origin_intel.consumption_if_of(ogid), origin_intel.is_specialty(ogid)))
+				if o_band == Pricing.BAND_4_GLUT:
+					route_prio_mult = glut_mult_cfg
+					break
+		if BigFrac.cmp(route_prio_mult, one_bf) > 0:
+			score = BigFrac.mul(score, route_prio_mult)
 
 	var sold_list: Array = []
 	var sold_keys: Array = dest_stock_offsets.keys()
@@ -1452,16 +1694,34 @@ static func max_sell_int(
 
 ## 純 64 位元整數定點快篩（零 float、零 BigInt 熱路徑），回傳 {est_net_profit_raw, quick_rejects, est_buy_qty_raw, est_leftover_sold_raw}。
 static func fast_screen_route_int(params: Dictionary) -> Dictionary:
-	var origin_intel: TraderIntel.CityMarketIntel = params["origin_intel"]
-	var dest_intel: TraderIntel.CityMarketIntel = params["dest_intel"]
-	var remaining_space_micro: int = int(params["remaining_space_micro"])
-	var available_cash_raw: int = int(params["available_cash_raw"])
-	var unlimited_cash: bool = bool(params["unlimited_cash"])
-	var per_good_spaces_micro: Dictionary = params["per_good_spaces_micro"]
-	var default_space_micro: int = int(params["default_space_micro"])
-	var leftover_goods: Variant = params.get("leftover_goods", null)
-	var config: Dictionary = params["config"]
-	var voyage_days_s: int = int(params.get("voyage_days_scaled", 0))
+	return fast_screen_route_int_direct(
+		params["origin_intel"],
+		params["dest_intel"],
+		int(params["remaining_space_micro"]),
+		int(params["available_cash_raw"]),
+		bool(params["unlimited_cash"]),
+		params["per_good_spaces_micro"],
+		int(params["default_space_micro"]),
+		params.get("leftover_goods", null),
+		params["config"],
+		int(params.get("voyage_days_scaled", 0)),
+		false,
+		maxi(0, int(params.get("max_goods_per_dispatch", 0))))
+
+
+static func fast_screen_route_int_direct(
+		origin_intel: TraderIntel.CityMarketIntel,
+		dest_intel: TraderIntel.CityMarketIntel,
+		remaining_space_micro: int,
+		available_cash_raw: int,
+		unlimited_cash: bool,
+		per_good_spaces_micro: Dictionary,
+		default_space_micro: int,
+		leftover_goods: Variant,
+		config: Dictionary,
+		voyage_days_s: int = 0,
+		skip_threshold: bool = false,
+		max_goods_per_dispatch: int = 0) -> Dictionary:
 
 	var qty_scale: int = origin_intel.qty_scale
 	var money_scale: int = origin_intel.money_scale
@@ -1554,33 +1814,61 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 
 	if remaining_space_micro > 0 and (unlimited_cash or available_cash_raw > 0):
 		var tradables: PackedStringArray = origin_intel.list_tradable_goods()
+		var has_dest_offsets: bool = not dest_mkt_offsets.is_empty()
+		var has_dest_rem_ord: bool = not dest_rem_orders_s.is_empty()
+		var dest_is_five: bool = dest_intel.is_five_band
+		var orig_stocks: Dictionary = origin_intel.stocks_by_good
+		var orig_spots: Dictionary = origin_intel._spot_int_cache
+		var dest_stocks: Dictionary = dest_intel.stocks_by_good
+		var dest_spots: Dictionary = dest_intel._spot_int_cache
+		var dest_drawdowns: Dictionary = dest_intel._drawdown_sub_cache
+		var dest_orders_cache: Dictionary = dest_intel._buy_orders_int_cache
+		var sq_lim: int = Int128Math.SAFE_SQ_FACTOR_LIMIT
 		for gid in tradables:
-			var sa: int = origin_intel.stock_of(gid)
+			var sa: int = int(orig_stocks.get(gid, 0))
 			if sa <= 0:
 				continue
-			var unit_sp: int = int(per_good_spaces_micro.get(gid, default_space_micro))
-			var p_a: int = origin_intel.spot_price_scaled(gid)
-			var sb_orig: int = dest_intel.stock_of(gid)
-			var sb: int = sb_orig
-			if has_voyage_proj:
-				var dd_sub2: int = dest_intel.drawdown_sub_of(gid)
-				if dd_sub2 > 0:
-					sb = maxi(0, sb_orig - Int128Math.mul_div_floor(dd_sub2, voyage_days_s, days_mul))
-			var sb_eff: int = sb + int(dest_mkt_offsets.get(gid, 0))
-			var p_b: int
-			if sb_eff == sb_orig:
-				p_b = dest_intel.spot_price_scaled(gid)
-			elif dest_intel.is_five_band:
-				p_b = TraderIntel.eval_int_knots(dest_intel.knots_int_of(gid), dest_intel.daily_sub_of(gid), sb_eff)
-			else:
-				p_b = dest_intel.spot_price_scaled(gid)
-			var rem_ord: Array = dest_rem_orders_s[gid] if dest_rem_orders_s.has(gid) else dest_intel.buy_orders_scaled_of(gid)
-			var p_b_top: int = maxi(p_b, int(rem_ord[0][1])) if not rem_ord.is_empty() else p_b
-			if k_b <= 0 or Int128Math.cmp_mul_i64(p_b_top, k_b, p_a, k_a) <= 0:
+			if k_b <= 0:
 				quick_rejects += 1
 				continue
+			var p_a: int = int(orig_spots[gid]) if orig_spots.has(gid) else origin_intel.spot_price_scaled(gid)
+			var sb_orig: int = int(dest_stocks.get(gid, 0))
+			var sb: int = sb_orig
+			if has_voyage_proj:
+				var dd_sub2: int = int(dest_drawdowns[gid]) if dest_drawdowns.has(gid) else dest_intel.drawdown_sub_of(gid)
+				if dd_sub2 > 0:
+					if dd_sub2 <= sq_lim and voyage_days_s <= sq_lim:
+						sb = maxi(0, sb_orig - (dd_sub2 * voyage_days_s) / days_mul)
+					else:
+						sb = maxi(0, sb_orig - Int128Math.mul_div_floor(dd_sub2, voyage_days_s, days_mul))
+			var sb_eff: int = sb + (int(dest_mkt_offsets.get(gid, 0)) if has_dest_offsets else 0)
+			var p_b: int
+			if sb_eff == sb_orig or not dest_is_five:
+				p_b = int(dest_spots[gid]) if dest_spots.has(gid) else dest_intel.spot_price_scaled(gid)
+			else:
+				p_b = TraderIntel._Core.eval_int_knots(dest_intel.knots_int_of(gid), dest_intel.daily_sub_of(gid), sb_eff)
+			var rem_ord: Array
+			if has_dest_rem_ord and dest_rem_orders_s.has(gid):
+				rem_ord = dest_rem_orders_s[gid]
+			elif dest_orders_cache.has(gid):
+				rem_ord = dest_orders_cache[gid]
+			else:
+				rem_ord = dest_intel.buy_orders_scaled_of(gid)
+			var p_b_top: int = maxi(p_b, int(rem_ord[0][1])) if not rem_ord.is_empty() else p_b
+			if p_b_top >= 0 and p_a >= 0 and p_b_top <= sq_lim and p_a <= sq_lim and k_b <= sq_lim and k_a <= sq_lim:
+				if p_b_top * k_b <= p_a * k_a:
+					quick_rejects += 1
+					continue
+			elif Int128Math.cmp_mul_i64(p_b_top, k_b, p_a, k_a) <= 0:
+				quick_rejects += 1
+				continue
+			var unit_sp: int = int(per_good_spaces_micro.get(gid, default_space_micro))
 
-			var max_q_space: int = Int128Math.mul_div_floor(remaining_space_micro, qty_scale, unit_sp)
+			var max_q_space: int
+			if remaining_space_micro <= sq_lim and qty_scale <= sq_lim:
+				max_q_space = (remaining_space_micro * qty_scale) / unit_sp
+			else:
+				max_q_space = Int128Math.mul_div_floor(remaining_space_micro, qty_scale, unit_sp)
 			var q_cap: int = mini(sa, max_q_space)
 			if q_cap <= 0:
 				continue
@@ -1592,37 +1880,49 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 				var da: int = origin_intel.daily_sub_of(gid)
 				var db: int = dest_intel.daily_sub_of(gid)
 				if rem_ord.is_empty():
-					var pts_dict: Dictionary = {0: true, q_cap: true}
+					var pts: Array = [0, q_cap]
 					if da > 0:
 						for kp in fk_a:
-							var qp: int = sa - Int128Math.mul_div_floor(int(kp[0]), da, days_mul)
+							var kpx: int = int(kp[0])
+							var q_off: int = (kpx * da) / days_mul if (kpx >= 0 and kpx <= sq_lim and da <= sq_lim) else Int128Math.mul_div_floor(kpx, da, days_mul)
+							var qp: int = sa - q_off
 							if qp > 0 and qp < q_cap:
-								pts_dict[qp] = true
+								var ins_a: int = pts.size() - 1
+								while ins_a > 0 and int(pts[ins_a - 1]) > qp:
+									ins_a -= 1
+								if int(pts[ins_a - 1]) != qp:
+									pts.insert(ins_a, qp)
 					if db > 0:
 						for kp in fk_b:
-							var qp2: int = Int128Math.mul_div_floor(int(kp[0]), db, days_mul) - sb_eff
+							var kpx2: int = int(kp[0])
+							var q_off2: int = (kpx2 * db) / days_mul if (kpx2 >= 0 and kpx2 <= sq_lim and db <= sq_lim) else Int128Math.mul_div_floor(kpx2, db, days_mul)
+							var qp2: int = q_off2 - sb_eff
 							if qp2 > 0 and qp2 < q_cap:
-								pts_dict[qp2] = true
-					var pts: Array = pts_dict.keys()
-					pts.sort()
+								var ins_b: int = pts.size() - 1
+								while ins_b > 0 and int(pts[ins_b - 1]) > qp2:
+									ins_b -= 1
+								if int(pts[ins_b - 1]) != qp2:
+									pts.insert(ins_b, qp2)
 					var qa: int = int(pts[0])
-					var ma: int = (
-						Int128Math.mul_div_floor(TraderIntel.eval_int_knots(fk_b, db, sb_eff + qa), k_b, SCREEN_PRICE_SCALE)
-						- Int128Math.mul_div_floor(TraderIntel.eval_int_knots(fk_a, da, sa - qa), k_a, SCREEN_PRICE_SCALE)
-					)
+					var pb_a0: int = TraderIntel._Core.eval_int_knots(fk_b, db, sb_eff + qa)
+					var pa_a0: int = TraderIntel._Core.eval_int_knots(fk_a, da, sa - qa)
+					var net_b0: int = (pb_a0 * k_b) / SCREEN_PRICE_SCALE if (pb_a0 >= 0 and pb_a0 <= sq_lim and k_b <= sq_lim) else Int128Math.mul_div_floor(pb_a0, k_b, SCREEN_PRICE_SCALE)
+					var net_a0: int = (pa_a0 * k_a) / SCREEN_PRICE_SCALE if (pa_a0 >= 0 and pa_a0 <= sq_lim and k_a <= sq_lim) else Int128Math.mul_div_floor(pa_a0, k_a, SCREEN_PRICE_SCALE)
+					var ma: int = net_b0 - net_a0
 					for pidx in range(pts.size() - 1):
 						if ma <= 0:
 							break
 						var qb: int = int(pts[pidx + 1])
-						var mb: int = (
-							Int128Math.mul_div_floor(TraderIntel.eval_int_knots(fk_b, db, sb_eff + qb), k_b, SCREEN_PRICE_SCALE)
-							- Int128Math.mul_div_floor(TraderIntel.eval_int_knots(fk_a, da, sa - qb), k_a, SCREEN_PRICE_SCALE)
-						)
-						var x0_m: int = Int128Math.mul_div_floor(qa, unit_sp, qty_scale)
-						var y0_s: int = Int128Math.mul_div_floor(ma, SCREEN_SPACE_SCALE, unit_sp)
+						var pb_b0: int = TraderIntel._Core.eval_int_knots(fk_b, db, sb_eff + qb)
+						var pa_b0: int = TraderIntel._Core.eval_int_knots(fk_a, da, sa - qb)
+						var net_b1: int = (pb_b0 * k_b) / SCREEN_PRICE_SCALE if (pb_b0 >= 0 and pb_b0 <= sq_lim and k_b <= sq_lim) else Int128Math.mul_div_floor(pb_b0, k_b, SCREEN_PRICE_SCALE)
+						var net_a1: int = (pa_b0 * k_a) / SCREEN_PRICE_SCALE if (pa_b0 >= 0 and pa_b0 <= sq_lim and k_a <= sq_lim) else Int128Math.mul_div_floor(pa_b0, k_a, SCREEN_PRICE_SCALE)
+						var mb: int = net_b1 - net_a1
+						var x0_m: int = (qa * unit_sp) / qty_scale if (qa <= sq_lim and unit_sp <= sq_lim) else Int128Math.mul_div_floor(qa, unit_sp, qty_scale)
+						var y0_s: int = (ma * SCREEN_SPACE_SCALE) / unit_sp if (ma <= sq_lim and SCREEN_SPACE_SCALE <= sq_lim) else Int128Math.mul_div_floor(ma, SCREEN_SPACE_SCALE, unit_sp)
 						if mb >= 0:
-							var x1_m: int = Int128Math.mul_div_floor(qb, unit_sp, qty_scale)
-							var y1_s: int = Int128Math.mul_div_floor(mb, SCREEN_SPACE_SCALE, unit_sp)
+							var x1_m: int = (qb * unit_sp) / qty_scale if (qb <= sq_lim and unit_sp <= sq_lim) else Int128Math.mul_div_floor(qb, unit_sp, qty_scale)
+							var y1_s: int = (mb * SCREEN_SPACE_SCALE) / unit_sp if (mb <= sq_lim and SCREEN_SPACE_SCALE <= sq_lim) else Int128Math.mul_div_floor(mb, SCREEN_SPACE_SCALE, unit_sp)
 							if x1_m > x0_m:
 								good_segs.append([x0_m, x1_m, y0_s, y1_s])
 							if mb == 0:
@@ -1631,21 +1931,28 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 							ma = mb
 						else:
 							var denom: int = ma - mb
-							var q_star: int = qa + Int128Math.mul_div_floor(qb - qa, ma, denom) if denom > 0 else qa
-							var xs_m: int = Int128Math.mul_div_floor(q_star, unit_sp, qty_scale)
+							var dq_m: int = qb - qa
+							var q_star: int = qa
+							if denom > 0:
+								q_star = qa + ((dq_m * ma) / denom if (dq_m <= sq_lim and ma <= sq_lim) else Int128Math.mul_div_floor(dq_m, ma, denom))
+							var xs_m: int = (q_star * unit_sp) / qty_scale if (q_star <= sq_lim and unit_sp <= sq_lim) else Int128Math.mul_div_floor(q_star, unit_sp, qty_scale)
 							if xs_m > x0_m:
 								good_segs.append([x0_m, xs_m, y0_s, 0])
 							break
 				else:
 					var d_merge: Dictionary = merge_buy_orders_with_market_int(fk_b, db, sb_eff, rem_ord, q_cap)
-					var a_pts_dict: Dictionary = {}
+					var a_pts: Array = []
 					if da > 0:
 						for kp in fk_a:
-							var qp3: int = sa - Int128Math.mul_div_floor(int(kp[0]), da, days_mul)
+							var kpx3: int = int(kp[0])
+							var q_off3: int = (kpx3 * da) / days_mul if (kpx3 >= 0 and kpx3 <= sq_lim and da <= sq_lim) else Int128Math.mul_div_floor(kpx3, da, days_mul)
+							var qp3: int = sa - q_off3
 							if qp3 > 0 and qp3 < q_cap:
-								a_pts_dict[qp3] = true
-					var a_pts: Array = a_pts_dict.keys()
-					a_pts.sort()
+								var ins_ap: int = a_pts.size()
+								while ins_ap > 0 and int(a_pts[ins_ap - 1]) > qp3:
+									ins_ap -= 1
+								if ins_ap == 0 or int(a_pts[ins_ap - 1]) != qp3:
+									a_pts.insert(ins_ap, qp3)
 					var stopped: bool = false
 					for dseg in d_merge["segments"]:
 						if stopped:
@@ -1666,13 +1973,13 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 						for sidx in range(sub_pts.size() - 1):
 							var qa2: int = int(sub_pts[sidx])
 							var qb2: int = int(sub_pts[sidx + 1])
-							var pa_qa: int = TraderIntel.eval_int_knots(fk_a, da, sa - qa2)
+							var pa_qa: int = TraderIntel._Core.eval_int_knots(fk_a, da, sa - qa2)
 							var pb_qa: int = bp0 if bp0 == bp1 else bp0 + Int128Math.mul_div_floor(bp1 - bp0, qa2 - bq0, b_span)
 							var ma2: int = Int128Math.mul_div_floor(pb_qa, k_b, SCREEN_PRICE_SCALE) - Int128Math.mul_div_floor(pa_qa, k_a, SCREEN_PRICE_SCALE)
 							if ma2 <= 0:
 								stopped = true
 								break
-							var pa_qb: int = TraderIntel.eval_int_knots(fk_a, da, sa - qb2)
+							var pa_qb: int = TraderIntel._Core.eval_int_knots(fk_a, da, sa - qb2)
 							var pb_qb: int = bp0 if bp0 == bp1 else bp0 + Int128Math.mul_div_floor(bp1 - bp0, qb2 - bq0, b_span)
 							var mb2: int = Int128Math.mul_div_floor(pb_qb, k_b, SCREEN_PRICE_SCALE) - Int128Math.mul_div_floor(pa_qb, k_a, SCREEN_PRICE_SCALE)
 							var x0_m2: int = Int128Math.mul_div_floor(qa2, unit_sp, qty_scale)
@@ -1708,6 +2015,8 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 				unit_spaces[gid] = unit_sp
 				good_curve_meta[gid] = [sa, sb_eff]
 
+	_filter_top_goods_int(segs_by_good, unit_spaces, good_curve_meta, good_rem_orders, max_goods_per_dispatch)
+
 	var est_buy_qty_raw: Dictionary = {}
 	var new_buy_cost_raw: int = 0
 	var new_profit_raw: int = 0
@@ -1721,7 +2030,7 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 		var snapshots: Array = []
 		if not unlimited_cash:
 			snapshots.append(alloc_sp.duplicate())
-		var hset: Dictionary = {}
+		var heights: Array = []
 		var horiz_by_y: Dictionary = {}
 		var slope_entries: Array = []
 
@@ -1736,8 +2045,17 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 				var x1: int = int(seg[1])
 				var y0: int = int(seg[2])
 				var y1: int = int(seg[3])
-				hset[y0] = true
-				hset[y1] = true
+				var ins_y0: int = heights.size()
+				while ins_y0 > 0 and int(heights[ins_y0 - 1]) < y0:
+					ins_y0 -= 1
+				if ins_y0 == 0 or int(heights[ins_y0 - 1]) != y0:
+					heights.insert(ins_y0, y0)
+				if y1 != y0:
+					var ins_y1: int = heights.size()
+					while ins_y1 > 0 and int(heights[ins_y1 - 1]) < y1:
+						ins_y1 -= 1
+					if ins_y1 == 0 or int(heights[ins_y1 - 1]) != y1:
+						heights.insert(ins_y1, y1)
 				if y0 == y1:
 					if not horiz_by_y.has(y0):
 						horiz_by_y[y0] = []
@@ -1750,9 +2068,6 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 					s_segs.append([y0, y1, x1 - x0, y0 - y1])
 			slope_entries.append([g, s_segs, seg_list, s_segs.size(), 0, is_mono])
 
-		var heights: Array = hset.keys()
-		heights.sort()
-		heights.reverse()
 		var rem: int = remaining_space_micro
 		var n_h: int = heights.size()
 
@@ -1798,7 +2113,9 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 					if c < n_s:
 						var ss_seg: Array = s_segs[c]
 						if int(ss_seg[0]) >= hy and int(ss_seg[1]) <= ny:
-							var need_g: int = Int128Math.mul_div_floor(dy, int(ss_seg[2]), int(ss_seg[3]))
+							var ss_w: int = int(ss_seg[2])
+							var ss_h: int = int(ss_seg[3])
+							var need_g: int = (dy * ss_w) / ss_h if (dy <= Int128Math.SAFE_SQ_FACTOR_LIMIT and ss_w >= 0 and ss_w <= Int128Math.SAFE_SQ_FACTOR_LIMIT) else Int128Math.mul_div_floor(dy, ss_w, ss_h)
 							if need_g > 0:
 								active_needs.append([sg, need_g])
 								needed_space += need_g
@@ -1807,7 +2124,9 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 						var sy0_r: int = int(seg_raw[2])
 						var sy1_r: int = int(seg_raw[3])
 						if sy0_r > sy1_r and sy0_r >= hy and sy1_r <= ny:
-							var need_g2: int = Int128Math.mul_div_floor(dy, int(seg_raw[1]) - int(seg_raw[0]), sy0_r - sy1_r)
+							var sr_w: int = int(seg_raw[1]) - int(seg_raw[0])
+							var sr_h: int = sy0_r - sy1_r
+							var need_g2: int = (dy * sr_w) / sr_h if (dy <= Int128Math.SAFE_SQ_FACTOR_LIMIT and sr_w >= 0 and sr_w <= Int128Math.SAFE_SQ_FACTOR_LIMIT) else Int128Math.mul_div_floor(dy, sr_w, sr_h)
 							if need_g2 > 0:
 								active_needs.append([sg, need_g2])
 								needed_space += need_g2
@@ -1824,7 +2143,8 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 			else:
 				for an in active_needs:
 					var ag2: String = String(an[0])
-					var add_sp: int = Int128Math.mul_div_floor(rem, int(an[1]), needed_space)
+					var an_v: int = int(an[1])
+					var add_sp: int = (rem * an_v) / needed_space if (rem <= Int128Math.SAFE_SQ_FACTOR_LIMIT and an_v <= Int128Math.SAFE_SQ_FACTOR_LIMIT) else Int128Math.mul_div_floor(rem, an_v, needed_space)
 					alloc_sp[ag2] = int(alloc_sp[ag2]) + add_sp
 				rem = 0
 				if not unlimited_cash:
@@ -1895,12 +2215,13 @@ static func fast_screen_route_int(params: Dictionary) -> Dictionary:
 
 	var total_net_raw: int = new_profit_raw + leftover_gain_raw
 	var total_cap_raw: int = new_buy_cost_raw + leftover_base_raw
-	var min_profit_raw: int = BigFrac.floor_int(BigFrac.mul(config["min_dispatch_profit"], BigFrac.from_int(money_scale)))
-	var min_roi_s: int = int(config["_min_dispatch_roi_scaled"])
-	if total_net_raw <= 0 or total_net_raw < min_profit_raw:
-		return {"est_net_profit_raw": 0, "quick_rejects": quick_rejects, "est_buy_qty_raw": {}, "est_leftover_sold_raw": {}}
-	if total_cap_raw > 0 and total_net_raw < Int128Math.mul_div_floor(total_cap_raw, min_roi_s, SCREEN_PRICE_SCALE):
-		return {"est_net_profit_raw": 0, "quick_rejects": quick_rejects, "est_buy_qty_raw": {}, "est_leftover_sold_raw": {}}
+	if not skip_threshold:
+		var min_profit_raw: int = BigFrac.floor_int(BigFrac.mul(config["min_dispatch_profit"], BigFrac.from_int(money_scale)))
+		var min_roi_s: int = int(config["_min_dispatch_roi_scaled"])
+		if total_net_raw <= 0 or total_net_raw < min_profit_raw:
+			return {"est_net_profit_raw": 0, "quick_rejects": quick_rejects, "est_buy_qty_raw": {}, "est_leftover_sold_raw": {}}
+		if total_cap_raw > 0 and total_net_raw < Int128Math.mul_div_floor(total_cap_raw, min_roi_s, SCREEN_PRICE_SCALE):
+			return {"est_net_profit_raw": 0, "quick_rejects": quick_rejects, "est_buy_qty_raw": {}, "est_leftover_sold_raw": {}}
 	return {
 		"est_net_profit_raw": total_net_raw,
 		"quick_rejects": quick_rejects,

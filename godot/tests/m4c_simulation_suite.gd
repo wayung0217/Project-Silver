@@ -960,7 +960,7 @@ static func _run_legacy_no_split_10d(sec: Dictionary, fails: Array) -> Dictionar
 static func _run_guardrail_rejections(sec: Dictionary, sim_cfg: Dictionary, pmodel: Pricing, tracked: Array, pops_init: Dictionary, fails: Array) -> Dictionary:
 	var m_scale: int = int(sim_cfg["money_scale"])
 	var q_scale: int = int(sim_cfg["qty_scale"])
-	var cid: String = "fuzhou"
+	var cid: String = "yazhou"
 
 	var led: Ledger = Ledger.new(m_scale, false)
 	for row_acct in [

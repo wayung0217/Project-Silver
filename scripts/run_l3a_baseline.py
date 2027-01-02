@@ -37,6 +37,7 @@ from silver_sim import (
 )
 from silver_sim.fleet import FleetStatus
 from silver_sim.ledger import AccountId, AccountType
+from silver_sim.trader_ai import FleetAITelemetry
 from scripts.l4b2_report_helpers import (
     build_l4b2_report_payload,
     collect_initial_ships_by_type,
@@ -451,6 +452,7 @@ def _run_subrun(
     initial_cash_raw_by_trader: dict[str, int] = {
         tr.trader_id: ledger.balance_of(built.trader_accounts[tr.trader_id]).raw
         for tr in bundle.world_map.traders
+        if tr.trader_id in built.trader_accounts
     }
     m_scale_init = rules.money_scale
     initial_total_cash_whole = round(
@@ -532,6 +534,9 @@ def _run_subrun(
     crew_wage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_purchase_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_repair_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    sailor_recruitment_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    pirate_ransom_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    naval_bounty_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_repair_paid_total_raw = 0
     ship_repair_split_received_total_raw = 0
     ship_repair_dockyard_inflow_raw = 0
@@ -585,6 +590,18 @@ def _run_subrun(
                 tid_from = trader_acct_to_id.get(entry.from_account)
                 if tid_from is not None:
                     crew_wage_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.SAILOR_RECRUITMENT:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    sailor_recruitment_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.PIRATE_RANSOM:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    pirate_ransom_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.NAVAL_BOUNTY:
+                tid_to = trader_acct_to_id.get(entry.to_account)
+                if tid_to is not None:
+                    naval_bounty_raw[tid_to] += entry.amount.raw
             elif entry.category is MoneyFlowCategory.SHIP_PURCHASE:
                 tid_from = trader_acct_to_id.get(entry.from_account)
                 if tid_from is not None:
@@ -757,14 +774,44 @@ def _run_subrun(
     full_replay = ledger.verify_conservation(full_replay=True)
 
     added_crews = built.trader_ai.added_ship_crews()
-    expected_crews = {**initial_crews, **added_crews}
-    expected_total_crew = sum(expected_crews.values())
+    added_total_crew = sum(added_crews.values())
+    tavern_recruited = (
+        world.tavern_manager.total_crew_recruited
+        if world.tavern_manager is not None
+        else 0
+    )
+    combat_lost = (
+        world.naval_combat.total_crew_combat_lost
+        if world.naval_combat is not None
+        else 0
+    )
+    combat_captured = (
+        world.naval_combat.total_crew_captured_joined
+        if world.naval_combat is not None
+        else 0
+    )
+    expected_total_crew = (
+        initial_total_crew
+        + added_total_crew
+        + tavern_recruited
+        + combat_captured
+        - combat_lost
+    )
     final_crews = world.fleet_registry.snapshot_ship_crews()
     final_total_crew = sum(final_crews.values())
-    all_ship_ids = set(expected_crews.keys()) | set(final_crews.keys())
-    crew_mismatch_count = sum(
-        1 for sid in all_ship_ids if expected_crews.get(sid) != final_crews.get(sid)
-    )
+    oob_ship_count = 0
+    for fl_chk in world.fleet_registry.list_fleets():
+        for sh_chk in fl_chk.ships:
+            c_cap = (
+                sh_chk.ship_type.max_crew
+                if sh_chk.ship_type.max_crew > 0
+                else sh_chk.ship_type.standard_crew
+            )
+            if sh_chk.effective_crew_count < 0 or (
+                c_cap > 0 and sh_chk.effective_crew_count > c_cap
+            ):
+                oob_ship_count += 1
+    crew_mismatch_count = abs(final_total_crew - expected_total_crew) + oob_ship_count
 
     zombie_count = _count_zombie_fleets(
         world.fleet_registry,
@@ -787,6 +834,8 @@ def _run_subrun(
 
     for tr in bundle.world_map.traders:
         tid = tr.trader_id
+        if tid not in built.trader_accounts:
+            continue
         acct = built.trader_accounts[tid]
         init_raw = initial_cash_raw_by_trader[tid]
         min_raw = ledger.min_balance_of(acct).raw
@@ -804,6 +853,9 @@ def _run_subrun(
             - ship_purchase_raw[tid]
             - ship_repair_raw[tid]
             - harbor_lighterage_raw[tid]
+            - sailor_recruitment_raw[tid]
+            - pirate_ransom_raw[tid]
+            + naval_bounty_raw[tid]
         )
         pnl_diff_raw = ledger_net_raw - net_cash_delta_raw
         max_trader_pnl_diff_raw = max(max_trader_pnl_diff_raw, abs(pnl_diff_raw))
@@ -844,8 +896,25 @@ def _run_subrun(
 
         for tr_fl in tr.fleets:
             fid = tr_fl.fleet_id
+            if not world.fleet_registry.has_fleet(fid):
+                continue
             live_fl = world.fleet_registry.get_fleet(fid)
-            snap = fleet_snaps[fid]
+            snap = fleet_snaps.get(fid) or FleetAITelemetry(
+                fleet_id=fid,
+                home_port_id=live_fl.home_port_id,
+                trade_dispatches=0,
+                empty_reposition_dispatches=0,
+                stop_loss_local_liquidations=0,
+                stop_loss_relocation_dispatches=0,
+                home_arrivals=0,
+                total_departures=0,
+                sum_departure_load_ratio=Fraction(0, 1),
+                goods_bought_qty_raw=0,
+                goods_bought_space=Fraction(0, 1),
+                goods_sold_qty_raw=0,
+                max_other_fleets_same_dest=0,
+                departures_with_3plus_en_route=0,
+            )
             tr_crew_total += sum(
                 sh.crew_count if sh.crew_count is not None else 0
                 for sh in live_fl.ships
@@ -980,10 +1049,9 @@ def _run_subrun(
     for st in bundle.ship_types:
         st_id = st.ship_type_id
         matching_fids = [
-            tr_fl.fleet_id
-            for tr in bundle.world_map.traders
-            for tr_fl in tr.fleets
-            if tr_fl.ships[0].ship_type_id == st_id
+            fl.fleet_id
+            for fl in world.fleet_registry.list_fleets()
+            if fl.ships and fl.ships[0].ship_type.ship_type_id == st_id and fl.fleet_id in fleet_snaps
         ]
         st_tot_dep = sum(fleet_snaps[fid].total_departures for fid in matching_fids)
         st_trd_dep = sum(fleet_snaps[fid].trade_dispatches for fid in matching_fids)
@@ -1647,10 +1715,17 @@ def run_l3a_baseline(
         seed_override=seed_override,
     )
 
-    waypoints = sum(1 for n in bundle.world_map.nodes if n.node_type.value == "waypoint")
-    total_fleets = sum(len(t.fleets) for t in bundle.world_map.traders)
+    waypoints = sum(1 for n in bundle.world_map.nodes if n.node_type.value in ("waypoint", "chokepoint"))
+    active_trader_ids = {ts.trader_id for ts in diag.trader_records}
+    total_fleets = sum(
+        len(t.fleets) for t in bundle.world_map.traders if t.trader_id in active_trader_ids
+    )
     total_home_bound_fleets = sum(
-        1 for t in bundle.world_map.traders for fl in t.fleets if fl.bound_to_home_port
+        1
+        for t in bundle.world_map.traders
+        if t.trader_id in active_trader_ids
+        for fl in t.fleets
+        if fl.bound_to_home_port
     )
     total_free_fleets = total_fleets - total_home_bound_fleets
     return L3ABaselineReport(
@@ -1675,7 +1750,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
     lines: list[str] = [
         f"# 《白銀世紀》L3A-5 基礎結構與價格曲線校準（{report.days} 天）體檢驗證報告",
         "",
-        f"- **資料來源**：`{report.data_dir}/`（16 座港口、{report.total_waypoints} 個海上要衝、{report.total_governments} 個政權、{report.total_fleets} 支商隊〔{report.total_home_bound_fleets} 歸屬母港＋{report.total_free_fleets} 自由散商〕、合計 {report.total_standard_crew} 名標準水手）",
+        f"- **資料來源**：`{report.data_dir}/`（{report.total_cities} 座港口、{report.total_waypoints} 個海上要衝、{report.total_governments} 個政權、{report.total_fleets} 支商隊〔{report.total_home_bound_fleets} 歸屬母港＋{report.total_free_fleets} 自由散商〕、合計 {report.total_standard_crew} 名標準水手）",
         f"- **模擬天數**：`{report.days}` 天（`{report.days * 24}` 小時）",
     ]
     if report.actions_run_url:
@@ -1793,7 +1868,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                 "### F4 各政權累計貿易稅收",
                 f"- `{sub.gov_tax_revenues_whole}`",
                 (
-                    f"- **16 城城市金庫與分稅合計**：期末城庫合計 `{sum(c.final_city_wallet_whole for c in sub.city_reports):+,.1f}` 元"
+                    f"- **{len(sub.city_reports)} 城城市金庫與分稅合計**：期末城庫合計 `{sum(c.final_city_wallet_whole for c in sub.city_reports):+,.1f}` 元"
                     f"（非負城市 `{sum(1 for c in sub.city_reports if c.final_city_wallet_whole >= 0)}/{len(sub.city_reports)}` 座），"
                     f"城市實得貿易稅合計 `{sum(c.city_tax_revenue_whole for c in sub.city_reports):,.1f}` 元"
                 ),
@@ -1809,7 +1884,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
                     else []
                 ),
                 "",
-                "### 16 城期初期末人口與床位總覽表",
+                f"### {len(sub.city_reports)} 城期初期末人口與床位總覽表",
                 "",
                 "| 城市 | 期初人口 (貧/中/精/富) | 期末人口 (貧/中/精/富) | 淨變化 | 總床位 | 期末佔床率 |",
                 "|---|---|---|---:|---:|---:|",
@@ -1850,7 +1925,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         lines.extend(
             [
                 "",
-                "### 全圖 18 種啟用貨物供需與加權均價表",
+                f"### 全圖 {len(sub.good_summaries)} 種啟用貨物供需與加權均價表",
                 "",
                 "| 貨物 | 層級 | 佔艙 | 基準價 | 首日產/需 | 期均日產 | 期均日需 | 期均實耗 | 產需比 | 末日產/需 | 期內加權均價 | 末日均價 | 較基準價 |",
                 "|---|---:|---:|---:|---|---:|---:|---:|---:|---|---:|---:|---:|",
@@ -1868,7 +1943,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         lines.extend(
             [
                 "",
-                "### 16 城逐城健康體檢表",
+                f"### {len(sub.city_reports)} 城逐城健康體檢表",
                 "",
                 "| 城市 | 期初→期末人口（床位／佔床率） | 期末四階層（貧/中/精/富） | 期末滿意度（貧/中/精/富） | 缺米天／米燈號(0/1/2/3/4) | 缺鹽天／鹽燈號(0/1/2/3/4) | 期末城庫資金 | 城分貿易稅 |",
                 "|---|---|---|---|---|---|---:|---:|",
@@ -1892,7 +1967,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         lines.extend(
             [
                 "",
-                "### 16 城各消費品缺貨／未滿足天數統計",
+                f"### {len(sub.city_reports)} 城各消費品缺貨／未滿足天數統計",
                 "",
                 "| 城市 | 茶 | 糖 | 肉 | 酒 | 工具 | 布匹 | 瓷器 | 絲綢 | 漆器 | 香料 |",
                 "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -2010,7 +2085,7 @@ def format_markdown_report(report: L3ABaselineReport) -> str:
         avg_repair_d = round(tot_repair_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
         avg_idle_d = round(tot_idle_d / n_fleets, PCT_ROUND_DIGITS) if n_fleets > 0 else 0.0
         lines.append(
-            f"| **合計／平均** | **{n_traders}商/{n_fleets}隊** | **16港** | — | "
+            f"| **合計／平均** | **{n_traders}商/{n_fleets}隊** | **{len(sub.city_reports)}港** | — | "
             f"**{tot_init:,.0f}/{min_bal_min:,.0f}/{tot_fin:,.0f}** | "
             f"**{tot_profit:+,.1f}** | **{total_dep}({tot_trade_dep}/{tot_empty_dep}/{tot_piggyback}/{tot_chained_empty})** | "
             f"**{tot_buy:,.0f}({tot_buy_qty:,.0f})** | **{tot_sell:,.0f}** | "

@@ -1000,7 +1000,7 @@ def test_l4a_9_ten_day_real_world_smoke_and_red_lines() -> None:
     assert bih["arrival_sync_count"] > 0
     assert bih["departure_sync_count"] > 0
     assert bih["mailbag_deliveries"] > 0
-    assert bih["known_external_pairs"] == 16 * 15
+    assert bih["known_external_pairs"] == 18 * 17
     assert bih["unknown_external_pairs"] == 0
 
     summary, summary_md = summarize_long_horizon_reports([rep])

@@ -2223,7 +2223,7 @@ def _build_real_world_bundle() -> tuple[
     stress_stocks_json: dict[str, dict[str, int]] = {}
     for cid, it in day0_intels.items():
         stocks = {g: it.stock_of(g) for g in it.list_tradable_goods()}
-        if cid == "guangzhou":
+        if cid == "hongkong":
             stocks["rice"] = Quantity.from_fraction_floor(it.consumption_of("rice") * 2, it.qty_scale)
         elif cid in rice_exporters:
             # 9.5 天 = 19/2，保留 Band-1 偏緊但未亮紅燈的餘裕產地
@@ -2333,10 +2333,9 @@ def _build_real_world_bundle() -> tuple[
         if tr.archetype is MerchantArchetype.TRUNK_MERCHANT
     )
     stress_tids = (
-        "trader_sakai_1",
-        "trader_brunei_1",
-        "trader_naha_1",
-        "trader_melaka_1",
+        "rival_melaka_feng",
+        "rival_ayutthaya_guo",
+        "rival_dengzhou_han",
         trunk_tid,
     )
     trader_by_id = {t.trader_id: t for t in bundle.world_map.traders}

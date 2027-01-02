@@ -64,7 +64,7 @@ PLAYER_FLEET_SPLIT = "pf_split"
 PLAYER_SHIP_C1 = "p_ship_c1"
 PLAYER_SHIP_C2 = "p_ship_c2"
 PLAYER_SHIP_D1 = "p_ship_d1"
-DEEP_PORT_ID = "fuzhou"
+DEEP_PORT_ID = "busan"
 SHALLOW_PORT_ID = "yuegang"
 
 
@@ -379,7 +379,11 @@ def _snapshot_player_state(world: MultiCityWorld, player_acct: AccountId) -> dic
 
 def _build_player_ops_scenario() -> dict[str, Any]:
     bundle = load_world_data(DATA_DIR, validate=True)
-    built = build_world_from_data(bundle, city_expansion_enabled_override=False)
+    built = build_world_from_data(
+        bundle,
+        city_expansion_enabled_override=False,
+        pirate_director_enabled_override=False,
+    )
     world = built.world
     # 停用散商 AI 以隔離驗證玩家全套操作 API 與雙邊會計準確度
     world.set_trader_ai_handler(None)
@@ -555,7 +559,7 @@ def _build_player_ops_scenario() -> dict[str, Any]:
     world.player_buy_for_fleet(
         fleet_id=PLAYER_FLEET_COASTAL,
         good_id="tools",
-        quantity=Quantity(raw=15000, scale=q_scale),
+        quantity=Quantity(raw=3000, scale=q_scale),
     )
     ticks_wait_shallow = 0
     while world.current_tick < world.fleet_registry.get_fleet(PLAYER_FLEET_COASTAL).earliest_departure_tick(world.config.port_min_stay_ticks):
@@ -575,7 +579,7 @@ def _build_player_ops_scenario() -> dict[str, Any]:
     sell_rep = world.sell_fleet_cargo_at_port(
         fleet_id=PLAYER_FLEET_COASTAL,
         good_id="tools",
-        quantity=Quantity(raw=15000, scale=q_scale),
+        quantity=Quantity(raw=3000, scale=q_scale),
     )
     cancel_b = world.player_cancel_shipbuilding_order(
         player_account=p_acct, order_id=order_b.order_id

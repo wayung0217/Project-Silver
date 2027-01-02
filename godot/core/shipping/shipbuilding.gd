@@ -94,6 +94,9 @@ const EVENT_SHIPBUILDING_MARGIN_SPLIT: String = "record_shipbuilding_margin_spli
 const EVENT_SHIPBUILDING_CANCELLATION: String = "record_shipbuilding_cancellation"
 const EVENT_REATTRIBUTE_CAPEX: String = "reattribute_shipbuilding_capex_to_fleet"
 
+## 唯讀審計擴充欄位開關（預設關閉，確保 golden_runner 零多餘鍵；由 world/AIAuditLogger 啟閉）。
+static var audit_fields_enabled: bool = false
+
 ## 編號、分隔與分類帳備忘錄常數（來源：shipbuilding.py L938, L952, L1060, L1192, L1299, L1656, L1742, L1784 規格已定）。
 const ORDER_ID_PREFIX: String = "sb_"
 const ORDER_ID_PAD_WIDTH: int = 6
@@ -742,6 +745,10 @@ func active_slot_count(port_id: String) -> int:
 	return cnt
 
 
+func active_order_count_for_port(port_id: String) -> int:
+	return active_slot_count(port_id)
+
+
 func building_count(port_id: String) -> int:
 	var fac: Dictionary = facility_of(port_id)
 	if fac.is_empty():
@@ -788,6 +795,41 @@ func ready_orders_for_fleet(fleet_id: String) -> Array:
 	return ready
 
 
+## 彙整指定玩家於本港 PENDING（排隊中）與 GATHERING_MATERIALS（籌料中）造船單之淨缺料量。
+## 若傳入 local_warehouse_stock_raw（Dictionary），則扣除本地商棧現有庫存後回傳尚缺量（>= 0）。
+func compute_player_material_shortfalls(
+		port_id: String,
+		buyer_account: Variant,
+		local_warehouse_stock_raw: Variant = null) -> Dictionary:
+	var totals: Dictionary = {}
+	for sb_status in [STATUS_PENDING, STATUS_GATHERING_MATERIALS]:
+		var orders: Array = list_orders(port_id, buyer_account, null, sb_status)
+		for ord_v in orders:
+			var ord: Dictionary = ord_v as Dictionary
+			var phys_req: Dictionary = ord.get("physical_required_raw", {}) as Dictionary
+			var phys_recv: Dictionary = ord.get("physical_received_raw", {}) as Dictionary
+			for gid_v in phys_req:
+				var gid: String = String(gid_v)
+				var rem_raw: int = maxi(0, int(phys_req[gid_v]) - int(phys_recv.get(gid_v, 0)))
+				if rem_raw > 0:
+					totals[gid] = int(totals.get(gid, 0)) + rem_raw
+	var keys: Array = totals.keys()
+	keys.sort()
+	var out: Dictionary = {}
+	var has_wh: bool = local_warehouse_stock_raw is Dictionary
+	var wh_map: Dictionary = (local_warehouse_stock_raw as Dictionary) if has_wh else {}
+	for gid_v in keys:
+		var gid: String = String(gid_v)
+		if has_wh:
+			var have_raw: int = maxi(0, int(wh_map.get(gid, 0)))
+			var short_raw: int = maxi(0, int(totals[gid]) - have_raw)
+			if short_raw > 0:
+				out[gid] = short_raw
+		else:
+			out[gid] = int(totals[gid])
+	return out
+
+
 func inspect_shipyard(port_id: String, harbor_depth: String) -> Dictionary:
 	Int128Math.clear_error()
 	var fac: Dictionary = facility_of(port_id)
@@ -829,8 +871,13 @@ func inspect_shipyard(port_id: String, harbor_depth: String) -> Dictionary:
 	}
 
 
-## 依船型、船廠費率與 active_goods 動態試算報價、工期與兩類材料清單；失敗回傳空字典並設錯誤。
-func quote_order(port_id: String, ship_type_id: String, harbor_depth: String) -> Dictionary:
+## 依船型、船廠費率、商首現金費折扣與 active_goods 動態試算報價、工期與兩類材料清單；失敗回傳空字典並設錯誤。
+func quote_order(
+		port_id: String,
+		ship_type_id: String,
+		harbor_depth: String,
+		is_governor_priority: bool = false,
+		cash_fee_multiplier: Variant = null) -> Dictionary:
 	Int128Math.clear_error()
 	var fac: Dictionary = facility_of(port_id)
 	if fac.is_empty():
@@ -838,19 +885,29 @@ func quote_order(port_id: String, ship_type_id: String, harbor_depth: String) ->
 	if not _ship_types.has(ship_type_id):
 		Int128Math._fail(ERR_KEY)
 		return {}
+	var mult_bf: Array = BigFrac.one()
+	if cash_fee_multiplier != null:
+		mult_bf = BigFrac.from_variant(cash_fee_multiplier)
+		if mult_bf.is_empty() or not BigFrac.is_valid(mult_bf) or BigFrac.sign_of(mult_bf) < 0:
+			Int128Math._fail(ERR_VALUE)
+			return {}
 	var st: Dictionary = _ship_types[ship_type_id]
 	var elig: Dictionary = check_eligibility(port_id, ship_type_id, harbor_depth)
 	if not elig.get("ok", false):
 		return {}
 
 	var eff_ref_bf: Array = BigFrac.from_int_frac(st["effective_reference_price"])
+	var price_bf: Array = BigFrac.mul(eff_ref_bf, fac["price_multiplier"])
+	if cash_fee_multiplier != null:
+		price_bf = BigFrac.mul(price_bf, mult_bf)
 	var prepaid_raw: int = Pricing.big_frac_to_money_raw(
-		BigFrac.mul(eff_ref_bf, fac["price_multiplier"]),
+		price_bf,
 		_money_scale,
 		FixedPoint.MoneyRounding.CITY_RECEIVES)
 	if Int128Math.last_error != "":
 		return {}
 
+	var _unused_gov_prio: bool = is_governor_priority
 	var eff_days: int = 0
 	if int(st["build_days"]) >= MIN_DAYS:
 		eff_days = maxi(MIN_DAYS, BigFrac.ceil_int(BigFrac.div(BigFrac.from_int(st["build_days"]), fac["speed_multiplier"])))
@@ -930,7 +987,9 @@ func place_order(
 		target_fleet_id: Variant = null,
 		approved_day: Variant = null,
 		enforce_concurrent_limits: bool = false,
-		max_ships_per_fleet: Variant = null) -> Dictionary:
+		max_ships_per_fleet: Variant = null,
+		is_governor_priority: bool = false,
+		cash_fee_multiplier: Variant = null) -> Dictionary:
 	Int128Math.clear_error()
 	if not _config["enabled"]:
 		return _fail_dict(ERR_RUNTIME)
@@ -944,11 +1003,19 @@ func place_order(
 	if fac.is_empty():
 		return _fail_state()
 	var harbor_depth: String = _resolve_harbor_depth(world_ctx, port_id)
-	var quote: Dictionary = quote_order(port_id, ship_type_id, harbor_depth)
+	var quote: Dictionary = quote_order(port_id, ship_type_id, harbor_depth, is_governor_priority, cash_fee_multiplier)
 	if quote.is_empty():
 		return _fail_state()
 	if not quote["eligible"]:
 		return _fail_dict(ERR_ELIGIBILITY)
+	var pg_v: Variant = world_ctx.get("polity_governance", null)
+	if pg_v != null and bool((pg_v as Object).call("enabled")):
+		var st_spec: Dictionary = _ship_types[ship_type_id]
+		var st_role: String = String(st_spec.get("ship_role", ""))
+		if st_role != Fleet.ROLE_TRADE and st_role != Fleet.ROLE_ARMED_TRADE:
+			var pg_res: Dictionary = (pg_v as Object).call("can_commission_warship", port_id, buyer)
+			if not bool(pg_res.get("ok", false)):
+				return _fail_dict(ERR_ELIGIBILITY)
 
 	var tier_key: String = fac["tier"]
 	var max_slots: int = facility_max_active_orders(fac, _config)
@@ -1050,6 +1117,7 @@ func place_order(
 		"last_arrival_good_id": null,
 		"unactivated_materials": quote["unactivated_materials"],
 		"buy_order_ids_by_good": {},
+		"is_governor_priority": is_governor_priority,
 		"has_escalated_buy_order": false,
 		"ready_for_slipway_seq": null,
 		"claimed_ship_id": null,
@@ -1071,13 +1139,18 @@ func place_order(
 	if approved_day != null:
 		(_telemetry["stage0_seek_days"] as Array).append(maxi(0, round_idx - int(approved_day)))
 
-	var events: Array = [{
+	var ev_pre: Dictionary = {
 		"kind": EVENT_SHIPBUILDING_PREPAYMENT,
 		"buyer_account": _copy_acct_ref(buyer),
 		"target_fleet_id": target_fleet_id,
 		"dockyard_account": _copy_acct_ref(fac["owner_account"]),
 		"amount_raw": prepaid_raw,
-	}]
+	}
+	if audit_fields_enabled:
+		ev_pre["order_id"] = order_id
+		ev_pre["port_id"] = port_id
+		ev_pre["ship_type_id"] = ship_type_id
+	var events: Array = [ev_pre]
 	return {"ok": true, "order": order, "accounting_events": events}
 
 
@@ -1186,6 +1259,17 @@ func _source_city_surplus_for_order(
 		if post_missing_buy_orders and still_rem > 0 and not bo_map2.has(gid):
 			var base_px: Array = _base_prices[gid]
 			var max_px: Array = BigFrac.mul(base_px, _config["buy_order_price_multiplier"])
+			var max_dyn_raw: int = Pricing.big_frac_to_money_raw(
+				BigFrac.mul(base_px, _config["buy_order_max_price_multiplier"]),
+				_money_scale,
+				FixedPoint.MoneyRounding.CITY_RECEIVES
+			)
+			var max_dyn_px: Array = BigFrac.make_ints(max_dyn_raw, _money_scale)
+			var pmodel_v: Variant = mkt.price_model
+			if pmodel_v != null and (pmodel_v as Object).has_method("price_ceiling_big"):
+				var ceil_px: Array = (pmodel_v as Object).call("price_ceiling_big", gid)
+				if not ceil_px.is_empty() and BigFrac.cmp(max_dyn_px, ceil_px) > 0:
+					max_dyn_px = ceil_px
 			var bo: Dictionary = bo_book.create_order(
 				fac["owner_account"],
 				BuyOrders.PURPOSE_SHIPBUILDING,
@@ -1198,7 +1282,10 @@ func _source_city_surplus_for_order(
 				null,
 				null,
 				_config["buy_order_market_premium_multiplier"],
-				null
+				null,
+				null,
+				null,
+				max_dyn_px
 			)
 			if bo.is_empty():
 				return false
@@ -1280,6 +1367,10 @@ func _enter_building(order: Dictionary, world_ctx: Dictionary, current_day: int,
 
 
 static func _slipway_wait_less(a: Dictionary, b: Dictionary) -> bool:
+	var pa: bool = bool(a.get("is_governor_priority", false))
+	var pb: bool = bool(b.get("is_governor_priority", false))
+	if pa != pb:
+		return pa
 	var sa: int = int(a["ready_for_slipway_seq"]) if a["ready_for_slipway_seq"] != null else int(a["created_seq"])
 	var sb: int = int(b["ready_for_slipway_seq"]) if b["ready_for_slipway_seq"] != null else int(b["created_seq"])
 	if sa != sb:
@@ -1904,6 +1995,10 @@ func export_save_state() -> Dictionary:
 
 func restore_save_state(st: Dictionary) -> Dictionary:
 	_orders = (st["orders"] as Dictionary).duplicate(true)
+	for oid in _orders:
+		var o_d: Dictionary = _orders[oid]
+		if not o_d.has("is_governor_priority"):
+			o_d["is_governor_priority"] = false
 	_orders_by_port = (st["orders_by_port"] as Dictionary).duplicate(true)
 	_pending_order_ids = (st["pending_order_ids"] as Array).duplicate(true)
 	_next_order_seq = int(st["next_order_seq"])

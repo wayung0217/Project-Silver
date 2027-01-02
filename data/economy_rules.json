@@ -8,7 +8,8 @@
   },
   "time": {
     "ticks_per_day": 24,
-    "port_min_stay_ticks": 8,
+    "port_min_stay_ticks": 4,
+    "zero_port_stay_without_cargo": true,
     "min_voyage_ticks": 1
   },
   "tax": {
@@ -22,47 +23,91 @@
     "specialty_band2_multiplier": "2",
     "band2_half_swing_ratio": "0.05",
     "band1_swing_ratio": "0.45",
-    "default_floor_ratio_of_base": "0.20",
+    "default_floor_ratio_of_base": "0.25",
     "default_ceiling_ratio_of_base": "2.50",
     "inactive_city_workshop_demand_weight": "0.25",
     "local_production_reference_weight": "0.50",
     "inactive_city_workshop_production_weight": "0.25",
     "active_city_workshop_min_reference_ratio": "0.50",
-    "min_processing_base_margin_ratio": "0.20"
+    "min_processing_base_margin_ratio": "0.20",
+    "min_reference_rates_by_good": {
+      "rice": "2",
+      "salt": "1.5",
+      "tea": "1",
+      "sugar": "1",
+      "timber": "1",
+      "bricks": "1",
+      "meat": "0.75",
+      "liquor": "0.75",
+      "tools": "0.75",
+      "cloth": "0.75",
+      "spices": "0.5",
+      "porcelain": "0.4",
+      "silk": "0.4",
+      "lacquerware": "0.4",
+      "ore": "0.25",
+      "hemp": "0.25",
+      "raw_silk": "0.25",
+      "tung_oil": "0.25",
+      "weapons": "0.5",
+      "cannons": "0.25"
+    }
   },
   "labor_and_housing": {
     "labor_per_employable_resident": 1,
     "wages_by_class": {
-      "poor": "1",
-      "middle": "2",
-      "elite": "4"
+      "poor": "2.30",
+      "middle": "2.70",
+      "elite": "4.40"
     },
     "rents_by_class": {
       "poor": "0.10",
-      "middle": "0.20",
-      "elite": "0.40",
-      "rich": "0.80"
+      "middle": "0.12",
+      "elite": "0.14",
+      "rich": "0.16"
     }
   },
   "satisfaction": {
     "sat_max": "100",
-    "base_cap": "80",
+    "base_cap": "86",
     "migration_threshold": "60",
     "leave_threshold": "30",
     "rich_demote_threshold": "40",
     "rise_step": "5",
     "fall_step": "2",
-    "shortage_min_speed_ratio": "0.10"
+    "shortage_min_speed_ratio": "0.10",
+    "rich_inherit_elite_consumer_quorum": true,
+    "elite_t2_quorum_promote": 3,
+    "elite_t2_quorum_hold": 2,
+    "elite_t2_hold_cap": "75",
+    "rich_t2_quorum_promote": 3,
+    "rich_t2_quorum_hold": 2,
+    "rich_t3_quorum_promote": 2,
+    "rich_t3_quorum_hold": 1,
+    "rich_hold_cap": "65",
+    "quorum_item_penalty": "3"
   },
   "population_flow": {
     "daily_upgrade_rate_cap": "0.008",
-    "daily_unemployed_demote_ratio": "0.10",
+    "daily_unemployed_demote_ratio": "0.03",
     "migration_speed_per_point": "0.20",
     "unemployed_poor_migration_threshold": 25,
     "leave_speed_per_point": "0.01",
-    "rich_demote_speed_per_point": "0.01",
+    "rich_demote_speed_per_point": "0.002",
     "poor_floor_vacancy_ratio": "0.50",
-    "mothballed_poor_floor_weight": "0.25"
+    "mothballed_poor_floor_weight": "0.25",
+    "rich_can_leave_city_directly": false,
+    "upgrade_rates_by_class": {
+      "poor": "0.008",
+      "middle": "0.004",
+      "elite": "0.003"
+    },
+    "max_middle_ratio": "0.30",
+    "max_non_poor_ratio": "0.60",
+    "max_elite_ratio": "0.20",
+    "max_elite_plus_rich_ratio": "0.30",
+    "max_rich_ratio": "0.10",
+    "rich_promotion_requires_labor_surplus": true
   },
   "trader_ai": {
     "allow_negative_buy": false,
@@ -83,7 +128,7 @@
     "in_transit_cargo_discount_ratio": "0.85",
     "planned_return_reservation_ratio": "0.85",
     "home_port_return_priority_multiplier": "2.0",
-    "home_port_max_away_hops": 2,
+    "home_port_max_away_hops": 0,
     "allow_reposition_piggyback_cargo": true,
     "empty_reposition_vs_local_min_ratio": "1.35",
     "reposition_origin_reservation_ratio": "0.85",
@@ -102,14 +147,20 @@
       "enabled": true,
       "review_interval_days": 60,
       "min_recent_trade_load_ratio": "0.82",
-      "max_ships_per_fleet": 8,
+      "max_ships_per_fleet": 12,
       "max_new_ships_per_trader_per_review": 1,
       "min_trips_since_last_expansion": 6,
       "cash_reserve_after_purchase": "24000",
       "working_capital_per_existing_ship": "2500",
       "require_retained_earnings_only": true,
       "require_positive_recent_operating_profit": true
-    }
+    },
+    "stop_loss_local_small_cargo_ratio": "0.15",
+    "stop_loss_relocation_require_gain_above_wages": true,
+    "stop_loss_max_relocation_voyage_ticks": 120,
+    "stop_loss_dust_clear_ratio": "0.03",
+    "shipbuilding_ordnance_urgent_priority_mult": "2.00",
+    "band4_glut_export_priority_mult": "1.35"
   },
   "broker_intel": {
     "enabled": true,
@@ -121,7 +172,10 @@
     "global_broadcast_buy_orders": true,
     "enable_local_departure_chalkboard": false,
     "local_departure_projection_weight": "0.75",
-    "local_departure_horizon_days": 7
+    "local_departure_horizon_days": 7,
+    "macro_stats_short_window_days": 30,
+    "macro_stats_long_window_days": 360,
+    "macro_stats_stale_age_days": 15
   },
   "trader_advisor": {
     "enabled": true,
@@ -163,7 +217,7 @@
     "home_staple_self_rescue_bonus": "1.00",
     "staple_feeder_bonus_multiplier": "1.50",
     "max_triangle_loops_per_anchor": 30,
-    "triangle_neighbor_pool_size": 8,
+    "triangle_neighbor_pool_size": 12,
     "triangle_min_complementary_legs": 2,
     "max_focus_goods_per_mandate": 4,
     "liner_fleet_ratio": "0.70",
@@ -183,14 +237,14 @@
   },
   "shipping": {
     "default_good_cargo_space": "1",
-    "sailor_wage_per_day": "2"
+    "sailor_wage_per_day": "1"
   },
   "city_expansion": {
     "enabled": true,
     "decision_interval_days": 7,
     "city_wallet_gate_enabled": true,
-    "initial_city_cash": "50000",
-    "city_wallet_safety_reserve": "20000",
+    "initial_city_cash": "250000",
+    "city_wallet_safety_reserve": "100000",
     "housing_standard_beds": 40,
     "housing_zone_scores": {
       "inner_core": 100,
@@ -204,7 +258,7 @@
     "housing_occupancy_trigger_ratio": "0.85",
     "housing_min_actual_occupancy_ratio": "0.75",
     "housing_lookahead_days": 7,
-    "housing_max_new_per_review": 7,
+    "housing_max_new_per_review": 35,
     "city_safety_reserve_days": "5",
     "player_safety_reserve_days": "0",
     "buy_order_price_multiplier": "1.15",
@@ -214,7 +268,12 @@
     "housing_build_days": 10,
     "workshop_build_days": 14,
     "construction_cash_cost_ratio_of_materials": "2.0",
-    "housing_construction_cash_cost_ratio_of_materials": "14.0",
+    "housing_construction_cash_cost_ratio_of_materials": "10.2",
+    "workshop_construction_cash_cost_ratio_of_materials_by_tier": {
+      "1": "33.5",
+      "2": "40.5",
+      "3": "55.0"
+    },
     "housing_build_materials": {
       "timber": "8",
       "bricks": "6"
@@ -244,7 +303,7 @@
     "hot_shortage_price_ratio_of_base": "1.15",
     "local_shortage_band_day_ratio": "0.50",
     "local_tight_stock_days": "15",
-    "export_local_max_stock_days": "22",
+    "export_local_max_stock_days": "18",
     "startup_zero_to_one_warmup_days": 35,
     "intel_max_age_days": 30,
     "min_external_consumer_ports": 3,
@@ -262,26 +321,55 @@
     "loss_days_trigger": 10,
     "severe_loss_margin_threshold": "-0.30",
     "severe_loss_days_trigger": 10,
-    "mothball_extreme_glut_stock_days": "90",
+    "mothball_extreme_glut_stock_days": "25",
     "workshop_reopen_cooldown_days": 21,
     "workshop_t1_emergency_reopen_cooldown_days": 7,
     "reopen_min_input_buffer_days": "2",
     "reopen_local_max_stock_days": "15",
     "reopen_export_max_stock_days": "22",
     "ping_pong_window_days": 60,
-    "separate_city_treasury_enabled": true
+    "separate_city_treasury_enabled": true,
+    "workshop_cash_distress_stop_loss_enabled": true,
+    "workshop_chronic_loss_bypass_glut_days": 14,
+    "lord_allow_higher_tier_workshops": true,
+    "lord_fallback_housing_occupancy_ratio": "0.90",
+    "excess_market_direct_buy_enabled": true,
+    "excess_market_direct_buy_max_base_ratio": "1.00",
+    "band4_glut_throttle_enabled": true,
+    "band4_glut_throttle_trigger_stock_days": 60,
+    "band4_glut_throttle_recover_stock_days": 35,
+    "band4_glut_throttle_zero_consume_daily_output_mult": 60,
+    "band4_glut_throttle_output_rate_bps": 5000,
+    "band4_glut_exempt_goods": [
+      "rice",
+      "timber",
+      "tung_oil"
+    ],
+    "price_floor_stop_bleed_enabled": true,
+    "price_floor_stop_bleed_ratio_of_base": "0.30",
+    "price_floor_stop_bleed_days_trigger": 21,
+    "price_floor_stop_bleed_min_stock_days": "16",
+    "price_floor_stop_bleed_grace_days": 7,
+    "price_floor_stop_bleed_cooldown_days": 7,
+    "price_floor_reopen_min_price_ratio_of_base": "0.58",
+    "workshop_rebuild_enabled": true,
+    "workshop_rebuild_cash_cost_multiplier": "1.00",
+    "workshop_rebuild_cooldown_days": 90,
+    "workshop_rebuild_loss_window_days": 30,
+    "workshop_rebuild_ai_material_buffer_multiplier": "2.00",
+    "max_workshops_per_city": 38
   },
   "land_rent": {
     "enabled": true,
     "housing_daily_by_zone": {
-      "inner_core": "3.5",
-      "city_outer": "1.5",
-      "suburb": "1"
+      "inner_core": "3.20",
+      "city_outer": "1.80",
+      "suburb": "1.00"
     },
     "workshop_daily_by_tier": {
-      "1": "8",
-      "2": "12",
-      "3": "16"
+      "1": "23",
+      "2": "25",
+      "3": "36"
     }
   },
   "hull_wear_repair": {
@@ -328,9 +416,9 @@
     "buy_order_escalation_grace_days": 14,
     "buy_order_escalation_step_days": 7,
     "buy_order_escalation_step_increment": "0.15",
-    "buy_order_max_price_multiplier": "2.00",
+    "buy_order_max_price_multiplier": "1.60",
     "buy_order_priority_rank": 2,
-    "max_concurrent_orders_per_trader": 1,
+    "max_concurrent_orders_per_trader": 2,
     "max_concurrent_orders_per_fleet": 1,
     "order_seek_redirect_days": 30,
     "pickup_overdue_redirect_days": 14,
@@ -384,10 +472,16 @@
       "source": "docs/design/economy_v8.md §3.1"
     },
     "time.port_min_stay_ticks": {
-      "purpose": "船隊靠港後須停留的最少時段數",
+      "purpose": "船隊靠港發生實質貨物流動後須停留的最少時段數（G34A 由 8 改為 4 小時；深吃水船靠淺港仍外加 8 小時駁船；常平官船外加 4 小時）",
       "unit": "tick",
-      "status": "待定",
-      "source": "docs/design/economy_v8.md §3.1"
+      "status": "規格已定",
+      "source": "G34A M1"
+    },
+    "time.zero_port_stay_without_cargo": {
+      "purpose": "是否啟用玩家船隊於城市港未發生任何貨物流動時 0 小時離港（不含駁船／修船鎖定）",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G34A M1"
     },
     "time.min_voyage_ticks": {
       "purpose": "任何跨城航行之最短耗時下限（防止同 tick 瞬間跨海）",
@@ -486,16 +580,16 @@
       "source": "L3A-5 基礎結構補強（1-A 加工鏈基準價靜態檢查）"
     },
     "labor_and_housing.labor_per_employable_resident": {
-      "purpose": "每名可就業居民對應之勞力份數（富人不就業）",
+      "purpose": "每名可就業居民對應之勞力份數（富戶不就業）",
       "unit": "份勞力 / 人",
       "status": "規格已定",
       "source": "docs/design/economy_v8.md §2"
     },
     "labor_and_housing.wages_by_class": {
-      "purpose": "各就業階層每人每日工資",
-      "unit": "貨幣主單位 / 人 / 天",
-      "status": "待定",
-      "source": "docs/design/economy_v8.md §2, §4.2"
+      "purpose": "各就業階層每人每日工資（G36B 重校：貧民 2.30 / 中產 2.70 / 精英 4.40，船員水手日薪維持獨立 1.00 兩／日不變）",
+      "unit": "貨幣主單位 / 人 / 天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B2"
     },
     "labor_and_housing.rents_by_class": {
       "purpose": "各階層每人每日住宅租金（P2-A 調為 0.10 / 0.20 / 0.40 / 0.80，配合住宅現金造價與方案 A 定額地租壓平蓋房收租投報率至 3~5 年回本）",
@@ -510,10 +604,10 @@
       "source": "docs/design/economy_v8.md §6"
     },
     "population_flow": {
-      "purpose": "升級上限、失業降級比（L3B v4 診斷暫關 daily_unemployed_demote_ratio=0，保留滿意度低離城與富人降級）、遷入與離城速度、貧民保底比例及封存權重",
+      "purpose": "升級上限、失業降級比（G43-P5 由 0.10 調降至 0.03 防人口雪崩降級，保留滿意度低離城與富戶降級）、遷入與離城速度、貧民保底比例及封存權重",
       "unit": "比率 / 人 / 天",
-      "status": "待定",
-      "source": "docs/design/economy_v9.md §6, D4"
+      "status": "規格已定",
+      "source": "docs/design/economy_v9.md §6, D4; G43-P5"
     },
     "trader_ai": {
       "purpose": "散商 AI 出航門檻、待機冷卻、7A 讓價與斬倉上限、錯開種子、Mode B 正式零透支（allow_negative_buy=false）、停泊計分、到港淨消耗預估及防扎堆工具 1/2/3",
@@ -780,10 +874,10 @@
       "source": "docs/design/economy_v14.md §4.2, §8.2"
     },
     "city_expansion.housing_construction_cash_cost_ratio_of_materials": {
-      "purpose": "標準住宅立項時繳付火星池之 CONSTRUCTION_COST 現金造價倍率（P2-A 設為 14.0，使 8 木＋6 磚基準料 164 元搭配現金 2,296 元構成總造價 2,460 元）",
+      "purpose": "標準住宅立項時繳付火星池之 CONSTRUCTION_COST 現金造價倍率（G26B 回調為 10.2，使 8 木×14＋6 磚×18＝220 基準料搭配現金 2,244 元構成總造價 2,464 元，維持與原 2,460 元一致）",
       "unit": "倍率（>= 0，十進位字串）",
       "status": "待定",
-      "source": "docs/design/economy_v14.md §8.2（L4D P2-A 住宅獨立造價校準）"
+      "source": "G26B 住宅造價倍率回調（原 L4D P2-A 14.0）"
     },
     "city_expansion.housing_build_materials": {
       "purpose": "每棟標準住宅所需消耗建材清單（木材＋磚瓦）",
@@ -1120,6 +1214,24 @@
       "unit": "遊戲日數（>= 1）",
       "status": "待定",
       "source": "docs/design/economy_v11.md §7.3"
+    },
+    "broker_intel.macro_stats_short_window_days": {
+      "purpose": "牙行雙邊日終宏觀統計引擎之短期滑動均價視窗天數（近 30 日）",
+      "unit": "遊戲日數（>= 1）",
+      "status": "已定",
+      "source": "G9C Stage 3 執行指令書 §2.2"
+    },
+    "broker_intel.macro_stats_long_window_days": {
+      "purpose": "牙行雙邊日終宏觀統計引擎之長期環形緩衝容量與滑動均價視窗天數（近 1 年）",
+      "unit": "遊戲日數（>= macro_stats_short_window_days）",
+      "status": "已定",
+      "source": "G9C Stage 3 執行指令書 §2.2"
+    },
+    "broker_intel.macro_stats_stale_age_days": {
+      "purpose": "牙行商會分頁情報鮮度三色分級之陳舊天數門檻（>= 此天數顯示暗褐降調）",
+      "unit": "遊戲日數（>= 1）",
+      "status": "已定",
+      "source": "G9C Stage 3 執行指令書 §2.2, §3.2"
     },
     "trader_advisor.enabled": {
       "purpose": "L2 商會戰略顧問＋L1 班輪／機動雙軌總開關（關閉時退回 l4a-intel-baseline 原型）",
@@ -1512,16 +1624,16 @@
       "source": "L4D 四帳分離專項（方案 A 定額地租）"
     },
     "land_rent.housing_daily_by_zone": {
-      "purpose": "住宅三圈每棟每日應繳定額地租（inner_core / city_outer / suburb，空屋照繳）",
+      "purpose": "住宅三圈每棟每日應繳定額地租（inner_core / city_outer / suburb，空屋照繳；G36B 微調內城為 3.20 使三圈 40 床民宅回本期對稱收斂於 770～821 天）",
       "unit": "貨幣主單位 / 棟 / 天（十進位字串，>= 0）",
-      "status": "待定",
-      "source": "L4D 四帳分離專項（P2-A ＋ R1 校準：3.5 / 1.5 / 1）"
+      "status": "規格已定",
+      "source": "G36B REQ-B2（微調自 L4D P2-A + R1）"
     },
     "land_rent.workshop_daily_by_tier": {
-      "purpose": "各級工坊每座每日應繳定額地租（1 / 2 / 3 級，封存停工照繳，並納入 D1 擴建與重啟毛利檢核）",
+      "purpose": "各級工坊每座每日應繳定額地租（1 / 2 / 3 級，封存停工照繳，並納入 D1 擴建與重啟毛利檢核；G36B 重校為 23 / 25 / 36）",
       "unit": "貨幣主單位 / 座 / 天（十進位字串，>= 0）",
-      "status": "待定",
-      "source": "L4D 四帳分離專項（P2-A 校準：8 / 12 / 16）"
+      "status": "規格已定",
+      "source": "G36B REQ-B2"
     },
     "shipbuilding.enabled": {
       "purpose": "是否啟用 L4C 船塢吃實體建材動態造船系統（關閉時對齊 L4B.2 純現金瞬間購船與零回歸基準）",
@@ -1584,10 +1696,10 @@
       "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J"
     },
     "shipbuilding.buy_order_max_price_multiplier": {
-      "purpose": "造船急單缺料等待階梯追價之最高基準價倍率封頂上限（再受貨物天花板價與防同城套利夾制）",
+      "purpose": "造船急單缺料等待階梯追價之最高基準價倍率封頂上限（G26B 調升基礎建材與加工品價後比照 G9A 先例校準為 1.60x，確保全部 7 種可造船最壞情況仍保有正船塢毛利，再受貨物天花板價與防同城套利夾制）",
       "unit": "無因次倍率（>= buy_order_price_multiplier，十進位字串）",
       "status": "待定",
-      "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J"
+      "source": "docs/design/economy_v14.md §7.8, §8.1, §11.J; G9A Stage 1; G26B"
     },
     "shipbuilding.buy_order_priority_rank": {
       "purpose": "造船廠 PortBuyOrder 之靜態優先順位等級（0=住宅 > 1=工坊 > 2=造船，確保民生與城建優先）",
@@ -1642,6 +1754,2317 @@
       "unit": "等級對照表（整數槽位與船台數）",
       "status": "規格已定",
       "source": "docs/design/economy_v14.md §7.8, §11.J"
+    },
+    "maritime_network.cells_per_track_dot": {
+      "purpose": "微觀航點陣列每顆 TrackPoint 代表的固定水程格數",
+      "unit": "格 / 點",
+      "status": "Stage1_G9A 已定",
+      "source": "stage_1_antigravity_prompt.md"
+    },
+    "polity_governance.tier_thresholds_points": {
+      "purpose": "五大通商圈商引 Tier 0–3 門檻積分（母圈開局自帶 Tier 1 = 50 分）",
+      "unit": "聲望積分",
+      "status": "待校準",
+      "source": "stage_1_antigravity_prompt.md + A2"
+    },
+    "polity_governance.tax_multiplier_by_tier": {
+      "purpose": "商稅折扣乘數階梯（基礎稅率 2% × 乘數；主政單港商首享 0.10）",
+      "unit": "倍數",
+      "status": "Stage1_G9A 已定",
+      "source": "stage_1_antigravity_prompt.md"
+    },
+    "polity_governance.governor_review_interval_days": {
+      "purpose": "各港特許商首定期委任評定週期與舊分衰減",
+      "unit": "天",
+      "status": "Stage1_G9A 已定",
+      "source": "stage_1_antigravity_prompt.md"
+    },
+    "official_procurement.treasury_reserve_floor": {
+      "purpose": "各港每季盈餘上貢 GOV 前保留之市政建設底金",
+      "unit": "兩",
+      "status": "Stage1_G9A 校準",
+      "source": "stage_1_antigravity_prompt.md + A3 + Batch 1 壓測校準"
+    },
+    "official_procurement.surplus_tribute_ratio": {
+      "purpose": "市政金庫超出保留底金部分每季上貢所屬通商圈 GOV 的比例",
+      "unit": "比例",
+      "status": "Stage1_G9A 校準",
+      "source": "stage_1_antigravity_prompt.md + A3 + Batch 1 壓測校準"
+    },
+    "official_procurement.spend_ratio": {
+      "purpose": "各圈 GOV 每季常態官府採辦動支可用餘額比例（餘額留作 Stage 2 剿匪賞銀與應急預備金）",
+      "unit": "比例",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "official_procurement.max_quarterly_budget_per_circle": {
+      "purpose": "單圈每季常態官府採辦總額硬上限",
+      "unit": "兩",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "official_procurement.max_single_good_budget_per_order": {
+      "purpose": "單季單項商品官府採辦預算上限",
+      "unit": "兩",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "official_procurement.local_direct_buy_safety_days": {
+      "purpose": "奢侈品常態採辦本地直購時必須保留之居民安全庫存天數",
+      "unit": "天",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "official_procurement.ordnance_local_direct_buy_safety_days": {
+      "purpose": "軍械常態採辦本地直購時必須保留之安全參考天數",
+      "unit": "天",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "official_procurement.local_sweep_interval_days": {
+      "purpose": "每 N 天對在途常態官府採辦單掃描本地過剩現貨並優先核銷，避免季末暴漲暴跌",
+      "unit": "天",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "city_expansion.workshop_cash_distress_stop_loss_enabled": {
+      "purpose": "城主現金跌破安全警戒線或工坊長期實際毛利虧損時，允許豁免全區過剩門檻減產止血",
+      "unit": "布林開關",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "city_expansion.workshop_chronic_loss_bypass_glut_days": {
+      "purpose": "工坊於 14 日觀察窗內累計實際虧損達此天數且本地非缺貨（非 0/1 級）時直接觸發減產止血",
+      "unit": "天",
+      "status": "Stage1_G9A 校準",
+      "source": "Batch 1 壓測校準"
+    },
+    "city_expansion.lord_allow_higher_tier_workshops": {
+      "purpose": "坊廂產籍（CITY_LORD）是否允許自動新建二、三級高階加工工坊（G43-P6 P2_RegionalBoom_4Tier 開啟以支援全區域貧民 → 中產 → 精英 → 富戶四階繁榮擴張）",
+      "unit": "布林開關",
+      "status": "G43-P6 規格已定",
+      "source": "G43-P6 P2_RegionalBoom_4Tier"
+    },
+    "city_expansion.lord_fallback_housing_occupancy_ratio": {
+      "purpose": "坊廂產籍（CITY_LORD）自動補蓋慢速公屋安全網之佔床率觸發門檻（行商有在建住宅時暫緩，且優先補外城／郊區）",
+      "unit": "比率（無因次）",
+      "status": "G26 規格已定",
+      "source": "G26 三層海貿底座校準"
+    },
+    "trader_ai.stop_loss_local_small_cargo_ratio": {
+      "purpose": "停損清倉時若單品佔船隊總艙容 <= 此比例則就地出清，避免碎尾貨空跑遷航",
+      "unit": "比率（無因次）",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "trader_ai.stop_loss_relocation_require_gain_above_wages": {
+      "purpose": "停損異港遷航是否要求預期增收大於估計航程水手日薪",
+      "unit": "布林開關",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "trader_ai.stop_loss_max_relocation_voyage_ticks": {
+      "purpose": "強制停損異港遷航之單趟最大航程時間上限（0 表示不限，120 tick=5日確保加計持有期不跨僵屍線）",
+      "unit": "tick",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "trader_ai.stop_loss_dust_clear_ratio": {
+      "purpose": "到港例行售貨後，若殘留單品佔船隊總艙容 <= 此比例且本地有需求或已逾 2 站，則順手低價出清避免碎貨長期佔艙",
+      "unit": "比率（無因次）",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "tavern.enabled": {
+      "purpose": "城內酒館水手招募與軍械補給總開關",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.recruit_fee_per_sailor": {
+      "purpose": "每名水手一次性安家招募銀（付入 MARS_POOL，記 OpEx.sailor_recruitment_raw）",
+      "unit": "兩 / 人",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.pool_cap_min": {
+      "purpose": "每港酒館待募水手池保底上限",
+      "unit": "人",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.pool_cap_per_pop_ratio": {
+      "purpose": "每港酒館待募水手池隨城市總人口放大比例",
+      "unit": "人 / 居民",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.daily_regen_min": {
+      "purpose": "酒館待募池每日最少自然回補人數",
+      "unit": "人 / 日",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.daily_regen_per_pop_ratio": {
+      "purpose": "酒館待募池每日隨總人口自然回補比例（不扣工坊 poor 居民）",
+      "unit": "人 / 居民 / 日",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.undercrew_speed_floor_ratio": {
+      "purpose": "海上缺員跛行返港航速保底倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.armory_pts_per_sailor_cap": {
+      "purpose": "每名船員上限對應之軍械點容量",
+      "unit": "點 / 人",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.armory_pts_per_weapon_unit": {
+      "purpose": "每單位 weapons 補充注入之軍械點數（供 3 人滿配）",
+      "unit": "點 / 件",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.default_auto_armory_max_unit_price": {
+      "purpose": "靠港自動補械預設單價上限",
+      "unit": "兩 / 件",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.ai_auto_recruit_enabled": {
+      "purpose": "AI 散商靠港缺員時是否自動赴酒館補齊最低船員",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "tavern.rumor_max_hops": {
+      "purpose": "酒館打聽鄰近要衝海寇目擊傳聞最大跳數",
+      "unit": "跳",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.enabled": {
+      "purpose": "並行海戰戰術子系統總開關",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.axis_min": {
+      "purpose": "1D 對壘座標左界（我方脫離線）",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.axis_max": {
+      "purpose": "1D 對壘座標右界（敵方脫離線）",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.defender_start_x": {
+      "purpose": "開戰我方初始陣位座標",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.attacker_start_x": {
+      "purpose": "開戰敵方初始陣位座標",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.boarding_range": {
+      "purpose": "接舷白刃距離上限",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.mid_cannon_range": {
+      "purpose": "中近齊射／輕炮／霰彈射程上限",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.long_cannon_range": {
+      "purpose": "遠程重炮壓制區射程上限",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.move_cells_to_axis_scale": {
+      "purpose": "大海圖每 tick 航速格數換算 1D 海距軸位移倍率",
+      "unit": "海丈 / 格",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.skirmish_broadside_damage_mult": {
+      "purpose": "控距炮戰橫身齊射傷害倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.sail_speed_base_ratio": {
+      "purpose": "零帆耐久時保底航速比例",
+      "unit": "比率",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.sail_speed_variable_ratio": {
+      "purpose": "帆耐久線性影響航速比例",
+      "unit": "比率",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.hull_yellow_firepower_mult": {
+      "purpose": "黃燈船體火力折減倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.hull_red_firepower_mult": {
+      "purpose": "紅燈船體火力折減倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.anti_boarding_shrapnel_mult": {
+      "purpose": "龜甲船 anti_boarding 所受炮擊水手破片倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.anti_boarding_melee_mult": {
+      "purpose": "龜甲船 anti_boarding 所受接舷殺傷倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.unarmed_boarding_power_mult": {
+      "purpose": "無械水手接舷戰力倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.unarmed_casualty_mult": {
+      "purpose": "無械水手接舷承受傷亡放大倍率",
+      "unit": "倍數",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.armory_cost_per_armed_tick": {
+      "purpose": "接舷每 tick 每名持械水手消耗軍械點",
+      "unit": "點 / 人 / tick",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.armory_cost_per_armed_death": {
+      "purpose": "接舷每陣亡一名持械水手額外損耗軍械點",
+      "unit": "點 / 人",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.surrender_crew_ratio": {
+      "purpose": "敵艦水手低於開戰人數此比例且船體>0 時投降潰散",
+      "unit": "比率",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.ransom_cargo_share": {
+      "purpose": "破財議和獻出仍在場未脫離船隻之貨物比例",
+      "unit": "比率",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.post_battle_immunity_ticks": {
+      "purpose": "戰後或議和免再遭攔截冷卻",
+      "unit": "tick",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.bounty_per_pirate_ship_taels": {
+      "purpose": "每擊潰一艘海寇船之所屬通商圈 GOV 剿匪賞銀（依餘額實支零印鈔）",
+      "unit": "兩 / 艘",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.bounty_standing_points_per_ship": {
+      "purpose": "每擊潰一艘海寇船獎勵所屬通商圈商引貢獻分",
+      "unit": "分 / 艘",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.ai_ransom_hull_ratio": {
+      "purpose": "AI 散商自動委任遇襲時觸發理性破財議和之最低船體耐久比",
+      "unit": "比例",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.ai_ransom_crew_ratio": {
+      "purpose": "AI 散商自動委任遇襲時觸發理性破財議和之最低水手留存比",
+      "unit": "比例",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.ai_ransom_unarmed_boarding_margin": {
+      "purpose": "AI 散商無軍械且敵寇持械逼近接舷圈外此海丈內時提前議和止損",
+      "unit": "海丈",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "naval_combat.pirate_chain_shot_target_sail_threshold": {
+      "purpose": "目標後撤且船帆耐久高於此值時，海寇優先切換鏈彈削帆",
+      "unit": "帆血（0~100）",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "naval_combat.pirate_grape_shot_crew_ratio": {
+      "purpose": "目標水手留存比例高於此值且進入中距時，接舷偏好海寇切換霰彈",
+      "unit": "比率（無因次）",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "naval_combat.hit_base_pct": {
+      "purpose": "火炮齊射基礎命中率百分比",
+      "unit": "整數百分比（0..100）",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.hit_min_pct": {
+      "purpose": "火炮齊射最終命中率下限百分比",
+      "unit": "整數百分比（0..100）",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.hit_max_pct": {
+      "purpose": "火炮齊射最終命中率上限百分比",
+      "unit": "整數百分比（0..100）",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.hit_ref_range": {
+      "purpose": "距離命中修正之基準海距（低於加命中、高於扣命中）",
+      "unit": "海丈",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.hit_range_slope": {
+      "purpose": "每偏離基準海距 1 海丈之命中率斜率（負數向下取整）",
+      "unit": "百分比 / 海丈",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.evade_speed_mult": {
+      "purpose": "目標有效航速（格/刻）換算迴避百分比之倍率",
+      "unit": "百分比 / (格/刻)",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.evade_boarding_stance_mult": {
+      "purpose": "目標採接舷衝鋒態時之航速迴避保留倍率（被勾住時強制為 0）",
+      "unit": "比率（無因次）",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.grape_hit_bonus_pct": {
+      "purpose": "葡萄彈（霰彈）散射命中率加成",
+      "unit": "整數百分比",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "naval_combat.captain_hit_stat_slope": {
+      "purpose": "雙方船長戰鬥數值差對命中率之修正斜率（保留未來擴充）",
+      "unit": "百分比 / 點",
+      "status": "規格已定",
+      "source": "G16 海戰核心 v1.0"
+    },
+    "pirate_director.enabled": {
+      "purpose": "海寇生態調度器總開關",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "pirate_director.target_active_bands": {
+      "purpose": "全圖維持活躍海寇股數目標",
+      "unit": "股",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "pirate_director.max_active_bands": {
+      "purpose": "全圖同時活躍海寇上限",
+      "unit": "股",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "pirate_director.respawn_cooldown_ticks": {
+      "purpose": "海寇被剿滅後重生冷卻",
+      "unit": "tick",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "pirate_director.post_engagement_cooldown_ticks": {
+      "purpose": "海寇劫掠或未遭殲滅交戰後之休整冷卻時間（336 tick = 14日）",
+      "unit": "tick",
+      "status": "待定",
+      "source": "Stage2_G9B 平衡校準"
+    },
+    "pirate_director.deterrence_avoid_multiplier": {
+      "purpose": "商船隊總震懾達海寇幾倍時海寇自動退避免戰",
+      "unit": "倍數",
+      "status": "待定",
+      "source": "Stage2_G9B"
+    },
+    "pirate_director.ai_merchant_auto_ransom_enabled": {
+      "purpose": "AI 無武裝散商遇襲是否採破財止損避免長年崩潰",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "Stage2_G9B"
+    },
+    "pirate_director.fleet_intercept_cooldown_ticks": {
+      "purpose": "單支船隊遭遇海寇攔截或威懾退避後之防連環攔截冷卻時間（48 tick = 2日）",
+      "unit": "tick",
+      "status": "規格已定",
+      "source": "G43-P4 試玩修復"
+    },
+    "naval_combat.convoy_outgunned_retreat_enabled": {
+      "purpose": "護航商隊（MOTIVE_CONVOY）非主力戰艦遇火力劣勢時是否主動改採撤離以確保武裝商船存活率",
+      "unit": "布林開關",
+      "status": "規格已定",
+      "source": "G43-P4 海戰校準"
+    },
+    "auto_route.smart_hold_buffer_pct": {
+      "purpose": "開啟智慧留艙且迴圈內存在多個 AUTO 買入／裝船站點時，預留總艙容之彈性緩衝比例",
+      "unit": "整數百分比（0..99）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.smart_hold_min_stop_share_pct": {
+      "purpose": "迴圈內每個具有效 AUTO 買入／裝船規則之後續站點保底享有之最低可分配艙位比例（防止大港吸乾小特產港艙位）",
+      "unit": "整數百分比（0..100）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.workshop_keep_safety_days": {
+      "purpose": "AUTO 從本港商棧裝船時，預設優先為本港自家工坊保留之安全原料底倉天數",
+      "unit": "遊戲日數（>= 0）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.workshop_unload_target_days": {
+      "purpose": "AUTO 卸載至本港商棧時，預設為本港自家工坊補足之原料用量水位天數",
+      "unit": "遊戲日數（>= 0）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.transit_warehouse_default_target_qty": {
+      "purpose": "本港無消耗該貨品之自家工坊且玩家未自訂目標水位時，AUTO 卸入純轉運商棧之預設目標庫存件數",
+      "unit": "件（>= 0）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.market_demand_horizon_pad_days": {
+      "purpose": "依已知情報估算下游公開市場航程期間消耗缺口時，於預估航行天數外加之緩衝天數",
+      "unit": "遊戲日數（>= 0）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.market_sell_max_consumption_days": {
+      "purpose": "AUTO 向公開市場賣出且玩家未手填強制最低價時，單次拋售上限不超過該港已知日耗之天數",
+      "unit": "遊戲日數（>= 0）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.unexplored_port_fallback_demand_qty": {
+      "purpose": "下游賣出站點尚處 observed_tick == 0 未探明迷霧時的保守單品試探買入上限件數",
+      "unit": "件（>= 0）",
+      "status": "規格已定",
+      "source": "G15 §2.1"
+    },
+    "auto_route.smart_hold_max_reserve_pct": {
+      "purpose": "開啟「智慧留艙」時，為後續站點保留艙容之總上限佔比；確保當站至少可動用 65% 可用餘艙裝走高淨利貨品，杜絕多站均分切碎",
+      "unit": "整數百分比（0..90）",
+      "status": "規格已定",
+      "source": "G21 方案 A"
+    },
+    "auto_route.sell_hold_for_better_port_min_gain_bps": {
+      "purpose": "「自動賣出」跨站惜售門檻：後方前瞻站點存在已知稅後實得賣價高出本港至少該萬分比時，本港才留艙惜售",
+      "unit": "萬分比 bps（10000 = 100%）",
+      "status": "規格已定",
+      "source": "G21 方案 A"
+    },
+    "auto_route.sell_hold_lookahead_max_stops": {
+      "purpose": "「自動賣出」跨站惜售之最大前瞻站數，防止為過遠港口無限期抱貨壓低周轉",
+      "unit": "站數（>= 0）",
+      "status": "規格已定",
+      "source": "G21 方案 A"
+    },
+    "auto_route.buy_min_profit_margin_bps": {
+      "purpose": "市集「自動買入」最低預期稅後淨利安全墊，自動推算買入邊際價上限時扣除",
+      "unit": "萬分比 bps（10000 = 100%）",
+      "status": "規格已定",
+      "source": "G21 方案 A"
+    },
+    "trader_ai_perf": {
+      "purpose": "G18 電腦商號 AI 算力降載總區段（TD-01 路線 A，Python 與 Godot 雙端 1:1 零浮點同步）",
+      "unit": "設定物件",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "trader_ai_perf.enabled": {
+      "purpose": "是否啟用 G18 商號 AI 降載排程、同 Tick 唯讀快取與確定性剪枝",
+      "unit": "布林值",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "trader_ai_perf.idle_replan_cooldown_hours": {
+      "purpose": "電腦商號空船或無利可圖時之重新尋路冷卻間隔小時數（到港／卸貨／交單／修船出塢／新委任時立即歸零）",
+      "unit": "小時（>= 1）",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "trader_ai_perf.advisor_replan_interval_days": {
+      "purpose": "25 家電腦商號顧問過日輪流重算長期環線之週期間隔天數（有閒置未分配船隊或船隊異動時允許當日補算）",
+      "unit": "天（>= 1）",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "trader_ai_perf.max_fleet_evals_per_tick": {
+      "purpose": "單一小時 Tick 內最多允許幾艘電腦商號船隊執行完整路線重算（到港卸貨／修船／交單不受此限，避免開局同刻齊醒尖峰；0 表示不限）",
+      "unit": "艘船隊 / 小時（>= 0）",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "trader_ai_perf.enable_tick_intel_cache": {
+      "purpose": "是否於單一 Tick 內共享唯讀港口行情與航程快取（該港發生實際成交時立即精準失效）",
+      "unit": "布林值",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "trader_ai_perf.enable_fast_candidate_pruning": {
+      "purpose": "是否於昂貴雙端積分混裝前先執行確定性輕量無利剪枝與快篩預檢",
+      "unit": "布林值",
+      "status": "規格已定",
+      "source": "G18 TD-01"
+    },
+    "save_retention": {
+      "purpose": "G18 存檔瘦身與防多年期膨脹滾動視窗上限（TD-02，純整數零浮點）",
+      "unit": "設定物件",
+      "status": "規格已定",
+      "source": "G18 TD-02"
+    },
+    "save_retention.ledger_retain_days": {
+      "purpose": "分類帳保留逐筆交易明細與備註之滾動天數（逾期分錄壓縮為期初彙總，總額與五大守恆 0 誤差）",
+      "unit": "天（>= 1）",
+      "status": "規格已定",
+      "source": "G18 TD-02"
+    },
+    "save_retention.city_expansion_max_events": {
+      "purpose": "城市動態擴建事件日誌最多保留之近期筆數（防多年期存檔無限膨脹）",
+      "unit": "筆（>= 1）",
+      "status": "規格已定",
+      "source": "G18 TD-02"
+    },
+    "save_retention.broker_macro_history_max_days": {
+      "purpose": "牙行宏觀價格環形序列保留之最大天數上限",
+      "unit": "天（>= 1）",
+      "status": "規格已定",
+      "source": "G18 TD-02"
+    },
+    "official_staple_service": {
+      "purpose": "G26/G26B 官督民生雙港點對點漕船急診平準高低水位分層參數（零硬編碼）",
+      "unit": "設定物件",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.emergency_goods": {
+      "purpose": "極限斷貨救急適用之窄口民生品項（rice、salt、tea、sugar 四品，僅於目的港 < 9 天時啟動；同一層級米鹽優先並於 Tier 0 豁免 35% 混裝上限）",
+      "unit": "商品 ID 清單",
+      "status": "規格已定",
+      "source": "G36B REQ-B4; G43-P5; G43-P6"
+    },
+    "official_staple_service.emergency_stock_days": {
+      "purpose": "一般極限斷貨救急觸發水位：目的港有實耗且庫存可撐天數低於此值（9 天）才啟動官船救急",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4; G43-P5; G43-P6"
+    },
+    "official_staple_service.emergency_target_stock_days": {
+      "purpose": "一般極限斷貨救急補貨目標水位（15 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4; G43-P5; G43-P6"
+    },
+    "official_staple_service.origin_min_reserve_days": {
+      "purpose": "一般救急外調時起運港至少須保留之最低庫存天數（8 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.construction_goods": {
+      "purpose": "平時無斷糧風險時順帶調節之建材品類（木材、磚瓦）",
+      "unit": "商品 ID 清單",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.construction_dest_max_days": {
+      "purpose": "平時建材活水觸發上限（目的港庫存低於此天數且扣雙向港稅後有正毛利才運）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.construction_origin_min_days": {
+      "purpose": "平時建材活水外調時起運港至少須保留之最低庫存天數",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.idle_recheck_ticks": {
+      "purpose": "官督漕船於無急診亦無正毛利建材可運港口之停港待命重檢與主動折返對岸間隔",
+      "unit": "tick / 小時（>= 1）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.extra_port_stay_ticks": {
+      "purpose": "常平官船專屬靠港額外整理時數（疊加於 port_min_stay_ticks 4h 上，使官船維持 4+4=8 小時節奏）",
+      "unit": "tick / 小時（>= 0）",
+      "status": "規格已定",
+      "source": "G34A M1"
+    },
+    "official_staple_service.min_margin_ratio_bps": {
+      "purpose": "平時建材活水扣雙向港稅後所需之最低淨毛利率（0 bps = 嚴格正毛利）",
+      "unit": "基點 bps（1/10000）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "official_staple_service.min_cargo_ratio_bps": {
+      "purpose": "平時建材非急診趟次之最小裝載艙容佔比門檻",
+      "unit": "基點 bps（1/10000）",
+      "status": "規格已定",
+      "source": "G26/G26B"
+    },
+    "rival_tycoon": {
+      "purpose": "G26/G26B 宿敵雙軌造船演化與起跑設定參數",
+      "unit": "設定物件",
+      "status": "規格已定",
+      "source": "G26/G26B"
+    },
+    "rival_tycoon.add_ship_min_load_ratio": {
+      "purpose": "軌道 A 既有活躍船隊擴容加船之平均滿載率門檻（G26B 由 0.82 下調為 0.68）",
+      "unit": "比率（0~1 十進位字串）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "rival_tycoon.priority_expand_fleet_max_ships": {
+      "purpose": "存在船數低於此門檻之活躍獲利商隊時，優先執行軌道 A 加船至該規模再投入軌道 B 開新隊",
+      "unit": "艘數（>= 1）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "rival_tycoon.max_orders_per_review": {
+      "purpose": "單一宿敵商號每 30 天檢視期最多允許新下之造船單數（仍受 max_concurrent_orders_per_trader 約束）",
+      "unit": "單數（>= 1）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "rival_tycoon.new_fleet_min_retained_surplus": {
+      "purpose": "軌道 B 扣除周轉準備金後另開新隊之保留盈餘門檻（G26B 由 28000 下調為 18000）",
+      "unit": "銀兩（十進位字串）",
+      "status": "規格已定",
+      "source": "G26B"
+    },
+    "rival_tycoon.director_enabled": {
+      "purpose": "G27 宿敵實業大商號總管開關（開棧、建工坊與民宅、專線調度與防僵屍自癒）",
+      "unit": "布林值",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.max_warehouses_general": {
+      "purpose": "區域豪商（一般檔）私家商棧上限（含母港）",
+      "unit": "座數（>= 1）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.max_warehouses_wealthy": {
+      "purpose": "遠洋巨賈（巨賈檔）私家商棧上限（含母港）",
+      "unit": "座數（>= 1）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.max_industrial_liner_fleets_general": {
+      "purpose": "區域豪商可掛載 MerchantAutoRoute 實業專線船隊上限",
+      "unit": "隊數（>= 0）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.max_industrial_liner_fleets_wealthy": {
+      "purpose": "遠洋巨賈可掛載 MerchantAutoRoute 實業專線船隊上限",
+      "unit": "隊數（>= 0）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.industrial_review_interval_days": {
+      "purpose": "宿敵實業置產（開棧、建廠、蓋民宅）定期評估間隔",
+      "unit": "日（>= 1）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.liner_review_interval_days": {
+      "purpose": "宿敵實業專線 MerchantAutoRoute 績效複審間隔",
+      "unit": "日（>= 1）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.working_capital_per_ship": {
+      "purpose": "三方周轉金硬護欄：每艘在役或已下單在建船必須保留之現金底線",
+      "unit": "銀兩／艘（十進位字串）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.warehouse_establish_fee": {
+      "purpose": "宿敵開立外港私家商棧之開棧規費（比照玩家 5,000 兩繳入市政公庫）",
+      "unit": "銀兩（十進位字串）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.housing_trigger_occupancy_ratio": {
+      "purpose": "宿敵於已設商棧港口觸發新建標準 40 床私家民宅之住房率門檻",
+      "unit": "比率（0~1 十進位字串）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.zombie_idle_days_threshold": {
+      "purpose": "防僵屍船隊自癒觸發之連續待機天數門檻（暫停投資並允許同港閒置整併）",
+      "unit": "日（>= 1）",
+      "status": "規格已定",
+      "source": "G27"
+    },
+    "rival_tycoon.prefer_greenfield_when_land_available": {
+      "purpose": "目標港口尚有合法可建空地時，宿敵優先新建缺口工坊與民宅（避免過度併購一階官坊擠壓新建產能）",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G29"
+    },
+    "rival_tycoon.opportunistic_mna_min_tier_when_land_available": {
+      "purpose": "目標港口尚有合法可建空地時，不良資產抄底（nav_floor）允許收購之最低工坊階級",
+      "unit": "階級（整數 1~3）",
+      "status": "規格已定",
+      "source": "G29"
+    },
+    "rival_tycoon.use_active_workers_for_greenfield_check": {
+      "purpose": "宿敵新建工坊評估可用勞動力時，改按在崗人數（active_workers）而非理論滿編（max_workers）扣除，避免缺料減編港誤鎖 T2/T3 擴建",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G29"
+    },
+    "rival_tycoon.workshop_input_buffer_days": {
+      "purpose": "宿敵私家商棧對轄下在職加工工坊之原料安全備料天數（同步用於每日公開市集補庫與餘料清倉保留額度）",
+      "unit": "日（>= 1）",
+      "status": "規格已定",
+      "source": "G29"
+    },
+    "polity_governance.governor_dividend_treasury_floor": {
+      "purpose": "商首每日 12% 稅租增量分紅之獨立公庫安全底線（與每季朝廷上貢 50,000 兩門檻脫鉤）",
+      "unit": "銀兩（十進位字串）",
+      "status": "規格已定",
+      "source": "G29"
+    },
+    "rival_tycoon.greenfield_max_workshops_per_city": {
+      "purpose": "單一宿敵在單一港口可持有之綠地／自有工坊上限",
+      "unit": "座",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_materials_buffer_multiplier": {
+      "purpose": "宿敵啟動綠地工坊新建時，預留建材成本的安全資金乘數",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_max_price_band": {
+      "purpose": "宿敵允許綠地建廠的最高市場價格帶（0=嚴重缺貨，1=供不應求，2=平衡；3=過剩與 4=嚴重過剩預設禁止除非高價）",
+      "unit": "PriceBand 整數（0–4）",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_shortage_band_threshold": {
+      "purpose": "宿敵認定該貨品為緊缺並給予新建加分的價格帶上限（含）",
+      "unit": "PriceBand 整數（0–4）",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_require_shortage_or_high_price": {
+      "purpose": "是否僅允許在緊缺價格帶或高價訊號時啟動綠地建廠（false 時允許平衡帶建廠以兼顧 T3 擴產）",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_t2_t3_score_bonus": {
+      "purpose": "宿敵綠地選品對 T2/T3 加工與奢侈品之評分加成",
+      "unit": "評分（十進位字串）",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_doctrine_affinity_bonus": {
+      "purpose": "宿敵綠地選品對商號流派偏好品項之評分加成",
+      "unit": "評分（十進位字串）",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "rival_tycoon.greenfield_shortage_score_bonus": {
+      "purpose": "宿敵綠地選品對緊缺價格帶品項之評分加成",
+      "unit": "評分（十進位字串）",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "satisfaction.rich_inherit_elite_consumer_quorum": {
+      "purpose": "是否讓富戶繼承精英消費品門檻（基礎民生全滿＋頂層奢侈品加成達 sat_max 時視為無短缺正常回血，對齊 4 選 3 晉升結構）",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "population_flow.rich_can_leave_city_directly": {
+      "purpose": "富戶低滿意度時是否允許直接離城蒸發；設為 false 時富戶僅退級回精英以保留城市人力池",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G29B"
+    },
+    "warehouse_keeper.enabled": {
+      "purpose": "是否啟用玩家商棧掌櫃每日自動補料、自動售出與船塢自動交料引擎",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.default_cash_reserve_floor": {
+      "purpose": "玩家商棧自動買入之全局庫銀保護底線（所有分號共用，低於底線時暫停一切自動買料；自動賣貨不受此限）",
+      "unit": "銀兩（十進位字串）",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_input_buffer_days": {
+      "purpose": "自動買入補料與自動賣出保留之自家在職工坊原料安全天數",
+      "unit": "日（整數）",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.include_local_build_shortfall_in_auto_qty": {
+      "purpose": "自動目標底倉與自動賣出保留量是否納入本港自家在建工地與造船訂單之未補齊缺料",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_buy_workshop_max_base_ratio": {
+      "purpose": "自家工坊原料自動買價上限相對於商品基準價之封頂倍數",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_buy_construction_max_base_ratio": {
+      "purpose": "純在建工地或造船缺料（無在職工坊消耗時）自動買價上限相對於商品基準價之倍數（對齊造船建材追價上限 1.60，完整涵蓋 Band 1 並避開 Band 0 天價區）",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G31A / G43-P8"
+    },
+    "warehouse_keeper.auto_buy_stockpile_max_base_ratio": {
+      "purpose": "非工坊原料亦非在建缺料之純囤貨自動買價上限相對於商品基準價之倍數",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_sell_consignment_min_margin_ratio": {
+      "purpose": "非本港自家工坊產出之寄售貨自動賣出最低毛利率加成",
+      "unit": "比率（十進位字串）",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_enable_on_player_workshop_start": {
+      "purpose": "玩家於本港新建或收購工坊時，若對應原料與成品尚未經玩家手動調整，是否自動啟用自動補料與保本自動售出",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_supply_local_shipbuilding_from_warehouse": {
+      "purpose": "每日日終結算時，是否自動將玩家本港商棧超出工坊原料安全保留量之建材原子交入玩家本港 GATHERING_MATERIALS 造船急單",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G31A"
+    },
+    "warehouse_keeper.auto_sell_glut_liquidation_enabled": {
+      "purpose": "商棧單品庫存嚴重超量積壓時，是否放寬成本保本下限以市價消化庫存（防止如香港鹽堆倉卡死）",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G43-P4 試玩修復"
+    },
+    "warehouse_keeper.auto_sell_glut_cap_multiplier": {
+      "purpose": "觸發商棧超量消化放寬賣價之上限倍率（庫存超過上限 × 倍率時啟用）",
+      "unit": "整數倍數",
+      "status": "規格已定",
+      "source": "G43-P4 試玩修復"
+    },
+    "warehouse_keeper.auto_sell_glut_min_base_ratio": {
+      "purpose": "商棧超量積壓消化時允許之最低賣價佔基準價比率（防止極端崩盤賤賣）",
+      "unit": "比率（十進位字串）",
+      "status": "規格已定",
+      "source": "G43-P4 試玩修復"
+    },
+    "steward_comms.monthly_report_interval_days": {
+      "purpose": "掌櫃通報總匣自動推送月結財報簡報之固定間隔天數",
+      "unit": "日（整數）",
+      "status": "規格已定",
+      "source": "G31B"
+    },
+    "steward_comms.workshop_starve_alert_days": {
+      "purpose": "自家在職工坊連續缺料停產達此天數時，觸發掌櫃實業斷料預警通報",
+      "unit": "日（整數）",
+      "status": "規格已定",
+      "source": "G31B"
+    },
+    "steward_comms.industry_alert_cooldown_days": {
+      "purpose": "同港同類型實業預警（工坊斷料／低於保本暫存）重複通報之冷卻天數",
+      "unit": "日（整數）",
+      "status": "規格已定",
+      "source": "G31B"
+    },
+    "steward_comms.empty_loop_warn_threshold": {
+      "purpose": "運行中自動航線連續零成交達此圈數時，亮琥珀黃燈並推送掌櫃航線提醒",
+      "unit": "圈（整數）",
+      "status": "規格已定",
+      "source": "G31B"
+    },
+    "rival_tycoon.property_acquisition_enabled": {
+      "purpose": "是否啟用 AI 主動收購／併購其他商號產業",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "rival_tycoon.forbid_acquiring_player_properties": {
+      "purpose": "永久硬紅線：禁止 AI 對玩家名下工坊與民宅發起估價或收購",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "rival_tycoon.default_difficulty_preset": {
+      "purpose": "預設宿敵總難度預設檔（relaxed / standard / cutthroat）",
+      "unit": "字串枚舉",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "rival_tycoon.difficulty_presets": {
+      "purpose": "宿敵總難度對應三維度行為預設組合",
+      "unit": "對應表",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "rival_tycoon.trade_fleet_profiles": {
+      "purpose": "宿敵跑商船隊維度設定檔（歇腳、檢視週期、首輪造船緩衝區間、單艙最多混載貨種、隊數、單隊上限、自由跑商上限、盈餘與滿載門檻）",
+      "unit": "對應表",
+      "status": "規格已定",
+      "source": "G32A / G39-W1A 施工指令"
+    },
+    "rival_tycoon.max_goods_per_dispatch": {
+      "purpose": "民商自由跑商船隊單次出航最多混載之商品種類數（0 代表不限；官督漕船與固定班輪不受限）",
+      "unit": "種（整數 >= 0）",
+      "status": "規格已定",
+      "source": "G39-W1A 施工指令"
+    },
+    "rival_tycoon.initial_fleet_review_min_day_min": {
+      "purpose": "民商 AI 首輪造船審查確定性緩衝下限天數（與 max 構成閉區間 [min, max]）",
+      "unit": "天（整數 >= 1）",
+      "status": "規格已定",
+      "source": "G39-W1A 施工指令"
+    },
+    "rival_tycoon.initial_fleet_review_min_day_max": {
+      "purpose": "民商 AI 首輪造船審查確定性緩衝上限天數（須 >= min）",
+      "unit": "天（整數 >= 1）",
+      "status": "規格已定",
+      "source": "G39-W1A 施工指令"
+    },
+    "rival_tycoon.industry_profiles": {
+      "purpose": "宿敵實業維度設定檔（是否擴建、檢視週期、商棧、工坊與專線上限）",
+      "unit": "對應表",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "rival_tycoon.politics_profiles": {
+      "purpose": "宿敵政爭維度設定檔（加稅許可、工坊地租倍率上限、排他防禦開關）",
+      "unit": "對應表",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.excess_market_direct_buy_enabled": {
+      "purpose": "是否啟用城主／公庫未結急單每日市集超額現貨直購",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.excess_market_direct_buy_max_base_ratio": {
+      "purpose": "城主／公庫急單超額直購之基準價安全上限倍率",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.band4_glut_throttle_enabled": {
+      "purpose": "是否啟用城主工坊 Band 4 深跌爆倉自動降載",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.band4_glut_throttle_trigger_stock_days": {
+      "purpose": "城主工坊觸發深跌降載之本地庫存天數門檻",
+      "unit": "天",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.band4_glut_throttle_recover_stock_days": {
+      "purpose": "城主工坊恢復滿載之本地庫存天數門檻",
+      "unit": "天",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.band4_glut_throttle_zero_consume_daily_output_mult": {
+      "purpose": "零本地消耗特產觸發深跌降載之日產倍數安全帽",
+      "unit": "倍",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "city_expansion.band4_glut_throttle_output_rate_bps": {
+      "purpose": "城主工坊深跌降載時之開工率（bps，5000=50%）",
+      "unit": "bps",
+      "status": "規格已定",
+      "source": "G32B 施工指令"
+    },
+    "city_expansion.band4_glut_exempt_goods": {
+      "purpose": "豁免 Band 4 深跌自動降載之民生必需品與一階基礎營建／工業原料白名單",
+      "unit": "good_id 陣列",
+      "status": "規格已定",
+      "source": "G32B／G43-P2 施工指令"
+    },
+    "city_expansion.price_floor_stop_bleed_enabled": {
+      "purpose": "價格貼地止血防呆開關：連續低價且庫存高於安全上限時允許提早降檔減產／封存",
+      "unit": "布林",
+      "status": "規格已定",
+      "source": "G43-P2 施工指令"
+    },
+    "city_expansion.price_floor_stop_bleed_ratio_of_base": {
+      "purpose": "價格貼地止血判定之基準價比例上限（G43-P5 由 0.42 調降至 0.30；<= 此倍率視為極低價貼地）",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G43-P2 施工指令; G43-P5"
+    },
+    "city_expansion.price_floor_stop_bleed_days_trigger": {
+      "purpose": "近視窗內市價維持於貼地門檻以下達此天數時觸發提早降檔（G43-P5 由 7 調升至 21；現行 loss_window_days=14 下形同停用提早貼地降檔，回歸常規虧損判定）",
+      "unit": "天",
+      "status": "規格已定",
+      "source": "G43-P2 施工指令; G43-P5"
+    },
+    "city_expansion.price_floor_stop_bleed_min_stock_days": {
+      "purpose": "觸發貼地止血所需之最低庫存天數門檻（避免低庫存短期跌價誤封存）",
+      "unit": "天（十進位字串）",
+      "status": "待定",
+      "source": "G43-P2 施工指令"
+    },
+    "city_expansion.price_floor_stop_bleed_grace_days": {
+      "purpose": "開工／重開／升檔後適用貼地止血的最短觀察寬限天數（替代過長之一般寬限期）",
+      "unit": "天",
+      "status": "待定",
+      "source": "G43-P2 施工指令"
+    },
+    "city_expansion.price_floor_stop_bleed_cooldown_days": {
+      "purpose": "貼地止血連續兩次降檔間的最短冷卻天數",
+      "unit": "天",
+      "status": "待定",
+      "source": "G43-P2 施工指令"
+    },
+    "city_expansion.price_floor_reopen_min_price_ratio_of_base": {
+      "purpose": "防乒乓重啟門檻：開啟貼地止血時須市價回升至此基準價比例以上才准升檔重啟（G43-P5 由 0.68 調降至 0.58）",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G43-P2 施工指令; G43-P5"
+    },
+    "trader_ai.shipbuilding_ordnance_urgent_priority_mult": {
+      "purpose": "AI 跑商對跨港造船軍械急單（cannons/weapons）之路線評分倍率",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "trader_ai.band4_glut_export_priority_mult": {
+      "purpose": "AI 跑商對 Band 4 深跌特產外銷搬運之路線評分倍率",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "warehouse_keeper.default_max_stock_cap": {
+      "purpose": "貨棧掌櫃預設每貨品保本囤倉上限（0 代表不限）",
+      "unit": "件",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "steward_comms.normal_message_auto_archive_days": {
+      "purpose": "大掌櫃常規訊息自動歸檔天數",
+      "unit": "天",
+      "status": "規格已定",
+      "source": "G32A 施工指令"
+    },
+    "pricing.min_reference_rates_by_good": {
+      "purpose": "各貨輕量顯示用最低參考規模（防止無本地消耗或無工坊之港口價格分母歸零跳變；供平準常平倉與五檔曲線共讀）",
+      "unit": "貨物單位 / 天",
+      "status": "待定",
+      "source": "G33 常平倉與宏觀配平"
+    },
+    "city_expansion.workshop_construction_cash_cost_ratio_of_materials_by_tier": {
+      "purpose": "各階工坊立項（及併購重置成本估值）時依產出品階級（1/2/3）計算之建工現金規費倍率（維持輕量實體建材不變，將含料總造價校準至 10,764.00 / 24,236.00 / 42,112.00 兩）",
+      "unit": "倍率（>= 0，十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B1"
+    },
+    "official_staple_service.dest_safety_stock_days": {
+      "purpose": "目的港極限安全水位（與 emergency_stock_days 同步為 6 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.min_dispatch_units": {
+      "purpose": "官督漕船單趟最小總裝載件數門檻（未達 20 件且無 < 4 天米鹽危急斷糧時不出航，防蚊子船空跑）",
+      "unit": "件（整數 >= 0）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.critical_staple_exempt_days": {
+      "purpose": "米鹽危急斷糧豁免門檻：目的港 rice 或 salt 庫存低於此天數時豁免 min_dispatch_units 門檻",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.staple_relay_goods": {
+      "purpose": "允許在樞紐港進行備糧與放糧中繼的窄口民生品清單（G43-P5 B_Plus_NarrowOfficial 擴為 rice、salt、tea、sugar 四品，其餘 14 品嚴禁中繼與排澇）",
+      "unit": "商品 ID 清單",
+      "status": "規格已定",
+      "source": "G36B REQ-B4; G43-P5"
+    },
+    "official_staple_service.staple_relay_hub_ports": {
+      "purpose": "米鹽茶糖四品防斷糧中繼之 14 大樞紐港（補齊北方釜山與南洋大城、巴達維亞、那霸等二跳轉運）",
+      "unit": "港口 ID 清單",
+      "status": "規格已定",
+      "source": "G36B REQ-B4; G43-P6"
+    },
+    "official_staple_service.staple_relay_hub_trigger_days": {
+      "purpose": "樞紐港備糧觸發水位（低於 12 天且起運港高於 11 天時啟動備糧）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4; G43-P6"
+    },
+    "official_staple_service.staple_relay_hub_target_days": {
+      "purpose": "樞紐港備糧目標水位（補至 18 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4; G43-P6"
+    },
+    "official_staple_service.staple_relay_hub_release_floor_days": {
+      "purpose": "樞紐港向二跳缺糧港放糧救急時允許釋放至之最低自身庫存天數（5 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.staple_relay_hub_origin_min_days": {
+      "purpose": "向樞紐港執行米鹽備糧時起運港須嚴格高於之庫存天數（11 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.staple_relay_hub_origin_reserve_days": {
+      "purpose": "向樞紐港執行米鹽備糧時起運港至少須保留之庫存天數（9 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "official_staple_service.staple_relay_hub_release_min_gap_days": {
+      "purpose": "樞紐港放糧救急時起運港相較目的港至少須具備之天數差（1 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G36B REQ-B4"
+    },
+    "city_expansion.workshop_rebuild_enabled": {
+      "purpose": "是否允許自有已落成工坊於原座標 (2x2) 拆舊改建",
+      "unit": "布林值",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 D REQ-03"
+    },
+    "city_expansion.workshop_rebuild_cash_cost_multiplier": {
+      "purpose": "原座標工坊拆舊改建建工現銀倍率（依目標商品階級計算）",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 D REQ-03"
+    },
+    "city_expansion.workshop_rebuild_cooldown_days": {
+      "purpose": "宿敵 AI 觸發自有舊坊改建前須距上次落成／取得／改建之冷卻天數",
+      "unit": "天（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 D"
+    },
+    "city_expansion.workshop_rebuild_loss_window_days": {
+      "purpose": "宿敵 AI 判定舊坊持續虧損（淨利<=0）之滾動天數視窗",
+      "unit": "天（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 D"
+    },
+    "city_expansion.workshop_rebuild_ai_material_buffer_multiplier": {
+      "purpose": "宿敵 AI 評估原址改建時須預留之建材預估費安全倍數",
+      "unit": "倍率（十進位字串）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 D"
+    },
+    "official_staple_service.commercial_emergency_stock_days": {
+      "purpose": "非米鹽商業／工程品觸發官督漕船極限救急之目的港庫存天數門檻（< 2 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.2"
+    },
+    "official_staple_service.commercial_emergency_target_stock_days": {
+      "purpose": "非米鹽商業／工程品觸發官督救急時補至之目標庫存天數（4 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.2"
+    },
+    "official_staple_service.commercial_origin_min_reserve_days": {
+      "purpose": "非米鹽商業／工程品官督起運港最少保留庫存天數（12 天）",
+      "unit": "天（十進位字串）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.2"
+    },
+    "official_staple_service.commercial_route_cooldown_ticks": {
+      "purpose": "官督漕船對同目的港運送非米鹽商業品後之冷卻時數（168 ticks = 7 天）",
+      "unit": "tick（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.2"
+    },
+    "rival_tycoon.max_concurrent_shipbuilding_orders_per_rival": {
+      "purpose": "單一宿敵商號同時進行中（未完工下水）造船訂單上限",
+      "unit": "艘（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.1"
+    },
+    "rival_tycoon.shipyard_queue_penalty_per_order": {
+      "purpose": "AI 選塢評分時目標船塢每筆既有活躍訂單之擁擠懲罰分",
+      "unit": "評分點數（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.1"
+    },
+    "rival_tycoon.shipyard_material_full_bonus": {
+      "purpose": "AI 選塢評分時四船材／必需建材滿料充裕度加分上限",
+      "unit": "評分點數（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.1"
+    },
+    "rival_tycoon.shipyard_light_fallback_material_threshold_pct": {
+      "purpose": "大型船於目標船塢之合法已知建材充裕度低於此百分比時改優先考量輕量船",
+      "unit": "百分比（整數 0..100）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.1"
+    },
+    "rival_tycoon.max_tramp_fleets": {
+      "purpose": "單一宿敵未掛載自動專線之機動散商隊（TraderAI）硬上限，第 3 隊起強制掛載 PlayerAutoRoute",
+      "unit": "隊（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.3"
+    },
+    "rival_tycoon.liner_empty_loop_replan_threshold": {
+      "purpose": "宿敵自動專線連續空跑達此趟數時觸發單線重規劃熔斷",
+      "unit": "趟（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 B.3"
+    },
+    "market_share_titles.city_min_share_bps": {
+      "purpose": "單城獨佔印信最低額定日產能市佔門檻（60%）",
+      "unit": "基點 bps（整數，10000=100%）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.city_min_workshops": {
+      "purpose": "單城獨佔印信最低在冊啟用總坊數",
+      "unit": "座（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.circle_min_share_bps": {
+      "purpose": "商圈霸主印信最低額定日產能市佔門檻（50%）",
+      "unit": "基點 bps（整數，10000=100%）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.circle_min_workshops": {
+      "purpose": "商圈霸主印信最低在冊啟用總坊數",
+      "unit": "座（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.circle_reveal_min_explored_ports": {
+      "purpose": "揭露通商圈市佔榜所需探索港數（若圈總港數少於 3 則夾限為圈總港數）",
+      "unit": "港（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.world_min_share_bps": {
+      "purpose": "天下大戶封號最低額定日產能市佔門檻（40%）",
+      "unit": "基點 bps（整數，10000=100%）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.world_min_workshops": {
+      "purpose": "天下大戶封號最低在冊啟用總坊數",
+      "unit": "座（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.world_reveal_min_explored_ports": {
+      "purpose": "揭露天下貨殖總榜所需探索港數",
+      "unit": "港（整數）",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.default_merchant_title": {
+      "purpose": "未獲任何市佔印信／大戶封號時之預設商號頭銜",
+      "unit": "繁體中文字串",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "market_share_titles.world_good_titles": {
+      "purpose": "全 20 品天下大戶專屬封號對照表",
+      "unit": "good_id -> 繁體中文字串字典",
+      "status": "規格已定",
+      "source": "G38 W1A 模組 C REQ-01"
+    },
+    "auto_route.default_stalled_loops_stop_loss_threshold": {
+      "purpose": "自動航線預設連續未成交止損圈數門檻（0 為關閉，大於 0 時連滯達門檻自動降價清倉或卸入商棧）",
+      "unit": "圈（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死保護"
+    },
+    "emergency_relief.enabled": {
+      "purpose": "是否啟用官府急難週轉與低聲望商引救濟機制（僅由既有合法公庫雙邊撥付，嚴禁印銀）",
+      "unit": "布林值",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.low_cash_threshold_taels": {
+      "purpose": "玩家 0 船低現金財政危機告警與急難週轉申領門檻",
+      "unit": "兩白銀（十進位字串）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.relief_stipend_taels": {
+      "purpose": "單次官府急難週轉撥款上限（實付金額不得超過可用公庫餘額）",
+      "unit": "兩白銀（十進位字串）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.cooldown_days": {
+      "purpose": "官府急難週轉兩次申領之間的冷卻天數",
+      "unit": "天（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.max_grants_per_player": {
+      "purpose": "每位玩家單局最多可申領之官府急難週轉次數上限",
+      "unit": "次（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.standing_floor_points": {
+      "purpose": "緊急商引救濟適用之商引聲望上限（救濟後不超過此基礎門檻）",
+      "unit": "聲望積分（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.permit_relief_standing_grant_points": {
+      "purpose": "單次緊急官運護航商引救濟所頒發之聲望積分",
+      "unit": "聲望積分（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.permit_relief_cooldown_days": {
+      "purpose": "同一通商圈兩次緊急商引救濟之間的冷卻天數",
+      "unit": "天（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
+    },
+    "emergency_relief.max_permit_grants_per_circle": {
+      "purpose": "每個通商圈最多可申領緊急商引救濟之次數上限",
+      "unit": "次（整數）",
+      "status": "規格已定",
+      "source": "G43-P3 防卡死雙核保護"
     }
+  },
+  "maritime_network": {
+    "cells_per_track_dot": 4,
+    "coastal_wear_multiplier": "1.0",
+    "open_sea_wear_multiplier": "1.20",
+    "chokepoint_strait_wear_multiplier": "1.0",
+    "allow_shallow_ship_on_open_sea": true
+  },
+  "polity_governance": {
+    "enabled": true,
+    "standing_points_divisor_taels": "6",
+    "starting_home_circle_tier": 1,
+    "tier_thresholds_points": {
+      "0": 0,
+      "1": 50,
+      "2": 350,
+      "3": 700
+    },
+    "tax_multiplier_by_tier": {
+      "0": "1.00",
+      "1": "0.80",
+      "2": "0.50",
+      "3": "0.30"
+    },
+    "governor_local_tax_multiplier": "0.00",
+    "land_rent_multiplier_by_tier": {
+      "0": "1.00",
+      "1": "1.00",
+      "2": "1.00",
+      "3": "1.00"
+    },
+    "governor_local_land_rent_multiplier": "1.00",
+    "governor_dividend_rate": "0.12",
+    "governor_dividend_treasury_floor": "5000",
+    "governor_shipyard_fee_multiplier": "0.85",
+    "governor_self_land_rent_multiplier": "0.50",
+    "governor_tariff_options": [
+      "0.01",
+      "0.02",
+      "0.04"
+    ],
+    "governor_workshop_land_rent_options": [
+      "0.80",
+      "1.00",
+      "3.00"
+    ],
+    "governor_policy_review_interval_days": 15,
+    "contribution_weights": {
+      "market_trade": "1.0",
+      "buy_order_city_or_ship": "1.5",
+      "buy_order_official_routine": "2.0",
+      "buy_order_official_emergency": "4.0",
+      "land_rent": "1.0"
+    },
+    "min_tier_for_warehouse": 1,
+    "min_tier_for_property": 2,
+    "min_tier_for_warship": 2,
+    "min_tier_for_governor": 3,
+    "governor_review_interval_days": 180,
+    "contribution_decay_ratio": "0.50",
+    "ai_governor_upgrade_safety_mult": "1.25",
+    "require_player_warehouse_for_governor": true,
+    "famine_governor_daily_standing_penalty_points": 5,
+    "famine_mothball_daily_standing_penalty_points": 8
+  },
+  "official_procurement": {
+    "enabled": true,
+    "interval_days": 90,
+    "treasury_reserve_floor": "50000",
+    "surplus_tribute_ratio": "0.22",
+    "spend_ratio": "0.32",
+    "max_quarterly_budget_per_circle": "80000",
+    "max_single_good_budget_per_order": "25000",
+    "ordnance_share": "0.40",
+    "weapons_share_of_ordnance": "0.50",
+    "cannons_share_of_ordnance": "0.50",
+    "routine_luxury_whitelist": [
+      "silk",
+      "porcelain",
+      "lacquerware",
+      "spices",
+      "tea",
+      "liquor"
+    ],
+    "routine_ordnance_goods": [
+      "weapons",
+      "cannons"
+    ],
+    "local_direct_buy_safety_days": "15",
+    "ordnance_local_direct_buy_safety_days": "5",
+    "local_sweep_interval_days": 15,
+    "order_duration_days": 90,
+    "buy_order_priority_rank": 3,
+    "buy_order_price_multiplier": "1.12",
+    "buy_order_market_premium_multiplier": "1.04",
+    "buy_order_escalation_grace_days": 14,
+    "buy_order_escalation_step_days": 7,
+    "buy_order_escalation_step_increment": "0.15",
+    "buy_order_max_price_multiplier": "1.35"
+  },
+  "port_projects": {
+    "schema_version": 1,
+    "buy_order_priority_rank": 2,
+    "buy_order_price_multiplier": "1.20",
+    "buy_order_market_premium_multiplier": "1.08",
+    "buy_order_escalation_grace_days": 10,
+    "buy_order_escalation_step_days": 7,
+    "buy_order_escalation_step_increment": "0.15",
+    "buy_order_max_price_multiplier": "2.00",
+    "projects": {
+      "shipyard_to_medium": {
+        "display_name_zh": "官辦船廠擴建（小→中）",
+        "cash_fee": "50000",
+        "build_days": 20,
+        "required_current_shipyard_tier": "small",
+        "target_shipyard_tier": "medium",
+        "require_deep_harbor": false,
+        "required_materials": {
+          "timber": "120",
+          "bricks": "80",
+          "tools": "30"
+        }
+      },
+      "harbor_dredge": {
+        "display_name_zh": "港口航道疏浚（淺→深）",
+        "cash_fee": "80000",
+        "build_days": 30,
+        "required_current_harbor_depth": "shallow",
+        "target_harbor_depth": "deep",
+        "required_materials": {
+          "timber": "160",
+          "bricks": "120",
+          "tools": "45"
+        }
+      },
+      "shipyard_to_large": {
+        "display_name_zh": "官辦船廠擴建（中→大）",
+        "cash_fee": "120000",
+        "build_days": 40,
+        "required_current_shipyard_tier": "medium",
+        "target_shipyard_tier": "large",
+        "require_deep_harbor": true,
+        "required_materials": {
+          "timber": "220",
+          "bricks": "160",
+          "tools": "65",
+          "hemp": "80"
+        }
+      },
+      "wall_to_inner": {
+        "display_name_zh": "修築內城磚牆（無牆→內城）",
+        "cash_fee": "60000",
+        "build_days": 25,
+        "required_current_wall_stage": 0,
+        "target_wall_stage": 1,
+        "required_materials": {
+          "bricks": "180",
+          "timber": "100",
+          "tools": "40"
+        }
+      },
+      "wall_to_outer": {
+        "display_name_zh": "擴築外郭大城牆（內城→雙重城垣）",
+        "cash_fee": "140000",
+        "build_days": 45,
+        "required_current_wall_stage": 1,
+        "target_wall_stage": 2,
+        "min_population": 200,
+        "required_materials": {
+          "bricks": "360",
+          "timber": "200",
+          "tools": "80"
+        }
+      }
+    }
+  },
+  "tavern": {
+    "enabled": true,
+    "recruit_fee_per_sailor": "15",
+    "pool_cap_min": 20,
+    "pool_cap_per_pop_ratio": "0.18",
+    "daily_regen_min": 2,
+    "daily_regen_per_pop_ratio": "0.025",
+    "undercrew_speed_floor_ratio": "0.50",
+    "armory_pts_per_sailor_cap": 100,
+    "armory_pts_per_weapon_unit": 300,
+    "default_auto_armory_max_unit_price": "120",
+    "ai_auto_recruit_enabled": true,
+    "rumor_max_hops": 2
+  },
+  "naval_combat": {
+    "enabled": true,
+    "axis_min": -100,
+    "axis_max": 100,
+    "defender_start_x": -38,
+    "attacker_start_x": 38,
+    "boarding_range": 15,
+    "open_dist_range_mult_bps": 12000,
+    "open_dist_unarmed_fallback": 40,
+    "retreat_axis_pad": 120,
+    "mid_cannon_range": 60,
+    "long_cannon_range": 85,
+    "heavy_cannon_ship_types": [
+      "galleon",
+      "geobukseon",
+      "guangchuan",
+      "fuchuan"
+    ],
+    "skirmish_heavy_min_range": 65,
+    "skirmish_heavy_max_range": 80,
+    "skirmish_light_min_range": 35,
+    "skirmish_light_max_range": 55,
+    "skirmish_retreat_trigger_heavy": 60,
+    "skirmish_retreat_trigger_light": 25,
+    "skirmish_fallback_speed_mult_bps": 7000,
+    "skirmish_broadside_damage_mult": "1.15",
+    "move_cells_to_axis_scale_milli": 6500,
+    "sail_max_hp": 100,
+    "sail_speed_base_ratio": "0.25",
+    "sail_speed_variable_ratio": "0.75",
+    "ammo_multipliers": {
+      "solid": {
+        "hull": "1.00",
+        "sail": "0.15",
+        "crew": "0.30",
+        "max_range": 85
+      },
+      "chain": {
+        "hull": "0.20",
+        "sail": "1.30",
+        "crew": "0.10",
+        "max_range": 85
+      },
+      "grape": {
+        "hull": "0.25",
+        "sail": "0.20",
+        "crew": "1.80",
+        "max_range": 60
+      }
+    },
+    "base_hull_damage_per_cannon_milli": 1100,
+    "base_sail_damage_per_cannon_milli": 900,
+    "base_crew_shrapnel_per_cannon_milli": 250,
+    "hull_yellow_firepower_mult": "0.70",
+    "hull_red_firepower_mult": "0.40",
+    "anti_boarding_shrapnel_mult": "0.50",
+    "anti_boarding_melee_mult": "0.15",
+    "unarmed_boarding_power_mult": "0.35",
+    "unarmed_casualty_mult": "1.50",
+    "melee_base_rate_bps": 800,
+    "first_round_boarding_defense_mult_bps": 7500,
+    "ally_cover_fire_mult_bps": 7000,
+    "disengage_base_bps": 4500,
+    "disengage_retreat_bonus_bps": 1500,
+    "disengage_min_bps": 2000,
+    "disengage_max_bps": 9000,
+    "disengage_fail_pity_threshold": 2,
+    "disengage_fail_pity_bonus_bps": 2500,
+    "disengage_reboard_immunity_ticks": 1,
+    "armory_cost_per_armed_tick": 12,
+    "armory_cost_per_armed_death": 50,
+    "surrender_crew_low_pct": 25,
+    "surrender_hull_pct": 50,
+    "surrender_melee_disadvantage_bps": 5000,
+    "raider_chain_sail_threshold_pct": 40,
+    "raider_hold_solid_hull_pct": 45,
+    "raider_boarding_power_ratio_bps": 10500,
+    "raider_retreat_hull_pct": 25,
+    "max_ships_per_fleet": 12,
+    "ransom_cargo_share": "0.40",
+    "ransom_cash_ratio_of_cargo_value": "0.25",
+    "ransom_cash_min_taels": "200",
+    "ransom_cash_max_taels": "5000",
+    "post_battle_immunity_ticks": 48,
+    "convoy_outgunned_retreat_enabled": true,
+    "bounty_per_pirate_ship_taels": "1200",
+    "scuttle_prize_per_ship_taels": "600",
+    "bounty_standing_points_per_ship": 35,
+    "max_battle_ticks": 96,
+    "max_battle_reports_kept": 120,
+    "ai_ransom_hull_ratio": "0.40",
+    "ai_ransom_crew_ratio": "0.55",
+    "ai_ransom_unarmed_boarding_margin": 20,
+    "pirate_chain_shot_target_sail_threshold": 45,
+    "pirate_grape_shot_crew_ratio": "0.40",
+    "hit_base_pct": 85,
+    "hit_min_pct": 35,
+    "hit_max_pct": 95,
+    "hit_ref_range": 50,
+    "hit_range_slope": "0.50",
+    "evade_speed_mult": 18,
+    "evade_boarding_stance_mult": "0.50",
+    "grape_hit_bonus_pct": 10,
+    "captain_hit_stat_slope": "0.25",
+    "raider_open_dist_range_mult_bps": 8500
+  },
+  "pirate_director": {
+    "enabled": true,
+    "target_active_bands": 5,
+    "max_active_bands": 6,
+    "respawn_cooldown_ticks": 480,
+    "post_engagement_cooldown_ticks": 336,
+    "fleet_intercept_cooldown_ticks": 48,
+    "deterrence_avoid_multiplier": "1.35",
+    "patrol_speed_cells_per_tick": "1.20",
+    "ai_merchant_auto_ransom_enabled": true,
+    "band_templates": [
+      {
+        "band_id": "pirate_tw_strait",
+        "name_zh_tw": "澎湖五嶼海寇",
+        "circle_gov_id": "circle_ming",
+        "chokepoint_id": "cp_tw_strait",
+        "ship_types": [
+          "lancaran"
+        ],
+        "armory_ratio": "0.50"
+      },
+      {
+        "band_id": "pirate_qizhou",
+        "name_zh_tw": "七洲洋流寇",
+        "circle_gov_id": "circle_ming",
+        "chokepoint_id": "cp_qizhou",
+        "ship_types": [
+          "lancaran"
+        ],
+        "armory_ratio": "0.50"
+      },
+      {
+        "band_id": "pirate_tsushima",
+        "name_zh_tw": "對馬玄海倭寇",
+        "circle_gov_id": "circle_japan",
+        "chokepoint_id": "cp_tsushima",
+        "ship_types": [
+          "sekibune"
+        ],
+        "armory_ratio": "0.60"
+      },
+      {
+        "band_id": "pirate_ecs",
+        "name_zh_tw": "東海浪人船幫",
+        "circle_gov_id": "circle_east_sea",
+        "chokepoint_id": "cp_ecs",
+        "ship_types": [
+          "sekibune"
+        ],
+        "armory_ratio": "0.50"
+      },
+      {
+        "band_id": "pirate_longyamen",
+        "name_zh_tw": "龍牙門巫來由海賊",
+        "circle_gov_id": "circle_nanyang",
+        "chokepoint_id": "cp_longyamen",
+        "ship_types": [
+          "lancaran",
+          "niaochuan"
+        ],
+        "armory_ratio": "0.60"
+      },
+      {
+        "band_id": "pirate_luzon",
+        "name_zh_tw": "呂宋北岬海匪",
+        "circle_gov_id": "circle_western",
+        "chokepoint_id": "cp_luzon",
+        "ship_types": [
+          "lancaran"
+        ],
+        "armory_ratio": "0.35"
+      }
+    ]
+  },
+  "auto_route": {
+    "smart_hold_buffer_pct": 5,
+    "smart_hold_min_stop_share_pct": 15,
+    "workshop_keep_safety_days": 10,
+    "workshop_unload_target_days": 18,
+    "transit_warehouse_default_target_qty": 40,
+    "market_demand_horizon_pad_days": 8,
+    "market_sell_max_consumption_days": 15,
+    "unexplored_port_fallback_demand_qty": 10,
+    "smart_hold_max_reserve_pct": 20,
+    "sell_hold_for_better_port_min_gain_bps": 2500,
+    "sell_hold_lookahead_max_stops": 2,
+    "buy_min_profit_margin_bps": 300,
+    "default_stalled_loops_stop_loss_threshold": 0
+  },
+  "city_grid": {
+    "description": "G17A 城內景實體棋盤、6 棟封閉里坊上限、自動免費鋪路與三階段築城地段分區策略（純整數／字串，嚴禁浮點數）",
+    "workshop_zone_policy": "all_zones",
+    "road_build_free": true,
+    "demolish_enabled": false,
+    "max_block_span_cells": 6,
+    "max_suburb_industrial_span_cells": 8,
+    "ai_wall_auto_upgrade_fill_pct": 75,
+    "ai_wall_inner_min_population": 120,
+    "ai_wall_outer_min_population": 280,
+    "ai_wall_treasury_reserve": "20000",
+    "gate_outer_ring_distance": 5,
+    "zone_score_inner": 100,
+    "zone_score_outer": 60,
+    "zone_score_suburb": 40
+  },
+  "trader_ai_perf": {
+    "enabled": true,
+    "idle_replan_cooldown_hours": 12,
+    "advisor_replan_interval_days": 14,
+    "max_fleet_evals_per_tick": 1,
+    "enable_tick_intel_cache": true,
+    "enable_fast_candidate_pruning": true
+  },
+  "save_retention": {
+    "ledger_retain_days": 14,
+    "city_expansion_max_events": 120,
+    "broker_macro_history_max_days": 360
+  },
+  "official_staple_service": {
+    "enabled": true,
+    "allowed_goods": [
+      "rice",
+      "salt",
+      "tea",
+      "sugar",
+      "meat",
+      "liquor",
+      "tools",
+      "cloth",
+      "porcelain",
+      "silk",
+      "lacquerware",
+      "spices",
+      "timber",
+      "bricks",
+      "ore",
+      "hemp",
+      "raw_silk",
+      "tung_oil"
+    ],
+    "emergency_goods": [
+      "rice",
+      "salt",
+      "tea",
+      "sugar"
+    ],
+    "emergency_stock_days": "9",
+    "emergency_target_stock_days": "15",
+    "dest_safety_stock_days": "6",
+    "origin_min_reserve_days": "8",
+    "construction_goods": [
+      "timber",
+      "bricks"
+    ],
+    "construction_dest_max_days": "16",
+    "construction_origin_min_days": "5",
+    "idle_recheck_ticks": 6,
+    "idle_wait_ticks": 6,
+    "extra_port_stay_ticks": 4,
+    "min_margin_ratio_bps": 0,
+    "min_cargo_ratio_bps": 500,
+    "pure_industrial_goods": [
+      "ore",
+      "hemp",
+      "raw_silk",
+      "tung_oil"
+    ],
+    "hub_relay_ports": [
+      "ningbo",
+      "hongkong",
+      "anping",
+      "melaka",
+      "nagasaki",
+      "hoian",
+      "dengzhou",
+      "busan",
+      "naha",
+      "yuegang",
+      "manila",
+      "makassar",
+      "batavia",
+      "ayutthaya",
+      "brunei"
+    ],
+    "hub_industrial_relay_cap_days": "12",
+    "min_safe_cash": "3000",
+    "corridor_min_trigger_gap_days": "1.5",
+    "low_relief_trigger_days": "5",
+    "low_relief_target_days": "8",
+    "low_relief_origin_min_days": "5",
+    "low_relief_origin_gap_days": "2",
+    "hub_non_industrial_relief_days": "6.5",
+    "low_relief_loss_absorption_cash": "55000",
+    "low_relief_max_loss_ratio_bps": 9400,
+    "high_glut_trigger_days": "25",
+    "high_glut_specialty_trigger_days": "24",
+    "min_relay_gap_days": "8",
+    "glut_relay_gap_ratio": "0.50",
+    "glut_loss_absorption_cash": "65000",
+    "glut_max_loss_ratio_bps": 9400,
+    "mid_corridor_gap_days": "25",
+    "mid_corridor_smooth_ratio": "0.35",
+    "first_pass_max_cargo_ratio": "0.35",
+    "intel_relay_enabled": false,
+    "min_dispatch_units": 20,
+    "critical_staple_exempt_days": "4",
+    "staple_relay_goods": [
+      "rice",
+      "salt",
+      "tea",
+      "sugar"
+    ],
+    "staple_relay_hub_ports": [
+      "ningbo",
+      "hongkong",
+      "anping",
+      "melaka",
+      "nagasaki",
+      "hoian",
+      "manila",
+      "makassar",
+      "dengzhou",
+      "yuegang",
+      "busan",
+      "ayutthaya",
+      "batavia",
+      "naha"
+    ],
+    "staple_relay_hub_trigger_days": "12",
+    "staple_relay_hub_target_days": "18",
+    "staple_relay_hub_release_floor_days": "5",
+    "staple_relay_hub_origin_min_days": "11",
+    "staple_relay_hub_origin_reserve_days": "9",
+    "staple_relay_hub_release_min_gap_days": "1",
+    "commercial_emergency_stock_days": "2",
+    "commercial_emergency_target_stock_days": "4",
+    "commercial_origin_min_reserve_days": "12",
+    "commercial_route_cooldown_ticks": 72
+  },
+  "rival_tycoon": {
+    "enabled": true,
+    "director_enabled": true,
+    "fleet_review_interval_days": 30,
+    "industrial_review_interval_days": 15,
+    "liner_review_interval_days": 15,
+    "add_ship_min_load_ratio": "0.68",
+    "priority_expand_fleet_max_ships": 4,
+    "max_orders_per_review": 2,
+    "max_ships_per_fleet": 4,
+    "max_fleets_general": 4,
+    "max_fleets_wealthy": 5,
+    "max_goods_per_dispatch": 4,
+    "initial_fleet_review_min_day_min": 30,
+    "initial_fleet_review_min_day_max": 45,
+    "max_warehouses_general": 4,
+    "max_warehouses_wealthy": 7,
+    "max_industrial_liner_fleets_general": 5,
+    "max_industrial_liner_fleets_wealthy": 9,
+    "wealthy_cash_threshold": "120000",
+    "new_fleet_min_retained_surplus": "18000",
+    "working_capital_reserve": "15000",
+    "working_capital_per_ship": "2500",
+    "warehouse_establish_fee": "5000",
+    "housing_trigger_occupancy_ratio": "0.85",
+    "zombie_idle_days_threshold": 30,
+    "prefer_greenfield_when_land_available": true,
+    "opportunistic_mna_min_tier_when_land_available": 2,
+    "use_active_workers_for_greenfield_check": true,
+    "workshop_input_buffer_days": 2,
+    "greenfield_max_workshops_per_city": 4,
+    "greenfield_materials_buffer_multiplier": "1.5",
+    "greenfield_max_price_band": 2,
+    "greenfield_shortage_band_threshold": 1,
+    "greenfield_require_shortage_or_high_price": false,
+    "greenfield_t2_t3_score_bonus": "500",
+    "greenfield_doctrine_affinity_bonus": "250",
+    "greenfield_shortage_score_bonus": "300",
+    "diversity_unowned_bonus_bps": 2500,
+    "default_rival_count": 12,
+    "default_rival_starting_preset_id": "humble",
+    "default_rival_aggression": "standard",
+    "escort_min_polity_tier": 2,
+    "escort_high_value_cash_threshold": "45000",
+    "merchant_ship_types": [
+      "niaochuan",
+      "shachuan",
+      "fuchuan",
+      "guangchuan",
+      "galleon"
+    ],
+    "wealthy_preferred_min_cargo_capacity": "300",
+    "doctrine_ship_affinity": {
+      "industrial_monopolist": {
+        "niaochuan": 80,
+        "shachuan": 150,
+        "fuchuan": 180,
+        "guangchuan": 130,
+        "galleon": 160
+      },
+      "ocean_galleon": {
+        "niaochuan": 70,
+        "shachuan": 90,
+        "fuchuan": 190,
+        "guangchuan": 170,
+        "galleon": 240
+      },
+      "speculative_clipper": {
+        "niaochuan": 180,
+        "shachuan": 110,
+        "fuchuan": 120,
+        "guangchuan": 220,
+        "galleon": 90
+      },
+      "bulk_lifeline": {
+        "niaochuan": 90,
+        "shachuan": 210,
+        "fuchuan": 180,
+        "guangchuan": 110,
+        "galleon": 150
+      }
+    },
+    "starting_presets": {
+      "humble": {
+        "starting_silver": "20000",
+        "ship_type_id": "niaochuan"
+      },
+      "steady": {
+        "starting_silver": "50000",
+        "ship_type_id": "fuchuan"
+      },
+      "wealthy": {
+        "starting_silver": "100000",
+        "ship_type_id": "shachuan"
+      }
+    },
+    "aggression_multipliers": {
+      "gentle": {
+        "surplus_req_bps": 12500,
+        "load_ratio_delta_bps": 500,
+        "new_fleet_cooldown_days": 60
+      },
+      "standard": {
+        "surplus_req_bps": 10000,
+        "load_ratio_delta_bps": 0,
+        "new_fleet_cooldown_days": 30
+      },
+      "cutthroat": {
+        "surplus_req_bps": 8000,
+        "load_ratio_delta_bps": -500,
+        "new_fleet_cooldown_days": 20
+      }
+    },
+    "property_acquisition_enabled": false,
+    "forbid_acquiring_player_properties": true,
+    "default_difficulty_preset": "standard",
+    "difficulty_presets": {
+      "relaxed": {
+        "trade_fleet": "relaxed",
+        "industry": "maritime_only",
+        "politics": "benevolent"
+      },
+      "standard": {
+        "trade_fleet": "standard",
+        "industry": "steady",
+        "politics": "pragmatic"
+      },
+      "cutthroat": {
+        "trade_fleet": "cutthroat",
+        "industry": "tycoon",
+        "politics": "ruthless"
+      }
+    },
+    "trade_fleet_profiles": {
+      "relaxed": {
+        "port_dwell_min_ticks": 54,
+        "port_dwell_max_ticks": 66,
+        "max_goods_per_dispatch": 1,
+        "initial_fleet_review_min_day_min": 120,
+        "initial_fleet_review_min_day_max": 150,
+        "fleet_review_interval_days": 120,
+        "max_orders_per_review": 1,
+        "max_fleets_general": 3,
+        "max_fleets_wealthy": 4,
+        "max_ships_per_fleet": 2,
+        "surplus_req_bps": 18000,
+        "load_ratio_delta_bps": 500,
+        "new_fleet_cooldown_days": 90,
+        "max_tramp_fleets": 1,
+        "liner_review_interval_days": 30,
+        "liner_empty_loop_replan_threshold": 2
+      },
+      "standard": {
+        "port_dwell_min_ticks": 24,
+        "port_dwell_max_ticks": 36,
+        "max_goods_per_dispatch": 3,
+        "initial_fleet_review_min_day_min": 60,
+        "initial_fleet_review_min_day_max": 80,
+        "fleet_review_interval_days": 70,
+        "max_orders_per_review": 1,
+        "max_fleets_general": 4,
+        "max_fleets_wealthy": 5,
+        "max_ships_per_fleet": 3,
+        "surplus_req_bps": 17000,
+        "load_ratio_delta_bps": 0,
+        "new_fleet_cooldown_days": 75,
+        "max_tramp_fleets": 2,
+        "liner_review_interval_days": 15,
+        "liner_empty_loop_replan_threshold": 2
+      },
+      "cutthroat": {
+        "port_dwell_min_ticks": 8,
+        "port_dwell_max_ticks": 14,
+        "max_goods_per_dispatch": 4,
+        "initial_fleet_review_min_day_min": 25,
+        "initial_fleet_review_min_day_max": 35,
+        "fleet_review_interval_days": 30,
+        "max_orders_per_review": 2,
+        "max_fleets_general": 10,
+        "max_fleets_wealthy": 12,
+        "max_ships_per_fleet": 4,
+        "surplus_req_bps": 8500,
+        "load_ratio_delta_bps": -500,
+        "new_fleet_cooldown_days": 20,
+        "max_tramp_fleets": 3,
+        "liner_review_interval_days": 15,
+        "liner_empty_loop_replan_threshold": 2
+      }
+    },
+    "industry_profiles": {
+      "maritime_only": {
+        "industrial_expansion_enabled": false,
+        "industrial_review_interval_days": 0,
+        "max_warehouses_general": 0,
+        "max_warehouses_wealthy": 0,
+        "greenfield_max_workshops_per_city": 0,
+        "max_industrial_liner_fleets_general": 0,
+        "max_industrial_liner_fleets_wealthy": 0,
+        "liner_review_interval_days": 30
+      },
+      "steady": {
+        "industrial_expansion_enabled": true,
+        "industrial_review_interval_days": 45,
+        "max_warehouses_general": 2,
+        "max_warehouses_wealthy": 4,
+        "greenfield_max_workshops_per_city": 2,
+        "max_industrial_liner_fleets_general": 1,
+        "max_industrial_liner_fleets_wealthy": 2,
+        "liner_review_interval_days": 15
+      },
+      "tycoon": {
+        "industrial_expansion_enabled": true,
+        "industrial_review_interval_days": 15,
+        "max_warehouses_general": 5,
+        "max_warehouses_wealthy": 8,
+        "greenfield_max_workshops_per_city": 6,
+        "max_industrial_liner_fleets_general": 5,
+        "max_industrial_liner_fleets_wealthy": 8,
+        "liner_review_interval_days": 15
+      }
+    },
+    "politics_profiles": {
+      "benevolent": {
+        "ai_governor_allow_tariff_hike": false,
+        "ai_governor_max_workshop_land_rent_mult": "1.00",
+        "ai_governor_anti_rival_defense_enabled": false
+      },
+      "pragmatic": {
+        "ai_governor_allow_tariff_hike": true,
+        "ai_governor_max_workshop_land_rent_mult": "1.25",
+        "ai_governor_anti_rival_defense_enabled": false
+      },
+      "ruthless": {
+        "ai_governor_allow_tariff_hike": true,
+        "ai_governor_max_workshop_land_rent_mult": "",
+        "ai_governor_anti_rival_defense_enabled": true
+      }
+    },
+    "max_concurrent_shipbuilding_orders_per_rival": 1,
+    "shipyard_queue_penalty_per_order": 40,
+    "shipyard_material_full_bonus": 60,
+    "shipyard_light_fallback_material_threshold_pct": 50,
+    "max_tramp_fleets": 2,
+    "liner_empty_loop_replan_threshold": 2,
+    "branch_wh_score_home": 1500,
+    "branch_wh_score_hop1": 220,
+    "branch_wh_score_hop2": 110,
+    "branch_wh_score_uncovered_specialty": 55,
+    "branch_wh_penalty_other_ai": 150
+  },
+  "property_acquisition": {
+    "days_per_year": 360,
+    "rolling_window_days": 30,
+    "protection_cooldown_days": 90,
+    "zone_multipliers": {
+      "inner_core": "1.50",
+      "city_outer": "1.25",
+      "suburb": "1.10"
+    },
+    "workshop_shell_multipliers_by_tier": {
+      "1": "2.50",
+      "2": "3.00",
+      "3": "3.50"
+    },
+    "workshop_ebitda_years_multiple": "1.00",
+    "housing_noi_years_multiple": "3.00",
+    "public_control_premium": "1.00",
+    "hostile_rival_control_premium": "1.30",
+    "protect_incumbent_governor_assets": true
+  },
+  "warehouse_keeper": {
+    "enabled": true,
+    "default_cash_reserve_floor": "5000",
+    "auto_input_buffer_days": 2,
+    "include_local_build_shortfall_in_auto_qty": true,
+    "auto_buy_workshop_max_base_ratio": "1.35",
+    "auto_buy_construction_max_base_ratio": "1.60",
+    "auto_buy_stockpile_max_base_ratio": "0.85",
+    "auto_sell_consignment_min_margin_ratio": "0.05",
+    "auto_enable_on_player_workshop_start": true,
+    "auto_supply_local_shipbuilding_from_warehouse": true,
+    "default_max_stock_cap": 200,
+    "auto_sell_glut_liquidation_enabled": true,
+    "auto_sell_glut_cap_multiplier": 2,
+    "auto_sell_glut_min_base_ratio": "0.60"
+  },
+  "steward_comms": {
+    "monthly_report_interval_days": 30,
+    "workshop_starve_alert_days": 3,
+    "industry_alert_cooldown_days": 15,
+    "empty_loop_warn_threshold": 2,
+    "normal_message_auto_archive_days": 15
+  },
+  "market_share_titles": {
+    "city_min_share_bps": 6000,
+    "city_min_workshops": 2,
+    "circle_min_share_bps": 5000,
+    "circle_min_workshops": 3,
+    "circle_reveal_min_explored_ports": 3,
+    "world_min_share_bps": 4000,
+    "world_min_workshops": 4,
+    "world_reveal_min_explored_ports": 12,
+    "default_merchant_title": "行商字號",
+    "world_good_titles": {
+      "rice": "天下米王",
+      "meat": "庖廚脯王",
+      "salt": "四海鹽魁",
+      "liquor": "瓊漿酒魁",
+      "tea": "茗山茶宗",
+      "tools": "百工鐵主",
+      "sugar": "南溟糖主",
+      "cloth": "機杼布王",
+      "timber": "巨木山主",
+      "tung_oil": "丹漆油宗",
+      "bricks": "督窯總造",
+      "weapons": "神機兵主",
+      "ore": "百鍊礦主",
+      "porcelain": "景德瓷魁",
+      "hemp": "績麻大戶",
+      "silk": "江南絲霸",
+      "raw_silk": "湖絲總號",
+      "lacquerware": "描金漆宗",
+      "spices": "南洋椒主",
+      "cannons": "震海炮王"
+    }
+  },
+  "emergency_relief": {
+    "enabled": true,
+    "low_cash_threshold_taels": "3000",
+    "relief_stipend_taels": "2000",
+    "cooldown_days": 30,
+    "max_grants_per_player": 3,
+    "standing_floor_points": 50,
+    "permit_relief_standing_grant_points": 15,
+    "permit_relief_cooldown_days": 30,
+    "max_permit_grants_per_circle": 3
   }
 }

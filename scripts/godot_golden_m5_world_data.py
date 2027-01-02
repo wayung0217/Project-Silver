@@ -176,7 +176,7 @@ def _classify_issue_code(msg: str) -> str:
         return "ACTIVE_GOOD_UNPRODUCED"
     if "初始總人口" in msg and "超過總床位" in msg:
         return "CITY_OVERPOPULATION"
-    if "在職人數" in msg and "超過初始人口" in msg:
+    if "在職人數" in msg and ("超過初始人口" in msg or "超過可就業初始人口" in msg):
         return "CITY_OVEREMPLOYMENT"
     if msg.startswith("city ") or "住宅建築重複" in msg or "工坊重複" in msg:
         return "CITY_INVALID"
@@ -497,7 +497,7 @@ def _build_negative_cases(raw_files: dict[str, Any]) -> list[dict[str, Any]]:
                     "file": "goods.json",
                     "op": "set",
                     "path": ["goods", {"by": "good_id", "eq": "rice"}, "price_floor_override"],
-                    "value": "3",
+                    "value": "7",
                 },
             ],
             ["B2_FLOOR_VIOLATION"],
@@ -517,6 +517,12 @@ def _build_negative_cases(raw_files: dict[str, Any]) -> list[dict[str, Any]]:
         (
             "active_recipe_inactive_input",
             [
+                {
+                    "file": "goods.json",
+                    "op": "set",
+                    "path": ["goods", {"by": "good_id", "eq": "weapons"}, "active_in_simulation"],
+                    "value": False,
+                },
                 {
                     "file": "recipes.json",
                     "op": "set",
@@ -646,7 +652,19 @@ def _build_negative_cases(raw_files: dict[str, Any]) -> list[dict[str, Any]]:
                 {
                     "file": "world_map.json",
                     "op": "set",
+                    "path": ["cities", {"by": "city_id", "eq": "hongkong"}, "initial_populations", "elite"],
+                    "value": 1,
+                },
+                {
+                    "file": "world_map.json",
+                    "op": "set",
                     "path": ["cities", {"by": "city_id", "eq": "hongkong"}, "initial_populations", "poor"],
+                    "value": 1,
+                },
+                {
+                    "file": "world_map.json",
+                    "op": "set",
+                    "path": ["cities", {"by": "city_id", "eq": "hongkong"}, "initial_populations", "rich"],
                     "value": 5000,
                 },
                 {

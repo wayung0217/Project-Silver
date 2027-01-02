@@ -255,7 +255,11 @@ def build_l4b2_report_payload(
 
     # 3. 獨立會計引擎對帳與損益摘要＋記憶體用量檢查
     ae = built.accounting_engine
-    trader_archetypes = {tr.trader_id: tr.archetype for tr in bundle.world_map.traders}
+    trader_archetypes = {
+        tr.trader_id: tr.archetype
+        for tr in bundle.world_map.traders
+        if tr.trader_id in built.trader_accounts
+    }
     ship_type_names = {st.ship_type_id: st.name_zh_tw for st in bundle.ship_types}
     fleet_mandate_roles: dict[str, Enum | str] = (
         {

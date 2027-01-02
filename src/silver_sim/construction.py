@@ -45,6 +45,10 @@ def _is_city_side_account(account: AccountId) -> bool:
     )
 
 
+def _is_private_merchant_account(account: AccountId) -> bool:
+    return account.account_type in (AccountType.PLAYER, AccountType.TRADER)
+
+
 class HousingZoneRing(str, Enum):
     """城內三圈住宅地段圈層（economy_v9.md §2）。"""
 
@@ -152,13 +156,18 @@ class HousingZoneQuota:
             return self._outer_capacity - self._used[HousingZoneRing.CITY_OUTER]
         return None
 
-    def next_ring_for_beds(self, beds: int) -> tuple[HousingZoneRing, int]:
-        """查詢若新增指定床位數之住宅，依由內往外規則會落於哪一圈及對應地段分。"""
+    def next_ring_for_beds(
+        self, beds: int, *, prefer_outer_suburb: bool = False
+    ) -> tuple[HousingZoneRing, int]:
+        """查詢若新增指定床位數之住宅，依由內往外規則會落於哪一圈及對應地段分（prefer_outer_suburb=True 時跳過內城蛋黃區）。"""
         if isinstance(beds, bool) or not isinstance(beds, int):
             raise TypeError("beds must be int")
         if beds < 1:
             raise ValueError(f"beds must be >= 1, got {beds}")
-        if self._used[HousingZoneRing.INNER_CORE] + beds <= self._inner_capacity:
+        if (
+            not prefer_outer_suburb
+            and self._used[HousingZoneRing.INNER_CORE] + beds <= self._inner_capacity
+        ):
             ring = HousingZoneRing.INNER_CORE
         elif self._used[HousingZoneRing.CITY_OUTER] + beds <= self._outer_capacity:
             ring = HousingZoneRing.CITY_OUTER
@@ -166,9 +175,13 @@ class HousingZoneQuota:
             ring = HousingZoneRing.SUBURB
         return ring, self._scores[ring]
 
-    def allocate_for_beds(self, beds: int) -> tuple[HousingZoneRing, int]:
-        """為新立項住宅扣減對應地段圈床位額度（由內圈蛋黃區優先填滿至郊區）。"""
-        ring, score = self.next_ring_for_beds(beds)
+    def allocate_for_beds(
+        self, beds: int, *, prefer_outer_suburb: bool = False
+    ) -> tuple[HousingZoneRing, int]:
+        """為新立項住宅扣減對應地段圈床位額度（預設由內圈蛋黃區優先填滿至郊區；安全網公屋可指定避開內城）。"""
+        ring, score = self.next_ring_for_beds(
+            beds, prefer_outer_suburb=prefer_outer_suburb
+        )
         self._used[ring] += beds
         return ring, score
 
@@ -313,6 +326,9 @@ class ConstructionProject:
     buy_order_ids: tuple[tuple[str, str], ...]
     housing_spec: HousingProjectSpec | None = None
     workshop_spec: WorkshopProjectSpec | None = None
+    fixed_gx: int | None = None
+    fixed_gy: int | None = None
+    fixed_facing: str = ""
 
     def required_of(self, good_id: str, qty_scale: int) -> Quantity:
         for gid, qty in self.required_materials:
@@ -472,9 +488,9 @@ class ConstructionManager:
     def _validate_owner_and_warehouse(
         self, owner_account: AccountId, owner_warehouse: Warehouse, ledger: Ledger
     ) -> None:
-        if not (_is_city_side_account(owner_account) or owner_account.account_type is AccountType.PLAYER):
+        if not (_is_city_side_account(owner_account) or _is_private_merchant_account(owner_account)):
             raise ValueError(
-                "Construction owner must be CITY, CITY_LORD, CITY_TREASURY, or PLAYER, "
+                "Construction owner must be CITY, CITY_LORD, CITY_TREASURY, PLAYER, or TRADER, "
                 f"got {owner_account.account_type.value}"
             )
         wid = owner_warehouse.warehouse_id
@@ -488,13 +504,19 @@ class ConstructionManager:
                     f"City-side construction requires CITY warehouse, got {wid.owner_type.value}"
                 )
         else:
-            if wid.owner_type is not WarehouseOwnerType.PLAYER:
+            expected_wh_type = (
+                WarehouseOwnerType.PLAYER
+                if owner_account.account_type is AccountType.PLAYER
+                else WarehouseOwnerType.TRADER
+            )
+            if wid.owner_type is not expected_wh_type:
                 raise ValueError(
-                    f"PLAYER construction requires PLAYER warehouse, got {wid.owner_type.value}"
+                    f"{owner_account.account_type.value.upper()} construction requires "
+                    f"{expected_wh_type.value.upper()} warehouse, got {wid.owner_type.value}"
                 )
             if wid.owner_id != owner_account.entity_id:
                 raise ValueError(
-                    f"Player warehouse owner {wid.owner_id!r} != owner_account {owner_account.entity_id!r}"
+                    f"Merchant warehouse owner {wid.owner_id!r} != owner_account {owner_account.entity_id!r}"
                 )
         if owner_warehouse.qty_scale != self._qty_scale:
             raise ValueError(
@@ -608,7 +630,7 @@ class ConstructionManager:
 
         nature = (
             ExpenseNature.ACTIVE
-            if owner_account.account_type is AccountType.PLAYER
+            if _is_private_merchant_account(owner_account)
             else ExpenseNature.PASSIVE
         )
         ledger.transfer(
@@ -742,6 +764,7 @@ class ConstructionManager:
         project_id: str | None = None,
         building_id: str | None = None,
         city_market: CityMarket | None = None,
+        prefer_outer_suburb: bool = False,
     ) -> tuple[ConstructionProject, dict[str, Quantity]]:
         """立項一筆住宅建案：先扣現金費 → 分配三圈地段 → 自倉領料／向市場買餘料 → 差額發 PortBuyOrder。"""
         if self._housing_zone_quota is None:
@@ -771,7 +794,9 @@ class ConstructionManager:
             raise ValueError(f"Duplicate building_id in projects: {resolved_bid!r}")
 
         # 預先檢驗三圈地段（SUBURB 無上限故只檢參數合法性）
-        self._housing_zone_quota.next_ring_for_beds(beds)
+        self._housing_zone_quota.next_ring_for_beds(
+            beds, prefer_outer_suburb=prefer_outer_suburb
+        )
 
         # 先扣款（若餘額不足或閘門擋下則提前報錯，確保所有狀態零改動）
         self._charge_construction_cost(
@@ -784,7 +809,9 @@ class ConstructionManager:
         )
 
         # 正式扣減地段配額、自倉領料／直購並就缺口掛出 PortBuyOrder
-        ring, loc_score = self._housing_zone_quota.allocate_for_beds(beds)
+        ring, loc_score = self._housing_zone_quota.allocate_for_beds(
+            beds, prefer_outer_suburb=prefer_outer_suburb
+        )
         pulled, delivered_pairs, order_pairs, status = self._initial_pull_and_post_orders(
             project_id=resolved_pid,
             round_index=round_index,
@@ -853,6 +880,9 @@ class ConstructionManager:
         recipe_id: str | None = None,
         tier: int = 1,
         city_market: CityMarket | None = None,
+        fixed_gx: int | None = None,
+        fixed_gy: int | None = None,
+        fixed_facing: str = "",
     ) -> tuple[ConstructionProject, dict[str, Quantity]]:
         """立項一筆工坊建案（位於郊區，不佔城內住宅三圈額度）：扣費 → 自倉領料／向市場買餘料 → 差額發單。"""
         self._validate_owner_and_warehouse(owner_account, owner_warehouse, ledger)
@@ -862,6 +892,16 @@ class ConstructionManager:
             raise ValueError(
                 f"full_output_qty scale {full_output_qty.scale} != {self._qty_scale}"
             )
+        if (fixed_gx is None) != (fixed_gy is None):
+            raise ValueError("fixed_gx and fixed_gy must both be provided or both be None")
+        if fixed_gx is not None and fixed_gy is not None:
+            if isinstance(fixed_gx, bool) or not isinstance(fixed_gx, int) or fixed_gx < 0:
+                raise ValueError(f"fixed_gx must be >= 0 int, got {fixed_gx!r}")
+            if isinstance(fixed_gy, bool) or not isinstance(fixed_gy, int) or fixed_gy < 0:
+                raise ValueError(f"fixed_gy must be >= 0 int, got {fixed_gy!r}")
+        norm_facing = str(fixed_facing).strip().upper()
+        if norm_facing not in ("", "SW", "SE"):
+            raise ValueError(f"fixed_facing must be '', 'SW', or 'SE', got {fixed_facing!r}")
         for gid, in_qty in full_input_demands:
             if not gid:
                 raise ValueError("full_input_demands good_id must be non-empty")
@@ -935,6 +975,9 @@ class ConstructionManager:
             buy_order_ids=order_pairs,
             housing_spec=None,
             workshop_spec=spec,
+            fixed_gx=fixed_gx,
+            fixed_gy=fixed_gy,
+            fixed_facing=norm_facing,
         )
         self._projects[resolved_pid] = project
         self._active_project_ids.add(resolved_pid)
@@ -1164,6 +1207,16 @@ class ConstructionManager:
                 _is_city_side_account(p.owner_account)
                 and p.kind is ConstructionKind.HOUSING
                 and p.status is ConstructionStatus.GATHERING_MATERIALS
+            ):
+                return True
+        return False
+
+    def has_in_progress_merchant_housing(self) -> bool:
+        """檢查該城是否已有行商（玩家／宿敵）在建住宅工地（籌料或施工中，供 CITY_LORD 暫緩搶建）。"""
+        for p in self.active_projects():
+            if (
+                not _is_city_side_account(p.owner_account)
+                and p.kind is ConstructionKind.HOUSING
             ):
                 return True
         return False

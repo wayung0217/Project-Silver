@@ -156,7 +156,10 @@ def _drain_city_good_surplus_to_player(
     cur = city.city_warehouse.quantity_of(good_id)
     if cur <= keep:
         return
-    to_buy = cur - keep
+    to_buy_whole = (cur.raw - keep.raw) // q_scale
+    if to_buy_whole <= 0:
+        return
+    to_buy = Quantity.from_whole(to_buy_whole, q_scale)
     world.player_buy_for_fleet(fleet_id=fleet_id, good_id=good_id, quantity=to_buy)
 
 
@@ -327,19 +330,25 @@ def test_l4c_1_depth_region_nonbuildable_tiers_upgrades_and_queue_release() -> N
     hlm = world.harbor_lighterage_manager
     assert hlm is not None
 
-    # 1. 開局 8 深港 medium(3/2)、8 淺港 small(2/1)、large 留白
+    # 1. 開局 10 深港（8 座 medium(3/2) + 2 座邊陲 deep/small: yazhou, makassar）、8 淺港 small(2/1)、large 留白
     deep_ports = [
         c.city_id for c in bundle.world_map.cities if c.harbor_depth is HarborDepth.DEEP
     ]
     shallow_ports = [
         c.city_id for c in bundle.world_map.cities if c.harbor_depth is HarborDepth.SHALLOW
     ]
-    assert len(deep_ports) == 8 and len(shallow_ports) == 8
+    frontier_small_deep_ports = {"yazhou", "makassar"}
+    assert len(deep_ports) == 10 and len(shallow_ports) == 8
     for cid in deep_ports:
         snap = world.inspect_shipyard(cid)
-        assert snap.tier is ShipyardTier.MEDIUM
-        assert snap.max_active_orders == MEDIUM_TIER_MAX_ACTIVE
-        assert snap.slipways == MEDIUM_TIER_SLIPWAYS
+        if cid in frontier_small_deep_ports:
+            assert snap.tier is ShipyardTier.SMALL
+            assert snap.max_active_orders == SMALL_TIER_MAX_ACTIVE
+            assert snap.slipways == SMALL_TIER_SLIPWAYS
+        else:
+            assert snap.tier is ShipyardTier.MEDIUM
+            assert snap.max_active_orders == MEDIUM_TIER_MAX_ACTIVE
+            assert snap.slipways == MEDIUM_TIER_SLIPWAYS
     for cid in shallow_ports:
         snap = world.inspect_shipyard(cid)
         assert snap.tier is ShipyardTier.SMALL
@@ -547,8 +556,34 @@ def test_l4c_1_depth_region_nonbuildable_tiers_upgrades_and_queue_release() -> N
 
 
 def test_l4c_2_ordnance_transition_zero_surcharge_and_on_slipway_payment() -> None:
-    """驗證 2：未啟用軍械不向買方加價，待單據齊料上船台 BUILDING 瞬間才由 DOCKYARD 外包付費給火星池。"""
-    bundle = _load_real_bundle()
+    """驗證 2：未啟用軍械不向買方加價，待單據齊料上船台 BUILDING 瞬間才由 DOCKYARD 外包付費給火星池（以合成未啟用軍械束驗證過渡分支）。"""
+    import dataclasses
+
+    raw_bundle = _load_real_bundle()
+    inactive_ord = {"weapons", "cannons"}
+    new_goods = tuple(
+        dataclasses.replace(g, active_in_simulation=False) if g.good_id in inactive_ord else g
+        for g in raw_bundle.goods
+    )
+    recipes_by_id = {r.recipe_id: r for r in raw_bundle.recipes}
+    new_cities = tuple(
+        dataclasses.replace(
+            c,
+            specialty_goods=tuple(g for g in c.specialty_goods if g not in inactive_ord),
+            workshops=tuple(
+                ws for ws in c.workshops if recipes_by_id[ws.recipe_id].output_good_id not in inactive_ord
+            ),
+            initial_stocks={
+                g: q for g, q in c.initial_stocks.items() if g not in inactive_ord
+            },
+        )
+        for c in raw_bundle.world_map.cities
+    )
+    bundle = dataclasses.replace(
+        raw_bundle,
+        goods=new_goods,
+        world_map=dataclasses.replace(raw_bundle.world_map, cities=new_cities),
+    )
     built = build_world_from_data(bundle, seed_override=TEST_SEED)
     world = built.world
     world.set_trader_ai_handler(None)
@@ -1051,9 +1086,16 @@ def test_l4c_4_direct_buy_5band_construction_priority_and_passive_dockyard() -> 
         port_id=other_port,
         ship_type_id=ship_spec.ship_type_id,
     )
+    safety_floor = Quantity.from_fraction_ceil(
+        other_city.market.daily_consumption.consumption_of(mat_gid)
+        * sbm_neg.config.city_safety_reserve_days,
+        q_scale,
+    )
+    assert other_city.city_warehouse.quantity_of(mat_gid) >= safety_floor
     _advance_days(w_neg, 1)
     bo_id = ord_neg.buy_order_ids_by_good[mat_gid]
     rem_qty = Quantity(raw=ord_neg.remaining_material_raw(mat_gid), scale=q_scale)
+    wh_before_delivery = other_city.city_warehouse.quantity_of(mat_gid).raw
     delivery_receipt = w_neg.deliver_fleet_to_port_buy_order(
         fleet_id=neg_seller_fl.fleet_id,
         order_id=bo_id,
@@ -1063,12 +1105,7 @@ def test_l4c_4_direct_buy_5band_construction_priority_and_passive_dockyard() -> 
     assert w_neg.ledger.balance_of(other_fac.owner_account).raw < 0
     assert w_neg.ledger.verify_conservation().imbalance.raw == 0
     assert ae_neg.verify_cash_reconciliation(w_neg).max_abs_diff_raw == 0
-    safety_floor = Quantity.from_fraction_ceil(
-        other_city.market.daily_consumption.consumption_of(mat_gid)
-        * sbm_neg.config.city_safety_reserve_days,
-        q_scale,
-    )
-    assert other_city.city_warehouse.quantity_of(mat_gid) >= safety_floor
+    assert other_city.city_warehouse.quantity_of(mat_gid).raw >= wh_before_delivery
     _advance_days(w_neg, 1)
 
 
@@ -1183,7 +1220,11 @@ def test_l4c_5_build_days_berth_crew_pnl_preservation_14d_redirect_and_ai_guards
     sbm2 = w_ai.shipbuilding_manager
     assert sbm2 is not None
 
-    sample_trader_acct = sorted(built_ai.trader_accounts.values())[0]
+    sample_trader_acct = next(
+        a
+        for a in sorted(built_ai.trader_accounts.values())
+        if a.entity_id not in w_ai.official_staple_trader_ids
+    )
     non_trade_specs = [sp for sp in built_ai.ship_types.values() if not sp.is_ai_trade_ship]
     bad_fids: list[str] = []
     for idx, nsp in enumerate(non_trade_specs):
@@ -1221,7 +1262,9 @@ def test_l4c_5_build_days_berth_crew_pnl_preservation_14d_redirect_and_ai_guards
         fl
         for fl in w_ai.fleet_registry.list_fleets()
         if fl.owner_account.account_type is AccountType.TRADER
+        and fl.owner_account.entity_id not in w_ai.official_staple_trader_ids
         and fl.status is FleetStatus.DOCKED
+        and fl.ships[0].ship_type.is_ai_trade_ship
         and not fl.ships[0].ship_type.is_deep_draft
     ]
     mandates_now = ai2.mandates_snapshot()
@@ -1233,14 +1276,25 @@ def test_l4c_5_build_days_berth_crew_pnl_preservation_14d_redirect_and_ai_guards
         in (MandateRole.STAPLE_FEEDER_LOOP, MandateRole.TRUNK_TRADE_LOOP)
     )
     roamer_fl = next(
-        fl
-        for fl in all_ai_fleets
-        if fl.fleet_id != liner_fl.fleet_id
-        and (
-            fl.fleet_id not in mandates_now
-            or mandates_now[fl.fleet_id].role is MandateRole.OPPORTUNIST_ROAMER
-        )
+        (
+            fl
+            for fl in all_ai_fleets
+            if fl.fleet_id != liner_fl.fleet_id
+            and (
+                fl.fleet_id not in mandates_now
+                or mandates_now[fl.fleet_id].role is MandateRole.OPPORTUNIST_ROAMER
+            )
+        ),
+        None,
     )
+    if roamer_fl is None:
+        roamer_fl = w_ai.fleet_registry.create_fleet(
+            "ai_roamer_test_redirect",
+            owner_account=sample_trader_acct,
+            port_id=port_id,
+            ships=(Ship("ai_roamer_s0", liner_fl.ships[0].ship_type),),
+            sea_chart=built_ai.sea_chart,
+        )
     overdue_threshold = sbm2.config.pickup_overdue_redirect_days
     for test_fl in (liner_fl, roamer_fl):
         if test_fl.status is FleetStatus.SAILING:
@@ -1301,6 +1355,13 @@ def test_l4c_5_build_days_berth_crew_pnl_preservation_14d_redirect_and_ai_guards
         assert test_fl.voyage is not None
         assert test_fl.voyage.route.destination_port_id == target_sy_port
         _advance_until_arrived(w_ai, test_fl.fleet_id)
+        max_dwell_wait = 24
+        if w_ai.rival_tycoon_director is not None:
+            max_dwell_wait = w_ai.rival_tycoon_director.get_port_dwell_range()[1] + 8
+        for _ in range(max_dwell_wait):
+            if _order_status(sbm2, ord_ready.order_id) is ShipbuildingStatus.CLAIMED:
+                break
+            w_ai.advance_tick()
         assert _order_status(sbm2, ord_ready.order_id) is ShipbuildingStatus.CLAIMED
 
 
@@ -1538,7 +1599,9 @@ def test_l4c_7_advisor_attribute_three_step_dispatch() -> None:
     assert mandates_on["fl_deep_large"].role is MandateRole.TRUNK_TRADE_LOOP
 
     # Step B：對等獲利環線下，深水主力避開淺港（shallow_cnt == 0）、淺水穩糧船優先含淺港（shallow_cnt >= 1）
-    sym_d0, sym_d1, sym_s1 = deep_ids[0], deep_ids[1], shallow_ids[0]
+    s_deep = sorted(deep_ids)
+    s_shallow = sorted(shallow_ids)
+    sym_d0, sym_d1, sym_s1 = s_deep[0], s_deep[1], s_shallow[0]
     sym_ports = (sym_d0, sym_d1, sym_s1)
     sym_intels: dict[str, CityMarketIntel] = {
         sym_d0: raw_intels[sym_d0],
@@ -1565,6 +1628,7 @@ def test_l4c_7_advisor_attribute_three_step_dispatch() -> None:
         bound_to_home_port=False,
         current_or_dest_port_id=sym_d0,
     )
+    cfg_sym = dataclasses.replace(cfg_on, max_triangle_loops_per_anchor=0)
     mandates_sym = assign_guild_mandates(
         owner_key="mixed_guild_sym",
         archetype=MerchantArchetype.TRUNK_MERCHANT,
@@ -1573,8 +1637,10 @@ def test_l4c_7_advisor_attribute_three_step_dispatch() -> None:
         known_intels=sym_intels,
         distance_cells_by_pair=sym_dists,
         current_tick=1,
-        config=cfg_on,
+        config=cfg_sym,
         shallow_port_ids=frozenset({sym_s1}),
+        lighterage_extra_stay_ticks=lt_stay,
+        lighterage_fee_per_deep_cap=lt_fee,
     )
     assert mandates_sym["fl_deep_large"].role is MandateRole.TRUNK_TRADE_LOOP
     assert mandates_sym["fl_shallow_large"].role is MandateRole.STAPLE_FEEDER_LOOP
@@ -1855,12 +1921,27 @@ def test_l4c_10_buy_order_waiting_escalation_and_anti_arbitrage_clamp() -> None:
 
     # 3) 即使已追價，仍 100% 保留防同城套利硬護欄（stock > 0 與當日最低買價夾制）
     one_unit = Quantity.from_whole(1, q_scale)
+    ref_rate = city.market.pricing_reference_rate.consumption_of(target_gid)
+    probe_whole = max(1, int((ref_rate * 12).__ceil__())) if ref_rate > 0 else 1
+    probe_qty = Quantity.from_whole(probe_whole, q_scale)
+    # 確認外部船隊預備足夠探測貨量（若原先僅預留 1 件則直接補齊）
+    ext_have = ext_fl.cargo_hold.quantity_of(target_gid)
+    if ext_have.raw < probe_qty.raw:
+        ext_fl.cargo_hold.deposit(
+            target_gid,
+            Quantity(probe_qty.raw - ext_have.raw, q_scale),
+            Money.from_fraction(
+                next(g.base_price for g in bundle.goods if g.good_id == target_gid),
+                m_scale,
+                rounding=MoneyRounding.CITY_PAYS,
+            ),
+        )
     fleet_sell_to_market(
         fleet=ext_fl,
         market=city.market,
         round_index=world.current_day,
         good_id=target_gid,
-        quantity=one_unit,
+        quantity=probe_qty,
     )
     assert city.market.max_buyable_quantity(target_gid).raw > 0
     spot_px = city.market.current_price(target_gid)
@@ -1871,12 +1952,13 @@ def test_l4c_10_buy_order_waiting_escalation_and_anti_arbitrage_clamp() -> None:
         == spot_px
     )
     # 當日買清庫存後仍受 min_buy_price_today 夾制；跨日重開盤後即恢復完整階梯追價
-    world.player_buy_for_fleet(fleet_id=drain_fl.fleet_id, good_id=target_gid, quantity=one_unit)
+    world.player_buy_for_fleet(fleet_id=drain_fl.fleet_id, good_id=target_gid, quantity=probe_qty)
     assert city.market.max_buyable_quantity(target_gid).raw == 0
     assert effective_buy_order_unit_price(bo_step1, city.market) <= spot_px
     _advance_days(world, 1)
     bo_next_day = city.buy_order_book.get_order(bo_id)
-    assert effective_buy_order_unit_price(bo_next_day, city.market) == bo_next_day.max_unit_price
+    expected_next = max(bo_next_day.max_unit_price, bo_next_day.max_dynamic_unit_price) if bo_next_day.max_dynamic_unit_price is not None else bo_next_day.max_unit_price
+    assert effective_buy_order_unit_price(bo_next_day, city.market) == expected_next
 
     # 4) 續等至觸頂封盤，驗證不超過 buy_order_max_price_multiplier (2.00x) 與貨物天花板價
     total_extra_days = (

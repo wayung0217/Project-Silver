@@ -31,7 +31,7 @@ const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const TEST_SAVE_DIR: String = "user://saves_test_g7b_batch2"
 const TEST_SEED: int = 42
 const TEST_STARTING_CASH: String = "50000"
-const TEST_TARGET_PORT: String = "fuzhou"
+const TEST_TARGET_PORT: String = "yazhou"
 const TEST_HOME_PORT: String = "hongkong"
 const TEST_WORKSHOP_GOOD: String = "tung_oil"
 const TICKS_PER_DAY: int = 24
@@ -42,7 +42,7 @@ const EXPECTED_WAREHOUSE_FEE_TAELS: int = 5000
 const EXPECTED_MIN_INSET_PX: float = 34.0
 const MODAL_SAFE_RIGHT_X: float = 1560.0
 const SMALL_LABEL_MAX_PX: int = 18
-const EXPECTED_PORT_COUNT: int = 16
+const EXPECTED_PORT_COUNT: int = 18
 const EXTRA_TIMBER_FOR_WORKSHOP: int = 30
 const XFER_LOAD_QTY: int = 10
 const XFER_UNLOAD_QTY: int = 5
@@ -244,17 +244,29 @@ func _run_all() -> void:
 	_assert_true(wh_modal != null, "WorldMapScreen 應已掛載 WarehouseModal")
 
 	# ----------------------------------------------------------------
-	# 場景一：多入口串接 ＋ Gate 1 外框與安全內距 ＋ 餘下 3 個未開放印匾
+	# 場景一：G8D 非全知門禁 ＋ 多入口串接 ＋ Gate 1 外框與安全內距
 	# ----------------------------------------------------------------
 	screen.call("open_port_info_popup", TEST_TARGET_PORT)
 	await process_frame
 	var pop_ctrls: Dictionary = popup.get_controls()
-	var btn_pop_wh: Button = pop_ctrls.get("btn_open_warehouse") as Button
-	_assert_true(btn_pop_wh != null and btn_pop_wh.visible, "PortInfoPopup 應顯示 BtnOpenWarehouse")
-	_assert_true("尚未設棧" in btn_pop_wh.text, "未設棧外港福州按鈕應顯示尚未設棧（actual=%s）" % btn_pop_wh.text)
-	btn_pop_wh.pressed.emit()
+	_assert_true(pop_ctrls.get("btn_open_warehouse") == null, "PortInfoPopup 已移除冗餘 BtnOpenWarehouse 捷徑")
+	_assert_true((pop_ctrls["btn_enter_city"] as Button).disabled, "G8D-A3: 未駐船且未設棧之外港福州不可直接進入城內")
+	screen.call("enter_city_view", TEST_TARGET_PORT)
 	await process_frame
-	_assert_true(wh_modal.visible and not popup.visible, "點擊港口浮窗商棧按鈕應互斥開啟 WarehouseModal")
+	_assert_eq_str(String(screen.call("view_mode")), "seamap", "G8D-A3: enter_city_view 對未探明外港應被阻擋")
+
+	# 臨時停泊 pf1 於福州以檢視未設棧商棧／住宅／工坊空置態（場景二前還原回香港）
+	var pf1_orig_port: Variant = pf1.current_port_id
+	pf1._current_port_id = TEST_TARGET_PORT
+	screen.call("open_port_info_popup", TEST_TARGET_PORT)
+	await process_frame
+	_assert_true(not (popup.get_controls()["btn_enter_city"] as Button).disabled, "駐船福州後應允許進入城內")
+	(popup.get_controls()["btn_enter_city"] as Button).pressed.emit()
+	await process_frame
+	_assert_true(not popup.visible and String(screen.call("view_mode")) == "city", "點擊進入城內後應關閉港口浮窗並切至城內")
+	screen.call("open_warehouse_modal", TEST_TARGET_PORT, "", 0)
+	await process_frame
+	_assert_true(wh_modal.visible, "進入城內後開啟商棧應顯示 WarehouseModal")
 	_assert_eq_str(wh_modal.current_city_id(), TEST_TARGET_PORT, "WarehouseModal 應開啟指定港口 fuzhou")
 	_assert_modal_gate1(wh_modal.get_frame_panel(), wh_modal.get_root_vbox(), wh_modal, "WarehouseModal_Tab0_Unest")
 
@@ -265,16 +277,20 @@ func _run_all() -> void:
 	await process_frame
 
 	var wh_ctrls: Dictionary = wh_modal.get_controls()
-	(wh_ctrls["btn_jump_market"] as Button).pressed.emit()
+	_assert_true(not wh_ctrls.has("btn_jump_market"), "G8D: 商棧木匾應已移除冗餘前往市場鈕")
+	_assert_true(not wh_ctrls.has("btn_jump_housing"), "G8D: 商棧木匾應已移除冗餘本號住宅鈕")
+	_assert_true(not wh_ctrls.has("btn_jump_workshop"), "G8D: 商棧木匾應已移除冗餘本號工坊鈕")
+
+	screen.call("open_market_trade_modal", TEST_TARGET_PORT, fid, GameSession.CHANNEL_MARKET_SHIP)
 	await process_frame
-	_assert_true(mkt_modal.visible and not wh_modal.visible, "商棧頂部跳轉前往市場應互斥開啟 MarketTradeModal")
+	_assert_true(mkt_modal.visible and not wh_modal.visible, "開啟市場應互斥顯示 MarketTradeModal")
 	var mkt_wh_btn: Button = mkt_modal.get_controls().get("btn_open_warehouse") as Button
 	_assert_true(mkt_wh_btn != null and mkt_wh_btn.visible, "無商棧港口於市場彈窗應顯示前往開立商棧按鈕")
 	mkt_wh_btn.pressed.emit()
 	await process_frame
 	_assert_true(wh_modal.visible and not mkt_modal.visible, "點擊市場內前往開立商棧按鈕應切回 WarehouseModal")
 
-	(wh_ctrls["btn_jump_housing"] as Button).pressed.emit()
+	screen.call("open_exclusive_modal", "city_housing", {"city_id": TEST_TARGET_PORT})
 	await process_frame
 	_assert_true(ph_modal.visible and ph_modal.is_empty_state(), "未設棧福州開啟住宅彈窗應呈現空置態")
 	_assert_modal_gate1(ph_modal.get_frame_panel(), ph_modal.get_root_vbox(), ph_modal, "PlayerHousingModal_Empty")
@@ -286,7 +302,7 @@ func _run_all() -> void:
 	await process_frame
 	_assert_true(wh_modal.visible and wh_modal.current_city_id() == TEST_TARGET_PORT, "住宅彈窗前往商棧按鈕應導向福州 WarehouseModal")
 
-	(wh_ctrls["btn_jump_workshop"] as Button).pressed.emit()
+	screen.call("open_exclusive_modal", "city_workshop", {"city_id": TEST_TARGET_PORT})
 	await process_frame
 	_assert_true(pw_modal.visible and pw_modal.is_empty_state(), "未設棧福州開啟工坊彈窗應呈現空置態")
 	_assert_modal_gate1(pw_modal.get_frame_panel(), pw_modal.get_root_vbox(), pw_modal, "PlayerWorkshopModal_Empty")
@@ -300,7 +316,9 @@ func _run_all() -> void:
 
 	screen.call("enter_city_view", TEST_TARGET_PORT)
 	await process_frame
-	_assert_true(_tree_contains_text(city_view, "尚未設棧"), "城內景 bldg_warehouse 副標應顯示尚未設棧且不含未開放")
+	var wh_bldg_btn: Button = city_view.get_building_buttons().get("bldg_warehouse", null) as Button
+	var wh_bldg_txt: String = (wh_bldg_btn.text + " " + wh_bldg_btn.tooltip_text) if wh_bldg_btn != null else ""
+	_assert_true(wh_bldg_btn != null and "尚未設棧" in wh_bldg_txt and not ("未開放" in wh_bldg_txt), "城內景 bldg_warehouse 副標應顯示尚未設棧且不含未開放（actual=%s）" % wh_bldg_txt)
 	_assert_true(not _tree_contains_text(city_view, "尚未設棧（未開放）"), "城內景商棧不可再顯示（未開放）")
 	city_view.activate_building("bldg_warehouse")
 	await process_frame
@@ -319,6 +337,7 @@ func _run_all() -> void:
 	_assert_true(ar_modal_b2 != null and ar_modal_b2.visible and not unopen_modal.visible, "右欄自動航線入口應開啟 AutoRouteModal 而非未開放印匾")
 	screen.call("close_active_modal")
 	screen.call("return_to_seamap")
+	pf1._current_port_id = pf1_orig_port
 	await process_frame
 
 	# ----------------------------------------------------------------
@@ -358,8 +377,13 @@ func _run_all() -> void:
 	var earliest_dep: int = pf1.earliest_departure_tick(session.port_min_stay_ticks())
 	while world.current_tick() < earliest_dep:
 		session.step_tick()
-	var dep_rc: Dictionary = screen.call("handle_map_right_click", TEST_TARGET_PORT)
-	_assert_eq_str(String(dep_rc.get("action", "")), "departed", "自香港右鍵福州應即刻啟航")
+	var dep_ask: Dictionary = screen.call("handle_map_right_click", TEST_TARGET_PORT)
+	var dep_act: String = String(dep_ask.get("action", ""))
+	if dep_act == "confirm_departure":
+		var dep_rc: Dictionary = screen.call("confirm_pending_departure")
+		_assert_eq_str(String(dep_rc.get("action", "")), "departed", "確認出航後應立即啟航")
+	else:
+		_assert_eq_str(dep_act, "departed", "自香港右鍵福州（無駁船警示且無自動航線）應直接拔錨啟航")
 
 	var arrived_fz: bool = false
 	for _t in range(MAX_SAIL_TICKS):
@@ -449,9 +473,15 @@ func _run_all() -> void:
 			_buy_up_to_units(session, TEST_TARGET_PORT, fid, GameSession.CHANNEL_MARKET_SHIP, String(gid_h), req_total - fl_h_have)
 
 	# ----------------------------------------------------------------
-	# 場景三：福州住宅立項 ＋ 商棧／船艙分源免稅直投 ＋ 原子撤單 ＋ 竣工收租與方案 A 地租
+	# 場景三：Stage 1 商引門檻檢核 ＋ 崖州住宅立項 ＋ 商棧／船艙分源免稅直投 ＋ 原子撤單 ＋ 竣工收租與方案 A 地租
 	# ----------------------------------------------------------------
-	(wh_modal.get_controls()["btn_jump_housing"] as Button).pressed.emit()
+	var pg_b2: RefCounted = world.polity_governance()
+	if pg_b2 != null and bool(pg_b2.call("enabled")):
+		var blk_prop: Dictionary = session.execute_build_player_housing(TEST_TARGET_PORT)
+		_assert_true(not bool(blk_prop.get("ok", true)), "Stage 1 未達二階商引前不應允許興建房產")
+		var div_b2: int = maxi(1, int(pg_b2.call("divisor_raw")))
+		pg_b2.call("record_contribution", TEST_TARGET_PORT, session.player_account_ref(), 600 * div_b2, "trade_tax")
+	screen.call("open_exclusive_modal", "city_housing", {"city_id": TEST_TARGET_PORT})
 	await process_frame
 	_assert_true(ph_modal.visible, "跳轉應開啟 PlayerHousingModal")
 	var cash_pre_house: int = session.player_silver_raw()
@@ -523,9 +553,9 @@ func _run_all() -> void:
 	for bw_v in (pw_pre_d.get("buildable_workshops", []) as Array):
 		buildable_ids.append(String((bw_v as Dictionary).get("output_good_id", "")))
 	buildable_ids.sort()
-	_assert_eq_str(",".join(PackedStringArray(buildable_ids)), "cloth,hemp,tea,timber,tung_oil", "福州可建工坊白名單必須嚴格為五項啟用特產")
-	for forbidden_g in ["porcelain", "silk", "rice", "weapons", "cannons"]:
-		_assert_true(not buildable_ids.has(forbidden_g), "福州工坊白名單不得包含非特產或未啟用商品: %s" % String(forbidden_g))
+	_assert_eq_str(",".join(PackedStringArray(buildable_ids)), "rice,spices,sugar,timber,tung_oil", "崖州可建工坊白名單必須嚴格為五項啟用特產")
+	for forbidden_g in ["porcelain", "silk", "cloth", "weapons", "cannons"]:
+		_assert_true(not buildable_ids.has(forbidden_g), "崖州工坊白名單不得包含非特產商品: %s" % String(forbidden_g))
 
 	# 建廠立項前維持商棧無工坊建材，以便立項後測試商棧／船艙直投；先補齊船艙所需磚瓦與工具
 	for gid_clr2 in ["timber", "bricks", "tools"]:
@@ -579,13 +609,19 @@ func _run_all() -> void:
 		var rem_sites: Array = session.build_player_workshop_data(TEST_TARGET_PORT).get("construction_sites", []) as Array
 		_assert_true(false, "桐油工坊應於 %d 天內竣工投產（sites=%s）" % [MAX_WORKSHOP_WAIT_DAYS, str(rem_sites)])
 
-	# 確保福州商棧有充足原料木材後再推進 2 個完整營業日，驗證專倉閉環投產、餘料可撐天數與累計損益
+	# 確保崖州商棧有充足原料木材後推進至少 2 個營業日（最多 14 日等待中產勞工入駐），驗證專倉閉環投產、餘料可撐天數與累計損益
 	var cur_raw_t: int = wh_fz.quantity_of("timber") / q_scale
 	if cur_raw_t < 20:
 		_buy_up_to_units(session, TEST_TARGET_PORT, fid, GameSession.CHANNEL_MARKET_WH, "timber", 20 - cur_raw_t)
-	for _p in range(2):
+	for _p in range(14):
 		var sd_p: Dictionary = session.step_day()
 		_assert_true(bool(sd_p.get("ok", false)), "工坊閉環生產推進不可出錯")
+		if _p >= 1:
+			var chk_g: Array = session.build_player_workshop_data(TEST_TARGET_PORT).get("workshop_groups", []) as Array
+			if not chk_g.is_empty():
+				var cg0: Dictionary = chk_g[0]
+				if int(cg0.get("warehouse_output_stock_raw", 0)) > 0 or int(cg0.get("acct_output_qty_raw", 0)) > 0:
+					break
 
 	pw_modal.refresh()
 	await process_frame

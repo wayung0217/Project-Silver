@@ -25,9 +25,13 @@ const SLOT_SIZE: int = 3
 ## 未指定會計成本時沿用業務總成本（對應 Python 的 None）。
 const ACCT_COST_SAME_AS_TOTAL: int = -1
 
-## 倉庫持有者類型（排序依字串值：city < player）。
-enum OwnerType { CITY, PLAYER }
-const OWNER_TYPE_VALUES: PackedStringArray = ["city", "player"]
+## 倉庫持有者類型（排序依字串值：city < player < trader）。
+enum OwnerType { CITY, PLAYER, TRADER }
+const OWNER_TYPE_VALUES: PackedStringArray = ["city", "player", "trader"]
+
+
+static func is_private_merchant_owner_type(p_owner_type: int) -> bool:
+	return p_owner_type == OwnerType.PLAYER or p_owner_type == OwnerType.TRADER
 
 var owner_type: int = OwnerType.CITY
 var city_id: String = ""
@@ -165,22 +169,22 @@ func deposit_with_total_cost(good_id: String, qty_raw: int, total_cost_raw: int,
 	return slot
 
 
-## 工坊生產入庫。material_cost 為有理數（貨幣主單位）；wages_raw 為 Money raw。
-## 產出 > 0：業務總成本累加（原料＋全額工資），會計桶只累加原料（工資另列營業費用）。
+## 工坊生產入庫。material_cost 為有理數（貨幣主單位）；wages_raw / land_rent_raw 為 Money raw。
+## 產出 > 0：業務總成本累加（原料＋全額工資＋營運地租）；capitalize_conversion_costs=true 時會計桶一併資本化工資與地租。
 ## 產出 == 0（完全停產）：無貨入庫、不改動庫存，回傳空陣列（且不設錯誤）。
-func deposit_production(good_id: String, output_qty_raw: int, material_num: int, material_den: int, wages_raw: int, accounting_material_cost_raw: int = ACCT_COST_SAME_AS_TOTAL) -> PackedInt64Array:
-	if output_qty_raw < 0 or material_num < 0 or material_den <= 0 or wages_raw < 0:
+func deposit_production(good_id: String, output_qty_raw: int, material_num: int, material_den: int, wages_raw: int, accounting_material_cost_raw: int = ACCT_COST_SAME_AS_TOTAL, land_rent_raw: int = 0, capitalize_conversion_costs: bool = false) -> PackedInt64Array:
+	if output_qty_raw < 0 or material_num < 0 or material_den <= 0 or wages_raw < 0 or land_rent_raw < 0:
 		Int128Math._fail(ERR_VALUE)
 		return PackedInt64Array()
 	var mat_raw: int = Int128Math.mul_div_floor(material_num, money_scale, material_den)
 	if Int128Math.last_error != "":
 		return PackedInt64Array()
-	return deposit_production_money(good_id, output_qty_raw, mat_raw, wages_raw, accounting_material_cost_raw)
+	return deposit_production_money(good_id, output_qty_raw, mat_raw, wages_raw, accounting_material_cost_raw, land_rent_raw, capitalize_conversion_costs)
 
 
 ## 原料成本已為 Money raw 的版本（同 deposit_production，供上層純整數路徑使用）。
-func deposit_production_money(good_id: String, output_qty_raw: int, material_cost_raw: int, wages_raw: int, accounting_material_cost_raw: int = ACCT_COST_SAME_AS_TOTAL) -> PackedInt64Array:
-	if output_qty_raw < 0 or material_cost_raw < 0 or wages_raw < 0:
+func deposit_production_money(good_id: String, output_qty_raw: int, material_cost_raw: int, wages_raw: int, accounting_material_cost_raw: int = ACCT_COST_SAME_AS_TOTAL, land_rent_raw: int = 0, capitalize_conversion_costs: bool = false) -> PackedInt64Array:
+	if output_qty_raw < 0 or material_cost_raw < 0 or wages_raw < 0 or land_rent_raw < 0:
 		Int128Math._fail(ERR_VALUE)
 		return PackedInt64Array()
 	var acct_mat: int = material_cost_raw
@@ -191,7 +195,9 @@ func deposit_production_money(good_id: String, output_qty_raw: int, material_cos
 		acct_mat = accounting_material_cost_raw
 	if output_qty_raw == 0:
 		return PackedInt64Array()
-	return deposit_with_total_cost(good_id, output_qty_raw, material_cost_raw + wages_raw, acct_mat)
+	var conversion_raw: int = wages_raw + land_rent_raw
+	var acct_dep: int = acct_mat + conversion_raw if capitalize_conversion_costs else acct_mat
+	return deposit_with_total_cost(good_id, output_qty_raw, material_cost_raw + conversion_raw, acct_dep)
 
 
 # ---------------------------------------------------------------- 批次槽位讀寫

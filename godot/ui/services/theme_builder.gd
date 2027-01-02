@@ -39,6 +39,12 @@ func font_source() -> String:
 	return _font_source
 
 
+func font_display_name() -> String:
+	if _assets != null:
+		return _assets.font_display_name(_font_source)
+	return "系統明體回退"
+
+
 func body_font() -> Font:
 	return _body_font
 
@@ -79,18 +85,19 @@ func _apply_pressed_sink(sb: StyleBoxTexture) -> StyleBoxTexture:
 
 
 func style_primary_button(btn: Button, content_override: Variant = null, variant: String = "regular") -> void:
-	var norm_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(1.0, 1.0, 1.0, 1.0), variant)
-	var hov_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(1.13, 1.09, 1.03, 1.0), variant)
-	var prs_base: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(0.84, 0.81, 0.77, 1.0), variant)
+	var norm_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(1.22, 1.18, 1.11, 1.0), variant)
+	var hov_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(1.30, 1.26, 1.18, 1.0), variant)
+	var prs_base: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(1.08, 1.04, 0.97, 1.0), variant)
 	btn.add_theme_stylebox_override("normal", norm_sb)
 	btn.add_theme_stylebox_override("hover", hov_sb)
 	btn.add_theme_stylebox_override("pressed", _apply_pressed_sink(prs_base))
-	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.68, 0.65, 0.62, 0.85), variant))
-	var ivory: Color = _assets.color_of("hud_text_ivory")
-	btn.add_theme_color_override("font_color", ivory)
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.99, 0.94))
-	btn.add_theme_color_override("font_pressed_color", Color(0.92, 0.87, 0.78))
-	btn.add_theme_color_override("font_disabled_color", _assets.color_of("disabled_fg"))
+	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Primary_Bronze_Normal", content_override, Color(0.76, 0.72, 0.66, 0.94), variant))
+	var dark_ink: Color = _assets.color_of("bronze_primary_ink", Color("#1C1613"))
+	btn.add_theme_font_override("font", _bold_font)
+	btn.add_theme_color_override("font_color", dark_ink)
+	btn.add_theme_color_override("font_hover_color", Color("#14100C"))
+	btn.add_theme_color_override("font_pressed_color", dark_ink)
+	btn.add_theme_color_override("font_disabled_color", Color("#2F2620"))
 	btn.add_theme_constant_override("outline_size", 0)
 
 
@@ -105,12 +112,12 @@ func style_secondary_button(btn: Button, content_override: Variant = null, varia
 	btn.add_theme_stylebox_override("normal", norm_sb)
 	btn.add_theme_stylebox_override("hover", hov_sb)
 	btn.add_theme_stylebox_override("pressed", _apply_pressed_sink(prs_base))
-	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.62, 0.60, 0.58, 0.72), variant))
+	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.68, 0.64, 0.60, 0.94), variant))
 	var ivory: Color = _assets.color_of("hud_text_ivory")
 	btn.add_theme_color_override("font_color", ivory)
 	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.97, 0.90))
 	btn.add_theme_color_override("font_pressed_color", Color(0.88, 0.83, 0.75))
-	btn.add_theme_color_override("font_disabled_color", _assets.color_of("disabled_fg"))
+	btn.add_theme_color_override("font_disabled_color", Color("#CFC2AE"))
 	btn.add_theme_constant_override("outline_size", 0)
 
 
@@ -119,18 +126,18 @@ func style_compact_secondary_button(btn: Button, content_override: Variant = nul
 
 
 func style_danger_button(btn: Button, content_override: Variant = null, variant: String = "regular") -> void:
-	var norm_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.22, 0.54, 0.46, 1.0), variant)
-	var hov_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.30, 0.62, 0.52, 1.0), variant)
-	var prs_base: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.95, 0.42, 0.36, 1.0), variant)
+	var norm_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.04, 0.60, 0.52, 1.0), variant)
+	var hov_sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(1.12, 0.66, 0.58, 1.0), variant)
+	var prs_base: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.88, 0.48, 0.42, 1.0), variant)
 	btn.add_theme_stylebox_override("normal", norm_sb)
 	btn.add_theme_stylebox_override("hover", hov_sb)
 	btn.add_theme_stylebox_override("pressed", _apply_pressed_sink(prs_base))
-	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.62, 0.60, 0.58, 0.72), variant))
+	btn.add_theme_stylebox_override("disabled", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", content_override, Color(0.68, 0.64, 0.60, 0.94), variant))
 	var ivory: Color = _assets.color_of("hud_text_ivory")
 	btn.add_theme_color_override("font_color", ivory)
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.95))
-	btn.add_theme_color_override("font_pressed_color", Color(0.92, 0.86, 0.82))
-	btn.add_theme_color_override("font_disabled_color", _assets.color_of("disabled_fg"))
+	btn.add_theme_color_override("font_hover_color", Color(0.99, 0.96, 0.91))
+	btn.add_theme_color_override("font_pressed_color", Color(0.92, 0.86, 0.80))
+	btn.add_theme_color_override("font_disabled_color", Color("#CFC2AE"))
 	btn.add_theme_constant_override("outline_size", 0)
 
 
@@ -235,47 +242,12 @@ func style_topbar_panel(panel: PanelContainer, content_override: Variant = null)
 
 
 func style_ebony_plaque_banner(panel: PanelContainer, pad_h: int = 22, pad_v: int = 10) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = _assets.color_of("ebony_header_bg")
-	sb.border_color = _assets.color_of("toast_border")
-	sb.border_width_left = 2
-	sb.border_width_top = 2
-	sb.border_width_right = 2
-	sb.border_width_bottom = 2
-	sb.corner_radius_top_left = 4
-	sb.corner_radius_top_right = 4
-	sb.corner_radius_bottom_left = 4
-	sb.corner_radius_bottom_right = 4
-	sb.shadow_color = Color(0.071, 0.055, 0.043, 0.52)
-	sb.shadow_size = 14
-	sb.shadow_offset = Vector2(6.0, 8.0)
-	sb.content_margin_left = float(pad_h)
-	sb.content_margin_right = float(pad_h)
-	sb.content_margin_top = float(pad_v)
-	sb.content_margin_bottom = float(pad_v)
+	var sb: StyleBoxTexture = _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", [pad_h, pad_v], Color(1.0, 1.0, 1.0, 1.0), "full")
 	panel.add_theme_stylebox_override("panel", sb)
 
 
 func style_framed_parchment_box(panel: PanelContainer, pad_h: int = 12, pad_v: int = 10) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = _assets.color_of("parchment_card")
-	sb.border_color = _assets.color_of("ebony_wood")
-	sb.border_width_left = 3
-	sb.border_width_top = 3
-	sb.border_width_right = 3
-	sb.border_width_bottom = 3
-	sb.corner_radius_top_left = 4
-	sb.corner_radius_top_right = 4
-	sb.corner_radius_bottom_left = 4
-	sb.corner_radius_bottom_right = 4
-	sb.shadow_color = Color(0.071, 0.055, 0.043, 0.45)
-	sb.shadow_size = 12
-	sb.shadow_offset = Vector2(5.0, 7.0)
-	sb.content_margin_left = float(pad_h)
-	sb.content_margin_right = float(pad_h)
-	sb.content_margin_top = float(pad_v)
-	sb.content_margin_bottom = float(pad_v)
-	panel.add_theme_stylebox_override("panel", sb)
+	panel.add_theme_stylebox_override("panel", make_recessed_card_stylebox(pad_h, pad_v))
 
 
 func attach_parchment_surface(panel: PanelContainer, bleed_px: float = 5.0) -> void:
@@ -347,6 +319,19 @@ func create_tab_well(parent: Node, pad_h: int = 4, pad_v: int = 3, sep: int = 4)
 	hb.add_theme_constant_override("separation", sep)
 	well.add_child(hb)
 	return hb
+
+
+func wrap_scroll_content(scroll: ScrollContainer, content: Control, gutter_px: int = 14) -> MarginContainer:
+	var mc := MarginContainer.new()
+	mc.name = "ScrollGutterWrap"
+	mc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mc.add_theme_constant_override("margin_left", 0)
+	mc.add_theme_constant_override("margin_top", 0)
+	mc.add_theme_constant_override("margin_right", gutter_px)
+	mc.add_theme_constant_override("margin_bottom", 0)
+	scroll.add_child(mc)
+	mc.add_child(content)
+	return mc
 
 
 func create_ebony_header_plaque(parent: Node, pad_h: int = 14, pad_v: int = 8) -> HBoxContainer:
@@ -629,8 +614,11 @@ func _init_fonts(force_system_fallback: bool = false) -> void:
 	var reg_paths: Array = cfg.get("font_cache_paths", [])
 	var bold_paths: Array = cfg.get("font_bold_cache_paths", [])
 
-	var reg_file: Font = null if force_system_fallback else _try_load_font_file(reg_paths)
-	var bold_file: Font = null if force_system_fallback else _try_load_font_file(bold_paths)
+	var reg_loaded: Array = [null, ""] if force_system_fallback else _try_load_font_file_with_path(reg_paths)
+	var bold_loaded: Array = [null, ""] if force_system_fallback else _try_load_font_file_with_path(bold_paths)
+	var reg_file: Font = reg_loaded[0] as Font
+	var reg_path: String = String(reg_loaded[1])
+	var bold_file: Font = bold_loaded[0] as Font
 
 	var sys_reg := SystemFont.new()
 	sys_reg.font_names = SYSTEM_MING_FALLBACKS
@@ -647,11 +635,12 @@ func _init_fonts(force_system_fallback: bool = false) -> void:
 		_bold_font = bold_file if bold_file != null else reg_file
 		_configure_font_rendering(_body_font)
 		_configure_font_rendering(_bold_font)
-		_font_source = "cached_noto_serif"
+		_font_source = _assets.font_source_from_path(reg_path)
 	else:
 		_body_font = sys_reg
 		_bold_font = sys_bold
 		_font_source = "system_fallback"
+	_assets.set_font_source(_font_source)
 
 	_numeric_font = FontVariation.new()
 	_numeric_font.base_font = _body_font
@@ -663,21 +652,94 @@ func _init_fonts(force_system_fallback: bool = false) -> void:
 
 
 func _try_load_font_file(paths: Array) -> Font:
+	return _try_load_font_file_with_path(paths)[0] as Font
+
+
+func _try_load_font_file_with_path(paths: Array) -> Array:
 	for pv in paths:
 		var rp: String = String(pv)
 		if ResourceLoader.exists(rp):
 			var loaded: Resource = ResourceLoader.load(rp)
 			if loaded is Font:
 				_configure_font_rendering(loaded as Font)
-				return loaded as Font
+				return [loaded as Font, rp]
 		var abs_path: String = ProjectSettings.globalize_path(rp)
 		if FileAccess.file_exists(abs_path):
 			var ff := FontFile.new()
 			var err: int = ff.load_dynamic_font(abs_path)
 			if err == OK:
 				_configure_font_rendering(ff)
-				return ff
-	return null
+				return [ff, rp]
+	return [null, ""]
+
+
+func make_popup_panel_stylebox(pad_h: int = 8, pad_v: int = 6) -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _assets.get_parchment_popup_texture()
+	sb.draw_center = true
+	sb.texture_margin_left = 8.0
+	sb.texture_margin_right = 8.0
+	sb.texture_margin_top = 8.0
+	sb.texture_margin_bottom = 8.0
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	return sb
+
+
+func make_popup_hover_stylebox() -> StyleBoxTexture:
+	return _assets.build_configured_stylebox("UI_Tab_Active_Bronze", [12, 12, 5, 5], Color(0.92, 0.90, 0.86, 0.96))
+
+
+func make_tooltip_panel_stylebox() -> StyleBoxTexture:
+	return make_popup_panel_stylebox(10, 8)
+
+
+func make_recessed_card_stylebox(pad_h: int = 12, pad_v: int = 10, tint: Color = Color(1.0, 1.0, 1.0, 1.0)) -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _assets.get_recessed_parchment_slot_texture()
+	sb.draw_center = true
+	sb.modulate_color = tint
+	sb.texture_margin_left = 6.0
+	sb.texture_margin_right = 6.0
+	sb.texture_margin_top = 6.0
+	sb.texture_margin_bottom = 6.0
+	sb.content_margin_left = float(pad_h)
+	sb.content_margin_right = float(pad_h)
+	sb.content_margin_top = float(pad_v)
+	sb.content_margin_bottom = float(pad_v)
+	return sb
+
+
+func make_line_edit_stylebox() -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _assets.get_recessed_parchment_slot_texture()
+	sb.draw_center = true
+	sb.texture_margin_left = 6.0
+	sb.texture_margin_right = 6.0
+	sb.texture_margin_top = 6.0
+	sb.texture_margin_bottom = 6.0
+	sb.content_margin_left = 10.0
+	sb.content_margin_right = 10.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+	return sb
+
+
+func _build_scrollbar_sb(vertical: bool, is_grabber: bool, state: String = "normal") -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _assets.get_scrollbar_grabber_texture(vertical, state) if is_grabber else _assets.get_scrollbar_track_texture(vertical)
+	sb.draw_center = true
+	sb.texture_margin_left = 2.0
+	sb.texture_margin_right = 2.0
+	sb.texture_margin_top = 2.0
+	sb.texture_margin_bottom = 2.0
+	sb.content_margin_left = 4.0 if vertical else 2.0
+	sb.content_margin_right = 4.0 if vertical else 2.0
+	sb.content_margin_top = 2.0 if vertical else 4.0
+	sb.content_margin_bottom = 2.0 if vertical else 4.0
+	return sb
 
 
 func _build_theme() -> void:
@@ -685,8 +747,13 @@ func _build_theme() -> void:
 	th.default_font = _body_font
 	th.default_font_size = FONT_SIZE_BASE
 
-	var ink: Color = _assets.color_of("charcoal_ink")
-	var sub_ink: Color = _assets.color_of("secondary_ink")
+	var ink: Color = _assets.color_of("charcoal_ink", Color("#1E1815"))
+	var body_ink := Color("#2B2623")
+	var sub_ink: Color = _assets.color_of("secondary_ink", Color("#5C4938"))
+	var paper_fg: Color = _assets.color_of("paper_tooltip_bg", Color("#F7F2E7"))
+	var ivory: Color = _assets.color_of("hud_text_ivory", Color("#FFF8EB"))
+	var ph_ink: Color = _assets.color_of("placeholder_ink", Color("#6E5C4B"))
+
 	th.set_color("font_color", "Label", ink)
 	th.set_color("font_shadow_color", "Label", Color(0.0, 0.0, 0.0, 0.0))
 	th.set_constant("shadow_offset_x", "Label", 0)
@@ -698,15 +765,168 @@ func _build_theme() -> void:
 
 	th.set_stylebox("panel", "PanelContainer", _assets.build_configured_stylebox("UI_Panel_Drawer_Main"))
 	th.set_stylebox("normal", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(1.0, 1.0, 1.0, 1.0), "regular"))
-	th.set_stylebox("hover", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(1.14, 1.10, 1.05, 1.0), "regular"))
-	th.set_stylebox("pressed", "Button", _apply_pressed_sink(_assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(0.80, 0.78, 0.75, 1.0), "regular")))
-	th.set_stylebox("disabled", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(0.62, 0.60, 0.58, 0.72), "regular"))
-	th.set_color("font_color", "Button", _assets.color_of("hud_text_ivory"))
-	th.set_color("font_disabled_color", "Button", _assets.color_of("disabled_fg"))
+	th.set_stylebox("hover", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(1.12, 1.10, 1.05, 1.0), "regular"))
+	th.set_stylebox("pressed", "Button", _apply_pressed_sink(_assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(0.85, 0.83, 0.80, 1.0), "regular")))
+	th.set_stylebox("disabled", "Button", _assets.build_configured_stylebox("UI_Btn_Secondary_Wood_Normal", null, Color(0.68, 0.64, 0.60, 0.94), "regular"))
+	th.set_color("font_color", "Button", ivory)
+	th.set_color("font_disabled_color", "Button", Color("#CFC2AE"))
 	th.set_constant("outline_size", "Button", 0)
 	th.set_color("font_color", "RichTextLabel", sub_ink)
 
+	# OptionButton：內凹深胡桃木槽 + 青銅下拉箭頭
+	var opt_norm: StyleBoxTexture = _assets.build_configured_stylebox("UI_Tab_Inactive_WoodWell", [14, 28, 6, 6], Color(1.0, 1.0, 1.0, 1.0))
+	var opt_hov: StyleBoxTexture = _assets.build_configured_stylebox("UI_Tab_Inactive_WoodWell", [14, 28, 6, 6], Color(1.12, 1.10, 1.05, 1.0))
+	var opt_prs: StyleBoxTexture = _apply_pressed_sink(_assets.build_configured_stylebox("UI_Tab_Inactive_WoodWell", [14, 28, 6, 6], Color(0.85, 0.83, 0.80, 1.0)))
+	var opt_dis: StyleBoxTexture = _assets.build_configured_stylebox("UI_Tab_Inactive_WoodWell", [14, 28, 6, 6], Color(0.76, 0.72, 0.68, 0.88))
+	th.set_stylebox("normal", "OptionButton", opt_norm)
+	th.set_stylebox("hover", "OptionButton", opt_hov)
+	th.set_stylebox("pressed", "OptionButton", opt_prs)
+	th.set_stylebox("disabled", "OptionButton", opt_dis)
+	th.set_stylebox("focus", "OptionButton", StyleBoxEmpty.new())
+	th.set_icon("arrow", "OptionButton", _assets.get_scaled_icon_texture("UI_Glyph_Dropdown_Arrow", 16))
+	th.set_color("icon_normal_color", "OptionButton", Color(1.38, 1.32, 1.18, 1.0))
+	th.set_color("icon_hover_color", "OptionButton", Color(1.50, 1.44, 1.28, 1.0))
+	th.set_color("font_color", "OptionButton", paper_fg)
+	th.set_color("font_hover_color", "OptionButton", ivory)
+	th.set_color("font_pressed_color", "OptionButton", paper_fg)
+	th.set_color("font_disabled_color", "OptionButton", Color("#CFC2AE"))
+	th.set_font_size("font_size", "OptionButton", 15)
+	th.set_constant("arrow_margin", "OptionButton", 10)
+
+	# PopupMenu：溫潤舊竹紙底 + 青銅高光選中列 + 烏絲分隔線 + 硃砂毛筆勾記
+	th.set_stylebox("panel", "PopupMenu", make_popup_panel_stylebox())
+	th.set_stylebox("hover", "PopupMenu", make_popup_hover_stylebox())
+	var pop_sep: StyleBoxTexture = _assets.build_configured_stylebox("UI_Divider_InkRule_Brush", [12, 12, 4, 4])
+	th.set_stylebox("separator", "PopupMenu", pop_sep)
+	th.set_icon("checked", "PopupMenu", _assets.get_checkbox_texture(true, false))
+	th.set_icon("radio_checked", "PopupMenu", _assets.get_checkbox_texture(true, false))
+	th.set_icon("unchecked", "PopupMenu", _assets.get_checkbox_texture(false, false))
+	th.set_icon("radio_unchecked", "PopupMenu", _assets.get_checkbox_texture(false, false))
+	th.set_icon("checked_disabled", "PopupMenu", _assets.get_checkbox_texture(true, true))
+	th.set_icon("radio_checked_disabled", "PopupMenu", _assets.get_checkbox_texture(true, true))
+	th.set_icon("unchecked_disabled", "PopupMenu", _assets.get_checkbox_texture(false, true))
+	th.set_icon("radio_unchecked_disabled", "PopupMenu", _assets.get_checkbox_texture(false, true))
+	th.set_color("font_color", "PopupMenu", body_ink)
+	th.set_color("font_hover_color", "PopupMenu", ivory)
+	th.set_color("font_disabled_color", "PopupMenu", ph_ink)
+	th.set_font_size("font_size", "PopupMenu", 15)
+	th.set_constant("v_separation", "PopupMenu", 6)
+	th.set_constant("h_separation", "PopupMenu", 8)
+
+	# CheckBox：深木小方槽 + 硃砂毛筆勾記
+	var empty_cb := StyleBoxEmpty.new()
+	empty_cb.content_margin_left = 4.0
+	empty_cb.content_margin_right = 4.0
+	empty_cb.content_margin_top = 4.0
+	empty_cb.content_margin_bottom = 4.0
+	th.set_stylebox("normal", "CheckBox", empty_cb)
+	th.set_stylebox("hover", "CheckBox", empty_cb)
+	th.set_stylebox("pressed", "CheckBox", empty_cb)
+	th.set_stylebox("hover_pressed", "CheckBox", empty_cb)
+	th.set_stylebox("disabled", "CheckBox", empty_cb)
+	th.set_stylebox("focus", "CheckBox", empty_cb)
+	th.set_icon("checked", "CheckBox", _assets.get_checkbox_texture(true, false))
+	th.set_icon("unchecked", "CheckBox", _assets.get_checkbox_texture(false, false))
+	th.set_icon("checked_disabled", "CheckBox", _assets.get_checkbox_texture(true, true))
+	th.set_icon("unchecked_disabled", "CheckBox", _assets.get_checkbox_texture(false, true))
+	th.set_color("font_color", "CheckBox", body_ink)
+	th.set_color("font_hover_color", "CheckBox", ink)
+	th.set_color("font_pressed_color", "CheckBox", ink)
+	th.set_color("font_hover_pressed_color", "CheckBox", ink)
+	th.set_color("font_disabled_color", "CheckBox", ph_ink)
+	th.set_font_size("font_size", "CheckBox", 15)
+	th.set_constant("h_separation", "CheckBox", 8)
+
+	# LineEdit：內凹宣紙帳冊輸入格
+	var le_sb: StyleBoxTexture = make_line_edit_stylebox()
+	th.set_stylebox("normal", "LineEdit", le_sb)
+	th.set_stylebox("focus", "LineEdit", le_sb)
+	th.set_stylebox("read_only", "LineEdit", le_sb)
+	th.set_color("font_color", "LineEdit", body_ink)
+	th.set_color("font_placeholder_color", "LineEdit", ph_ink)
+	th.set_color("caret_color", "LineEdit", body_ink)
+	th.set_color("selection_color", "LineEdit", Color(0.61, 0.48, 0.27, 0.35))
+	th.set_font_size("font_size", "LineEdit", 15)
+
+	# VScrollBar / HScrollBar：纖細深烏木滑軌 + 做舊青銅滑塊
+	th.set_stylebox("scroll", "VScrollBar", _build_scrollbar_sb(true, false))
+	th.set_stylebox("grabber", "VScrollBar", _build_scrollbar_sb(true, true, "normal"))
+	th.set_stylebox("grabber_highlight", "VScrollBar", _build_scrollbar_sb(true, true, "hover"))
+	th.set_stylebox("grabber_pressed", "VScrollBar", _build_scrollbar_sb(true, true, "pressed"))
+	th.set_stylebox("scroll", "HScrollBar", _build_scrollbar_sb(false, false))
+	th.set_stylebox("grabber", "HScrollBar", _build_scrollbar_sb(false, true, "normal"))
+	th.set_stylebox("grabber_highlight", "HScrollBar", _build_scrollbar_sb(false, true, "hover"))
+	th.set_stylebox("grabber_pressed", "HScrollBar", _build_scrollbar_sb(false, true, "pressed"))
+
+	# TooltipPanel / TooltipLabel：古宣紙小箋
+	th.set_stylebox("panel", "TooltipPanel", make_tooltip_panel_stylebox())
+	th.set_color("font_color", "TooltipLabel", body_ink)
+	th.set_font("font", "TooltipLabel", _body_font)
+	th.set_font_size("font_size", "TooltipLabel", 14)
+
+	# HSeparator：毛筆墨線
+	var hsep_sb := StyleBoxTexture.new()
+	hsep_sb.texture = _assets.get_prescaled_ui_texture("UI_Divider_InkRule_Brush", 317, 10)
+	hsep_sb.texture_margin_left = 22.0
+	hsep_sb.texture_margin_right = 22.0
+	hsep_sb.content_margin_top = 5.0
+	hsep_sb.content_margin_bottom = 5.0
+	th.set_stylebox("separator", "HSeparator", hsep_sb)
+	th.set_constant("separation", "HSeparator", 10)
+
 	_theme = th
+
+
+static func clamp_modal_rect_to_viewport(
+		desired_rect: Rect2,
+		viewport_size: Vector2,
+		top_safe_y: float = 64.0,
+		edge_margin: float = 12.0) -> Rect2:
+	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
+		return desired_rect
+	var min_x: float = edge_margin
+	var max_x: float = maxf(min_x, viewport_size.x - edge_margin)
+	var min_y: float = top_safe_y
+	var max_y: float = maxf(min_y, viewport_size.y - edge_margin)
+	if desired_rect.position.x >= min_x \
+			and desired_rect.position.y >= min_y \
+			and desired_rect.end.x <= max_x \
+			and desired_rect.end.y <= max_y:
+		return desired_rect
+	var safe_w: float = maxf(0.0, max_x - min_x)
+	var safe_h: float = maxf(0.0, max_y - min_y)
+	var new_w: float = minf(desired_rect.size.x, safe_w)
+	var new_h: float = minf(desired_rect.size.y, safe_h)
+	var max_pos_x: float = maxf(min_x, max_x - new_w)
+	var max_pos_y: float = maxf(min_y, max_y - new_h)
+	var new_x: float = clampf(desired_rect.position.x, min_x, max_pos_x)
+	var new_y: float = clampf(desired_rect.position.y, min_y, max_pos_y)
+	return Rect2(Vector2(new_x, new_y), Vector2(new_w, new_h))
+
+
+func apply_viewport_safe_clamp(
+		modal: Control,
+		desired_size: Vector2,
+		top_safe_y: float = -1.0,
+		edge_margin: float = 12.0) -> Rect2:
+	if modal == null:
+		return Rect2(Vector2.ZERO, desired_size)
+	var eff_top_y: float = top_safe_y
+	if eff_top_y < 0.0:
+		eff_top_y = float(_assets.hud_topbar_height()) if _assets != null else 64.0
+	var vp_size: Vector2 = Vector2(1920.0, 1080.0)
+	if modal.is_inside_tree() and modal.get_viewport() != null:
+		vp_size = modal.get_viewport_rect().size
+	var desired_rect := Rect2(modal.position, desired_size)
+	var clamped: Rect2 = clamp_modal_rect_to_viewport(desired_rect, vp_size, eff_top_y, edge_margin)
+	if clamped != desired_rect:
+		modal.position = clamped.position
+		if modal.custom_minimum_size.x > clamped.size.x:
+			modal.custom_minimum_size.x = clamped.size.x
+		if modal.custom_minimum_size.y > clamped.size.y:
+			modal.custom_minimum_size.y = clamped.size.y
+		modal.size = clamped.size
+	return clamped
 
 
 static func sync_option_button_items(

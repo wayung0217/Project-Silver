@@ -33,7 +33,14 @@ const ERR_OWNERSHIP: String = "FleetOwnershipError"
 const ERR_PORT_STAY: String = "PortStayNotMetError"
 const ERR_HULL_TOO_DAMAGED: String = "FleetHullTooDamagedError"
 const ERR_REPAIR_IN_PROGRESS: String = "FleetRepairInProgressError"
+const ERR_INSUFFICIENT_CREW: String = "FleetInsufficientCrewError"
+const ERR_IN_COMBAT: String = "FleetInCombatError"
 const ERR_GLOBAL_GOODS_CONSERVATION: String = "GlobalGoodsConservationError"
+
+const AUTO_RECRUIT_OFF: String = "off"
+const AUTO_RECRUIT_MIN: String = "min_crew"
+const AUTO_RECRUIT_MAX: String = "max_crew"
+const VALID_AUTO_RECRUIT_MODES: PackedStringArray = [AUTO_RECRUIT_OFF, AUTO_RECRUIT_MIN, AUTO_RECRUIT_MAX]
 
 ## 船型定位字串值（對應 Python ShipRole.value；禁止寫死 ship_type_id）。
 const ROLE_TRADE: String = "trade"
@@ -75,6 +82,11 @@ const DEFAULT_MAX_HULL_DEN: int = 1
 ## 用途：預設惡劣海況耐久磨損係數 1（單位：倍率；來源：fleet.py:L102 規格已定）。
 const DEFAULT_ROUGH_SEA_WEAR_NUM: int = 1
 const DEFAULT_ROUGH_SEA_WEAR_DEN: int = 1
+## 用途：軍械點上限每名最大水手配額（單位：點/人；來源：economy_rules.json / tavern.py 規格已定）。
+const ARMORY_PTS_PER_MAX_CREW: int = 100
+## 用途：缺員跛行航速下限比例預設 1/2（單位：比率；來源：economy_rules.json / fleet.py 規格已定）。
+const DEFAULT_UNDERCREW_FLOOR_NUM: int = 1
+const DEFAULT_UNDERCREW_FLOOR_DEN: int = 2
 ## 用途：預設修船費率係數 1（單位：倍率；來源：fleet.py:L113 規格已定）。
 const DEFAULT_REPAIR_COST_MULT_NUM: int = 1
 const DEFAULT_REPAIR_COST_MULT_DEN: int = 1
@@ -357,6 +369,14 @@ static func ship_with_hull_raw(ship: Dictionary, new_hull_raw: int) -> Dictionar
 	return make_ship(ship["ship_id"], ship["ship_type"], ship["crew_count"], ship["hull_scale"], new_hull_raw)
 
 
+static func ship_with_crew(ship: Dictionary, new_crew: int) -> Dictionary:
+	return make_ship(ship["ship_id"], ship["ship_type"], new_crew, ship["hull_scale"], ship["current_hull_raw"])
+
+
+static func ship_with_hull_and_crew(ship: Dictionary, new_hull_raw: int, new_crew: int) -> Dictionary:
+	return make_ship(ship["ship_id"], ship["ship_type"], new_crew, ship["hull_scale"], new_hull_raw)
+
+
 static func _sort_ships(ships: Array) -> Array:
 	var copy: Array = ships.duplicate()
 	copy.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -379,6 +399,17 @@ class FleetInstance extends RefCounted:
 	var _total_cargo_capacity: PackedInt64Array = IntFrac.zero()
 	var _crew_wage_per_day: PackedInt64Array = IntFrac.zero()
 	var _total_crew: int = 0
+	var _total_min_crew: int = 0
+	var _total_max_crew: int = 0
+	var _total_deterrence_rating: PackedInt64Array = IntFrac.zero()
+	var _total_cannons: int = 0
+	var _armory_pts: int = 0
+	var _auto_recruit_mode: String = AUTO_RECRUIT_MIN
+	var _auto_armory_enabled: bool = false
+	var _auto_armory_max_unit_price_raw: int = 0
+	var _active_battle_id: String = ""
+	var _pirate_immunity_until_tick: int = 0
+	var _pirate_intercept_cooldown_until_tick: int = 0
 	var _effective_speed_cache: Variant = null
 	var _status: String = STATUS_DOCKED
 	var _current_port_id: Variant = null
@@ -388,6 +419,9 @@ class FleetInstance extends RefCounted:
 	var _cargo_hold: CargoHold = null
 	var _repair_complete_tick: int = 0
 	var _min_depart_tick_floor: int = 0
+	var _has_cargo_activity_at_port: bool = false
+	var _queued_destination_id: String = ""
+	var _queued_waypoints: Array[String] = []
 
 	static func _sort_ships(ships: Array) -> Array:
 		var copy: Array = ships.duplicate()
@@ -501,6 +535,12 @@ class FleetInstance extends RefCounted:
 		get: return _repair_complete_tick
 	var min_depart_tick_floor: int:
 		get: return _min_depart_tick_floor
+	var has_cargo_activity_at_port: bool:
+		get: return _has_cargo_activity_at_port
+	var queued_destination_id: String:
+		get: return _queued_destination_id
+	var queued_waypoints: Array[String]:
+		get: return _queued_waypoints
 	var min_hull_ratio: PackedInt64Array:
 		get: return _min_hull_ratio
 	var voyage: Variant:
@@ -519,12 +559,112 @@ class FleetInstance extends RefCounted:
 		get: return _crew_wage_per_day
 	var total_crew: int:
 		get: return _total_crew
+	var total_min_crew: int:
+		get: return _total_min_crew
+	var total_max_crew: int:
+		get: return _total_max_crew
+	var total_deterrence_rating: PackedInt64Array:
+		get: return _total_deterrence_rating
+	var total_cannons: int:
+		get: return _total_cannons
+	var has_min_crew_to_depart: bool:
+		get: return _total_crew >= _total_min_crew
+	var armory_pts: int:
+		get: return _armory_pts
+	var armory_pts_cap: int:
+		get: return _total_max_crew * ARMORY_PTS_PER_MAX_CREW
+	var auto_recruit_mode: String:
+		get: return _auto_recruit_mode
+	var auto_armory_enabled: bool:
+		get: return _auto_armory_enabled
+	var auto_armory_max_unit_price_raw: int:
+		get: return _auto_armory_max_unit_price_raw
+	var active_battle_id: String:
+		get: return _active_battle_id
+	var in_combat: bool:
+		get: return not _active_battle_id.is_empty()
+	var pirate_immunity_until_tick: int:
+		get: return _pirate_immunity_until_tick
+	var pirate_intercept_cooldown_until_tick: int:
+		get: return _pirate_intercept_cooldown_until_tick
+
+	func mark_cargo_activity_at_port() -> void:
+		_has_cargo_activity_at_port = true
+
+	func clear_cargo_activity_at_port() -> void:
+		_has_cargo_activity_at_port = false
+
+	func set_queued_departure(destination_id: String, waypoints: Array = []) -> void:
+		_queued_destination_id = destination_id
+		var clean: Array[String] = []
+		for wp_v in waypoints:
+			var wp_s: String = String(wp_v)
+			if not wp_s.is_empty():
+				clean.append(wp_s)
+		_queued_waypoints = clean
+
+	func clear_queued_departure() -> void:
+		_queued_destination_id = ""
+		_queued_waypoints = []
+
+	func set_armory_pts(pts: int) -> void:
+		_armory_pts = clampi(pts, 0, armory_pts_cap)
+
+	func add_armory_pts(delta: int) -> int:
+		if delta <= 0:
+			return 0
+		var before: int = _armory_pts
+		_armory_pts = mini(armory_pts_cap, before + delta)
+		return _armory_pts - before
+
+	func consume_armory_pts(amount: int) -> int:
+		if amount <= 0:
+			return 0
+		var used: int = mini(_armory_pts, amount)
+		_armory_pts -= used
+		return used
+
+	func set_auto_recruit_mode(mode: String) -> bool:
+		if mode not in VALID_AUTO_RECRUIT_MODES:
+			Int128Math._fail(ERR_VALUE)
+			return false
+		_auto_recruit_mode = mode
+		return true
+
+	func set_auto_armory(enabled: bool, max_unit_price_raw: int = 0) -> void:
+		_auto_armory_enabled = enabled
+		_auto_armory_max_unit_price_raw = maxi(0, max_unit_price_raw)
+
+	func set_active_battle_id(battle_id: String) -> void:
+		_active_battle_id = battle_id
+
+	func set_pirate_immunity_until_tick(tick: int) -> void:
+		_pirate_immunity_until_tick = maxi(0, tick)
+
+	func set_pirate_intercept_cooldown_until_tick(tick: int) -> void:
+		_pirate_intercept_cooldown_until_tick = maxi(0, tick)
+
+	func crew_speed_multiplier(floor_ratio: Variant = null) -> PackedInt64Array:
+		var floor_f: PackedInt64Array = IntFrac.make(DEFAULT_UNDERCREW_FLOOR_NUM, DEFAULT_UNDERCREW_FLOOR_DEN)
+		if floor_ratio != null:
+			if floor_ratio is PackedInt64Array:
+				floor_f = floor_ratio as PackedInt64Array
+			elif floor_ratio is Array and (floor_ratio as Array).size() == FRAC_PAIR_SIZE:
+				var fa: Array = floor_ratio as Array
+				floor_f = IntFrac.make(int(fa[FRAC_NUM_POS]), int(fa[FRAC_DEN_POS]))
+		if _total_min_crew <= 0 or _total_crew >= _total_min_crew:
+			return IntFrac.one()
+		if _total_crew <= 0:
+			return floor_f
+		var ratio: PackedInt64Array = IntFrac.make(_total_crew, _total_min_crew)
+		return ratio if IntFrac.cmp(ratio, floor_f) > 0 else floor_f
 
 	func is_repairing(current_tick: int) -> bool:
 		return _status == STATUS_DOCKED and current_tick < _repair_complete_tick
 
-	func earliest_departure_tick(port_min_stay_ticks: int) -> int:
-		return maxi(maxi(_arrived_tick + port_min_stay_ticks, _repair_complete_tick), _min_depart_tick_floor)
+	func earliest_departure_tick(port_min_stay_ticks: int, zero_stay_if_no_cargo: bool = false) -> int:
+		var base_threshold: int = _arrived_tick if (zero_stay_if_no_cargo and not _has_cargo_activity_at_port) else (_arrived_tick + port_min_stay_ticks)
+		return maxi(maxi(base_threshold, _repair_complete_tick), _min_depart_tick_floor)
 
 	func _refresh_ship_caches() -> void:
 		var first_st: Dictionary = _ships[0]["ship_type"]
@@ -535,6 +675,10 @@ class FleetInstance extends RefCounted:
 		var tot_cap: PackedInt64Array = IntFrac.zero()
 		var tot_wage: PackedInt64Array = IntFrac.zero()
 		var tot_crew: int = 0
+		var tot_min_crew: int = 0
+		var tot_max_crew: int = 0
+		var tot_det: PackedInt64Array = IntFrac.zero()
+		var tot_cannons: int = 0
 		for sh in _ships:
 			var hr: PackedInt64Array = sh["hull_ratio"]
 			if IntFrac.cmp(hr, min_hull) < 0:
@@ -549,7 +693,14 @@ class FleetInstance extends RefCounted:
 			if IntFrac.cmp(sp, min_speed) < 0:
 				min_speed = sp
 			tot_wage = IntFrac.add(tot_wage, sh["daily_crew_wage"])
-			tot_crew += sh["crew_count"]
+			tot_crew += int(sh["crew_count"])
+			var s_min_c: int = int(st.get("min_crew", 0))
+			var s_max_c: int = int(st.get("max_crew", 0))
+			var s_std_c: int = int(st.get("standard_crew", 0))
+			tot_min_crew += s_min_c
+			tot_max_crew += s_max_c if s_max_c > 0 else s_std_c
+			tot_det = IntFrac.add(tot_det, st.get("deterrence_rating", IntFrac.zero()) as PackedInt64Array)
+			tot_cannons += int(st.get("cannons", 0))
 		_min_hull_ratio = min_hull
 		_has_deep_draft_ship = has_deep
 		_deep_draft_cargo_capacity = deep_cap
@@ -557,11 +708,19 @@ class FleetInstance extends RefCounted:
 		_total_cargo_capacity = tot_cap
 		_crew_wage_per_day = tot_wage
 		_total_crew = tot_crew
+		_total_min_crew = tot_min_crew
+		_total_max_crew = tot_max_crew
+		_total_deterrence_rating = tot_det
+		_total_cannons = tot_cannons
+		var cap_pts: int = tot_max_crew * 100
+		if _armory_pts > cap_pts:
+			_armory_pts = cap_pts
 		_effective_speed_cache = null
 
-	func effective_speed_cells_per_tick(hull_config: Variant = null) -> PackedInt64Array:
+	func effective_speed_cells_per_tick(hull_config: Variant = null, undercrew_floor_ratio: Variant = null) -> PackedInt64Array:
+		var crew_mult: PackedInt64Array = crew_speed_multiplier(undercrew_floor_ratio)
 		if hull_config == null or not hull_config["enabled"]:
-			return _speed_cells_per_tick
+			return _speed_cells_per_tick if IntFrac.eq(crew_mult, IntFrac.one()) else IntFrac.mul(_speed_cells_per_tick, crew_mult)
 		var cfg: Dictionary = hull_config
 		var y_up: PackedInt64Array = cfg["yellow_zone_upper_ratio"]
 		var y_min: PackedInt64Array = cfg["yellow_min_speed_ratio"]
@@ -569,7 +728,7 @@ class FleetInstance extends RefCounted:
 		if _effective_speed_cache != null:
 			var c: Array = _effective_speed_cache
 			if c[0] == true and IntFrac.eq(c[1], y_up) and IntFrac.eq(c[2], y_min) and IntFrac.eq(c[3], r_mand):
-				return c[4]
+				return c[4] if IntFrac.eq(crew_mult, IntFrac.one()) else IntFrac.mul(c[4], crew_mult)
 		var best: PackedInt64Array = PackedInt64Array()
 		for sh in _ships:
 			var mult: PackedInt64Array = HullRepair.compute_hull_speed_multiplier(sh["hull_ratio"], cfg)
@@ -577,7 +736,7 @@ class FleetInstance extends RefCounted:
 			if not IntFrac.is_valid(best) or IntFrac.cmp(spd, best) < 0:
 				best = spd
 		_effective_speed_cache = [true, y_up, y_min, r_mand, best]
-		return best
+		return best if IntFrac.eq(crew_mult, IntFrac.one()) else IntFrac.mul(best, crew_mult)
 
 	func remaining_cargo_space_big(per_good_spaces: Variant = null, default_space: Variant = [1, 1]) -> Array:
 		var used: Array = _cargo_hold.used_cargo_space_big(per_good_spaces, default_space)
@@ -690,6 +849,16 @@ class FleetInstance extends RefCounted:
 			"cargo_hold": _cargo_hold.export_save_state(),
 			"repair_complete_tick": _repair_complete_tick,
 			"min_depart_tick_floor": _min_depart_tick_floor,
+			"armory_pts": _armory_pts,
+			"auto_recruit_mode": _auto_recruit_mode,
+			"auto_armory_enabled": _auto_armory_enabled,
+			"auto_armory_max_unit_price_raw": _auto_armory_max_unit_price_raw,
+			"active_battle_id": _active_battle_id,
+			"pirate_immunity_until_tick": _pirate_immunity_until_tick,
+			"pirate_intercept_cooldown_until_tick": _pirate_intercept_cooldown_until_tick,
+			"has_cargo_activity_at_port": _has_cargo_activity_at_port,
+			"queued_destination_id": _queued_destination_id,
+			"queued_waypoints": Array(_queued_waypoints),
 		}
 
 	func start_voyage(p_voyage: Dictionary) -> bool:
@@ -704,7 +873,19 @@ class FleetInstance extends RefCounted:
 		_current_port_id = null
 		_repair_complete_tick = 0
 		_min_depart_tick_floor = 0
+		_has_cargo_activity_at_port = false
+		clear_queued_departure()
 		_voyage = p_voyage
+		return true
+
+	func set_voyage_bucket_id(bucket_id: int) -> void:
+		if _voyage is Dictionary:
+			(_voyage as Dictionary)["current_bucket_id"] = bucket_id
+
+	func replace_voyage(new_voyage: Dictionary) -> bool:
+		if _status != STATUS_SAILING or _voyage == null or in_combat:
+			return false
+		_voyage = new_voyage
 		return true
 
 	func advance_voyage_tick(current_tick: int, min_voyage_ticks: int) -> bool:
@@ -719,6 +900,7 @@ class FleetInstance extends RefCounted:
 			_status = STATUS_DOCKED
 			_current_port_id = dest_port
 			_arrived_tick = current_tick
+			_has_cargo_activity_at_port = false
 			_voyage = null
 			return true
 		_voyage = res["state"]
@@ -803,7 +985,13 @@ static func _ensure_docked_at_port(fleet: FleetInstance, port_id: String) -> boo
 	return true
 
 
-## 停港船隊向城市市場買貨上船（含貿易稅進業務總成本，不含稅貨款進 _ex_tax_costs_raw）。
+static func floor_to_whole_units_raw(qty_raw: int, p_qty_scale: int) -> int:
+	if qty_raw <= 0 or p_qty_scale < 1:
+		return 0
+	return (qty_raw / p_qty_scale) * p_qty_scale
+
+
+## 停港船隊向城市市場買貨上船（含貿易稅進業務總成本，不含稅貨款進 _ex_tax_costs_raw；強制整數件入艙）。
 ## 成功回傳 M3A TradeReceipt 字典（含 accounting_events）；失敗回傳空字典並設錯誤。
 static func fleet_buy_from_market(
 		fleet: FleetInstance,
@@ -820,22 +1008,28 @@ static func fleet_buy_from_market(
 	if market.city_warehouse.qty_scale != fleet.cargo_hold.qty_scale:
 		Int128Math._fail(ERR_VALUE)
 		return {}
-	if not fleet.ensure_can_load(good_id, qty_raw, per_good_spaces, default_good_cargo_space):
+	var eff_qty_raw: int = floor_to_whole_units_raw(qty_raw, fleet.cargo_hold.qty_scale)
+	if eff_qty_raw <= 0:
+		Int128Math._fail(ERR_VALUE)
+		return {}
+	if not fleet.ensure_can_load(good_id, eff_qty_raw, per_good_spaces, default_good_cargo_space):
 		return {}
 	var receipt: Dictionary = market.buy_from_city(
-		round_index, fleet.owner_account_idx, good_id, qty_raw, null, fleet.fleet_id)
+		round_index, fleet.owner_account_idx, good_id, eff_qty_raw, null, fleet.fleet_id)
 	if receipt.is_empty():
 		return {}
 	var q: Dictionary = receipt["quote"]
 	var total_cost_with_tax: int = q["trade_amount_raw"] + q["tax_amount_raw"]
 	var slot: PackedInt64Array = fleet.cargo_hold.deposit_with_total_cost(
-		good_id, qty_raw, total_cost_with_tax, current_tick, null, q["trade_amount_raw"])
+		good_id, eff_qty_raw, total_cost_with_tax, current_tick, null, q["trade_amount_raw"])
 	if slot.is_empty():
 		return {}
+	if eff_qty_raw > 0:
+		fleet.mark_cargo_activity_at_port()
 	return receipt
 
 
-## 停港船隊將船艙貨物賣給城市市場（defer_accounting + 結清船艙不含稅 COGS + 補發會計事件）。
+## 停港船隊將船艙貨物賣給城市市場（部分賣出強制整數件；全槽清倉允許一次歸零清除舊餘料）。
 static func fleet_sell_to_market(
 		fleet: FleetInstance,
 		market: Market,
@@ -855,16 +1049,25 @@ static func fleet_sell_to_market(
 	if qty_raw > avail:
 		Int128Math._fail(ERR_INSUFFICIENT_STOCK)
 		return {}
+	var eff_qty_raw: int = qty_raw
+	if qty_raw < avail:
+		eff_qty_raw = floor_to_whole_units_raw(qty_raw, fleet.cargo_hold.qty_scale)
+		if eff_qty_raw <= 0:
+			Int128Math._fail(ERR_VALUE)
+			return {}
 	var receipt: Dictionary = market.sell_to_city(
-		round_index, fleet.owner_account_idx, good_id, qty_raw, null, true)
+		round_index, fleet.owner_account_idx, good_id, eff_qty_raw, null, true)
 	if receipt.is_empty():
 		return {}
-	var wd: Array = fleet.cargo_hold.withdraw_with_ex_tax(good_id, qty_raw)
+	var wd: Array = fleet.cargo_hold.withdraw_with_ex_tax(good_id, eff_qty_raw)
 	if wd.is_empty():
 		return {}
+	if eff_qty_raw > 0:
+		fleet.mark_cargo_activity_at_port()
+	var seller_total_cogs_raw: int = wd[0]
 	var seller_ex_tax_cogs_raw: int = wd[1]
 	var acct_res: Dictionary = market.record_fleet_sell_accounting(
-		receipt, fleet.fleet_id, seller_ex_tax_cogs_raw)
+		receipt, fleet.fleet_id, seller_ex_tax_cogs_raw, seller_total_cogs_raw)
 	return {
 		"round": receipt["round"],
 		"counterparty": receipt["counterparty"],
@@ -878,10 +1081,16 @@ static func fleet_sell_to_market(
 static func _validate_player_warehouse_transfer(fleet: FleetInstance, warehouse: Warehouse) -> bool:
 	if not _ensure_docked_at_port(fleet, warehouse.city_id):
 		return false
-	if fleet.owner_account_ref[ACCT_TYPE_POS] != Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+	var acct_type_str: String = String(fleet.owner_account_ref[ACCT_TYPE_POS])
+	var expected_wh_type: int = -1
+	if acct_type_str == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.PLAYER]:
+		expected_wh_type = Warehouse.OwnerType.PLAYER
+	elif acct_type_str == Ledger.ACCOUNT_TYPE_VALUES[Ledger.AccountType.TRADER]:
+		expected_wh_type = Warehouse.OwnerType.TRADER
+	if expected_wh_type < 0:
 		Int128Math._fail(ERR_OWNERSHIP)
 		return false
-	if warehouse.owner_type != Warehouse.OwnerType.PLAYER:
+	if warehouse.owner_type != expected_wh_type:
 		Int128Math._fail(ERR_OWNERSHIP)
 		return false
 	if warehouse.owner_id != fleet.owner_account_ref[ACCT_ENTITY_POS]:
@@ -893,7 +1102,7 @@ static func _validate_player_warehouse_transfer(fleet: FleetInstance, warehouse:
 	return true
 
 
-## 從玩家本地邏輯倉庫裝貨上自家停港船隊（免稅、照原均價移轉雙成本桶）；失敗回傳 -1。
+## 從玩家本地邏輯倉庫裝貨上自家停港船隊（免稅、照原均價移轉雙成本桶；強制整數件入艙）；失敗回傳 -1。
 static func transfer_warehouse_to_fleet(
 		fleet: FleetInstance,
 		warehouse: Warehouse,
@@ -911,19 +1120,25 @@ static func transfer_warehouse_to_fleet(
 	if qty_raw > warehouse.quantity_of(good_id):
 		Int128Math._fail(ERR_INSUFFICIENT_STOCK)
 		return -1
-	if not fleet.ensure_can_load(good_id, qty_raw, per_good_spaces, default_good_cargo_space):
+	var eff_qty_raw: int = floor_to_whole_units_raw(qty_raw, warehouse.qty_scale)
+	if eff_qty_raw <= 0:
+		Int128Math._fail(ERR_VALUE)
 		return -1
-	var wd: Array = warehouse.withdraw_with_accounting(good_id, qty_raw)
+	if not fleet.ensure_can_load(good_id, eff_qty_raw, per_good_spaces, default_good_cargo_space):
+		return -1
+	var wd: Array = warehouse.withdraw_with_accounting(good_id, eff_qty_raw)
 	if wd.is_empty():
 		return -1
 	var slot: PackedInt64Array = fleet.cargo_hold.deposit_with_total_cost(
-		good_id, qty_raw, wd[0], current_tick, null, wd[1])
+		good_id, eff_qty_raw, wd[0], current_tick, null, wd[1])
 	if slot.is_empty():
 		return -1
+	if eff_qty_raw > 0:
+		fleet.mark_cargo_activity_at_port()
 	return wd[0]
 
 
-## 將停港船隊貨物卸入玩家本地邏輯倉庫（免稅、照原均價移轉雙成本桶）；失敗回傳 -1。
+## 將停港船隊貨物卸入玩家本地邏輯倉庫（部分卸貨強制整數件；全槽卸空允許清除舊餘料）；失敗回傳 -1。
 static func transfer_fleet_to_warehouse(
 		fleet: FleetInstance,
 		warehouse: Warehouse,
@@ -935,16 +1150,25 @@ static func transfer_fleet_to_warehouse(
 	if qty_raw <= 0:
 		Int128Math._fail(ERR_VALUE)
 		return -1
-	if qty_raw > fleet.cargo_hold.quantity_of(good_id):
+	var avail: int = fleet.cargo_hold.quantity_of(good_id)
+	if qty_raw > avail:
 		Int128Math._fail(ERR_INSUFFICIENT_STOCK)
 		return -1
-	var wd: Array = fleet.cargo_hold.withdraw_with_ex_tax(good_id, qty_raw)
+	var eff_qty_raw: int = qty_raw
+	if qty_raw < avail:
+		eff_qty_raw = floor_to_whole_units_raw(qty_raw, fleet.cargo_hold.qty_scale)
+		if eff_qty_raw <= 0:
+			Int128Math._fail(ERR_VALUE)
+			return -1
+	var wd: Array = fleet.cargo_hold.withdraw_with_ex_tax(good_id, eff_qty_raw)
 	if wd.is_empty():
 		return -1
 	var slot: PackedInt64Array = warehouse.deposit_with_total_cost(
-		good_id, qty_raw, wd[0], wd[1])
+		good_id, eff_qty_raw, wd[0], wd[1])
 	if slot.is_empty():
 		return -1
+	if eff_qty_raw > 0:
+		fleet.mark_cargo_activity_at_port()
 	return wd[0]
 
 
@@ -1013,6 +1237,25 @@ class FleetRegistry extends RefCounted:
 			Int128Math._fail(ERR_KEY)
 			return null
 		return _fleets[fleet_id]
+
+	func has_fleet(fleet_id: String) -> bool:
+		return _fleets.has(fleet_id)
+
+	func remove_fleet(fleet_id: String) -> void:
+		if _fleets.has(fleet_id):
+			var fl: FleetInstance = _fleets[fleet_id]
+			for sh in fl.ships:
+				_ship_ids.erase(String(sh["ship_id"]))
+			_fleets.erase(fleet_id)
+			_invalidate_fleet_list_caches()
+
+	func release_ship_ids(ship_ids: Array) -> void:
+		for sid_v in ship_ids:
+			_ship_ids.erase(String(sid_v))
+
+	func reserve_ship_id(ship_id: String) -> void:
+		if not ship_id.is_empty():
+			_ship_ids[ship_id] = true
 
 	func list_fleet_ids() -> PackedStringArray:
 		if _sorted_fleet_ids_cache == null:
@@ -1085,6 +1328,8 @@ class FleetRegistry extends RefCounted:
 		if not target.replace_ships(combined_ships):
 			return {"ok": false, "error": Int128Math.take_error()}
 		target.set_dock_timing_state(merged_arrived, merged_repair, merged_floor)
+		target.clear_queued_departure()
+		source.clear_queued_departure()
 
 		for gid in source.cargo_hold.list_active_goods():
 			var qty: int = source.cargo_hold.quantity_of(gid)
@@ -1229,6 +1474,7 @@ class FleetRegistry extends RefCounted:
 		if not new_fleet.is_valid:
 			return {"ok": false, "error": Int128Math.take_error()}
 		source.replace_ships(kept_ships)
+		source.clear_queued_departure()
 		for pair in transfers_clean:
 			var gid: String = pair[0]
 			var move_qty: int = pair[1]
@@ -1431,7 +1677,7 @@ class FleetRegistry extends RefCounted:
 			}],
 		}
 
-	## 檢驗停泊／修船／紅線危船／最短航路後出航；回傳 {ok:true, voyage} 或 {ok:false, error}。
+	## 檢驗停泊／交戰／缺員／修船／紅線危船／最短航路後出航；回傳 {ok:true, voyage} 或 {ok:false, error}。
 	func depart_fleet(
 			fleet_id: String,
 			destination_port_id: String,
@@ -1439,29 +1685,41 @@ class FleetRegistry extends RefCounted:
 			current_tick: int,
 			port_min_stay_ticks: int,
 			min_voyage_ticks: int,
-			hull_config: Variant = null) -> Dictionary:
+			hull_config: Variant = null,
+			route_override: Variant = null,
+			undercrew_floor_ratio: Variant = null,
+			zero_stay_if_no_cargo: bool = false) -> Dictionary:
 		Int128Math.clear_error()
 		if port_min_stay_ticks < 0:
 			return {"ok": false, "error": ERR_VALUE}
 		if not _fleets.has(fleet_id):
 			return {"ok": false, "error": ERR_KEY}
 		var fl: FleetInstance = _fleets[fleet_id]
+		if fl.in_combat:
+			return {"ok": false, "error": ERR_IN_COMBAT}
 		if fl.status != STATUS_DOCKED or fl.current_port_id == null:
 			return {"ok": false, "error": ERR_NOT_DOCKED}
+		if not fl.has_min_crew_to_depart:
+			return {"ok": false, "error": ERR_INSUFFICIENT_CREW}
 		if fl.is_repairing(current_tick):
 			return {"ok": false, "error": ERR_REPAIR_IN_PROGRESS}
-		var earliest: int = fl.earliest_departure_tick(port_min_stay_ticks)
+		var earliest: int = fl.earliest_departure_tick(port_min_stay_ticks, zero_stay_if_no_cargo)
 		if current_tick < earliest:
 			return {"ok": false, "error": ERR_PORT_STAY}
 		if hull_config != null and hull_config["enabled"]:
 			if IntFrac.cmp(fl.min_hull_ratio, hull_config["red_zone_mandatory_ratio"]) <= 0:
 				return {"ok": false, "error": ERR_HULL_TOO_DAMAGED}
 
-		var route_res: Dictionary = sea_chart.shortest_route(fl.current_port_id, destination_port_id)
-		if not route_res["ok"]:
-			return {"ok": false, "error": route_res["error"]}
-		var depart_speed: PackedInt64Array = fl.effective_speed_cells_per_tick(hull_config)
-		var voy_res: Dictionary = SeaChart.voyage_start(route_res["route"], current_tick, depart_speed, min_voyage_ticks)
+		var chosen_route: Dictionary
+		if route_override is Dictionary and not (route_override as Dictionary).is_empty():
+			chosen_route = route_override as Dictionary
+		else:
+			var route_res: Dictionary = sea_chart.shortest_route(fl.current_port_id, destination_port_id)
+			if not route_res["ok"]:
+				return {"ok": false, "error": route_res["error"]}
+			chosen_route = route_res["route"]
+		var depart_speed: PackedInt64Array = fl.effective_speed_cells_per_tick(hull_config, undercrew_floor_ratio)
+		var voy_res: Dictionary = SeaChart.voyage_start(chosen_route, current_tick, depart_speed, min_voyage_ticks)
 		if not voy_res["ok"]:
 			return {"ok": false, "error": voy_res["error"]}
 		if not fl.start_voyage(voy_res["state"]):
@@ -1526,9 +1784,38 @@ class FleetRegistry extends RefCounted:
 			fl._arrived_tick = int(fl_st["arrived_tick"])
 			fl._home_port_id = fl_st.get("home_port_id", null)
 			var voy_v: Variant = fl_st.get("voyage", null)
-			fl._voyage = (voy_v as Dictionary).duplicate(true) if voy_v != null else null
+			if voy_v is Dictionary:
+				var voy_copy: Dictionary = (voy_v as Dictionary).duplicate(true)
+				if not voy_copy.has("accumulated_sailed_cells_raw"):
+					voy_copy["accumulated_sailed_cells_raw"] = 0
+				if not voy_copy.has("accumulated_weighted_wear_raw"):
+					voy_copy["accumulated_weighted_wear_raw"] = 0
+				if not voy_copy.has("reroute_seg0_skip_cells"):
+					voy_copy["reroute_seg0_skip_cells"] = IntFrac.zero()
+				fl._voyage = voy_copy
+			else:
+				fl._voyage = null
 			fl._repair_complete_tick = int(fl_st["repair_complete_tick"])
 			fl._min_depart_tick_floor = int(fl_st["min_depart_tick_floor"])
+			fl._armory_pts = maxi(0, int(fl_st.get("armory_pts", 0)))
+			fl._auto_recruit_mode = String(fl_st.get("auto_recruit_mode", AUTO_RECRUIT_MIN))
+			fl._auto_armory_enabled = bool(fl_st.get("auto_armory_enabled", false))
+			fl._auto_armory_max_unit_price_raw = maxi(0, int(fl_st.get("auto_armory_max_unit_price_raw", 0)))
+			var ab_v: Variant = fl_st.get("active_battle_id", "")
+			fl._active_battle_id = String(ab_v) if ab_v != null else ""
+			fl._pirate_immunity_until_tick = int(fl_st.get("pirate_immunity_until_tick", 0))
+			fl._pirate_intercept_cooldown_until_tick = int(fl_st.get("pirate_intercept_cooldown_until_tick", 0))
+			fl._has_cargo_activity_at_port = bool(fl_st.get("has_cargo_activity_at_port", false))
+			var qd_v: Variant = fl_st.get("queued_destination_id", "")
+			fl._queued_destination_id = String(qd_v) if qd_v != null else ""
+			var qwp_clean: Array[String] = []
+			var qwp_v: Variant = fl_st.get("queued_waypoints", [])
+			if qwp_v is Array:
+				for wp_item in (qwp_v as Array):
+					var wp_s: String = String(wp_item)
+					if not wp_s.is_empty():
+						qwp_clean.append(wp_s)
+			fl._queued_waypoints = qwp_clean
 			var ch_res: Dictionary = fl._cargo_hold.restore_save_state(fl_st["cargo_hold"] as Dictionary)
 			if not bool(ch_res.get("ok", false)):
 				return ch_res
@@ -1569,7 +1856,7 @@ static func snapshot_global_goods(warehouses: Array, fleets: Array, qty_scale: i
 	return {"ok": true, "totals": out}
 
 
-## 檢查全世界貨物守恆：總庫存變化 == 產出 - 居民實耗 - 工坊實耗 - 施工消耗 - 造船消耗。
+## 檢查全世界貨物守恆：總庫存變化 == 產出 - 居民實耗 - 工坊實耗 - 施工消耗 - 造船消耗 - 官府採辦消耗 - 軍械核銷 - 戰損沉貨。
 static func verify_global_goods_conservation(
 		before_totals: Dictionary,
 		after_totals: Dictionary,
@@ -1578,11 +1865,18 @@ static func verify_global_goods_conservation(
 		resident_consumed: Dictionary = {},
 		workshop_consumed: Dictionary = {},
 		construction_consumed: Dictionary = {},
-		shipbuilding_consumed: Dictionary = {}) -> Dictionary:
+		shipbuilding_consumed: Dictionary = {},
+		official_procurement_consumed: Dictionary = {},
+		armory_equipped_consumed: Dictionary = {},
+		combat_lost_or_sunk_goods: Dictionary = {}) -> Dictionary:
 	if qty_scale < 1:
 		return {"ok": false, "error": ERR_VALUE}
 	var goods_set: Dictionary = {}
-	for d in [before_totals, after_totals, produced, resident_consumed, workshop_consumed, construction_consumed, shipbuilding_consumed]:
+	for d in [
+		before_totals, after_totals, produced, resident_consumed, workshop_consumed,
+		construction_consumed, shipbuilding_consumed, official_procurement_consumed,
+		armory_equipped_consumed, combat_lost_or_sunk_goods
+	]:
 		for gid in d:
 			goods_set[gid] = true
 	var all_goods: Array = goods_set.keys()
@@ -1597,7 +1891,10 @@ static func verify_global_goods_conservation(
 		var w_raw: int = workshop_consumed.get(gid, 0)
 		var c_raw: int = construction_consumed.get(gid, 0)
 		var s_raw: int = shipbuilding_consumed.get(gid, 0)
-		var expected_raw: int = b_raw + p_raw - r_raw - w_raw - c_raw - s_raw
+		var op_raw: int = official_procurement_consumed.get(gid, 0)
+		var arm_raw: int = armory_equipped_consumed.get(gid, 0)
+		var cbt_raw: int = combat_lost_or_sunk_goods.get(gid, 0)
+		var expected_raw: int = b_raw + p_raw - r_raw - w_raw - c_raw - s_raw - op_raw - arm_raw - cbt_raw
 		var imbalance_raw: int = a_raw - expected_raw
 		if imbalance_raw != 0:
 			return {
@@ -1608,7 +1905,7 @@ static func verify_global_goods_conservation(
 				"actual_raw": a_raw,
 				"imbalance_raw": imbalance_raw,
 			}
-		records.append({
+		var rec: Dictionary = {
 			"good_id": gid,
 			"before_total_raw": b_raw,
 			"produced_raw": p_raw,
@@ -1619,5 +1916,12 @@ static func verify_global_goods_conservation(
 			"expected_after_raw": expected_raw,
 			"actual_after_raw": a_raw,
 			"imbalance_raw": 0,
-		})
+		}
+		if op_raw != 0:
+			rec["official_procurement_consumed_raw"] = op_raw
+		if arm_raw != 0:
+			rec["armory_equipped_consumed_raw"] = arm_raw
+		if cbt_raw != 0:
+			rec["combat_lost_or_sunk_raw"] = cbt_raw
+		records.append(rec)
 	return {"ok": true, "records": records}

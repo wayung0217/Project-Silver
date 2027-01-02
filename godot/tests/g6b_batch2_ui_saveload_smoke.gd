@@ -17,7 +17,7 @@ const SystemMenuModal = preload("res://ui/world_map/system_menu_modal.gd")
 const MAIN_MENU_SCN_PATH: String = "res://ui/main_menu/main_menu.tscn"
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
 const TEST_SAVE_DIR: String = "user://saves_test_g6b_batch2"
-const EXPECTED_CITY_COUNT: int = 16
+const EXPECTED_CITY_COUNT: int = 18
 const EXPECTED_MIN_INSET_PX: float = 34.0
 const SMALL_LABEL_MAX_PX: int = 18
 const ADVANCE_TICKS_TWO_DAYS: int = 48
@@ -232,8 +232,42 @@ func _run_all() -> void:
 	screen.call("toggle_accounting_modal")
 	await process_frame
 	var acct_modal: Node = screen.call("get_accounting_modal") as Node
-	_assert_true(_node_tree_contains_text(acct_modal, "四海通商號 · 帳房財務總冊"), "帳房總冊標題應顯示四海通商號")
+	_assert_true(_node_tree_contains_text(acct_modal, "四海通商號　帳房財務總冊"), "帳房總冊標題應顯示四海通商號")
+	acct_modal.call("set_active_tab", 1)
+	await process_frame
+	_assert_true(not _node_tree_contains_text(acct_modal, "trader_"), "帳房本號分頁不得外露 trader_ 內部代號")
+	var dev_panel_sl: Control = screen.call("get_dev_console_panel") as Control
+	if dev_panel_sl != null:
+		dev_panel_sl.call("set_active_tab", 2)
+		await process_frame
+		_assert_true(not _node_tree_contains_text(dev_panel_sl, "trader_"), "DevConsole 天下二十二商分頁不得外露 trader_ 內部代號")
+		dev_panel_sl.call("set_active_tab", 0)
 	screen.call("close_active_modal")
+	screen.call("open_yamen_modal", "ningbo", 1)
+	await process_frame
+	var yamen_modal: Node = screen.call("get_yamen_modal") as Node
+	_assert_true(not _node_tree_contains_text(yamen_modal, "trader_"), "市舶司選舉排行分頁不得外露 trader_ 內部代號")
+	screen.call("close_active_modal")
+
+	var saved_name_map: Dictionary = session.npc_trader_name_map()
+	_assert_eq_int(saved_name_map.size(), 21 + session.rival_count(), "本局散商名字池應精確綁定 21 官督＋%d 宿敵" % session.rival_count())
+	var seen_npc_names: Dictionary = {}
+	for tid_k in saved_name_map.keys():
+		var tid_s: String = String(tid_k)
+		var nm_s: String = String(saved_name_map[tid_k])
+		_assert_true(not nm_s.is_empty() and not ("trader_" in nm_s), "散商中文商號不得為空或含 trader_: %s -> %s" % [tid_s, nm_s])
+		_assert_true(not seen_npc_names.has(nm_s), "散商中文商號不得重複: %s" % nm_s)
+		seen_npc_names[nm_s] = true
+		_assert_true(not ("trader_" in session.trader_display_name(tid_s)), "trader_display_name 不得外露 trader_: %s" % session.trader_display_name(tid_s))
+
+	var gs_a := GameSession.new()
+	var gs_a_same := GameSession.new()
+	var gs_b := GameSession.new()
+	_assert_true(bool(gs_a.start_new_game(42, {"npc_name_seed": 10001}).get("ok", false)), "測試種子 A 開局應成功")
+	_assert_true(bool(gs_a_same.start_new_game(42, {"npc_name_seed": 10001}).get("ok", false)), "相同種子 A 重開應成功")
+	_assert_true(bool(gs_b.start_new_game(42, {"npc_name_seed": 20002}).get("ok", false)), "測試種子 B 開局應成功")
+	_assert_true(gs_a.npc_trader_name_map() == gs_a_same.npc_trader_name_map(), "相同 npc_name_seed 應產生完全相同之散商商號映射")
+	_assert_true(gs_a.npc_trader_name_map() != gs_b.npc_trader_name_map(), "不同 npc_name_seed 應抽出不同排列之散商商號")
 	_assert_five_redlines(session.world(), "寧波自訂開局")
 
 	# 3. 系統選單暫停／恢復與手動存檔 slot_01
@@ -268,7 +302,8 @@ func _run_all() -> void:
 	_assert_true(bool(save_res.get("ok", false)), "手動存檔至 slot_01 應成功: %s" % String(save_res.get("error", "")))
 	_assert_true(not save_modal.visible and not sys_modal.visible, "存檔完成後應關閉覆蓋彈窗")
 	_assert_eq_int(session.sim_speed(), 2, "存檔完成後應恢復原本 2x 流速")
-	_assert_true("slot_01" in String(screen.call("last_toast_message")), "存檔完成應出現 slot_01 提示")
+	var save_toast: String = String(screen.call("last_toast_message"))
+	_assert_true(("手動卷宗 01" in save_toast) or ("slot_01" in save_toast), "存檔完成應出現手動卷宗 01 提示（actual=%s）" % save_toast)
 
 	var sav_txt: String = _read_text_file(save_mgr.slot_sav_path("slot_01"))
 	var meta_txt: String = _read_text_file(save_mgr.slot_meta_path("slot_01"))
@@ -319,14 +354,19 @@ func _run_all() -> void:
 	await process_frame
 	var p_load: Dictionary = save_modal.execute_load_slot("slot_02", false)
 	_assert_true(bool(p_load.get("pending_confirm", false)), "遊戲中讀檔應先出現二次確認提示")
-	var fail_load: Dictionary = save_modal.confirm_pending_action()
-	_assert_true(not bool(fail_load.get("ok", true)), "篡改 +1 raw 的 slot_02 必須被安全攔截拒絕")
-	_assert_true(not save_modal.last_error_message().is_empty(), "讀檔失敗應顯示明確錯誤橫幅")
-	_assert_eq_str(session.player_display_name(), "四海通商號", "讀檔失敗後商號名不得受污染")
-	_assert_eq_int(session.player_silver_raw(), orig_silver, "讀檔失敗後現役庫銀不得受污染")
-	_assert_eq_int(session.world().current_day(), orig_day, "讀檔失敗後現役日數不得受污染")
-	_assert_eq_int(session.world().current_tick(), orig_tick, "讀檔失敗後現役時鐘不得受污染")
+	var warn_load: Dictionary = save_modal.confirm_pending_action()
+	_assert_true(bool(warn_load.get("ok", false)), "G36A 防鎖死策略下守恆告警存檔仍應可還原")
+	_assert_true(not bool(warn_load.get("integrity_ok", true)), "篡改 +1 raw 的 slot_02 必須被守恆檢核標記為異常")
+	_assert_true(not String(warn_load.get("integrity_warning_zh", "")).is_empty(), "篡改 +1 raw 讀檔應回傳中文診斷告警")
+	_assert_eq_str(session.player_display_name(), "四海通商號", "讀檔後商號名應正確還原")
+	_assert_eq_int(session.world().current_day(), orig_day, "讀檔後日數應一致")
+	_assert_eq_int(session.world().current_tick(), orig_tick, "讀檔後時鐘應一致")
 
+	# 重新打開存讀檔彈窗進行刪除確認與返回系統選單流速驗證
+	session.set_sim_speed(2)
+	screen.call("open_system_menu")
+	screen.call("open_save_load_modal", SaveLoadModal.MODE_LOAD)
+	await process_frame
 	var p_del: Dictionary = save_modal.execute_delete_slot("slot_02", false)
 	_assert_true(bool(p_del.get("pending_confirm", false)), "刪除手動存檔應先出現二次確認提示")
 	var ok_del: Dictionary = save_modal.confirm_pending_action()
@@ -365,6 +405,7 @@ func _run_all() -> void:
 	_assert_true(reg_sess != null and reg_sess.is_ready(), "載入後 UiRegistry 應持有有效會話")
 	_assert_eq_str(reg_sess.player_display_name(), "四海通商號", "載入後商號應為四海通商號")
 	_assert_eq_str(reg_sess.player_home_port_id(), "ningbo", "載入後母港應為寧波")
+	_assert_true(reg_sess.npc_trader_name_map() == saved_name_map, "讀檔後 22 家散商中文商號映射必須與存檔前 100%% 一致")
 
 	var screen2: Node = map_ps.instantiate()
 	root.add_child(screen2)

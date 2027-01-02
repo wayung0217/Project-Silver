@@ -36,7 +36,7 @@ const PLAYER_FLEET_SPLIT: String = "pf_split"
 const PLAYER_SHIP_C1: String = "p_ship_c1"
 const PLAYER_SHIP_C2: String = "p_ship_c2"
 const PLAYER_SHIP_D1: String = "p_ship_d1"
-const DEEP_PORT_ID: String = "fuzhou"
+const DEEP_PORT_ID: String = "busan"
 const SHALLOW_PORT_ID: String = "yuegang"
 const SHIP_TYPE_SHALLOW: String = "niaochuan"
 const SHIP_TYPE_DEEP: String = "fuchuan"
@@ -51,8 +51,8 @@ const QTY_LOAD_SALT_RAW: int = 1000
 const QTY_SELL_SALT_RAW: int = 1000
 const QTY_TRANSFER_SALT_RAW: int = 1000
 const QTY_ROUTE_TIMBER_RAW: int = 4000
-const QTY_BUY_TOOLS_RAW: int = 15000
-const QTY_SELL_TOOLS_RAW: int = 15000
+const QTY_BUY_TOOLS_RAW: int = 3000
+const QTY_SELL_TOOLS_RAW: int = 3000
 
 const FRAC_NUM_POS: int = 0
 const FRAC_DEN_POS: int = 1
@@ -424,7 +424,10 @@ static func _run_player_ops_scenario(fails: Array) -> Dictionary:
 	if not _check_ok(load_res, "player_ops load_world_data", fails):
 		return {}
 	var bundle: Dictionary = load_res["bundle"]
-	var build_res: Dictionary = WorldBuilder.build_world_from_data(bundle, {"city_expansion_enabled_override": false})
+	var build_res: Dictionary = WorldBuilder.build_world_from_data(
+		bundle,
+		{"city_expansion_enabled_override": false, "pirate_director_enabled_override": false}
+	)
 	if not _check_ok(build_res, "player_ops build_world_from_data", fails):
 		return {}
 

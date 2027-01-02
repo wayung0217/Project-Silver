@@ -18,7 +18,8 @@ const Accounting = preload("res://core/economy/accounting.gd")
 const SingleCitySimulation = preload("res://core/economy/simulation.gd")
 const Fleet = preload("res://core/shipping/fleet.gd")
 
-const SAVE_SCHEMA_VERSION: int = 1
+const SAVE_SCHEMA_VERSION: int = 2
+const MIN_COMPAT_SAVE_SCHEMA_VERSION: int = 1
 const TAG_KEY: String = "__sv__"
 const TAG_PI64: String = "pi64"
 const TAG_PSA: String = "psa"
@@ -38,73 +39,148 @@ static func _fail(msg: String) -> Dictionary:
 
 ## 將任意純整數／字串／PackedArray／巢狀容器轉為 StrictJson 可序列化且可無損還原之結構。
 static func encode_value(val: Variant) -> Dictionary:
+	var err_box := PackedStringArray([""])
+	var encoded: Variant = _encode_raw(val, err_box)
+	if err_box[0] != "":
+		return _fail(err_box[0])
+	return {"ok": true, "value": encoded}
+
+
+static func _encode_raw(val: Variant, err_box: PackedStringArray) -> Variant:
 	var t: int = typeof(val)
-	if t == TYPE_NIL or t == TYPE_BOOL or t == TYPE_INT or t == TYPE_STRING:
-		return {"ok": true, "value": val}
+	if t == TYPE_INT or t == TYPE_STRING or t == TYPE_BOOL or t == TYPE_NIL:
+		return val
 	if t == TYPE_FLOAT:
-		return _fail(ERR_FLOAT_FORBIDDEN)
+		err_box[0] = ERR_FLOAT_FORBIDDEN
+		return null
 	if t == TYPE_PACKED_INT64_ARRAY:
 		var pi: PackedInt64Array = val
-		var out_i: Array = []
-		out_i.resize(pi.size())
-		for i in range(pi.size()):
-			out_i[i] = int(pi[i])
-		return {"ok": true, "value": {TAG_KEY: TAG_PI64, "v": out_i}}
+		var out_i: Array = Array(pi)
+		return {TAG_KEY: TAG_PI64, "v": out_i}
 	if t == TYPE_PACKED_STRING_ARRAY:
 		var ps: PackedStringArray = val
-		var out_s: Array = []
-		out_s.resize(ps.size())
-		for i in range(ps.size()):
-			out_s[i] = String(ps[i])
-		return {"ok": true, "value": {TAG_KEY: TAG_PSA, "v": out_s}}
+		var out_s: Array = Array(ps)
+		return {TAG_KEY: TAG_PSA, "v": out_s}
 	if t == TYPE_ARRAY:
 		var arr: Array = val
+		var n: int = arr.size()
 		var out_a: Array = []
-		out_a.resize(arr.size())
-		for i in range(arr.size()):
-			var r: Dictionary = encode_value(arr[i])
-			if not bool(r.get("ok", false)):
-				return r
-			out_a[i] = r["value"]
-		return {"ok": true, "value": out_a}
+		out_a.resize(n)
+		for i in range(n):
+			var rv: Variant = _encode_raw(arr[i], err_box)
+			if err_box[0] != "":
+				return null
+			out_a[i] = rv
+		return out_a
 	if t == TYPE_DICTIONARY:
 		var d: Dictionary = val
 		var all_str_keys: bool = true
-		for k in d.keys():
+		for k in d:
 			if typeof(k) != TYPE_STRING or String(k) == TAG_KEY:
 				all_str_keys = false
 				break
 		if all_str_keys:
-			var str_keys: Array = []
-			for k in d.keys():
-				str_keys.append(String(k))
-			str_keys.sort()
 			var out_d: Dictionary = {}
-			for ks in str_keys:
-				var r: Dictionary = encode_value(d[ks])
-				if not bool(r.get("ok", false)):
-					return r
-				out_d[ks] = r["value"]
-			return {"ok": true, "value": out_d}
+			for k in d:
+				var rv: Variant = _encode_raw(d[k], err_box)
+				if err_box[0] != "":
+					return null
+				out_d[k] = rv
+			return out_d
 		var rows: Array = []
-		for k in d.keys():
-			var rk: Dictionary = encode_value(k)
-			if not bool(rk.get("ok", false)):
-				return rk
-			var rv: Dictionary = encode_value(d[k])
-			if not bool(rv.get("ok", false)):
-				return rv
-			var sk: Dictionary = StrictJson.stringify(rk["value"])
+		for k in d:
+			var rk: Variant = _encode_raw(k, err_box)
+			if err_box[0] != "":
+				return null
+			var rv: Variant = _encode_raw(d[k], err_box)
+			if err_box[0] != "":
+				return null
+			var sk: Dictionary = StrictJson.stringify(rk)
 			if not bool(sk.get("ok", false)):
-				return sk
-			rows.append([String(sk["text"]), rk["value"], rv["value"]])
+				err_box[0] = String(sk.get("error", ""))
+				return null
+			rows.append([String(sk["text"]), rk, rv])
 		rows.sort_custom(func(a: Array, b: Array) -> bool:
 			return String(a[0]) < String(b[0]))
 		var entries: Array = []
-		for row in rows:
-			entries.append([(row as Array)[1], (row as Array)[2]])
-		return {"ok": true, "value": {TAG_KEY: TAG_DICT_MAP, "e": entries}}
-	return _fail("存檔編碼遇到不支援之型別 %d" % t)
+		entries.resize(rows.size())
+		for i in range(rows.size()):
+			var row: Array = rows[i]
+			entries[i] = [row[1], row[2]]
+		return {TAG_KEY: TAG_DICT_MAP, "e": entries}
+	err_box[0] = "存檔編碼遇到不支援之型別 %d" % t
+	return null
+
+
+## 僅供 export_world_save 對剛由 export_save_state() 產出之獨佔容器使用：
+## 驗證純整數／字串結構並就地替換 PackedArray／非字串鍵字典，免除整棵樹無謂重配。
+static func _encode_owned_in_place(val: Variant, err_box: PackedStringArray) -> Variant:
+	var t: int = typeof(val)
+	if t == TYPE_INT or t == TYPE_STRING or t == TYPE_BOOL or t == TYPE_NIL:
+		return val
+	if t == TYPE_FLOAT:
+		err_box[0] = ERR_FLOAT_FORBIDDEN
+		return null
+	if t == TYPE_PACKED_INT64_ARRAY:
+		var pi: PackedInt64Array = val
+		return {TAG_KEY: TAG_PI64, "v": Array(pi)}
+	if t == TYPE_PACKED_STRING_ARRAY:
+		var ps: PackedStringArray = val
+		return {TAG_KEY: TAG_PSA, "v": Array(ps)}
+	if t == TYPE_ARRAY:
+		var arr: Array = val
+		var n: int = arr.size()
+		for i in range(n):
+			var elem: Variant = arr[i]
+			var et: int = typeof(elem)
+			if et == TYPE_INT or et == TYPE_STRING or et == TYPE_BOOL or et == TYPE_NIL:
+				continue
+			var rv: Variant = _encode_owned_in_place(elem, err_box)
+			if err_box[0] != "":
+				return null
+			arr[i] = rv
+		return arr
+	if t == TYPE_DICTIONARY:
+		var d: Dictionary = val
+		var all_str_keys: bool = true
+		for k in d:
+			if typeof(k) != TYPE_STRING or String(k) == TAG_KEY:
+				all_str_keys = false
+				break
+		if all_str_keys:
+			for k in d:
+				var dv: Variant = d[k]
+				var dt: int = typeof(dv)
+				if dt == TYPE_INT or dt == TYPE_STRING or dt == TYPE_BOOL or dt == TYPE_NIL:
+					continue
+				var rv: Variant = _encode_owned_in_place(dv, err_box)
+				if err_box[0] != "":
+					return null
+				d[k] = rv
+			return d
+		var rows: Array = []
+		for k in d:
+			var rk: Variant = _encode_owned_in_place(k, err_box)
+			if err_box[0] != "":
+				return null
+			var rv: Variant = _encode_owned_in_place(d[k], err_box)
+			if err_box[0] != "":
+				return null
+			var sk: Dictionary = StrictJson.stringify(rk)
+			if not bool(sk.get("ok", false)):
+				err_box[0] = String(sk.get("error", ""))
+				return null
+			rows.append([String(sk["text"]), rk, rv])
+		rows.sort_custom(func(a: Array, b: Array) -> bool:
+			return String(a[0]) < String(b[0]))
+		var entries: Array = []
+		entries.resize(rows.size())
+		for i in range(rows.size()):
+			var row: Array = rows[i]
+			entries[i] = [row[1], row[2]]
+		return {TAG_KEY: TAG_DICT_MAP, "e": entries}
+	err_box[0] = "存檔編碼遇到不支援之型別 %d" % t
+	return null
 
 
 ## 將 encode_value 輸出（經 StrictJson.parse 還原）精確解碼回核心原生型別。
@@ -204,6 +280,26 @@ static func compute_data_sha256_bundle(data_dir: String = "") -> Dictionary:
 	return {"ok": true, "hashes": hashes}
 
 
+static func describe_redlines_zh(redlines: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	var money_err: int = int(redlines.get("money_err_raw", 0))
+	var goods_err: int = int(redlines.get("goods_max_diff_raw", 0))
+	var cash_err: int = int(redlines.get("cash_max_diff_raw", 0))
+	var fleet_err: int = int(redlines.get("fleet_max_diff_raw", 0))
+	var lord_err: int = int(redlines.get("lord_div_max_diff_raw", 0))
+	if money_err != 0:
+		parts.append("全圖金錢守恆（差額 %d）" % money_err)
+	if goods_err != 0:
+		parts.append("全球貨物守恆（差額 %d）" % goods_err)
+	if cash_err != 0:
+		parts.append("現金調節對帳（差額 %d）" % cash_err)
+	if fleet_err != 0:
+		parts.append("船隊歸屬對帳（差額 %d）" % fleet_err)
+	if lord_err != 0:
+		parts.append("城主分部對帳（差額 %d）" % lord_err)
+	return "、".join(parts)
+
+
 ## 於任意時刻（含盤中非第 24 tick 與日結後）核驗五大硬紅線皆為 0 raw。
 static func verify_world_integrity(world: World) -> Dictionary:
 	if world == null:
@@ -215,12 +311,15 @@ static func verify_world_integrity(world: World) -> Dictionary:
 	var m_rep: Dictionary = ledger.verify_conservation(Ledger.NO_VALUE, true)
 	if m_rep.is_empty():
 		var merr: String = Int128Math.take_error()
-		return _fail("全圖金錢守恆檢核失敗: %s" % merr)
+		return _fail("全圖金錢守恆檢核失敗：%s" % merr)
 	var money_err_raw: int = int(m_rep.get("imbalance_raw", -1))
 
 	var cur_goods: Dictionary = world.snapshot_all_goods()
 	var pending_c: Dictionary = {}
 	var pending_s: Dictionary = {}
+	var pending_op: Dictionary = {}
+	var pending_arm: Dictionary = {}
+	var pending_cbt: Dictionary = {}
 	for cid_s in world.list_city_ids():
 		var sim: SingleCitySimulation = world.get_city(cid_s)
 		for gid_v in sim._pending_construction_consumed_raw:
@@ -229,16 +328,38 @@ static func verify_world_integrity(world: World) -> Dictionary:
 		for gid_v in sim._pending_shipbuilding_consumed_raw:
 			var gs2: String = String(gid_v)
 			pending_s[gs2] = int(pending_s.get(gs2, 0)) + int(sim._pending_shipbuilding_consumed_raw[gid_v])
+		for gid_v in sim._pending_official_procurement_consumed_raw:
+			var gs3: String = String(gid_v)
+			pending_op[gs3] = int(pending_op.get(gs3, 0)) + int(sim._pending_official_procurement_consumed_raw[gid_v])
+	var tv_mgr: Variant = world.tavern_manager()
+	if tv_mgr != null:
+		var arm_map: Dictionary = (tv_mgr as Object).call("pending_armory_consumed_raw")
+		for gid_v in arm_map:
+			var gs4: String = String(gid_v)
+			pending_arm[gs4] = int(pending_arm.get(gs4, 0)) + int(arm_map[gid_v])
+	var nc_mgr: Variant = world.naval_combat()
+	if nc_mgr != null:
+		var cbt_map: Dictionary = (nc_mgr as Object).call("pending_combat_lost_goods_raw")
+		for gid_v in cbt_map:
+			var gs5: String = String(gid_v)
+			pending_cbt[gs5] = int(pending_cbt.get(gs5, 0)) + int(cbt_map[gid_v])
 
 	var gset: Dictionary = {}
-	for d in [world._day_start_goods, cur_goods, pending_c, pending_s]:
+	for d in [world._day_start_goods, cur_goods, pending_c, pending_s, pending_op, pending_arm, pending_cbt]:
 		for gid_v in (d as Dictionary):
 			gset[String(gid_v)] = true
 	var goods_max_diff_raw: int = 0
 	for gid_v in gset:
 		var gs: String = String(gid_v)
 		var start_q: int = int(world._day_start_goods.get(gs, 0))
-		var now_q: int = int(cur_goods.get(gs, 0)) + int(pending_c.get(gs, 0)) + int(pending_s.get(gs, 0))
+		var now_q: int = (
+			int(cur_goods.get(gs, 0))
+			+ int(pending_c.get(gs, 0))
+			+ int(pending_s.get(gs, 0))
+			+ int(pending_op.get(gs, 0))
+			+ int(pending_arm.get(gs, 0))
+			+ int(pending_cbt.get(gs, 0))
+		)
 		var diff_q: int = absi(now_q - start_q)
 		if diff_q > goods_max_diff_raw:
 			goods_max_diff_raw = diff_q
@@ -251,7 +372,7 @@ static func verify_world_integrity(world: World) -> Dictionary:
 	var fleet_recon: Dictionary = acc.verify_fleet_to_owner_reconciliation(acc_ctx)
 	var lord_recon: Dictionary = acc.verify_city_lord_division_reconciliation(acc_ctx)
 	if cash_recon.is_empty() or fleet_recon.is_empty() or lord_recon.is_empty():
-		return _fail("三大會計對帳回傳空值: %s" % Int128Math.take_error())
+		return _fail("三大會計對帳回傳空值：%s" % Int128Math.take_error())
 
 	var cash_diff: int = int(cash_recon.get("max_abs_diff_raw", -1))
 	var fleet_diff: int = int(fleet_recon.get("max_abs_diff_raw", -1))
@@ -264,8 +385,14 @@ static func verify_world_integrity(world: World) -> Dictionary:
 		"lord_div_max_diff_raw": lord_diff,
 	}
 	if money_err_raw != 0 or goods_max_diff_raw != 0 or cash_diff != 0 or fleet_diff != 0 or lord_diff != 0:
-		return {"ok": false, "error": "五大守恆與會計紅線檢核未全為 0", "redlines": redlines}
-	return {"ok": true, "redlines": redlines}
+		var warn_zh: String = describe_redlines_zh(redlines)
+		return {
+			"ok": false,
+			"error": "五大守恆與會計紅線告警：%s" % warn_zh,
+			"warning_zh": warn_zh,
+			"redlines": redlines,
+		}
+	return {"ok": true, "redlines": redlines, "warning_zh": ""}
 
 
 static func _player_fleet_summary(world: World, player_id: String) -> Dictionary:
@@ -282,8 +409,16 @@ static func _player_fleet_summary(world: World, player_id: String) -> Dictionary
 	return {"fleet_count": fleet_count, "ship_count": ship_count}
 
 
-## 匯出完整世界與 UI 會話為可嚴格序列化之純整數存檔字典與規範 JSON 字串。
-static func export_world_save(
+static func _is_supported_schema_version(v: Variant) -> bool:
+	if typeof(v) != TYPE_INT:
+		return false
+	var iv: int = int(v)
+	return iv >= MIN_COMPAT_SAVE_SCHEMA_VERSION and iv <= SAVE_SCHEMA_VERSION
+
+
+## 主執行緒快速快照（僅計算資料指紋、五紅線自檢、匯出純整數世界狀態與 UI 狀態，不做 encode_value 與 JSON 字串化）。
+## G36A 防鎖死策略：即使五大守恆檢核異常仍照常建立快照寫入存檔，並回傳完整中文診斷資訊與日誌告警。
+static func prepare_world_save_snapshot(
 		built: Dictionary,
 		meta: Dictionary = {},
 		ui_session_state: Dictionary = {},
@@ -296,16 +431,15 @@ static func export_world_save(
 		return hash_res
 
 	var integ_res: Dictionary = verify_world_integrity(world)
-	if not bool(integ_res.get("ok", false)):
-		return integ_res
+	var integ_ok: bool = bool(integ_res.get("ok", false))
+	var redlines: Dictionary = integ_res.get("redlines", {}) as Dictionary if integ_res.get("redlines", null) is Dictionary else {}
+	var warn_zh: String = String(integ_res.get("warning_zh", ""))
+	if not integ_ok:
+		if warn_zh.is_empty():
+			warn_zh = String(integ_res.get("error", "五大守恆與會計紅線檢核異常"))
+		push_warning("[WorldSave] 存檔守恆告警（仍繼續寫入以免遺失進度）：%s" % warn_zh)
 
-	var enc_world: Dictionary = encode_value(world.export_save_state())
-	if not bool(enc_world.get("ok", false)):
-		return enc_world
-	var enc_ui: Dictionary = encode_value(ui_session_state)
-	if not bool(enc_ui.get("ok", false)):
-		return enc_ui
-
+	var raw_world_state: Dictionary = world.export_save_state()
 	var p_id: String = String(meta.get("player_id", built.get("player_id", "") if built.get("player_id", null) != null else ""))
 	var home_pid: String = String(meta.get("home_port_id", built.get("player_home_port_id", "") if built.get("player_home_port_id", null) != null else ""))
 	var p_silver_raw: int = 0
@@ -335,21 +469,67 @@ static func export_world_save(
 		"city_expansion_max_events": int(meta.get("city_expansion_max_events", 0)),
 		"initial_fleet_id": String(meta.get("initial_fleet_id", built.get("player_initial_fleet_id", "player_fleet_1") if built.get("player_initial_fleet_id", null) != null else "")),
 		"initial_ship_type_id": String(meta.get("initial_ship_type_id", "fuchuan")),
+		"rival_count": int(meta.get("rival_count", 0)),
+		"rival_starting_preset_id": String(meta.get("rival_starting_preset_id", "")),
+		"rival_aggression": String(meta.get("rival_aggression", "")),
+		"mirror_player_start": bool(meta.get("mirror_player_start", built.get("mirror_player_start", false))),
+		"rival_difficulty_preset": String(meta.get("rival_difficulty_preset", built.get("rival_difficulty_preset", ""))),
+		"rival_trade_fleet_profile": String(meta.get("rival_trade_fleet_profile", built.get("rival_trade_fleet_profile", ""))),
+		"rival_industry_profile": String(meta.get("rival_industry_profile", built.get("rival_industry_profile", ""))),
+		"rival_politics_profile": String(meta.get("rival_politics_profile", built.get("rival_politics_profile", ""))),
+		"integrity_ok": integ_ok,
+		"integrity_warning_zh": warn_zh,
 	}
-	var save_dict: Dictionary = {
+	return {
+		"ok": true,
 		"header": header,
-		"world_state": enc_world["value"],
+		"raw_world_state": raw_world_state,
+		"raw_ui_session_state": ui_session_state,
+		"redlines": redlines,
+		"integrity_ok": integ_ok,
+		"integrity_warning_zh": warn_zh,
+	}
+
+
+## 可於背景執行緒執行：對獨佔快照進行零浮點驗證、PackedArray 編碼與嚴格 JSON 字串化。
+static func finalize_world_save_bundle(snapshot: Dictionary) -> Dictionary:
+	if not bool(snapshot.get("ok", false)):
+		return snapshot
+	var err_box := PackedStringArray([""])
+	var enc_world_val: Variant = _encode_owned_in_place(snapshot["raw_world_state"], err_box)
+	if err_box[0] != "":
+		return _fail(err_box[0])
+	var enc_ui: Dictionary = encode_value(snapshot["raw_ui_session_state"])
+	if not bool(enc_ui.get("ok", false)):
+		return enc_ui
+	var save_dict: Dictionary = {
+		"header": snapshot["header"],
+		"world_state": enc_world_val,
 		"ui_session_state": enc_ui["value"],
 	}
-	var json_res: Dictionary = StrictJson.stringify(save_dict)
+	var json_res: Dictionary = StrictJson.stringify_prevalidated(save_dict)
 	if not bool(json_res.get("ok", false)):
 		return json_res
 	return {
 		"ok": true,
 		"save_dict": save_dict,
 		"json_text": json_res["text"],
-		"redlines": integ_res["redlines"],
+		"redlines": snapshot.get("redlines", {}),
+		"integrity_ok": bool(snapshot.get("integrity_ok", true)),
+		"integrity_warning_zh": String(snapshot.get("integrity_warning_zh", "")),
 	}
+
+
+## 匯出完整世界與 UI 會話為可嚴格序列化之純整數存檔字典與規範 JSON 字串。
+static func export_world_save(
+		built: Dictionary,
+		meta: Dictionary = {},
+		ui_session_state: Dictionary = {},
+		data_dir: String = "") -> Dictionary:
+	var snap: Dictionary = prepare_world_save_snapshot(built, meta, ui_session_state, data_dir)
+	if not bool(snap.get("ok", false)):
+		return snap
+	return finalize_world_save_bundle(snap)
 
 
 static func parse_save_json(json_text: String) -> Dictionary:
@@ -369,7 +549,7 @@ static func inspect_save_header(json_text: String, data_dir: String = "") -> Dic
 	if not (sd.get("header", null) is Dictionary):
 		return _fail("存檔缺少 header 區段")
 	var hdr: Dictionary = sd["header"]
-	if typeof(hdr.get("save_schema_version", null)) != TYPE_INT or int(hdr["save_schema_version"]) != SAVE_SCHEMA_VERSION:
+	if not _is_supported_schema_version(hdr.get("save_schema_version", null)):
 		return _fail(ERR_SCHEMA_MISMATCH)
 	var live_hash: Dictionary = compute_data_sha256_bundle(data_dir)
 	if not bool(live_hash.get("ok", false)):
@@ -385,7 +565,7 @@ static func load_world_from_save_dict(save_dict: Dictionary, data_dir: String = 
 	if not (save_dict.get("header", null) is Dictionary):
 		return _fail("存檔缺少 header 區段")
 	var hdr: Dictionary = save_dict["header"]
-	if typeof(hdr.get("save_schema_version", null)) != TYPE_INT or int(hdr["save_schema_version"]) != SAVE_SCHEMA_VERSION:
+	if not _is_supported_schema_version(hdr.get("save_schema_version", null)):
 		return _fail(ERR_SCHEMA_MISMATCH)
 
 	var live_hash: Dictionary = compute_data_sha256_bundle(data_dir)
@@ -414,6 +594,28 @@ static func load_world_from_save_dict(save_dict: Dictionary, data_dir: String = 
 	var max_ev: int = int(hdr.get("city_expansion_max_events", 0))
 	if max_ev > 0:
 		build_overrides["city_expansion_max_events"] = max_ev
+	var rc_saved: int = int(hdr.get("rival_count", 0))
+	if rc_saved > 0:
+		build_overrides["rival_count"] = rc_saved
+	var rsp_saved: String = String(hdr.get("rival_starting_preset_id", ""))
+	if not rsp_saved.is_empty():
+		build_overrides["rival_starting_preset_id"] = rsp_saved
+	var rag_saved: String = String(hdr.get("rival_aggression", ""))
+	if not rag_saved.is_empty():
+		build_overrides["rival_aggression"] = rag_saved
+	build_overrides["mirror_player_start"] = false
+	var rdiff_saved: String = String(hdr.get("rival_difficulty_preset", ""))
+	if not rdiff_saved.is_empty():
+		build_overrides["rival_difficulty_preset"] = rdiff_saved
+	var rtf_saved: String = String(hdr.get("rival_trade_fleet_profile", ""))
+	if not rtf_saved.is_empty():
+		build_overrides["rival_trade_fleet_profile"] = rtf_saved
+	var rind_saved: String = String(hdr.get("rival_industry_profile", ""))
+	if not rind_saved.is_empty():
+		build_overrides["rival_industry_profile"] = rind_saved
+	var rpol_saved: String = String(hdr.get("rival_politics_profile", ""))
+	if not rpol_saved.is_empty():
+		build_overrides["rival_politics_profile"] = rpol_saved
 
 	var p_id: String = String(hdr.get("player_id", ""))
 	var home_pid: String = String(hdr.get("home_port_id", ""))
@@ -443,15 +645,22 @@ static func load_world_from_save_dict(save_dict: Dictionary, data_dir: String = 
 		return rest_res
 
 	var integ_res: Dictionary = verify_world_integrity(world)
-	if not bool(integ_res.get("ok", false)):
-		return integ_res
+	var integ_ok: bool = bool(integ_res.get("ok", false))
+	var redlines: Dictionary = integ_res.get("redlines", {}) as Dictionary if integ_res.get("redlines", null) is Dictionary else {}
+	var warn_zh: String = String(integ_res.get("warning_zh", ""))
+	if not integ_ok:
+		if warn_zh.is_empty():
+			warn_zh = String(integ_res.get("error", "五大守恆與會計紅線檢核異常"))
+		push_warning("[WorldSave] 讀檔守恆告警（仍還原進度以免鎖死存檔）：%s" % warn_zh)
 
 	return {
 		"ok": true,
 		"built": built,
 		"header": hdr.duplicate(true),
 		"ui_session_state": dec_ui["value"],
-		"redlines": integ_res["redlines"],
+		"redlines": redlines,
+		"integrity_ok": integ_ok,
+		"integrity_warning_zh": warn_zh,
 	}
 
 

@@ -38,6 +38,7 @@ from silver_sim import (
     load_world_data,
 )
 from silver_sim.fleet import FleetStatus
+from silver_sim.trader_ai import FleetAITelemetry
 from scripts.l4b2_report_helpers import (
     build_l4b2_report_payload,
     collect_initial_ships_by_type,
@@ -69,12 +70,12 @@ FORCED_LIQUIDATION_RELOCATION_GRACE_DAYS = 10
 STAPLE_GOODS_TRACKED: tuple[str, str] = ("rice", "salt")
 MATERIAL_GOODS_TRACKED: tuple[str, str, str] = ("timber", "bricks", "tools")
 FOCUS_CITY_IDS: tuple[str, ...] = (
-    "guangzhou",
+    "hongkong",
+    "dengzhou",
     "yuegang",
     "nagasaki",
     "batavia",
-    "ningbo",
-    "sakai",
+    "aceh",
 )
 PHASE_TIMING_LABELS: dict[str, str] = {
     "tick_voyage": "每小時：海上航行推進與抵港",
@@ -85,7 +86,7 @@ PHASE_TIMING_LABELS: dict[str, str] = {
     "tick_port_scan_overhead": "每小時：港口與在港船隊排隊掃描",
     "tick_port_player_auto": "每小時：玩家自動航線",
     "tick_trader_arrival_sell": "每小時：散商靠港賣貨／斬倉／加掛新船",
-    "tick_trader_intel_fetch": "每小時：散商拉取市場情報（16城快照）",
+    "tick_trader_intel_fetch": "每小時：散商拉取市場情報（全圖港口快照）",
     "tick_trader_route_eval_buy": "每小時：散商航線最佳化／買貨裝船／調度",
     "day_city_lock_and_housing": "每日結算：鎖定市價＋住宅地段住滿分配",
     "day_city_settlement": "每日結算：居民配給／工坊生產／薪資租金／倉守恆",
@@ -103,6 +104,147 @@ PHASE_TIMING_LABELS: dict[str, str] = {
     "harness_daily_stats": "體檢腳本：每日統計累計與工時計數",
     "harness_milestone_snapshot": "體檢腳本：里程碑全帳重播與報表快照",
 }
+
+
+def _build_stage1_telemetry_snapshot(
+    *,
+    built: BuiltWorld,
+    world: Any,
+    ledger: Any,
+    active_goods: tuple[str, ...],
+    good_snapshots: list[dict[str, Any]],
+    l4c_payload: dict[str, Any],
+    cum_official_procurement_consumed_raw: dict[str, int],
+    m_scale: int,
+    q_scale: int,
+) -> dict[str, Any]:
+    pg = built.polity_governance
+    op = built.official_procurement_engine
+    pg_block: dict[str, Any] = {}
+    if pg is not None:
+        govs_by_city = {
+            cid: (
+                f"{pg.governor_of_city(cid).account_type.value}:{pg.governor_of_city(cid).entity_id}"
+                if pg.governor_of_city(cid) is not None
+                else None
+            )
+            for cid in world.list_city_ids()
+        }
+        tier_dist = {"0": 0, "1": 0, "2": 0, "3": 0}
+        max_tier_dist = {"0": 0, "1": 0, "2": 0, "3": 0}
+        for _tid, t_acct in sorted(built.trader_accounts.items()):
+            best_t = 0
+            for cir in pg.circle_ids:
+                t_val = pg.standing_tier(t_acct, cir)
+                k = str(min(3, max(0, t_val)))
+                tier_dist[k] = tier_dist.get(k, 0) + 1
+                if t_val > best_t:
+                    best_t = t_val
+            mk = str(min(3, max(0, best_t)))
+            max_tier_dist[mk] = max_tier_dist.get(mk, 0) + 1
+        active_pp = [
+            {"city_id": p.city_id, "project_id": p.project_id, "status": p.status}
+            for p in pg._active_port_projects.values()
+        ]
+        done_pp = sum(len(v) for v in pg._completed_port_projects.values())
+        pg_block = {
+            "circle_count": len(pg.circle_ids),
+            "governors_appointed_count": sum(1 for v in govs_by_city.values() if v is not None),
+            "governors_by_city": govs_by_city,
+            "review_count": len(pg.review_history),
+            "active_port_projects": active_pp,
+            "completed_port_projects_count": done_pp,
+            "trader_tier_distribution": tier_dist,
+            "trader_max_tier_distribution": max_tier_dist,
+        }
+    op_block: dict[str, Any] = {}
+    if op is not None:
+        op_block = {
+            "tribute_count": len(op.tribute_history),
+            "tribute_total_whole": round(sum(t.amount_raw for t in op.tribute_history) / m_scale, MONEY_ROUND_DIGITS),
+            "issued_order_count": len(op.issued_orders),
+            "delivered_cash_whole": round(op.total_delivered_cash_raw / m_scale, MONEY_ROUND_DIGITS),
+            "expired_order_count": op.total_expired_orders,
+            "delivered_qty_by_good": {
+                g: round(q / q_scale, QTY_ROUND_DIGITS)
+                for g, q in sorted(op.total_delivered_qty_raw.items())
+            },
+            "gov_balances_whole": {
+                cid: round(ledger.balance_of(op.gov_account(cid)).raw / m_scale, MONEY_ROUND_DIGITS)
+                for cid in (pg.circle_ids if pg is not None else sorted(built.gov_accounts.keys()))
+            },
+            "gov_reserved_whole": {
+                cid: round(op.reserved_raw_of(op.gov_account(cid)) / m_scale, MONEY_ROUND_DIGITS)
+                for cid in (pg.circle_ids if pg is not None else sorted(built.gov_accounts.keys()))
+            },
+        }
+    g_map = {g["good_id"]: g for g in good_snapshots}
+    sb_mats: dict[str, float | int] = {}
+    if isinstance(l4c_payload, dict):
+        mc = l4c_payload.get("shipbuilding_telemetry", {}).get("materials_chain", [])
+        if isinstance(mc, list):
+            for row in mc:
+                if isinstance(row, dict) and row.get("good_id"):
+                    sb_mats[row["good_id"]] = row.get("shipbuilding_fulfilled_qty", 0)
+    ord_health = {}
+    for og in ("weapons", "cannons"):
+        gs = g_map.get(og, {})
+        end_stock_raw = sum(
+            world.get_city(cid).city_warehouse.quantity_of(og).raw
+            for cid in world.list_city_ids()
+        )
+        ord_health[og] = {
+            "avg_daily_supply": gs.get("avg_daily_supply"),
+            "avg_daily_demand": gs.get("avg_daily_demand"),
+            "final_weighted_price": gs.get("final_weighted_price"),
+            "price_vs_base_pct": gs.get("price_vs_base_pct"),
+            "end_total_stock": round(end_stock_raw / q_scale, QTY_ROUND_DIGITS),
+            "shipbuilding_consumed": sb_mats.get(og, 0),
+            "official_procurement_consumed": round(
+                cum_official_procurement_consumed_raw.get(og, 0) / q_scale, QTY_ROUND_DIGITS
+            ),
+        }
+    return {
+        "polity_governance": pg_block,
+        "official_procurement": op_block,
+        "ordnance_health": ord_health,
+        "official_procurement_consumed_by_good_whole": {
+            gid: round(cum_official_procurement_consumed_raw.get(gid, 0) / q_scale, QTY_ROUND_DIGITS)
+            for gid in active_goods
+        },
+    }
+
+
+def _build_stage2_telemetry_snapshot(
+    *,
+    built: BuiltWorld,
+    active_goods: tuple[str, ...],
+    cum_armory_equipped_consumed_raw: dict[str, int],
+    cum_combat_lost_or_sunk_goods_raw: dict[str, int],
+    q_scale: float,
+) -> dict[str, Any]:
+    tv = built.tavern_manager
+    nc = built.naval_combat
+    pd = built.pirate_director
+    return {
+        "tavern": tv.telemetry() if tv is not None else {"enabled": False},
+        "naval_combat": nc.telemetry() if nc is not None else {"enabled": False},
+        "pirate_director": pd.telemetry() if pd is not None else {"enabled": False},
+        "armory_equipped_weapons_whole": round(
+            (tv.total_armory_weapons_raw if tv is not None else 0) / q_scale,
+            QTY_ROUND_DIGITS,
+        ),
+        "armory_equipped_consumed_by_good_whole": {
+            gid: round(cum_armory_equipped_consumed_raw.get(gid, 0) / q_scale, QTY_ROUND_DIGITS)
+            for gid in active_goods
+            if cum_armory_equipped_consumed_raw.get(gid, 0) > 0
+        },
+        "combat_lost_or_sunk_by_good_whole": {
+            gid: round(cum_combat_lost_or_sunk_goods_raw.get(gid, 0) / q_scale, QTY_ROUND_DIGITS)
+            for gid in active_goods
+            if cum_combat_lost_or_sunk_goods_raw.get(gid, 0) > 0
+        },
+    }
 
 
 def parse_milestones(raw: str, *, total_days: int) -> tuple[int, ...]:
@@ -260,6 +402,7 @@ def run_long_horizon_seed(
     initial_cash_raw_by_trader: dict[str, int] = {
         tr.trader_id: ledger.balance_of(built.trader_accounts[tr.trader_id]).raw
         for tr in bundle.world_map.traders
+        if tr.trader_id in built.trader_accounts
     }
 
     pop_start_by_city: dict[str, int] = {}
@@ -321,7 +464,7 @@ def run_long_horizon_seed(
         "total_city_wallets_whole": round(
             init_city_wallets_raw / m_scale, MONEY_ROUND_DIGITS
         ),
-        "trader_count": len(bundle.world_map.traders),
+        "trader_count": len(built.trader_accounts),
         "total_fleets": len(init_fleets),
         "total_ships": init_total_ships,
         "total_cargo_capacity_space": round(
@@ -379,6 +522,9 @@ def run_long_horizon_seed(
     last_day_demand: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
     last_daily_w_price: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
     cum_construction_consumed_raw: dict[str, int] = {gid: 0 for gid in active_goods}
+    cum_official_procurement_consumed_raw: dict[str, int] = {gid: 0 for gid in active_goods}
+    cum_armory_equipped_consumed_raw: dict[str, int] = {gid: 0 for gid in active_goods}
+    cum_combat_lost_or_sunk_goods_raw: dict[str, int] = {gid: 0 for gid in active_goods}
     sum_rice_origin_surplus = Fraction(0, 1)
     sum_rice_non_origin_demand = Fraction(0, 1)
     locked_day_demand: dict[str, dict[str, Fraction]] = {}
@@ -399,6 +545,9 @@ def run_long_horizon_seed(
     crew_wage_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_purchase_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_repair_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    sailor_recruitment_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    pirate_ransom_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
+    naval_bounty_raw: dict[str, int] = {tid: 0 for tid in trader_acct_to_id.values()}
     ship_repair_paid_total_raw = 0
     ship_repair_split_received_total_raw = 0
     ship_repair_dockyard_inflow_raw = 0
@@ -453,6 +602,18 @@ def run_long_horizon_seed(
                 tid_from = trader_acct_to_id.get(entry.from_account)
                 if tid_from is not None:
                     crew_wage_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.SAILOR_RECRUITMENT:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    sailor_recruitment_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.PIRATE_RANSOM:
+                tid_from = trader_acct_to_id.get(entry.from_account)
+                if tid_from is not None:
+                    pirate_ransom_raw[tid_from] += entry.amount.raw
+            elif entry.category is MoneyFlowCategory.NAVAL_BOUNTY:
+                tid_to = trader_acct_to_id.get(entry.to_account)
+                if tid_to is not None:
+                    naval_bounty_raw[tid_to] += entry.amount.raw
             elif entry.category is MoneyFlowCategory.SHIP_PURCHASE:
                 tid_from = trader_acct_to_id.get(entry.from_account)
                 if tid_from is not None:
@@ -564,6 +725,18 @@ def run_long_horizon_seed(
             max_daily_goods_imb = max(max_daily_goods_imb, abs(grec.imbalance.raw))
             if grec.good_id in cum_construction_consumed_raw:
                 cum_construction_consumed_raw[grec.good_id] += grec.construction_consumed.raw
+            if grec.good_id in cum_official_procurement_consumed_raw:
+                cum_official_procurement_consumed_raw[grec.good_id] += (
+                    grec.official_procurement_consumed.raw
+                )
+            if grec.good_id in cum_armory_equipped_consumed_raw:
+                cum_armory_equipped_consumed_raw[grec.good_id] += (
+                    grec.armory_equipped_consumed.raw
+                )
+            if grec.good_id in cum_combat_lost_or_sunk_goods_raw:
+                cum_combat_lost_or_sunk_goods_raw[grec.good_id] += (
+                    grec.combat_lost_or_sunk_goods.raw
+                )
 
         day_sup: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
         day_dem: dict[str, Fraction] = {gid: Fraction(0, 1) for gid in active_goods}
@@ -665,15 +838,44 @@ def run_long_horizon_seed(
 
         full_replay = ledger.verify_conservation(full_replay=True)
         added_crews = built.trader_ai.added_ship_crews()
-        expected_crews = {**initial_crews, **added_crews}
         added_total_crew = sum(added_crews.values())
-        expected_total_crew = initial_total_crew + added_total_crew
+        tavern_recruited = (
+            built.tavern_manager.total_crew_recruited
+            if built.tavern_manager is not None
+            else 0
+        )
+        combat_lost = (
+            built.naval_combat.total_crew_combat_lost
+            if built.naval_combat is not None
+            else 0
+        )
+        combat_captured = (
+            built.naval_combat.total_crew_captured_joined
+            if built.naval_combat is not None
+            else 0
+        )
+        expected_total_crew = (
+            initial_total_crew
+            + added_total_crew
+            + tavern_recruited
+            + combat_captured
+            - combat_lost
+        )
         cur_crews = world.fleet_registry.snapshot_ship_crews()
         cur_total_crew = sum(cur_crews.values())
-        all_sids = set(expected_crews.keys()) | set(cur_crews.keys())
-        crew_mismatch_count = sum(
-            1 for sid in all_sids if expected_crews.get(sid) != cur_crews.get(sid)
-        )
+        oob_ship_count = 0
+        for fl_chk in world.fleet_registry.list_fleets():
+            for sh_chk in fl_chk.ships:
+                c_cap = (
+                    sh_chk.ship_type.max_crew
+                    if sh_chk.ship_type.max_crew > 0
+                    else sh_chk.ship_type.standard_crew
+                )
+                if sh_chk.effective_crew_count < 0 or (
+                    c_cap > 0 and sh_chk.effective_crew_count > c_cap
+                ):
+                    oob_ship_count += 1
+        crew_mismatch_count = abs(cur_total_crew - expected_total_crew) + oob_ship_count
         zombie_details, relocating_overdue_details = _inspect_zombie_fleets(
             world.fleet_registry,
             built.trader_ai_config,
@@ -772,6 +974,8 @@ def run_long_horizon_seed(
 
         for tr in bundle.world_map.traders:
             tid = tr.trader_id
+            if tid not in built.trader_accounts:
+                continue
             acct = built.trader_accounts[tid]
             init_raw = initial_cash_raw_by_trader[tid]
             min_raw = ledger.min_balance_of(acct).raw
@@ -791,6 +995,9 @@ def run_long_horizon_seed(
                 - ship_purchase_raw[tid]
                 - ship_repair_raw[tid]
                 - harbor_lighterage_raw[tid]
+                - sailor_recruitment_raw[tid]
+                - pirate_ransom_raw[tid]
+                + naval_bounty_raw[tid]
             )
             pnl_diff_raw = ledger_net_raw - net_cash_delta_raw
             max_trader_pnl_diff_raw = max(max_trader_pnl_diff_raw, abs(pnl_diff_raw))
@@ -848,6 +1055,8 @@ def run_long_horizon_seed(
 
             for tr_fl in tr.fleets:
                 fid = tr_fl.fleet_id
+                if not world.fleet_registry.has_fleet(fid):
+                    continue
                 live_fl = world.fleet_registry.get_fleet(fid)
                 st_id = live_fl.ships[0].ship_type.ship_type_id
                 fl_ship_count = len(live_fl.ships)
@@ -856,14 +1065,35 @@ def run_long_horizon_seed(
                     sh.crew_count if sh.crew_count is not None else 0
                     for sh in live_fl.ships
                 )
-                snap = fleet_snaps[fid]
+                snap = fleet_snaps.get(fid) or FleetAITelemetry(
+                    fleet_id=fid,
+                    home_port_id=live_fl.home_port_id,
+                    trade_dispatches=0,
+                    empty_reposition_dispatches=0,
+                    stop_loss_local_liquidations=0,
+                    stop_loss_relocation_dispatches=0,
+                    home_arrivals=0,
+                    total_departures=0,
+                    sum_departure_load_ratio=Fraction(0, 1),
+                    goods_bought_qty_raw=0,
+                    goods_bought_space=Fraction(0, 1),
+                    goods_sold_qty_raw=0,
+                    max_other_fleets_same_dest=0,
+                    departures_with_3plus_en_route=0,
+                )
 
                 s_ticks = sailing_ticks_by_fleet[fid]
                 p_ticks = port_stay_ticks_by_fleet[fid]
                 r_ticks = repair_extra_ticks_by_fleet[fid]
                 l_ticks = lighterage_extra_ticks_by_fleet[fid]
                 i_ticks = idle_ticks_by_fleet[fid]
-                if (s_ticks + p_ticks + r_ticks + l_ticks + i_ticks) != elapsed_ticks:
+                created_tick_fl = (
+                    world.rival_fleet_evolver.created_tick_of_fleet(fid)
+                    if world.rival_fleet_evolver is not None
+                    else 0
+                )
+                expected_fl_ticks = max(0, elapsed_ticks - created_tick_fl)
+                if (s_ticks + p_ticks + r_ticks + l_ticks + i_ticks) != expected_fl_ticks:
                     fleet_time_mismatch_count += 1
 
                 fl_ship_days = ship_days_by_fleet.get(fid, 0)
@@ -1660,10 +1890,45 @@ def run_long_horizon_seed(
                 }
             )
 
+        live_all_fleets = list(world.fleet_registry.list_fleets())
+        off_ids_set = world.official_staple_trader_ids
+        live_official_fleets = [
+            f for f in live_all_fleets if f.owner_account.entity_id in off_ids_set
+        ]
+        live_rival_fleets = [
+            f
+            for f in live_all_fleets
+            if f.owner_account.account_type is AccountType.TRADER
+            and f.owner_account.entity_id not in off_ids_set
+        ]
+        live_ship_type_counts: dict[str, int] = {}
+        for lf in live_rival_fleets:
+            for sh in lf.ships:
+                sid_t = sh.ship_type.ship_type_id
+                live_ship_type_counts[sid_t] = live_ship_type_counts.get(sid_t, 0) + 1
+        os_svc = world.official_staple_service
+        q_scale_val = world.config.qty_scale
         shipping_capacity = {
-            "trader_count": len(bundle.world_map.traders),
-            "fleet_count": total_fleet_count,
-            "current_total_ships": total_ship_count,
+            "trader_count": len(built.trader_accounts),
+            "official_staple_fleet_count": len(live_official_fleets),
+            "official_staple_total_trips": os_svc.total_trips if os_svc is not None else 0,
+            "official_staple_units_moved": (
+                round(os_svc.total_units_moved_raw / q_scale_val, QTY_ROUND_DIGITS)
+                if os_svc is not None
+                else 0.0
+            ),
+            "official_staple_emergency_trips": (
+                os_svc.emergency_trips if os_svc is not None else 0
+            ),
+            "official_staple_emergency_units_moved": (
+                round(os_svc.emergency_units_moved_raw / q_scale_val, QTY_ROUND_DIGITS)
+                if os_svc is not None
+                else 0.0
+            ),
+            "rival_fleet_count": len(live_rival_fleets),
+            "rival_ship_type_counts": live_ship_type_counts,
+            "fleet_count": len(live_all_fleets),
+            "current_total_ships": sum(len(f.ships) for f in live_all_fleets),
             "ships_added_total": total_ships_added,
             "ship_purchase_spend_whole": round(
                 total_ship_purchase_raw / m_scale, MONEY_ROUND_DIGITS
@@ -2349,6 +2614,24 @@ def run_long_horizon_seed(
                 "ship_type_ecology": l4b2_payload["ship_type_ecology"],
                 "accounting_summary": l4b2_payload["accounting_summary"],
                 "shipbuilding_telemetry": l4c_payload["shipbuilding_telemetry"],
+                "stage1_telemetry": _build_stage1_telemetry_snapshot(
+                    built=built,
+                    world=world,
+                    ledger=ledger,
+                    active_goods=active_goods,
+                    good_snapshots=good_snapshots,
+                    l4c_payload=l4c_payload,
+                    cum_official_procurement_consumed_raw=cum_official_procurement_consumed_raw,
+                    m_scale=m_scale,
+                    q_scale=q_scale,
+                ),
+                "stage2_telemetry": _build_stage2_telemetry_snapshot(
+                    built=built,
+                    active_goods=active_goods,
+                    cum_armory_equipped_consumed_raw=cum_armory_equipped_consumed_raw,
+                    cum_combat_lost_or_sunk_goods_raw=cum_combat_lost_or_sunk_goods_raw,
+                    q_scale=q_scale,
+                ),
             }
         )
         prev_milestone_day = day_idx
@@ -2399,14 +2682,10 @@ def run_long_horizon_seed(
     ]
     final_peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / float(BYTES_PER_KIB)
     waypoints = sum(1 for n in bundle.world_map.nodes if n.node_type.value == "waypoint")
-    total_fleets = sum(len(t.fleets) for t in bundle.world_map.traders)
+    live_all_fleets = list(world.fleet_registry.list_fleets())
+    total_fleets = len(live_all_fleets)
     total_cargo_capacity_space = sum(
-        (
-            built.ship_types[sh.ship_type_id].cargo_capacity
-            for tr in bundle.world_map.traders
-            for fl in tr.fleets
-            for sh in fl.ships
-        ),
+        (fl.total_cargo_capacity for fl in live_all_fleets),
         Fraction(0, 1),
     )
 
@@ -2420,7 +2699,7 @@ def run_long_horizon_seed(
         "total_cities": len(city_ids),
         "total_waypoints": waypoints,
         "total_governments": len(bundle.world_map.governments),
-        "total_traders": len(bundle.world_map.traders),
+        "total_traders": len(built.trader_accounts),
         "total_fleets": total_fleets,
         "total_cargo_capacity_space": round(
             float(total_cargo_capacity_space), QTY_ROUND_DIGITS
@@ -2480,7 +2759,7 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
         (
             f"- **隨機種子**：`{seed}`（共用決定 {report.get('total_traders', 22)} 名散商／"
             f"{report.get('total_fleets', 66)} 支船隊（總倉容 {report.get('total_cargo_capacity_space', 0):,.0f} 格、"
-            f"標準水手 {report.get('total_standard_crew', 0)} 人）開局錯開順序與 16 城每週 D1 相位）"
+            f"標準水手 {report.get('total_standard_crew', 0)} 人）開局錯開順序與各城每週 D1 相位）"
         ),
         f"- **模擬天數／時段**：`{days}` 天（`{report['total_ticks']}` ticks），里程碑：`{report['milestone_days']}`",
         (
@@ -2717,7 +2996,7 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
                 (
                     f"- **開關／錢包吸金**：`enabled={bool(l4b.get('enabled', False))}`，"
                     f"獨立船塢錢包累計吸金 `{float(l4b.get('dockyard_wallet_balance_whole', 0.0)):,.1f}` 元"
-                    f"（佔 22 商水手薪 `{float(l4b.get('repair_cost_vs_crew_wage_pct', 0.0)):.1f}%`），"
+                    f"（佔散商水手薪 `{float(l4b.get('repair_cost_vs_crew_wage_pct', 0.0)):.1f}%`），"
                     f"對帳誤差 `{int(l4b.get('ship_repair_dockyard_wallet_diff_raw', 0))}` raw"
                 ),
                 (
@@ -2761,7 +3040,7 @@ def format_single_seed_markdown(report: dict[str, Any]) -> str:
                 (
                     f"- **獨立會計引擎**：現金對帳誤差 `{int((l4b2_acc or {}).get('accounting_cash_reconcile_max_diff_raw', 0))}` raw、"
                     f"船隊歸屬誤差 `{int((l4b2_acc or {}).get('fleet_to_trader_pnl_max_diff_raw', 0))}` raw、"
-                    f"22 商毛利率 `{gm_txt}`／純利率 `{nm_txt}`、"
+                    f"散商毛利率 `{gm_txt}`／純利率 `{nm_txt}`、"
                     f"記憶體 `{float((l4b2_acc or {}).get('accounting_engine_memory_mb', 0.0)):.4f}` MB"
                 ),
             ]

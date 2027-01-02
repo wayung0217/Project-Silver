@@ -17,6 +17,8 @@ extends RefCounted
 
 const Int128Math = preload("res://core/num/int128_math.gd")
 const IntFrac = preload("res://core/num/int_frac.gd")
+const BigInt = preload("res://core/num/big_int.gd")
+const BigFrac = preload("res://core/num/big_frac.gd")
 const FixedPoint = preload("res://core/num/fixed_point.gd")
 const Ledger = preload("res://core/economy/ledger.gd")
 const HullRepair = preload("res://core/shipping/hull_repair.gd")
@@ -39,6 +41,8 @@ var auto_upper_ratio: PackedInt64Array = PackedInt64Array()
 var telemetry: Dictionary = {}
 var routine_defer_cache: Dictionary = {}
 var deferred_arrivals: Dictionary = {}
+## 開發者審計開關（預設關閉；開啟時於修船會計事件附上 port_id 與 trigger_kind）。
+static var audit_fields_enabled: bool = false
 
 
 ## 建立管理器。config 為 make_config 產出、shipyards_by_port 為 {port_id: make_shipyard 產出}。
@@ -171,19 +175,32 @@ func apply_arrival_wear(fleet: Dictionary, voyage: Dictionary, current_tick: int
 	var updated: Dictionary = {}
 	var floor_ratio: PackedInt64Array = config["natural_wear_floor_ratio"]
 	var cur_min: PackedInt64Array = telemetry["min_observed_hull_ratio"]
+	var acc_sailed: int = int(voyage.get("accumulated_sailed_cells_raw", 0))
+	var acc_weighted: int = int(voyage.get("accumulated_weighted_wear_raw", 0))
+	var seg0_skip: PackedInt64Array = HullRepair.to_frac(voyage.get("reroute_seg0_skip_cells", IntFrac.zero()))
 	for ship in fleet["ships"]:
-		var wear: PackedInt64Array = HullRepair.compute_voyage_hull_wear_ratio(voyage["route"], actual_ticks, ticks_per_day, ship["ship_type"])
-		if not IntFrac.is_valid(wear):
-			return _fail_from_state()
 		var max_raw: int = ship["max_hull_raw"]
 		var old_raw: int = ship["current_hull_raw"]
 		var floor_raw: int = 0
 		if floor_ratio[0] > 0:
 			floor_raw = Int128Math.mul_div_ceil(floor_ratio[0], max_raw, floor_ratio[1])
 		var new_raw: int = old_raw
-		if wear[0] > 0 and old_raw > floor_raw:
-			var wear_raw: int = Int128Math.mul_div_ceil(wear[0], max_raw, wear[1])
-			new_raw = maxi(floor_raw, old_raw - wear_raw)
+		if acc_sailed > 0:
+			var wear_bf: Array = HullRepair.compute_accumulated_voyage_hull_wear_ratio_big(
+				voyage["route"], actual_ticks, ticks_per_day, ship["ship_type"], acc_sailed, acc_weighted, seg0_skip
+			)
+			if not BigFrac.is_valid(wear_bf):
+				return _fail_from_state()
+			if BigFrac.sign_of(wear_bf) > 0 and old_raw > floor_raw:
+				var wear_raw_big: int = BigFrac.ceil_int(BigFrac.mul(wear_bf, BigFrac.from_int(max_raw)))
+				new_raw = maxi(floor_raw, old_raw - wear_raw_big)
+		else:
+			var wear: PackedInt64Array = HullRepair.compute_voyage_hull_wear_ratio(voyage["route"], actual_ticks, ticks_per_day, ship["ship_type"])
+			if not IntFrac.is_valid(wear):
+				return _fail_from_state()
+			if wear[0] > 0 and old_raw > floor_raw:
+				var wear_raw: int = Int128Math.mul_div_ceil(wear[0], max_raw, wear[1])
+				new_raw = maxi(floor_raw, old_raw - wear_raw)
 		if Int128Math.last_error != "":
 			return _fail_from_state()
 		if new_raw != old_raw:
@@ -367,13 +384,17 @@ func execute_repair(fleet: Dictionary, port_id: String, ledger: Ledger, round_in
 
 	var receipt: Dictionary = _receipt(fleet["fleet_id"], port_id, trigger_kind, round_index, current_tick, complete_tick,
 			target, quote["total_cost"], net_paid, passive_credit, quote["repaired_ship_count"], posted_pairs, quote)
-	var events: Array = [{
+	var repair_ev: Dictionary = {
 		"kind": EVENT_KIND,
 		"payer_account": _acct_pair(ledger, payer),
 		"fleet_id": fleet["fleet_id"],
 		"net_paid_raw": net_paid,
 		"revenue_transfers": posted_pairs.duplicate(true),
-	}]
+	}
+	if audit_fields_enabled:
+		repair_ev["port_id"] = port_id
+		repair_ev["trigger_kind"] = trigger_kind
+	var events: Array = [repair_ev]
 	return {
 		"ok": true, "receipt": receipt, "accounting_events": events,
 		"fleet_update": {"ship_hull_raw": updated, "repair_complete_tick": new_complete},

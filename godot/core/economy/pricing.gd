@@ -78,6 +78,12 @@ func _init(p_profiles: Dictionary, p_qty_scale: int) -> void:
 	_profiles = p_profiles.duplicate()
 
 
+func profile_of(good_id: String) -> Dictionary:
+	if _profiles.has(good_id):
+		return _profiles[good_id] as Dictionary
+	return {}
+
+
 # ---------------------------------------------------------------- 價格曲線參數
 
 ## 驗證並建立價格曲線參數字典（對應 GoodPriceProfile.__post_init__）；不合法回傳空字典並設 ValueError。
@@ -344,6 +350,12 @@ func clamped_days_knots_int(good_id: String, is_specialty: bool, days_scale: int
 
 
 ## 回傳商品天花板價（BigFrac）；查無貨種設 KeyError 並回傳空陣列。
+func base_price_of(good_id: String) -> PackedInt64Array:
+	if not _profiles.has(good_id):
+		return PackedInt64Array()
+	return (_profiles[good_id] as Dictionary)[P_BASE_PRICE]
+
+
 func price_ceiling_big(good_id: String) -> Array:
 	if not _profiles.has(good_id):
 		Int128Math._fail(ERR_KEY)
@@ -416,6 +428,90 @@ func eval_price_and_band_at_days_big(good_id: String, days_bf: Array, is_special
 	return [px_bf, band]
 
 
+## 同 eval_price_and_band_at_days_big，但線性插值直接以精確未約分有理數回傳（略過中間 5 次 GCD）。
+## 僅供只做 cmp / mul / sub（不做 BigFrac.eq）之內部評分熱路徑使用。
+func eval_price_and_band_at_days_raw_big(good_id: String, days_bf: Array, is_specialty: bool) -> Array:
+	var dn_p: PackedInt64Array = days_bf[NUM]
+	var dd_p: PackedInt64Array = days_bf[DEN]
+	if dn_p.size() <= BigInt.SMALL_BIGINT_MAX_LEN and dd_p.size() <= BigInt.SMALL_BIGINT_MAX_LEN:
+		var curve: Dictionary = _curve_of(good_id, is_specialty)
+		if curve.is_empty():
+			return []
+		var dn_i: int = BigInt._small_to_int(dn_p)
+		var dd_i: int = BigInt._small_to_int(dd_p)
+		var px_fast: Array = _price_core(curve, dn_i, dd_i)
+		var b_i: Array = curve["bounds"]
+		var band_i: int
+		if _cmp_prod(dn_i, b_i[0][DEN], b_i[0][NUM], dd_i) < 0:
+			band_i = BAND_0_CRITICAL
+		elif _cmp_prod(dn_i, b_i[1][DEN], b_i[1][NUM], dd_i) < 0:
+			band_i = BAND_1_SHORTAGE
+		elif _cmp_prod(dn_i, b_i[2][DEN], b_i[2][NUM], dd_i) <= 0:
+			band_i = BAND_2_EQUILIBRIUM
+		elif _cmp_prod(dn_i, b_i[3][DEN], b_i[3][NUM], dd_i) <= 0:
+			band_i = BAND_3_SURPLUS
+		else:
+			band_i = BAND_4_GLUT
+		return [px_fast, band_i]
+	var bc: Dictionary = _big_curve_of(good_id, is_specialty)
+	if bc.is_empty():
+		return []
+	var big_knots: Array = bc["knots"]
+	var big_slopes: Array = bc["slopes"]
+	var last_idx: int = big_knots.size() - 1
+	var px_bf: Array = big_knots[last_idx][1]
+	if BigFrac.cmp(days_bf, big_knots[0][0]) <= 0:
+		px_bf = big_knots[0][1]
+	elif BigFrac.cmp(days_bf, big_knots[last_idx][0]) >= 0:
+		px_bf = big_knots[last_idx][1]
+	else:
+		for idx in range(last_idx):
+			var x0: Array = big_knots[idx][0]
+			var y0: Array = big_knots[idx][1]
+			var x1: Array = big_knots[idx + 1][0]
+			if BigFrac.cmp(days_bf, x1) <= 0:
+				if BigFrac.cmp(x1, x0) <= 0:
+					px_bf = y0
+				else:
+					var sl: Array = big_slopes[idx]
+					var sl_n: PackedInt64Array = sl[NUM]
+					if sl_n[0] == 0:
+						px_bf = y0
+					else:
+						var y0_n: PackedInt64Array = y0[NUM]
+						var y0_d: PackedInt64Array = y0[DEN]
+						var x0_n: PackedInt64Array = x0[NUM]
+						var x0_d: PackedInt64Array = x0[DEN]
+						var sl_d: PackedInt64Array = sl[DEN]
+						var dn: PackedInt64Array = days_bf[NUM]
+						var dd: PackedInt64Array = days_bf[DEN]
+						# dx = dn/dd - x0_n/x0_d
+						var dx_n: PackedInt64Array = BigInt.sub(BigInt.mul(dn, x0_d), BigInt.mul(x0_n, dd))
+						var dx_d: PackedInt64Array = BigInt.mul(dd, x0_d)
+						# y0 + sl * dx = (y0_n * sl_d * dx_d + sl_n * y0_d * dx_n) / (y0_d * sl_d * dx_d)
+						var sl_d_dx_d: PackedInt64Array = BigInt.mul(sl_d, dx_d)
+						var num_r: PackedInt64Array = BigInt.add(
+							BigInt.mul(y0_n, sl_d_dx_d),
+							BigInt.mul(BigInt.mul(sl_n, y0_d), dx_n)
+						)
+						var den_r: PackedInt64Array = BigInt.mul(y0_d, sl_d_dx_d)
+						px_bf = [num_r, den_r]
+				break
+	var b: Array = bc["bounds"]
+	var band: int
+	if BigFrac.cmp(days_bf, b[0]) < 0:
+		band = BAND_0_CRITICAL
+	elif BigFrac.cmp(days_bf, b[1]) < 0:
+		band = BAND_1_SHORTAGE
+	elif BigFrac.cmp(days_bf, b[2]) <= 0:
+		band = BAND_2_EQUILIBRIUM
+	elif BigFrac.cmp(days_bf, b[3]) <= 0:
+		band = BAND_3_SURPLUS
+	else:
+		band = BAND_4_GLUT
+	return [px_bf, band]
+
+
 ## 回傳 BigFrac 地板價；失敗回傳空陣列。
 func floor_price_big(good_id: String, is_specialty: bool) -> Array:
 	var bc: Dictionary = _big_curve_of(good_id, is_specialty)
@@ -444,12 +540,22 @@ static func big_frac_to_intfrac(bf: Array) -> PackedInt64Array:
 
 ## 數值 × money_scale 後換算成 Money raw（CITY_RECEIVES 向上、CITY_PAYS 向下）。
 static func big_frac_to_money_raw(bf: Array, money_scale: int, rounding: int) -> int:
-	var scaled: PackedInt64Array = BigInt.mul(bf[NUM], BigInt.from_int(money_scale))
+	var n_p: PackedInt64Array = bf[NUM]
+	var d_p: PackedInt64Array = bf[DEN]
+	if n_p[0] == 0:
+		return 0
+	if money_scale == 1:
+		return BigFrac.ceil_int(bf) if rounding == FixedPoint.MoneyRounding.CITY_RECEIVES else BigFrac.floor_int(bf)
+	if n_p.size() <= BigInt.SMALL_BIGINT_MAX_LEN and d_p.size() <= BigInt.SMALL_BIGINT_MAX_LEN:
+		var nv: int = BigInt._small_to_int(n_p)
+		var dv: int = BigInt._small_to_int(d_p)
+		return Int128Math.mul_div_ceil(nv, money_scale, dv) if rounding == FixedPoint.MoneyRounding.CITY_RECEIVES else Int128Math.mul_div_floor(nv, money_scale, dv)
+	var scaled: PackedInt64Array = BigInt.mul(n_p, BigInt.from_int(money_scale))
 	var q: PackedInt64Array
 	if rounding == FixedPoint.MoneyRounding.CITY_RECEIVES:
-		q = BigInt.ceil_div(scaled, bf[DEN])
+		q = BigInt.ceil_div(scaled, d_p)
 	else:
-		q = BigInt.floor_div(scaled, bf[DEN])
+		q = BigInt.floor_div(scaled, d_p)
 	return BigInt.to_int(q)
 
 
@@ -515,20 +621,25 @@ static func _price_core(curve: Dictionary, n: int, den: int) -> Array:
 	if _cmp_prod(n, last_x[DEN], last_x[NUM], den) > 0:
 		return big_frac_of(curve["floor"])
 	for seg in curve["segs"]:
-		var in_low: bool = _cmp_prod(seg[S_XA_N], den, n, seg[S_XA_D]) <= 0
-		var in_high: bool = _cmp_prod(n, seg[S_XB_D], seg[S_XB_N], den) <= 0
-		if in_low and in_high:
-			var ya: Array = [BigInt.from_int(seg[S_YA_N]), BigInt.from_int(seg[S_YA_D])]
-			if seg[S_SL_N] == 0 or _cmp_prod(n, seg[S_XA_D], seg[S_XA_N], den) == 0:
-				return ya
-			if _cmp_prod(n, seg[S_XB_D], seg[S_XB_N], den) == 0:
+		var xa_n: int = seg[S_XA_N]
+		var xa_d: int = seg[S_XA_D]
+		var xb_n: int = seg[S_XB_N]
+		var xb_d: int = seg[S_XB_D]
+		if _cmp_prod(xa_n, den, n, xa_d) <= 0 and _cmp_prod(n, xb_d, xb_n, den) <= 0:
+			var ya_n: int = seg[S_YA_N]
+			var ya_d: int = seg[S_YA_D]
+			var sl_n: int = seg[S_SL_N]
+			if sl_n == 0 or _cmp_prod(n, xa_d, xa_n, den) == 0:
+				return [BigInt.from_int(ya_n), BigInt.from_int(ya_d)]
+			if _cmp_prod(n, xb_d, xb_n, den) == 0:
 				return [BigInt.from_int(seg[S_YB_N]), BigInt.from_int(seg[S_YB_D])]
-			var dx_n: PackedInt64Array = BigInt.sub(BigInt.mul_ints([n, seg[S_XA_D]]), BigInt.mul_ints([seg[S_XA_N], den]))
-			var dx_d: PackedInt64Array = BigInt.mul_ints([den, seg[S_XA_D]])
+			var sl_d: int = seg[S_SL_D]
+			var dx_n: PackedInt64Array = BigInt.sub(BigInt.mul_i64(n, xa_d), BigInt.mul_i64(xa_n, den))
+			var dx_d: PackedInt64Array = BigInt.mul_i64(den, xa_d)
 			var num: PackedInt64Array = BigInt.add(
-				BigInt.mul(BigInt.mul_ints([seg[S_YA_N], seg[S_SL_D]]), dx_d),
-				BigInt.mul(BigInt.mul_ints([seg[S_SL_N], seg[S_YA_D]]), dx_n))
-			var denom: PackedInt64Array = BigInt.mul(BigInt.mul_ints([seg[S_YA_D], seg[S_SL_D]]), dx_d)
+				BigInt.mul(BigInt.mul_i64(ya_n, sl_d), dx_d),
+				BigInt.mul(BigInt.mul_i64(sl_n, ya_d), dx_n))
+			var denom: PackedInt64Array = BigInt.mul(BigInt.mul_i64(ya_d, sl_d), dx_d)
 			return [num, denom]
 	return big_frac_of(curve["floor"])
 
@@ -591,65 +702,74 @@ func trade_value_big(good_id: String, stock_before_raw: int, stock_after_raw: in
 	var curve: Dictionary = _curve_of(good_id, is_specialty)
 	if curve.is_empty():
 		return []
-	var zero_value: Array = [BigInt.zero(), BigInt.from_int(1)]
 	if stock_before_raw == stock_after_raw:
-		return zero_value
+		return [BigInt.ZERO, BigInt.ONE]
 	var q_low: int = mini(stock_before_raw, stock_after_raw)
 	var q_high: int = maxi(stock_before_raw, stock_after_raw)
 	var floor_p: PackedInt64Array = curve["floor"]
 	var cn: int = daily_consumption[NUM]
 	if cn == 0:
-		return [BigInt.mul_ints([floor_p[NUM], q_high - q_low]), BigInt.mul_ints([floor_p[DEN], qty_scale])]
+		return [BigInt.mul_i64(floor_p[NUM], q_high - q_low), BigInt.mul_i64(floor_p[DEN], qty_scale)]
 	var cd: int = daily_consumption[DEN]
 	var nl: int = _checked_mul(q_low, cd)
 	var nh: int = _checked_mul(q_high, cd)
 	var den: int = _checked_mul(qty_scale, cn)
 	if Int128Math.last_error != "":
 		return []
-	var acc_n: PackedInt64Array = BigInt.zero()
-	var acc_d: PackedInt64Array = BigInt.from_int(1)
+	var acc_n: PackedInt64Array = BigInt.ZERO
+	var acc_d: PackedInt64Array = BigInt.ONE
 	for seg in curve["segs"]:
+		var xa_n: int = seg[S_XA_N]
+		var xa_d: int = seg[S_XA_D]
+		var xb_n: int = seg[S_XB_N]
+		var xb_d: int = seg[S_XB_D]
 		# 線段完全在區間下方（含端點）→ 略過；完全在區間上方 → 結束。
-		if _cmp_prod(seg[S_XB_N], den, nl, seg[S_XB_D]) <= 0:
+		if _cmp_prod(xb_n, den, nl, xb_d) <= 0:
 			continue
-		if _cmp_prod(seg[S_XA_N], den, nh, seg[S_XA_D]) >= 0:
+		if _cmp_prod(xa_n, den, nh, xa_d) >= 0:
 			break
 		var seg_n: PackedInt64Array
 		var seg_d: PackedInt64Array
-		var fully_inside: bool = _cmp_prod(nl, seg[S_XA_D], seg[S_XA_N], den) <= 0 and _cmp_prod(seg[S_XB_N], den, nh, seg[S_XB_D]) <= 0
+		var fully_inside: bool = _cmp_prod(nl, xa_d, xa_n, den) <= 0 and _cmp_prod(xb_n, den, nh, xb_d) <= 0
 		if fully_inside:
 			seg_n = BigInt.from_int(seg[S_FA_N])
 			seg_d = BigInt.from_int(seg[S_FA_D])
 		else:
 			var l_n: int = nl
 			var l_d: int = den
-			if _cmp_prod(seg[S_XA_N], den, nl, seg[S_XA_D]) >= 0:
-				l_n = seg[S_XA_N]
-				l_d = seg[S_XA_D]
+			if _cmp_prod(xa_n, den, nl, xa_d) >= 0:
+				l_n = xa_n
+				l_d = xa_d
 			var r_n: int = nh
 			var r_d: int = den
-			if _cmp_prod(seg[S_XB_N], den, nh, seg[S_XB_D]) <= 0:
-				r_n = seg[S_XB_N]
-				r_d = seg[S_XB_D]
-			var width_n: PackedInt64Array = BigInt.sub(BigInt.mul_ints([r_n, l_d]), BigInt.mul_ints([l_n, r_d]))
-			if BigInt.sign_of(width_n) <= 0:
+			if _cmp_prod(xb_n, den, nh, xb_d) <= 0:
+				r_n = xb_n
+				r_d = xb_d
+			var width_n: PackedInt64Array = BigInt.sub(BigInt.mul_i64(r_n, l_d), BigInt.mul_i64(l_n, r_d))
+			if width_n[0] <= 0:
 				continue
-			var width_d: PackedInt64Array = BigInt.mul_ints([r_d, l_d])
-			if seg[S_SL_N] == 0:
-				seg_n = BigInt.mul(BigInt.from_int(seg[S_YA_N]), width_n)
-				seg_d = BigInt.mul(BigInt.from_int(seg[S_YA_D]), width_d)
+			var width_d: PackedInt64Array = BigInt.mul_i64(r_d, l_d)
+			var ya_n: int = seg[S_YA_N]
+			var ya_d: int = seg[S_YA_D]
+			var sl_n: int = seg[S_SL_N]
+			if sl_n == 0:
+				seg_n = BigInt.mul(BigInt.from_int(ya_n), width_n)
+				seg_d = BigInt.mul(BigInt.from_int(ya_d), width_d)
 			else:
-				var sum_lr_n: PackedInt64Array = BigInt.add(BigInt.mul_ints([l_n, r_d]), BigInt.mul_ints([r_n, l_d]))
+				var sl_d: int = seg[S_SL_D]
+				var sum_lr_n: PackedInt64Array = BigInt.add(BigInt.mul_i64(l_n, r_d), BigInt.mul_i64(r_n, l_d))
+				var xa_d_b: PackedInt64Array = BigInt.from_int(xa_d)
 				var diff_n: PackedInt64Array = BigInt.sub(
-					BigInt.mul(sum_lr_n, BigInt.from_int(seg[S_XA_D])),
-					BigInt.mul(BigInt.mul_ints([TRAPEZOID_DIVISOR, seg[S_XA_N]]), width_d))
-				var base_term: PackedInt64Array = BigInt.mul(BigInt.mul_ints([TRAPEZOID_DIVISOR, seg[S_YA_N], seg[S_SL_D]]), BigInt.mul(width_d, BigInt.from_int(seg[S_XA_D])))
-				var mid_p_n: PackedInt64Array = BigInt.add(base_term, BigInt.mul(BigInt.mul_ints([seg[S_YA_D], seg[S_SL_N]]), diff_n))
-				var mid_p_d: PackedInt64Array = BigInt.mul(BigInt.mul_ints([TRAPEZOID_DIVISOR, seg[S_YA_D], seg[S_SL_D]]), BigInt.mul(width_d, BigInt.from_int(seg[S_XA_D])))
+					BigInt.mul(sum_lr_n, xa_d_b),
+					BigInt.mul(BigInt.mul_i64(TRAPEZOID_DIVISOR, xa_n), width_d))
+				var wd_xad: PackedInt64Array = BigInt.mul(width_d, xa_d_b)
+				var base_term: PackedInt64Array = BigInt.mul(BigInt.mul(BigInt.mul_i64(TRAPEZOID_DIVISOR, ya_n), BigInt.from_int(sl_d)), wd_xad)
+				var mid_p_n: PackedInt64Array = BigInt.add(base_term, BigInt.mul(BigInt.mul_i64(ya_d, sl_n), diff_n))
+				var mid_p_d: PackedInt64Array = BigInt.mul(BigInt.mul(BigInt.mul_i64(TRAPEZOID_DIVISOR, ya_d), BigInt.from_int(sl_d)), wd_xad)
 				seg_n = BigInt.mul(width_n, mid_p_n)
 				seg_d = BigInt.mul(width_d, mid_p_d)
-		if not BigInt.is_zero(seg_n):
-			if BigInt.is_zero(acc_n):
+		if seg_n[0] != 0:
+			if acc_n[0] == 0:
 				acc_n = seg_n
 				acc_d = seg_d
 			else:
@@ -663,18 +783,18 @@ func trade_value_big(good_id: String, stock_before_raw: int, stock_after_raw: in
 		if _cmp_prod(nl, last_x[DEN], last_x[NUM], den) >= 0:
 			tl_n = nl
 			tl_d = den
-		var tail_w_n: PackedInt64Array = BigInt.sub(BigInt.mul_ints([nh, tl_d]), BigInt.mul_ints([tl_n, den]))
-		if BigInt.sign_of(tail_w_n) > 0:
+		var tail_w_n: PackedInt64Array = BigInt.sub(BigInt.mul_i64(nh, tl_d), BigInt.mul_i64(tl_n, den))
+		if tail_w_n[0] > 0:
 			var tail_n: PackedInt64Array = BigInt.mul(BigInt.from_int(floor_p[NUM]), tail_w_n)
-			var tail_d: PackedInt64Array = BigInt.mul_ints([floor_p[DEN], den, tl_d])
-			if BigInt.is_zero(acc_n):
+			var tail_d: PackedInt64Array = BigInt.mul(BigInt.mul_i64(floor_p[DEN], den), BigInt.from_int(tl_d))
+			if acc_n[0] == 0:
 				acc_n = tail_n
 				acc_d = tail_d
 			else:
 				acc_n = BigInt.add(BigInt.mul(acc_n, tail_d), BigInt.mul(tail_n, acc_d))
 				acc_d = BigInt.mul(acc_d, tail_d)
-	if BigInt.is_zero(acc_n):
-		return zero_value
+	if acc_n[0] == 0:
+		return [BigInt.ZERO, BigInt.ONE]
 	return [BigInt.mul(acc_n, BigInt.from_int(cn)), BigInt.mul(acc_d, BigInt.from_int(cd))]
 
 
@@ -771,9 +891,114 @@ static func compute_city_daily_consumption(resident_demands: Dictionary, worksho
 	return out
 
 
+static func _parse_nonneg_intfrac_str(raw_str: String) -> PackedInt64Array:
+	var s: String = raw_str.strip_edges()
+	if s.is_empty():
+		Int128Math._fail(ERR_VALUE)
+		return PackedInt64Array()
+	if s.begins_with("-"):
+		Int128Math._fail(ERR_VALUE)
+		return PackedInt64Array()
+	if s.begins_with("+"):
+		s = s.substr(1)
+	if s.contains("/"):
+		var parts: PackedStringArray = s.split("/", false)
+		if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int():
+			Int128Math._fail(ERR_VALUE)
+			return PackedInt64Array()
+		var den_i: int = int(parts[1])
+		if den_i <= 0:
+			Int128Math._fail(ERR_VALUE)
+			return PackedInt64Array()
+		return IntFrac.make(int(parts[0]), den_i)
+	if s.contains("."):
+		var dparts: PackedStringArray = s.split(".")
+		if dparts.size() != 2:
+			Int128Math._fail(ERR_VALUE)
+			return PackedInt64Array()
+		var int_part: String = dparts[0] if not dparts[0].is_empty() else "0"
+		var frac_part: String = dparts[1]
+		if not int_part.is_valid_int() or frac_part.is_empty() or not frac_part.is_valid_int():
+			Int128Math._fail(ERR_VALUE)
+			return PackedInt64Array()
+		var num_s: String = int_part + frac_part
+		var den_d: int = 1
+		for _i in range(frac_part.length()):
+			den_d *= 10
+		return IntFrac.make(int(num_s), den_d)
+	if not s.is_valid_int():
+		Int128Math._fail(ERR_VALUE)
+		return PackedInt64Array()
+	return IntFrac.from_int(int(s))
+
+
+## 自 JSON Dictionary 解析各貨輕量顯示用最低參考規模（回傳 good_id -> IntFrac；嚴禁浮點數）。
+static func parse_min_reference_rates_by_good(raw: Variant) -> Dictionary:
+	var out: Dictionary = {}
+	if raw == null or not (raw is Dictionary):
+		return out
+	var d: Dictionary = raw as Dictionary
+	var keys: Array = d.keys()
+	keys.sort()
+	for gid_v in keys:
+		var gid: String = String(gid_v)
+		if gid.is_empty():
+			Int128Math._fail(ERR_VALUE)
+			return {}
+		var val_v: Variant = d[gid_v]
+		var val_if: PackedInt64Array
+		if val_v is PackedInt64Array and (val_v as PackedInt64Array).size() == 2:
+			val_if = val_v as PackedInt64Array
+		elif typeof(val_v) == TYPE_INT:
+			val_if = IntFrac.from_int(int(val_v))
+		elif typeof(val_v) == TYPE_STRING:
+			val_if = _parse_nonneg_intfrac_str(String(val_v))
+		elif val_v is Array and (val_v as Array).size() == 2:
+			var pair_a: Array = val_v as Array
+			if pair_a[0] is PackedInt64Array and pair_a[1] is PackedInt64Array:
+				val_if = big_frac_to_intfrac(pair_a)
+			elif (typeof(pair_a[0]) == TYPE_STRING or typeof(pair_a[0]) == TYPE_INT) and (typeof(pair_a[1]) == TYPE_STRING or typeof(pair_a[1]) == TYPE_INT):
+				var bn: PackedInt64Array = BigInt.from_text(String(pair_a[0]))
+				var bd: PackedInt64Array = BigInt.from_text(String(pair_a[1]))
+				val_if = big_frac_to_intfrac(BigFrac.make(bn, bd))
+			else:
+				Int128Math._fail(ERR_VALUE)
+				return {}
+		else:
+			Int128Math._fail(ERR_VALUE)
+			return {}
+		if Int128Math.last_error != "" or not IntFrac.is_valid(val_if) or IntFrac.sign(val_if) < 0:
+			if Int128Math.last_error == "":
+				Int128Math._fail(ERR_VALUE)
+			return {}
+		out[gid] = val_if
+	return out
+
+
+## 合併轉口額外參考規模與各貨最低顯示參考規模（逐貨取較大值，皆為 IntFrac）。
+static func merge_min_reference_rates(extra_reference_rates: Dictionary, min_reference_rates_by_good: Dictionary) -> Dictionary:
+	var merged: Dictionary = {}
+	for gid in extra_reference_rates:
+		var gs: String = String(gid)
+		var v: PackedInt64Array = extra_reference_rates[gid]
+		if gs.is_empty() or IntFrac.sign(v) < 0:
+			Int128Math._fail(ERR_VALUE)
+			return {}
+		merged[gs] = v
+	for gid2 in min_reference_rates_by_good:
+		var gs2: String = String(gid2)
+		var v2: PackedInt64Array = min_reference_rates_by_good[gid2]
+		if gs2.is_empty() or IntFrac.sign(v2) < 0:
+			Int128Math._fail(ERR_VALUE)
+			return {}
+		if not merged.has(gs2) or IntFrac.cmp(v2, merged[gs2]) > 0:
+			merged[gs2] = v2
+	return merged
+
+
 ## 價格曲線分母參考規模（對稱納入封存／爬坡產能參考與轉口港額外參考）。
-## 參考規模_g = max(本地消耗_g, 本地城市工坊加權日產能_g × local_weight, 額外參考_g)。
-static func compute_city_pricing_reference_rate(daily_consumption: Dictionary, workshops: Array, local_weight: PackedInt64Array, extra_reference_rates: Dictionary, inactive_production_weight: PackedInt64Array, min_reference_ratio: PackedInt64Array, qty_scale_value: int) -> Dictionary:
+## 參考規模_g = max(本地消耗_g, 本地城市工坊加權日產能_g × local_weight, 額外參考_g, 最低顯示參考_g)。
+static func compute_city_pricing_reference_rate(daily_consumption: Dictionary, workshops: Array, local_weight: PackedInt64Array, extra_reference_rates: Dictionary, inactive_production_weight: PackedInt64Array, min_reference_ratio: PackedInt64Array, qty_scale_value: int, min_reference_rates_by_good: Dictionary = {}) -> Dictionary:
 	var one: PackedInt64Array = IntFrac.one()
 	if IntFrac.sign(local_weight) < 0 or IntFrac.sign(inactive_production_weight) < 0:
 		Int128Math._fail(ERR_VALUE)
@@ -781,10 +1006,9 @@ static func compute_city_pricing_reference_rate(daily_consumption: Dictionary, w
 	if IntFrac.sign(min_reference_ratio) < 0 or IntFrac.cmp(min_reference_ratio, one) > 0:
 		Int128Math._fail(ERR_VALUE)
 		return {}
-	for gid in extra_reference_rates:
-		if String(gid).is_empty() or IntFrac.sign(extra_reference_rates[gid]) < 0:
-			Int128Math._fail(ERR_VALUE)
-			return {}
+	var merged_extra: Dictionary = merge_min_reference_rates(extra_reference_rates, min_reference_rates_by_good)
+	if Int128Math.last_error != "":
+		return {}
 	var inactive_nonzero: bool = IntFrac.sign(inactive_production_weight) > 0
 	var min_ref_nonzero: bool = min_reference_ratio[NUM] > 0
 	var local_prod: Dictionary = {}
@@ -815,7 +1039,7 @@ static func compute_city_pricing_reference_rate(daily_consumption: Dictionary, w
 		all_goods[g] = true
 	for g in local_prod:
 		all_goods[g] = true
-	for g in extra_reference_rates:
+	for g in merged_extra:
 		all_goods[g] = true
 	var keys: Array = all_goods.keys()
 	keys.sort()
@@ -823,7 +1047,7 @@ static func compute_city_pricing_reference_rate(daily_consumption: Dictionary, w
 	for gid in keys:
 		var cons_val: PackedInt64Array = daily_consumption.get(gid, IntFrac.zero())
 		var prod_ref: PackedInt64Array = IntFrac.mul(local_prod.get(gid, IntFrac.zero()), local_weight)
-		var extra_val: PackedInt64Array = extra_reference_rates.get(gid, IntFrac.zero())
+		var extra_val: PackedInt64Array = merged_extra.get(gid, IntFrac.zero())
 		if Int128Math.last_error != "":
 			return {}
 		var best: PackedInt64Array = cons_val

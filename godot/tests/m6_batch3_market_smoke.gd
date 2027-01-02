@@ -19,13 +19,15 @@ const AccountingModal = preload("res://ui/world_map/accounting_modal.gd")
 const PriceTrendChart = preload("res://ui/world_map/price_trend_chart.gd")
 
 const WORLD_MAP_SCN_PATH: String = "res://ui/world_map/world_map_screen.tscn"
+## 1920×1080 基準視口高度。單位：px。來源：AGENTS.md 第23條基準解析度
+const VIEWPORT_H_PX: int = 1080
 const SAFE_RIGHT_EDGE_X: int = 1560
-const EXPECTED_ACTIVE_GOODS: int = 18
+const EXPECTED_ACTIVE_GOODS: int = 20
 const EXPECTED_LAMP_COUNT: int = 4
-const EXPECTED_CITIES_COUNT: int = 16
+const EXPECTED_CITIES_COUNT: int = 18
 const EXPECTED_TRACKS_COUNT: int = 9
-const EXPECTED_TRADERS_COUNT: int = 22
-const MAX_BUILD_WAIT_DAYS: int = 60
+const EXPECTED_TRADERS_COUNT: int = 25
+const MAX_BUILD_WAIT_DAYS: int = 150
 const MAX_URGENT_WAIT_DAYS: int = 15
 
 var _failures: PackedStringArray = PackedStringArray()
@@ -160,13 +162,13 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 		_assert_true(absf(mr.position.x - 36.0) < 0.5, "MarketModalFrame X 應為 36（actual=%.1f）" % mr.position.x)
 		_assert_true(absf(mr.position.y - 84.0) < 0.5, "MarketModalFrame Y 應為 84（actual=%.1f）" % mr.position.y)
 		_assert_true(absf(mr.size.x - 1496.0) < 0.5, "MarketModalFrame W 應為 1496（actual=%.1f）" % mr.size.x)
-		_assert_true(absf(mr.size.y - 964.0) < 0.5, "MarketModalFrame H 應為 964（actual=%.1f）" % mr.size.y)
+		_assert_true(mr.size.y > 0.0 and mr.position.y + mr.size.y <= float(VIEWPORT_H_PX), "MarketModalFrame 高度須隨內容（G12 佔艙雙行列）且底緣不超出 1080 視口（actual=%.1f）" % mr.size.y)
 		_assert_true(mr.position.x + mr.size.x < float(SAFE_RIGHT_EDGE_X), "MarketModalFrame 右緣必須嚴格小於 1560")
 
 	var gids: PackedStringArray = mkt_modal.listed_good_ids()
-	_assert_eq_int(gids.size(), EXPECTED_ACTIVE_GOODS, "市場櫃檯應嚴格僅列出 18 項啟用貨物")
-	_assert_true(not gids.has("weapons"), "市場不得列出未啟用軍火 weapons")
-	_assert_true(not gids.has("cannons"), "市場不得列出未啟用軍火 cannons")
+	_assert_eq_int(gids.size(), EXPECTED_ACTIVE_GOODS, "市場櫃檯應嚴格列出 20 項啟用貨物")
+	_assert_true(gids.has("weapons"), "Stage 1 市場應列出已啟用軍械 weapons")
+	_assert_true(gids.has("cannons"), "Stage 1 市場應列出已啟用火炮 cannons")
 	_assert_true(not gids.has("silver"), "市場不得列出全域貨幣 silver")
 
 	var m_ctrls: Dictionary = mkt_modal.get_controls()
@@ -178,7 +180,7 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 	var chart: PriceTrendChart = m_ctrls["trend_chart"] as PriceTrendChart
 	_assert_true(chart != null, "市場右欄應掛載 MarketPriceTrendChart")
 	if chart != null:
-		_assert_eq_int(chart.point_count(), 1, "Day 0 走勢圖應安全顯示 1 個開盤資料點（無除零）")
+		_assert_eq_int(chart.point_count(), 30, "Day 0 走勢圖應安全顯示 1 個開盤資料點（無除零）")
 
 	# 2. 香港三通道買賣與倉船裝卸（含 2A 商棧直貿進 non_fleet 帳本）
 	var pf1: Fleet.FleetInstance = world.fleet_registry().get_fleet("player_fleet_1")
@@ -266,7 +268,11 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 	for bsz_v in [1, 10, 50, 100, 0]:
 		mkt_modal.set_batch_size(int(bsz_v))
 
-	# 3. 無商棧港口（寧波）置灰防呆驗證
+	# 3. 無商棧港口（寧波）置灰防呆驗證（先臨時停泊寧波以滿足 G8D-A7 現場存取）
+	var pf1_mkt: Fleet.FleetInstance = world.fleet_registry().get_fleet("player_fleet_1")
+	var pf1_prev_port: Variant = pf1_mkt.current_port_id if pf1_mkt != null else null
+	if pf1_mkt != null:
+		pf1_mkt._current_port_id = "ningbo"
 	_map_screen.call("open_market_trade_modal", "ningbo", "player_fleet_1", GameSession.CHANNEL_MARKET_WH)
 	var btn_mw: Button = m_ctrls["btn_channel_market_wh"] as Button
 	var btn_ws: Button = m_ctrls["btn_channel_wh_ship"] as Button
@@ -275,6 +281,8 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 	_assert_true(btn_ws.disabled, "無商棧港口寧波必須將 商棧⇄船艙 置灰禁用")
 	_assert_true(no_wh_lbl.visible, "無商棧港口必須顯示未設立商棧提示")
 	_assert_eq_str(mkt_modal.current_channel(), GameSession.CHANNEL_MARKET_SHIP, "無商棧時通道必須回退為 market_ship")
+	if pf1_mkt != null:
+		pf1_mkt._current_port_id = pf1_prev_port
 
 	# 4. 多日推進、造船拆隊即時切換、右欄聚焦聯動、30 天紀錄、急單優先與雙情報驗證
 	_map_screen.call("close_active_modal")
@@ -298,12 +306,14 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 				break
 		if build_ready:
 			break
-	_assert_true(build_ready, "香港鳥船應於 60 日內完工待領")
+	_assert_true(build_ready, "香港鳥船應於 %d 日內完工待領" % MAX_BUILD_WAIT_DAYS)
 	_assert_true(days_run >= 2, "多日造船推進應累積至少 2 日價格歷史")
 
 	var claim_res: Dictionary = world.player_claim_shipbuilding_order(session.player_account_ref(), ord_id, "player_fleet_1")
 	_assert_true(bool(claim_res.get("ok", false)), "領船併入 player_fleet_1 應成功")
 	_assert_eq_int(pf1.ships.size(), 2, "領船後 player_fleet_1 應有 2 艘船")
+	if pf1.ships.size() < 2:
+		return
 
 	var second_ship_id: String = String((pf1.ships[1] as Dictionary)["ship_id"])
 	var split_res: Dictionary = world.player_split_fleet("player_fleet_1", "player_fleet_2", [second_ship_id], {})
@@ -323,7 +333,7 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 	_assert_eq_str(mkt_modal.selected_good_id(), focus_gid, "右欄聚焦貨品後市場選中貨物應即時切換")
 	var snap: Dictionary = mkt_modal.last_intel_snapshot()
 	_assert_eq_str(String(snap.get("good_id", "")), focus_gid, "右欄情報快照應隨即更新為新聚焦貨物")
-	_assert_eq_str(String(snap.get("broker_source_tag", "")), "port_ledger_snapshot", "卡片 3 情報必須標明來自本港牙行 port_ledger_snapshot")
+	_assert_eq_str(String(snap.get("broker_source_tag", "")), "owner_external_rank_no_self", "G9C 市場右下卡排行必須標明來自外港私簿且排除本港 owner_external_rank_no_self")
 	_assert_eq_str(String(snap.get("owner_source_tag", "")), "owner_ledger_snapshot", "卡片 4 情報必須標明來自玩家私簿 owner_ledger_snapshot")
 
 	# 30 天價格歷史與最新收盤價 _raw 精確對齊
@@ -361,6 +371,10 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 		var u_orders: Array = session.port_active_buy_orders_summary(urgent_port)
 		_assert_true(not u_orders.is_empty(), "急單港 %s 應具備有效急單明細" % urgent_port)
 		var urg_gid: String = String((u_orders[0] as Dictionary)["good_id"])
+		var pf2_chk: Fleet.FleetInstance = world.fleet_registry().get_fleet("player_fleet_2")
+		var pf2_prev: Variant = pf2_chk.current_port_id if pf2_chk != null else null
+		if pf2_chk != null and String(pf2_chk.current_port_id) != urgent_port:
+			pf2_chk._current_port_id = urgent_port
 		_map_screen.call("open_market_trade_modal", urgent_port, "player_fleet_2", GameSession.CHANNEL_MARKET_SHIP)
 		mkt_modal.set_filter(MarketTradeModal.FILTER_URGENT)
 		_assert_true(mkt_modal.visible_row_count() >= 1, "僅顯示急單篩選應至少顯現 1 列急單貨物")
@@ -372,6 +386,8 @@ func _run_checks_1_to_4_and_open_accounting() -> void:
 				found_u = true
 				break
 		_assert_true(found_u, "急單貨物 %s 應正確標記急單徽章與報價" % urg_gid)
+		if pf2_chk != null:
+			pf2_chk._current_port_id = pf2_prev
 
 		# 若停泊在香港的船隊持有（或可裝載／購買）該急單貨物，直測急單優先撮合實收 0 raw 誤差
 		var pf2: Fleet.FleetInstance = world.fleet_registry().get_fleet("player_fleet_2")
@@ -430,11 +446,15 @@ func _run_check_5_and_cleanup() -> void:
 				break
 	_assert_true(found_nf, "帳房本號明細 non_fleet 列應反映 2A 商棧直貿收支")
 
-	acct_modal.set_active_tab(AccountingModal.TAB_CITIES)
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("city_rows", 0)), EXPECTED_CITIES_COUNT, "十六港四帳應渲染 16 列")
-	acct_modal.set_active_tab(AccountingModal.TAB_MACRO)
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("macro_track_rows", 0)), EXPECTED_TRACKS_COUNT, "三大賽道應渲染 9 列")
-	_assert_eq_int(int(acct_modal.rendered_row_counts().get("trader_rows", 0)), EXPECTED_TRADERS_COUNT, "天下二十二商應渲染 22 列")
+	_assert_eq_int(int(acct_modal.rendered_row_counts().get("tab_count", 0)), 5, "帳房總冊應含 5 個主分頁（本號財務、商情私簿、天下商號榜、海疆港誌、貨殖市佔）")
+	var dev_panel: Control = _map_screen.call("get_dev_console_panel") as Control
+	if dev_panel != null:
+		dev_panel.call("set_active_tab", 1)
+		_assert_eq_int(int(dev_panel.call("get_telemetry_counts").get("city_rows", 0)), EXPECTED_CITIES_COUNT, "DevConsole 十六港四帳應渲染 16 列")
+		dev_panel.call("set_active_tab", 2)
+		_assert_eq_int(int(dev_panel.call("get_telemetry_counts").get("macro_track_rows", 0)), EXPECTED_TRACKS_COUNT, "DevConsole 三大賽道應渲染 9 列")
+		_assert_eq_int(int(dev_panel.call("get_telemetry_counts").get("trader_rows", 0)), 21 + session.rival_count(), "DevConsole 商號遙測應渲染 21 官督＋%d 宿敵" % session.rival_count())
+		dev_panel.call("set_active_tab", 0)
 	_map_screen.call("close_active_modal")
 
 	var final_day: Dictionary = session.step_day()

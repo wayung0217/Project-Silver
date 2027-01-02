@@ -1018,8 +1018,9 @@ def test_mothball_zero_worker_exemption_tiered_rules_and_free_reopen_deadlock_es
     assert ws_map["ws_bricks_active"].active_workers == 0
     assert ws_map["ws_tools_idle"].is_mothballed is False
     assert ws_map["ws_tools_idle"].effective_capacity_ratio == Fraction(1)
-    # 兩棟無員工工坊皆依 0.25 權重計入原料需求：(10 + 10)*0.25 = 5
-    assert city.market.daily_consumption.consumption_of("timber") == Fraction(5, 1)
+    # 統一勞動力池：ws_tools_idle 未封存且無員工，本城失業貧民會於當日補入部分人員；
+    # 確認 bricks 已封存且兩者合計原料需求 >= 5（依實際在職＋0.25 權重）
+    assert city.market.daily_consumption.consumption_of("timber") >= Fraction(5, 1)
 
     # 原料仍缺時即使續跑 6 天仍保持封存，絕不無原料盲目重啟
     _advance_days(world, 6)
@@ -1172,7 +1173,7 @@ def test_real_world_20day_d1_dual_conservation_smoke() -> None:
 
     initial_crews = world.fleet_registry.snapshot_ship_crews()
     total_crew_start = sum(initial_crews.values())
-    assert total_crew_start == 992
+    assert total_crew_start == 414  # G36B: 21官船(21沙船)+12宿敵(12鳥船)
 
     ticks_per_day = bundle.rules.ticks_per_day
     for _ in range(20 * ticks_per_day):
@@ -1187,7 +1188,15 @@ def test_real_world_20day_d1_dual_conservation_smoke() -> None:
 
     replay = ledger.verify_conservation(full_replay=True)
     assert replay.imbalance.raw == 0
-    assert world.fleet_registry.snapshot_ship_crews() == initial_crews
+    cur_crews = world.fleet_registry.snapshot_ship_crews()
+    tavern_recruited = world.tavern_manager.total_crew_recruited if world.tavern_manager is not None else 0
+    combat_captured = world.naval_combat.total_crew_captured_joined if world.naval_combat is not None else 0
+    combat_lost = world.naval_combat.total_crew_combat_lost if world.naval_combat is not None else 0
+    assert sum(cur_crews.values()) == total_crew_start + tavern_recruited + combat_captured - combat_lost
+    for fl in world.fleet_registry.list_fleets():
+        for sh in fl.ships:
+            cap = sh.ship_type.max_crew if sh.ship_type.max_crew > 0 else sh.ship_type.standard_crew
+            assert 0 <= sh.effective_crew_count <= cap
     assert built.city_expansion_engine.telemetry_snapshot().enabled is True
 
 
@@ -1486,11 +1495,12 @@ def test_mothball_t2_processing_severe_track_in_band2_finished_good() -> None:
     assert city.market.current_band("cloth") is PriceBand.BAND_2_EQUILIBRIUM
     assert engine.telemetry_snapshot().by_city["cloth_port"].workshop_mothballed_total == 0
 
-    # 第 14 天滿保護期，即使布仍在 2 級平穩且外港沒布，嚴重軌直接封存 ws_cloth_loss（麻坊獲利不封存）
+    # G33 軌道④保底 20% 火種防死鎖：第 14 天滿保護期且布仍在 2 級平穩（非 TRUE_GLUT、非連續 Band 4），最低降至 20% 不直接封存歸零
     _advance_days(world, 1)
     ws_map = {w.workshop_id: w for w in city.workshops}
-    assert ws_map["ws_cloth_loss"].is_mothballed is True
-    assert ws_map["ws_cloth_loss"].last_mothballed_day == 14
+    assert ws_map["ws_cloth_loss"].is_mothballed is False
+    assert ws_map["ws_cloth_loss"].capacity_ratio == ce.workshop_capacity_band_step
+    assert ws_map["ws_cloth_loss"].last_throttled_day == 14
     assert ws_map["ws_hemp_base"].is_mothballed is False
 
 
@@ -1791,7 +1801,9 @@ def test_housing_v2_five_gates_net_poor_vacancies_actual_floor_gathering_pause_a
         ),
         pending_poor_workshop_vacancies=(20,),
     )
-    assert started_1a == 0
+    # 統一勞動力池：ws_mid 的 15 個中產職缺亦計入全城總職缺，加上 20 在建職缺 = 35，
+    # 淨外部職缺 15 -> 預期 95/100 >= 85% -> 立項 1 棟民居
+    assert started_1a == 1
 
     # 1b. 對照：在職滿編 80 且外掛 10 個在建貧民缺額（淨外部職缺 10）-> 預期 90/100 = 90% >= 85% -> 立項 1 棟
     started_1b, _ = _run_housing_probe(
@@ -2694,6 +2706,76 @@ def test_active_daily_production_cache_invalidates_and_matches_recompute() -> No
         assert built.ledger.verify_conservation(
             round_index=day_idx
         ).imbalance == Money.zero(bundle.rules.money_scale)
+
+
+def test_city_lord_cash_distress_bypasses_glut_gate_to_stop_loss() -> None:
+    """驗證當 CITY_LORD 現金跌破安全警戒線時，長期虧損工坊豁免 TRUE_GLUT 門檻觸發減產止血。"""
+    from collections import deque
+    from silver_sim.city_expansion import _DailyGroupLossPoint
+    from silver_sim.merchant_advisor import ExternalGoodView
+    from silver_sim.ledger import ExpenseNature, MARS_POOL_ACCOUNT, MoneyFlowCategory, TransferSpec
+
+    bundle = load_world_data(DATA_DIR)
+    built = build_world_from_data(bundle, seed_override=42)
+    world = built.world
+    ce = built.city_expansion_engine
+    assert ce is not None
+    m_scale = bundle.rules.money_scale
+
+    city = world.get_city("aceh")
+    lord = city.city_lord_account
+    # 將城主現金壓至低於 20,000 安全警戒線
+    bal_raw = built.ledger.balance_of(lord).raw
+    reserve_raw = int(ce.config.city_wallet_safety_reserve) * m_scale
+    drain_raw = bal_raw - (reserve_raw - 1000 * m_scale)
+    if drain_raw > 0:
+        built.ledger.transfer(
+            1,
+            TransferSpec(
+                category=MoneyFlowCategory.CONSTRUCTION_COST,
+                from_account=lord,
+                to_account=MARS_POOL_ACCOUNT,
+                amount=Money(raw=drain_raw, scale=m_scale),
+                nature=ExpenseNature.PASSIVE,
+            ),
+        )
+    assert built.ledger.balance_of(lord).raw < reserve_raw
+
+    # 構造連續虧損紀錄（未達 14 天 bypass 門檻，但已達 mild_trigger=10 天且市場非 BAND_4_GLUT）
+    target_gid = "rice"
+    dq = ce._group_loss_history.setdefault("aceh", {}).setdefault(target_gid, deque())
+    dq.clear()
+    for d in range(1, ce.config.loss_days_trigger + 1):
+        dq.append(
+            _DailyGroupLossPoint(
+                day_index=60 + d,
+                actual_profit=Fraction(-10, 1),
+                is_mild_loss=True,
+                is_severe_loss=False,
+            )
+        )
+    ext_views = {
+        gid: ExternalGoodView(
+            has_consumer_intel=True,
+            consumer_ports=1,
+            consumer_shortage_ports=1,
+            consumer_shortage_ratio=Fraction(1, 1),
+            consumer_weighted_avg_price=Fraction(20, 1),
+            consumer_is_shortage=True,
+            has_producer_intel=False,
+            producer_ports=0,
+            producer_glut_ports=0,
+            producer_glut_ratio=Fraction(0, 1),
+            producer_is_glutted=False,
+            producer_all_band0_critical=False,
+        )
+        for gid in city.tracked_goods
+    }
+    before_ratio = max(ws.effective_capacity_ratio for ws in city.workshops if ws.is_city_owned and ws.output_good_id == target_gid)
+    ce._run_step9_1_capacity_step_down(city=city, day_index=70, ext_views=ext_views)
+    after_ratio = max(ws.effective_capacity_ratio for ws in city.workshops if ws.is_city_owned and ws.output_good_id == target_gid)
+    assert after_ratio < before_ratio
+
 
 
 

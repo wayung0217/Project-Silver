@@ -387,7 +387,10 @@ def test_l4b_toggle_off_zero_regression_and_four_dynamic_ship_types() -> None:
         e.category is MoneyFlowCategory.SHIP_REPAIR for e in built_off.ledger.entries
     )
     for dy_acct in built_off.dockyard_accounts.values():
-        assert built_off.ledger.balance_of(dy_acct).raw == 0
+        assert (
+            built_off.ledger.balance_of(dy_acct).raw
+            == built_none.ledger.balance_of(dy_acct).raw
+        )
     for cid in built_off.world.list_city_ids():
         assert (
             built_off.ledger.balance_of(built_off.city_accounts[cid]).raw

@@ -2307,13 +2307,13 @@ def test_real_world_day0_and_deficit_staple_feeder_mandates() -> None:
         if float(it.local_production_of("salt")) > float(it.true_consumption_of("salt"))
     }
 
-    # 2) 期中壓測（非產米港 2d 紅燈米、非產鹽港 6d 鹽、且廣州本身陷入 2d 紅燈危機 + 其餘餘裕產地 9.5d Band-1 偏緊）：
-    #    四小港（堺／汶萊／那霸／麻六甲，民生商）仍須自非紅燈淨產米港拉米回家，並避開紅燈廣州；主幹商馬尼拉則零干擾
+    # 2) 期中壓測（非產米港 2d 紅燈米、非產鹽港 6d 鹽、且崖州本身陷入 2d 紅燈危機 + 其餘餘裕產地 9.5d Band-1 偏緊）：
+    #    四小港（堺／汶萊／那霸／麻六甲，民生商）仍須自非紅燈淨產米港拉米回家，並避開紅燈崖州；主幹商馬尼拉則零干擾
     stress_intels: dict[str, CityMarketIntel] = {}
     stress_red_salt_intels: dict[str, CityMarketIntel] = {}
     for cid, it in live_intels.items():
         stocks = {g: it.stock_of(g) for g in it.list_tradable_goods()}
-        if cid == "guangzhou":
+        if cid == "yazhou":
             stocks["rice"] = Quantity(
                 raw=int(it.consumption_float("rice") * 2.0 * it.qty_scale),
                 scale=it.qty_scale,
@@ -2349,7 +2349,7 @@ def test_real_world_day0_and_deficit_staple_feeder_mandates() -> None:
         for b in city_ids
         if a != b
     }
-    loose_rice_exporters = rice_exporters - {"guangzhou"}
+    loose_rice_exporters = rice_exporters - {"yazhou"}
     ship_specs = {s.ship_type_id: s for s in bundle.ship_types}
 
     def _run_stress_for(
@@ -2387,12 +2387,7 @@ def test_real_world_day0_and_deficit_staple_feeder_mandates() -> None:
             config=adv_cfg,
         )
 
-    for tid in (
-        "trader_sakai_1",
-        "trader_brunei_1",
-        "trader_naha_1",
-        "trader_melaka_1",
-    ):
+    for tid in ("rival_melaka_feng",):
         feeders = [
             m
             for m in _run_stress_for(tid).values()
@@ -2405,18 +2400,12 @@ def test_real_world_day0_and_deficit_staple_feeder_mandates() -> None:
         assert fm.home_rescue_goods == ("rice",)
 
     # 馬尼拉（主幹商）：即使母港 2.0d 紅燈米，非民生商亦完全不觸發 HOME_FEEDER（zero干擾）
-    for fm_manila in _run_stress_for("trader_manila_1").values():
+    for fm_manila in _run_stress_for("rival_manila_zheng").values():
         assert not fm_manila.reason_tag.startswith("HOME_FEEDER:"), f"manila 2d got {fm_manila}"
         assert fm_manila.home_rescue_goods == ()
 
-    # 3) 產米港（大員／大城二／釜山／廣州二／會安）即使本身不產鹽且鹽僅 1.0d 紅燈，仍完全免疫於拉鹽綁架，維持對外穩糧（情況 B）
-    for prod_tid in (
-        "trader_anping_1",
-        "trader_ayutthaya_2",
-        "trader_busan_1",
-        "trader_guangzhou_2",
-        "trader_hoian_1",
-    ):
+    # 3) 產米港（大城）即使本身不產鹽且鹽僅 1.0d 紅燈，仍完全免疫於拉鹽綁架，維持對外穩糧（情況 B）
+    for prod_tid in ("rival_ayutthaya_guo",):
         prod_feeders = [
             m
             for m in _run_stress_for(prod_tid, intels_map=stress_red_salt_intels).values()

@@ -103,6 +103,7 @@ static func _report_out(rep: Dictionary) -> Dictionary:
 		"demoted_middle_to_poor": rep["demoted_middle_to_poor"],
 		"demoted_rich_to_elite": rep["demoted_rich_to_elite"],
 		"left_by_class": _int_cls_out(rep["left_by_class"]),
+		"rich_labor_guard_triggered": bool(rep.get("rich_labor_guard_triggered", false)),
 	}
 
 
@@ -179,7 +180,17 @@ static func _run_satisfaction_cases(sc: Dictionary) -> Dictionary:
 	var s100_out: Dictionary = s100.duplicate(true)
 	s100_out["checkpoints"] = cp100_out
 
-	return {
+	var quorum_out: Array = []
+	if sc.has("quorum_matrix"):
+		for qc in sc["quorum_matrix"]:
+			var qr: Dictionary = Population.update_class_satisfactions(
+				_int_cls_in(qc["populations"]), _bf_cls_in(qc["current_satisfactions"]),
+				qc["records"], nec, bon, cfg)
+			var qco: Dictionary = qc.duplicate(true)
+			qco["expected"] = _bf_cls_out(qr["satisfactions"])
+			quorum_out.append(qco)
+
+	var sat_ret: Dictionary = {
 		"config": sc["config"].duplicate(true),
 		"necessity_shortage_penalties": sc["necessity_shortage_penalties"].duplicate(true),
 		"consumer_good_bonuses": sc["consumer_good_bonuses"].duplicate(true),
@@ -187,6 +198,9 @@ static func _run_satisfaction_cases(sc: Dictionary) -> Dictionary:
 		"consec_45_days_stress": s45_out,
 		"oscillating_100_days_stress": s100_out,
 	}
+	if sc.has("quorum_matrix"):
+		sat_ret["quorum_matrix"] = quorum_out
+	return sat_ret
 
 
 static func _run_flow_scenarios(scenarios: Array, sat_sc: Dictionary) -> Array:
@@ -197,7 +211,7 @@ static func _run_flow_scenarios(scenarios: Array, sat_sc: Dictionary) -> Array:
 		var name: String = sc["name"]
 		var cfg: Dictionary = Population.make_population_flow_config(sc["config"])["config"]
 		var so: Dictionary = sc.duplicate(true)
-		if name == "five_step_full_interaction" or name == "remainder_carry_and_break_reset":
+		if name == "five_step_full_interaction" or name == "remainder_carry_and_break_reset" or name == "rich_labor_guard_and_pyramid_40_30_20_10":
 			var days_out: Array = []
 			var rem: Variant = null
 			for d in sc["days"]:
@@ -249,6 +263,30 @@ static func _run_flow_scenarios(scenarios: Array, sat_sc: Dictionary) -> Array:
 				if cp_targets.has(day):
 					cps_out.append({"day": day, "report": _report_out(rep3)})
 			so["checkpoints"] = cps_out
+		elif name == "loop_100_days_big_frac_stress":
+			var sat_cfg100: Dictionary = Population.make_satisfaction_config(sc["sat_config"])["config"]
+			var cur_p100: Dictionary = _int_cls_in(sc["init_populations"])
+			var cur_s100: Dictionary = _bf_cls_in(sc["init_satisfactions"])
+			var cur_ws100: Array = []
+			for ws_spec in sc["init_workshops"]:
+				cur_ws100.append(Population.make_workshop_labor_state(ws_spec)["workshop"])
+			var cur_r100: Dictionary = Population.zero_remainders()
+			var cp_targets100: Dictionary = {}
+			for cp in sc["checkpoints"]:
+				cp_targets100[cp["day"]] = true
+			var cps_out100: Array = []
+			for day in range(1, sc["days"] + 1):
+				var recs100: Array = sc["odd_records"] if day % 5 == 1 else sc["even_records"]
+				cur_s100 = Population.update_class_satisfactions(cur_p100, cur_s100, recs100, nec, bon, sat_cfg100)["satisfactions"]
+				var rep100: Dictionary = Population.run_daily_population_flow(
+					cur_p100, cur_s100, sc["total_beds"], cur_ws100, cfg, cur_r100)["report"]
+				cur_p100 = rep100["populations"]
+				cur_s100 = rep100["satisfactions"]
+				cur_ws100 = rep100["workshops"]
+				cur_r100 = rep100["remainders"]
+				if cp_targets100.has(day):
+					cps_out100.append({"day": day, "report": _report_out(rep100)})
+			so["checkpoints"] = cps_out100
 		out.append(so)
 	return out
 

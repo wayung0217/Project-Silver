@@ -30,12 +30,21 @@ const PortProjects = preload("res://core/world/port_projects.gd")
 const PlayerIndustryRules = preload("res://core/world/player_industry_rules.gd")
 const MunicipalRules = preload("res://core/world/municipal_rules.gd")
 const MunicipalGovernance = preload("res://core/world/municipal_governance.gd")
+const MaritimeNetwork = preload("res://core/world/maritime_network.gd")
+const PolityGovernance = preload("res://core/world/polity_governance.gd")
+const OfficialProcurement = preload("res://core/world/official_procurement.gd")
+const Tavern = preload("res://core/world/tavern.gd")
+const NavalCombat = preload("res://core/world/naval_combat.gd")
+const PirateDirector = preload("res://core/world/pirate_director.gd")
 
 const Fleet = preload("res://core/shipping/fleet.gd")
 const TraderIntel = preload("res://core/shipping/trader_intel.gd")
 const BrokerIntel = preload("res://core/shipping/broker_intel.gd")
+const BrokerMacroStats = preload("res://core/shipping/broker_macro_stats.gd")
 const TraderAdvisor = preload("res://core/shipping/trader_advisor.gd")
 const TraderAI = preload("res://core/shipping/trader_ai.gd")
+const OfficialStapleService = preload("res://core/shipping/official_staple_service.gd")
+const RivalFleetEvolver = preload("res://core/shipping/rival_fleet_evolver.gd")
 const HullRepair = preload("res://core/shipping/hull_repair.gd")
 const HullRepairManager = preload("res://core/shipping/hull_repair_manager.gd")
 const HarborLighterage = preload("res://core/shipping/harbor_lighterage.gd")
@@ -173,6 +182,117 @@ static func _ship_entry_to_intfrac_spec(entry: Dictionary) -> Dictionary:
 
 
 # ---------------------------------------------------------------- 公開世界建構入口
+
+## 解析宿敵總難度與三維度設定檔（1:1 對齊 world_data.py resolve_rival_3d_profile）。
+static func resolve_rival_3d_profile(
+		rt_raw: Dictionary,
+		rival_difficulty_preset: String = "",
+		rival_trade_fleet_profile: String = "",
+		rival_industry_profile: String = "",
+		rival_politics_profile: String = "",
+		legacy_aggression_override: String = "") -> Dictionary:
+	var merged: Dictionary = rt_raw.duplicate(true)
+	var diff_presets_v: Variant = merged.get("difficulty_presets", null)
+	var tf_profiles_v: Variant = merged.get("trade_fleet_profiles", null)
+	var ind_profiles_v: Variant = merged.get("industry_profiles", null)
+	var pol_profiles_v: Variant = merged.get("politics_profiles", null)
+
+	if not (diff_presets_v is Dictionary) or (diff_presets_v as Dictionary).is_empty():
+		var fb_diff: String = rival_difficulty_preset if not rival_difficulty_preset.is_empty() else String(merged.get("default_difficulty_preset", "standard"))
+		return {
+			"difficulty_preset": fb_diff,
+			"trade_fleet_profile": rival_trade_fleet_profile,
+			"industry_profile": rival_industry_profile,
+			"politics_profile": rival_politics_profile,
+			"merged": merged,
+		}
+
+	var diff_presets: Dictionary = diff_presets_v as Dictionary
+	var def_diff: String = String(merged.get("default_difficulty_preset", "standard"))
+	if not diff_presets.has(def_diff):
+		var dkeys: Array = diff_presets.keys()
+		dkeys.sort()
+		def_diff = String(dkeys[0])
+
+	var has_3d_override: bool = (
+		not rival_difficulty_preset.is_empty()
+		or not rival_trade_fleet_profile.is_empty()
+		or not rival_industry_profile.is_empty()
+		or not rival_politics_profile.is_empty()
+	)
+	var base_diff: String = def_diff
+	if not rival_difficulty_preset.is_empty() and diff_presets.has(rival_difficulty_preset):
+		base_diff = rival_difficulty_preset
+	var base_entry: Dictionary = diff_presets.get(base_diff, {}) as Dictionary
+
+	var eff_tf: String = String(base_entry.get("trade_fleet", ""))
+	if not rival_trade_fleet_profile.is_empty() and tf_profiles_v is Dictionary and (tf_profiles_v as Dictionary).has(rival_trade_fleet_profile):
+		eff_tf = rival_trade_fleet_profile
+	var eff_ind: String = String(base_entry.get("industry", ""))
+	if not rival_industry_profile.is_empty() and ind_profiles_v is Dictionary and (ind_profiles_v as Dictionary).has(rival_industry_profile):
+		eff_ind = rival_industry_profile
+	var eff_pol: String = String(base_entry.get("politics", ""))
+	if not rival_politics_profile.is_empty() and pol_profiles_v is Dictionary and (pol_profiles_v as Dictionary).has(rival_politics_profile):
+		eff_pol = rival_politics_profile
+
+	var eff_diff: String = "custom"
+	for dpid_v in diff_presets:
+		var dpd: Variant = diff_presets[dpid_v]
+		if dpd is Dictionary:
+			var dd: Dictionary = dpd as Dictionary
+			if (
+				String(dd.get("trade_fleet", "")) == eff_tf
+				and String(dd.get("industry", "")) == eff_ind
+				and String(dd.get("politics", "")) == eff_pol
+			):
+				eff_diff = String(dpid_v)
+				break
+
+	if has_3d_override or legacy_aggression_override.is_empty():
+		if tf_profiles_v is Dictionary and (tf_profiles_v as Dictionary).has(eff_tf):
+			var tf_d: Dictionary = (tf_profiles_v as Dictionary)[eff_tf] as Dictionary
+			for k in [
+				"port_dwell_min_ticks", "port_dwell_max_ticks",
+				"max_goods_per_dispatch", "initial_fleet_review_min_day_min", "initial_fleet_review_min_day_max",
+				"fleet_review_interval_days",
+				"max_orders_per_review", "max_fleets_general", "max_fleets_wealthy", "max_ships_per_fleet",
+				"max_tramp_fleets", "liner_review_interval_days", "liner_empty_loop_replan_threshold",
+				"max_concurrent_shipbuilding_orders_per_rival", "shipyard_queue_penalty_per_order",
+				"shipyard_material_full_bonus", "shipyard_light_fallback_material_threshold_pct",
+			]:
+				if tf_d.has(k):
+					merged[k] = tf_d[k]
+		if ind_profiles_v is Dictionary and (ind_profiles_v as Dictionary).has(eff_ind):
+			var ind_d: Dictionary = (ind_profiles_v as Dictionary)[eff_ind] as Dictionary
+			for k in [
+				"industrial_expansion_enabled", "industrial_review_interval_days",
+				"max_warehouses_general", "max_warehouses_wealthy", "greenfield_max_workshops_per_city",
+				"max_industrial_liner_fleets_general", "max_industrial_liner_fleets_wealthy",
+				"liner_review_interval_days",
+			]:
+				if ind_d.has(k):
+					merged[k] = ind_d[k]
+		if pol_profiles_v is Dictionary and (pol_profiles_v as Dictionary).has(eff_pol):
+			var pol_d: Dictionary = (pol_profiles_v as Dictionary)[eff_pol] as Dictionary
+			for k in [
+				"ai_governor_allow_tariff_hike", "ai_governor_max_workshop_land_rent_mult",
+				"ai_governor_anti_rival_defense_enabled",
+			]:
+				if pol_d.has(k):
+					merged[k] = pol_d[k]
+
+	merged["difficulty_preset"] = eff_diff
+	merged["trade_fleet_profile"] = eff_tf
+	merged["industry_profile"] = eff_ind
+	merged["politics_profile"] = eff_pol
+	return {
+		"difficulty_preset": eff_diff,
+		"trade_fleet_profile": eff_tf,
+		"industry_profile": eff_ind,
+		"politics_profile": eff_pol,
+		"merged": merged,
+	}
+
 
 static func load_and_build_world(data_dir: String = "", overrides: Dictionary = {}) -> Dictionary:
 	var load_res: Dictionary = WorldDataLoader.load_world_data(data_dir)
@@ -380,22 +500,28 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	# 2. 建立海圖
 	var sea_nodes: Array = []
 	var node_regions: Dictionary = {}
+	var node_coords: Dictionary = {}
 	for n_v in world_map["nodes"]:
 		var n: Dictionary = n_v
 		var nid: String = String(n["node_id"])
-		sea_nodes.append([nid, String(n["node_type"])])
+		sea_nodes.append([nid, String(n["node_type"]), String(n.get("name_zh_tw", ""))])
 		node_regions[nid] = String(n["region"])
+		node_coords[nid] = [int(n["map_x"]), int(n["map_y"])]
 	var sea_lanes: Array = []
 	for l_v in world_map["lanes"]:
 		var l: Dictionary = l_v
 		var dist_if: PackedInt64Array = _bf_to_intfrac(l["distance_cells"])
 		var wear_if: PackedInt64Array = _bf_to_intfrac(l["sea_condition_wear_mult"])
-		var fwd: Dictionary = SeaChart.make_lane(String(l["from_node_id"]), String(l["to_node_id"]), dist_if, wear_if)
+		var lid: String = String(l.get("lane_id", ""))
+		var lcat: String = String(l.get("lane_category", SeaChart.LANE_CATEGORY_COASTAL))
+		var tps: Array = l.get("track_points", []) as Array
+		var fwd: Dictionary = SeaChart.make_lane(String(l["from_node_id"]), String(l["to_node_id"]), dist_if, wear_if, lid, lcat, tps)
 		if not fwd.get("ok", false):
 			return fwd
 		sea_lanes.append(fwd["lane"])
 		if bool(l["bidirectional"]):
-			var back: Dictionary = SeaChart.make_lane(String(l["to_node_id"]), String(l["from_node_id"]), dist_if, wear_if)
+			var rev_tps: Array = SeaChart._reverse_track_points(tps) if not tps.is_empty() else []
+			var back: Dictionary = SeaChart.make_lane(String(l["to_node_id"]), String(l["from_node_id"]), dist_if, wear_if, lid, lcat, rev_tps)
 			if not back.get("ok", false):
 				return back
 			sea_lanes.append(back["lane"])
@@ -457,6 +583,16 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"rise_step": rules["rise_step"],
 		"fall_step": rules["fall_step"],
 		"shortage_min_speed_ratio": rules["shortage_min_speed_ratio"],
+		"rich_inherit_elite_consumer_quorum": bool(rules.get("rich_inherit_elite_consumer_quorum", false)),
+		"elite_t2_quorum_promote": int(rules.get("elite_t2_quorum_promote", 3)),
+		"elite_t2_quorum_hold": int(rules.get("elite_t2_quorum_hold", 2)),
+		"elite_t2_hold_cap": rules.get("elite_t2_hold_cap", BigFrac.from_int(75)),
+		"rich_t2_quorum_promote": int(rules.get("rich_t2_quorum_promote", 3)),
+		"rich_t2_quorum_hold": int(rules.get("rich_t2_quorum_hold", 2)),
+		"rich_t3_quorum_promote": int(rules.get("rich_t3_quorum_promote", 2)),
+		"rich_t3_quorum_hold": int(rules.get("rich_t3_quorum_hold", 1)),
+		"rich_hold_cap": rules.get("rich_hold_cap", BigFrac.from_int(65)),
+		"quorum_item_penalty": rules.get("quorum_item_penalty", BigFrac.from_int(3)),
 	}
 	var pop_cfg: Dictionary = {
 		"sat_max": rules["sat_max"],
@@ -471,6 +607,16 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"rich_demote_speed_per_point": rules["rich_demote_speed_per_point"],
 		"poor_floor_vacancy_ratio": rules["poor_floor_vacancy_ratio"],
 		"mothballed_poor_floor_weight": rules["mothballed_poor_floor_weight"],
+		"rich_can_leave_city_directly": bool(rules.get("rich_can_leave_city_directly", true)),
+		"upgrade_rate_poor_to_middle": rules.get("upgrade_rate_poor_to_middle", BigFrac.from_variant("0.008")),
+		"upgrade_rate_middle_to_elite": rules.get("upgrade_rate_middle_to_elite", BigFrac.from_variant("0.004")),
+		"upgrade_rate_elite_to_rich": rules.get("upgrade_rate_elite_to_rich", BigFrac.from_variant("0.003")),
+		"max_middle_ratio": rules.get("max_middle_ratio", BigFrac.from_variant("0.30")),
+		"max_non_poor_ratio": rules.get("max_non_poor_ratio", BigFrac.from_variant("0.60")),
+		"max_elite_ratio": rules.get("max_elite_ratio", BigFrac.from_variant("0.20")),
+		"max_elite_plus_rich_ratio": rules.get("max_elite_plus_rich_ratio", BigFrac.from_variant("0.30")),
+		"max_rich_ratio": rules.get("max_rich_ratio", BigFrac.from_variant("0.10")),
+		"rich_promotion_requires_labor_surplus": bool(rules.get("rich_promotion_requires_labor_surplus", true)),
 	}
 
 	var housing_lr_map: Dictionary = {}
@@ -553,6 +699,11 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 						if c_wh.initialize_cold_start(gid, q_raw, bp_raw).is_empty():
 							return _fail_from_state()
 
+		var active_min_ref_rates: Dictionary = {}
+		var all_min_ref_rates: Dictionary = rules.get("min_reference_rates_by_good", {}) as Dictionary
+		for gid in active_good_ids:
+			if all_min_ref_rates.has(gid):
+				active_min_ref_rates[gid] = all_min_ref_rates[gid]
 		var tax_share_v: Variant = rules["city_trade_tax_share"] if city.get("city_trade_tax_share", null) == null else city["city_trade_tax_share"]
 		var city_cfg_res: Dictionary = SingleCitySimulation.make_config({
 			"money_scale": money_scale,
@@ -563,6 +714,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"local_production_reference_weight": rules["local_production_reference_weight"],
 			"inactive_city_workshop_production_weight": rules["inactive_city_workshop_production_weight"],
 			"active_city_workshop_min_reference_ratio": rules["active_city_workshop_min_reference_ratio"],
+			"min_reference_rates_by_good": active_min_ref_rates,
 			"land_rent_enabled": eff_land_rent_enabled,
 			"housing_land_rent_by_zone": housing_lr_map,
 			"workshop_land_rent_by_tier": workshop_lr_map,
@@ -716,11 +868,123 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	if cash_ov_v != null and cash_ov_bf.is_empty():
 		return _fail_from_state()
 
-	for tr_v in world_map["traders"]:
+	var os_raw_d: Dictionary = rules.get("official_staple_service_raw", {}) as Dictionary if rules.get("official_staple_service_raw", null) is Dictionary else {}
+	var rt_raw_orig: Dictionary = rules.get("rival_tycoon_raw", {}) as Dictionary if rules.get("rival_tycoon_raw", null) is Dictionary else {}
+	var req_r_diff: String = String(overrides.get("rival_difficulty_preset", ""))
+	var req_r_tf: String = String(overrides.get("rival_trade_fleet_profile", ""))
+	var req_r_ind: String = String(overrides.get("rival_industry_profile", ""))
+	var req_r_pol: String = String(overrides.get("rival_politics_profile", ""))
+	var legacy_r_agg_req: String = String(overrides.get("rival_aggression", ""))
+	var resolved_3d: Dictionary = resolve_rival_3d_profile(
+		rt_raw_orig, req_r_diff, req_r_tf, req_r_ind, req_r_pol, legacy_r_agg_req
+	)
+	var eff_r_diff: String = String(resolved_3d["difficulty_preset"])
+	var eff_r_tf: String = String(resolved_3d["trade_fleet_profile"])
+	var eff_r_ind: String = String(resolved_3d["industry_profile"])
+	var eff_r_pol: String = String(resolved_3d["politics_profile"])
+	var rt_raw_d: Dictionary = resolved_3d["merged"] as Dictionary
+
+	var eff_mirror_player_start: bool = bool(overrides.get("mirror_player_start", false))
+	var ps_peek: Variant = overrides.get("player_start", null)
+	var eff_mirror_silver_bf: Array = []
+	var eff_mirror_ship_type: String = ""
+	if eff_mirror_player_start:
+		var ms_v: Variant = overrides.get("player_starting_silver", null)
+		if ms_v == null and ps_peek is Dictionary and (ps_peek as Dictionary).has("starting_cash"):
+			ms_v = (ps_peek as Dictionary)["starting_cash"]
+		if ms_v != null:
+			eff_mirror_silver_bf = _to_big_frac(ms_v)
+		var mst_v: Variant = overrides.get("player_starting_ship_type_id", null)
+		if mst_v == null and ps_peek is Dictionary and (ps_peek as Dictionary).has("ship_type_id"):
+			mst_v = (ps_peek as Dictionary)["ship_type_id"]
+		if mst_v != null:
+			var mst_s: String = String(mst_v).strip_edges()
+			if ship_type_specs.has(mst_s):
+				eff_mirror_ship_type = mst_s
+
+	var city_circles_sel: Dictionary = {}
+	for c_sel_v in world_map["cities"]:
+		var c_sel: Dictionary = c_sel_v
+		var c_tc: String = String(c_sel.get("trade_circle_id", ""))
+		city_circles_sel[String(c_sel["city_id"])] = c_tc if not c_tc.is_empty() else String(c_sel["gov_id"])
+
+	var official_traders: Array = []
+	var rival_pool: Array = []
+	for tr_split_v in world_map["traders"]:
+		var tr_split: Dictionary = tr_split_v
+		if String(tr_split.get("actor_tier", "rival_tycoon")) == "official_staple":
+			official_traders.append(tr_split)
+		else:
+			rival_pool.append(tr_split)
+
+	var p_home_peek: String = String((ps_peek as Dictionary).get("home_port_id", "")) if ps_peek is Dictionary else ""
+	var def_r_cnt: int = int(rt_raw_d.get("default_rival_count", rival_pool.size()))
+	var req_r_cnt: int = int(overrides.get("rival_count", def_r_cnt))
+	var selected_rivals: Array = RivalFleetEvolver.select_rivals_balanced(rival_pool, req_r_cnt, p_home_peek, city_circles_sel)
+	var active_traders: Array = []
+	active_traders.append_array(official_traders)
+	active_traders.append_array(selected_rivals)
+
+	var def_r_preset: String = String(rt_raw_d.get("default_rival_starting_preset_id", "humble"))
+	var has_explicit_r_preset: bool = overrides.has("rival_starting_preset_id") and not String(overrides["rival_starting_preset_id"]).is_empty()
+	var eff_r_preset: String = String(overrides["rival_starting_preset_id"]) if has_explicit_r_preset else def_r_preset
+	var chosen_r_preset: Dictionary = RivalFleetEvolver.resolve_starting_preset(rt_raw_d, eff_r_preset)
+	var def_r_agg: String = String(rt_raw_d.get("default_rival_aggression", "standard"))
+	var eff_r_agg: String = legacy_r_agg_req if not legacy_r_agg_req.is_empty() else def_r_agg
+
+	var official_routes: Dictionary = {}
+	var official_names: Dictionary = {}
+	var rival_doctrines: Dictionary = {}
+	var rival_home_ports: Dictionary = {}
+	var rival_names: Dictionary = {}
+	var trader_display_names: Dictionary = {}
+	var trader_actor_tiers: Dictionary = {}
+	var rival_meta: Dictionary = {}
+	var initial_fleet_created_ticks: Dictionary = {}
+
+	for tr_v in active_traders:
 		var tr: Dictionary = tr_v
 		var tid: String = String(tr["trader_id"])
+		var is_off: bool = String(tr.get("actor_tier", "rival_tycoon")) == "official_staple"
 		trader_archetypes[tid] = String(tr["archetype"])
+		trader_actor_tiers[tid] = "official_staple" if is_off else "rival_tycoon"
+		var disp_nm: String = String(tr.get("display_name_zh", ""))
+		if disp_nm.is_empty():
+			disp_nm = tid
+		trader_display_names[tid] = disp_nm
+		if is_off:
+			var frp: Array = tr.get("fixed_route_ports", []) as Array
+			if frp.size() == 2:
+				official_routes[tid] = [String(frp[0]), String(frp[1])]
+			elif not (tr["fleets"] as Array).is_empty():
+				var hp_o: String = String(((tr["fleets"] as Array)[0] as Dictionary)["home_port_id"])
+				official_routes[tid] = [hp_o, hp_o]
+			official_names[tid] = disp_nm
+			var off_home: String = String((official_routes[tid] as Array)[0]) if official_routes.has(tid) else ""
+			rival_meta[tid] = {
+				"firm_name": disp_nm,
+				"doctrine": "official_staple",
+				"home_port": off_home,
+				"actor_tier": "official_staple",
+			}
+		else:
+			rival_doctrines[tid] = String(tr.get("doctrine", "bulk_lifeline"))
+			var r_fls: Array = tr.get("fleets", []) as Array
+			rival_home_ports[tid] = String((r_fls[0] as Dictionary)["home_port_id"]) if not r_fls.is_empty() else ""
+			rival_names[tid] = disp_nm
+			rival_meta[tid] = {
+				"firm_name": disp_nm,
+				"doctrine": String(rival_doctrines[tid]),
+				"home_port": String(rival_home_ports[tid]),
+				"actor_tier": "rival",
+			}
+
 		var cash_bf: Array = tr["initial_cash"] if cash_ov_v == null else cash_ov_bf
+		if cash_ov_v == null and not is_off:
+			if eff_mirror_player_start and not eff_mirror_silver_bf.is_empty():
+				cash_bf = eff_mirror_silver_bf
+			elif not rt_raw_d.is_empty():
+				cash_bf = chosen_r_preset["starting_silver"] as Array
 		var init_tr_raw: int = Pricing.big_frac_to_money_raw(
 			cash_bf, money_scale, FixedPoint.MoneyRounding.CITY_PAYS
 		)
@@ -734,8 +998,14 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			var ship_objs: Array = []
 			for sh_v in fl_d["ships"]:
 				var sh_d: Dictionary = sh_v
+				var st_use: String = String(sh_d["ship_type_id"])
+				if not is_off:
+					if eff_mirror_player_start and not eff_mirror_ship_type.is_empty():
+						st_use = eff_mirror_ship_type
+					elif has_explicit_r_preset and ship_type_specs.has(String(chosen_r_preset["ship_type_id"])):
+						st_use = String(chosen_r_preset["ship_type_id"])
 				var mk_s: Dictionary = Fleet.make_ship(
-					String(sh_d["ship_id"]), ship_type_specs[String(sh_d["ship_type_id"])], null, ship_hull_scale
+					String(sh_d["ship_id"]), ship_type_specs[st_use], null, ship_hull_scale
 				)
 				if not mk_s.get("ok", false):
 					return mk_s
@@ -747,6 +1017,8 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			)
 			if not cf_res.get("ok", false):
 				return cf_res
+			if not is_off:
+				initial_fleet_created_ticks[String(fl_d["fleet_id"])] = 0
 
 	var player_id_out: Variant = null
 	var player_acct_out: Variant = null
@@ -840,6 +1112,18 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"preventive_restock_low_stock_days": rules["trader_preventive_restock_low_stock_days"],
 		"preventive_restock_priority_multiplier": rules["trader_preventive_restock_priority_multiplier"],
 		"preventive_restock_good_ids": poor_necessities,
+		"stop_loss_local_small_cargo_ratio": rules["trader_stop_loss_local_small_cargo_ratio"],
+		"stop_loss_relocation_require_gain_above_wages": rules["trader_stop_loss_relocation_require_gain_above_wages"],
+		"stop_loss_max_relocation_voyage_ticks": rules["trader_stop_loss_max_relocation_voyage_ticks"],
+		"stop_loss_dust_clear_ratio": rules["trader_stop_loss_dust_clear_ratio"],
+		"shipbuilding_ordnance_urgent_priority_mult": rules.get("trader_shipbuilding_ordnance_urgent_priority_mult", BigFrac.one()),
+		"band4_glut_export_priority_mult": rules.get("trader_band4_glut_export_priority_mult", BigFrac.one()),
+		"perf_enabled": bool((rules["trader_ai_perf"] as Dictionary)["enabled"]) if rules.get("trader_ai_perf", null) is Dictionary else false,
+		"perf_idle_replan_cooldown_hours": int((rules["trader_ai_perf"] as Dictionary)["idle_replan_cooldown_hours"]) if rules.get("trader_ai_perf", null) is Dictionary else 0,
+		"perf_advisor_replan_interval_days": int((rules["trader_ai_perf"] as Dictionary)["advisor_replan_interval_days"]) if rules.get("trader_ai_perf", null) is Dictionary else 0,
+		"perf_max_fleet_evals_per_tick": int((rules["trader_ai_perf"] as Dictionary)["max_fleet_evals_per_tick"]) if rules.get("trader_ai_perf", null) is Dictionary else 0,
+		"perf_enable_tick_intel_cache": bool((rules["trader_ai_perf"] as Dictionary)["enable_tick_intel_cache"]) if rules.get("trader_ai_perf", null) is Dictionary else false,
+		"perf_enable_fast_candidate_pruning": bool((rules["trader_ai_perf"] as Dictionary)["enable_fast_candidate_pruning"]) if rules.get("trader_ai_perf", null) is Dictionary else false,
 	})
 	if not trader_ai_cfg_res.get("ok", false):
 		return trader_ai_cfg_res
@@ -898,12 +1182,17 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	var ce_max_ev: Variant = overrides.get("city_expansion_max_events", null)
 	if ce_max_ev != null and int(ce_max_ev) > 0:
 		city_expansion_engine.set_max_recorded_events(int(ce_max_ev))
+	elif rules.get("save_retention", null) is Dictionary:
+		var sr_max_ev: int = int((rules["save_retention"] as Dictionary).get("city_expansion_max_events", 0))
+		if sr_max_ev > 0:
+			city_expansion_engine.set_max_recorded_events(sr_max_ev)
 
 	var world_cfg_res: Dictionary = World.make_config({
 		"money_scale": money_scale,
 		"qty_scale": qty_scale,
 		"ticks_per_day": ticks_per_day,
 		"port_min_stay_ticks": int(rules["port_min_stay_ticks"]),
+		"zero_port_stay_without_cargo": bool(rules.get("zero_port_stay_without_cargo", false)),
 		"min_voyage_ticks": int(rules["min_voyage_ticks"]),
 		"default_good_cargo_space": _bf_to_intfrac(rules["default_good_cargo_space"]),
 		"per_good_cargo_spaces": per_good_cargo_spaces_if,
@@ -1134,8 +1423,18 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 	var workshop_std_capex_by_tier_raw: Dictionary = {}
 	var ws_mats_by_tier: Dictionary = ce_cfg["workshop_build_materials_by_tier"]
 	var ws_cash_ratio: Array = ce_cfg["construction_cash_cost_ratio_of_materials"]
+	var ws_cash_ratio_by_tier_raw_v: Variant = ce_cfg.get("workshop_construction_cash_cost_ratio_of_materials_by_tier", null)
+	var ws_cash_ratio_by_tier: Dictionary = {}
 	for t_v in ws_mats_by_tier:
 		var t_lvl: int = int(t_v)
+		var eff_ws_ratio: Array = ws_cash_ratio
+		if ws_cash_ratio_by_tier_raw_v is Dictionary:
+			var wscr_d: Dictionary = ws_cash_ratio_by_tier_raw_v as Dictionary
+			if wscr_d.has(t_lvl):
+				eff_ws_ratio = wscr_d[t_lvl] as Array
+			elif wscr_d.has(str(t_lvl)):
+				eff_ws_ratio = wscr_d[str(t_lvl)] as Array
+		ws_cash_ratio_by_tier[t_lvl] = eff_ws_ratio
 		var w_mat_base: Array = BigFrac.zero()
 		var t_mats: Dictionary = ws_mats_by_tier[t_v]
 		for gid_v in t_mats:
@@ -1145,7 +1444,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			w_mat_base = BigFrac.add(w_mat_base, BigFrac.mul(q_frac2, (goods_map[gid] as Dictionary)["base_price"]))
 		workshop_std_capex_by_tier_raw[t_lvl] = (
 			Pricing.big_frac_to_money_raw(w_mat_base, money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
-			+ Pricing.big_frac_to_money_raw(BigFrac.mul(w_mat_base, ws_cash_ratio), money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
+			+ Pricing.big_frac_to_money_raw(BigFrac.mul(w_mat_base, eff_ws_ratio), money_scale, FixedPoint.MoneyRounding.CITY_RECEIVES)
 		)
 
 	var acc_res: Dictionary = Accounting.create(
@@ -1217,7 +1516,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			t_mats_raw[gid_s2] = _qty_ceil_raw(t_mats_bf[gid_v], qty_scale)
 		ws_req_by_tier_raw[t_lvl] = t_mats_raw
 		ws_cash_by_tier_raw[t_lvl] = CityExpansion.compute_cash_cost_raw(
-			t_mats_bf, pp_base_prices, ws_cash_ratio, money_scale
+			t_mats_bf, pp_base_prices, ws_cash_ratio_by_tier.get(t_lvl, ws_cash_ratio), money_scale
 		)
 		var wlr_raw_v: Variant = null
 		if eff_land_rent_enabled:
@@ -1240,10 +1539,13 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"housing_build_days": int(ce_cfg["housing_build_days"]),
 		"housing_required_materials_raw": h_req_raw,
 		"housing_cash_cost_raw": h_cash_cost_raw,
+		"housing_cash_cost_ratio": h_cash_ratio,
 		"housing_land_rent_by_zone_raw": h_lr_by_zone_raw,
 		"workshop_build_days": int(ce_cfg["workshop_build_days"]),
 		"workshop_required_materials_by_tier_raw": ws_req_by_tier_raw,
 		"workshop_cash_cost_by_tier_raw": ws_cash_by_tier_raw,
+		"workshop_cash_cost_ratio": ws_cash_ratio,
+		"workshop_cash_cost_ratio_by_tier": ws_cash_ratio_by_tier,
 		"workshop_land_rent_by_tier_raw": ws_lr_by_tier_raw,
 		"recipes_by_output": recipes_by_output.duplicate(true),
 		"base_prices": pp_base_prices,
@@ -1251,6 +1553,91 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"good_tiers": good_tiers.duplicate(),
 		"land_rent_enabled": eff_land_rent_enabled,
 	}
+
+	# 9.5 建立 Stage 1 雙層海網、五大通商圈治理與官府採辦引擎
+	var mn_raw_v: Variant = rules.get("maritime_network_raw", null)
+	var mn_raw: Dictionary = mn_raw_v as Dictionary if mn_raw_v is Dictionary else {}
+	var mn_cfg_in: Dictionary = {
+		"cells_per_track_dot": int(mn_raw.get("cells_per_track_dot", 4)),
+		"allow_shallow_ship_on_open_sea": bool(mn_raw.get("allow_shallow_ship_on_open_sea", true)),
+	}
+	if mn_raw.has("coastal_wear_multiplier"):
+		mn_cfg_in["coastal_wear_multiplier"] = _bf_to_intfrac(mn_raw["coastal_wear_multiplier"])
+	if mn_raw.has("open_sea_wear_multiplier"):
+		mn_cfg_in["open_sea_wear_multiplier"] = _bf_to_intfrac(mn_raw["open_sea_wear_multiplier"])
+	if mn_raw.has("chokepoint_strait_wear_multiplier"):
+		mn_cfg_in["chokepoint_strait_wear_multiplier"] = _bf_to_intfrac(mn_raw["chokepoint_strait_wear_multiplier"])
+	var mn_cfg_res: Dictionary = MaritimeNetwork.make_config(mn_cfg_in)
+	if not bool(mn_cfg_res.get("ok", false)):
+		return mn_cfg_res
+	var mn_res: Dictionary = MaritimeNetwork.create(sea_chart, mn_cfg_res["config"], node_coords)
+	if not bool(mn_res.get("ok", false)):
+		return mn_res
+	var maritime_network: MaritimeNetwork = mn_res["network"]
+
+	var city_to_circle: Dictionary = {}
+	var city_local_label: Dictionary = {}
+	var city_gov_title: Dictionary = {}
+	var city_base_tax: Dictionary = {}
+	for c_v in world_map["cities"]:
+		var cd: Dictionary = c_v
+		var cid_m: String = String(cd["city_id"])
+		var tc_m: String = String(cd.get("trade_circle_id", ""))
+		if tc_m.is_empty():
+			tc_m = String(cd["gov_id"])
+		city_to_circle[cid_m] = tc_m
+		var lbl_m: String = String(cd.get("local_polity_label", ""))
+		city_local_label[cid_m] = lbl_m if not lbl_m.is_empty() else String(cd["name_zh_tw"])
+		var gt_m: String = String(cd.get("governor_title", ""))
+		city_gov_title[cid_m] = gt_m if not gt_m.is_empty() else "甲必丹"
+		city_base_tax[cid_m] = _to_big_frac(cd["trade_tax_rate"])
+
+	var polity_gov: Variant = null
+	var pg_raw_v: Variant = rules.get("polity_governance_raw", null)
+	var pg_ov: Variant = overrides.get("polity_governance_enabled_override", null)
+	if pg_raw_v is Dictionary or pg_ov == true:
+		var pg_raw: Dictionary = (pg_raw_v as Dictionary).duplicate(true) if pg_raw_v is Dictionary else {}
+		if pg_ov != null:
+			pg_raw["enabled"] = bool(pg_ov)
+		var pp_raw_v: Variant = rules.get("port_projects_raw", null)
+		var pp_raw_d: Dictionary = pp_raw_v as Dictionary if pp_raw_v is Dictionary else {}
+		var pg_cfg_res: Dictionary = PolityGovernance.make_config(pg_raw, pp_raw_d)
+		if not bool(pg_cfg_res.get("ok", false)):
+			return pg_cfg_res
+		var pg_create_res: Dictionary = PolityGovernance.create(
+			pg_cfg_res["config"], money_scale, qty_scale,
+			city_to_circle, city_local_label, city_gov_title, city_base_tax
+		)
+		if not bool(pg_create_res.get("ok", false)):
+			return pg_create_res
+		polity_gov = pg_create_res["system"]
+		(polity_gov as PolityGovernance).set_excluded_trader_ids(official_routes.keys())
+		for tr_v in selected_rivals:
+			var tr_d: Dictionary = tr_v
+			var tr_fleets: Array = tr_d.get("fleets", []) as Array
+			if not tr_fleets.is_empty():
+				var tid_s: String = String(tr_d["trader_id"])
+				var home_p: String = String((tr_fleets[0] as Dictionary)["home_port_id"])
+				(polity_gov as PolityGovernance).initialize_starting_standing(trader_accounts[tid_s], home_p)
+		if player_acct_out != null and player_home_port_out != null:
+			(polity_gov as PolityGovernance).initialize_starting_standing(player_acct_out as Array, String(player_home_port_out))
+
+	var official_proc_eng: Variant = null
+	var op_raw_v: Variant = rules.get("official_procurement_raw", null)
+	var op_ov: Variant = overrides.get("official_procurement_enabled_override", null)
+	if op_raw_v is Dictionary or op_ov == true:
+		var op_raw: Dictionary = (op_raw_v as Dictionary).duplicate(true) if op_raw_v is Dictionary else {}
+		if op_ov != null:
+			op_raw["enabled"] = bool(op_ov)
+		var op_cfg_res: Dictionary = OfficialProcurement.make_config(op_raw)
+		if not bool(op_cfg_res.get("ok", false)):
+			return op_cfg_res
+		var op_create_res: Dictionary = OfficialProcurement.create(
+			op_cfg_res["config"], money_scale, qty_scale, city_to_circle, good_tiers
+		)
+		if not bool(op_create_res.get("ok", false)):
+			return op_create_res
+		official_proc_eng = op_create_res["engine"]
 
 	var muni_cfg_v: Variant = overrides.get("municipal_rules", null)
 	var muni_cfg: Dictionary = {}
@@ -1264,11 +1651,59 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		if not bool(m_parse.get("ok", false)):
 			return m_parse
 		muni_cfg = m_parse["config"]
-	var muni_enabled: bool = bool(overrides.get("municipal_governance_enabled", overrides.has("player_start")))
+	var pg_active: bool = polity_gov != null and (polity_gov as PolityGovernance).enabled()
+	var muni_default: bool = false if pg_active else overrides.has("player_start")
+	var muni_enabled: bool = bool(overrides.get("municipal_governance_enabled", muni_default))
 	var muni_res: Dictionary = MunicipalGovernance.create(muni_enabled, muni_cfg, money_scale)
 	if not bool(muni_res.get("ok", false)):
 		return muni_res
 	var municipal_gov: MunicipalGovernance = muni_res["manager"]
+
+	# 9.9 建立 Stage 2 酒館水手池／軍械、並行海戰與定量海寇調度器
+	var tavern_mgr: Variant = null
+	var tv_raw_v: Variant = rules.get("tavern_raw", null)
+	var tv_ov: Variant = overrides.get("tavern_enabled_override", null)
+	if tv_raw_v is Dictionary or tv_ov == true:
+		var tv_raw: Dictionary = tv_raw_v as Dictionary if tv_raw_v is Dictionary else {}
+		var tv_cfg: Dictionary = Tavern.make_config(tv_raw, tv_ov)
+		tavern_mgr = Tavern.new(tv_cfg, money_scale, qty_scale)
+
+	var naval_combat_sys: Variant = null
+	var nc_raw_v: Variant = rules.get("naval_combat_raw", null)
+	var nc_ov: Variant = overrides.get("naval_combat_enabled_override", null)
+	if nc_raw_v is Dictionary or nc_ov == true:
+		var nc_raw: Dictionary = nc_raw_v as Dictionary if nc_raw_v is Dictionary else {}
+		var nc_cfg: Dictionary = NavalCombat.make_config(nc_raw, nc_ov)
+		naval_combat_sys = NavalCombat.new(nc_cfg, money_scale, qty_scale, ship_type_specs, effective_seed)
+
+	var pirate_dir: Variant = null
+	var pd_raw_v: Variant = rules.get("pirate_director_raw", null)
+	var pd_ov: Variant = overrides.get("pirate_director_enabled_override", null)
+	if pd_raw_v is Dictionary or pd_ov == true:
+		var pd_raw: Dictionary = pd_raw_v as Dictionary if pd_raw_v is Dictionary else {}
+		var pd_cfg: Dictionary = PirateDirector.make_config(pd_raw, pd_ov)
+		pirate_dir = PirateDirector.new(pd_cfg, ship_type_specs, ship_hull_scale)
+
+	var bms_short: int = BrokerMacroStats.DEFAULT_SHORT_WINDOW_DAYS
+	var bms_long: int = BrokerMacroStats.DEFAULT_LONG_WINDOW_DAYS
+	var bms_stale: int = BrokerMacroStats.DEFAULT_STALE_AGE_DAYS
+	if bi_rule_v is Dictionary:
+		var bi_d: Dictionary = bi_rule_v as Dictionary
+		bms_short = int(bi_d.get("macro_stats_short_window_days", bms_short))
+		bms_long = int(bi_d.get("macro_stats_long_window_days", bms_long))
+		bms_stale = int(bi_d.get("macro_stats_stale_age_days", bms_stale))
+	var bms_goods: Array = []
+	for g_v in active_goods:
+		bms_goods.append(String((g_v as Dictionary)["good_id"]))
+	var bms_player_id: String = String(player_id_out) if (player_id_out != null and String(player_id_out) != "") else BrokerMacroStats.DEFAULT_PLAYER_ENTITY_ID
+	var broker_macro_stats: BrokerMacroStats = BrokerMacroStats.new(
+		city_sims.keys(),
+		bms_goods,
+		bms_short,
+		bms_long,
+		bms_stale,
+		bms_player_id
+	)
 
 	# 10. 組裝 MultiCityWorld 並初始化牙行基準快照與商會顧問首輪使命
 	var world_res: Dictionary = World.create({
@@ -1280,18 +1715,98 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 		"trader_ai_handler": trader_ai,
 		"city_expansion_handler": city_expansion_engine,
 		"intel_sync_hook": broker_intel_net,
+		"broker_macro_stats": broker_macro_stats,
 		"hull_repair_manager": hull_repair_mgr,
 		"harbor_lighterage_manager": harbor_lighterage_mgr,
 		"shipbuilding_manager": shipbuilding_mgr,
 		"port_project_manager": port_project_mgr,
 		"municipal_governance": municipal_gov,
+		"maritime_network": maritime_network,
+		"polity_governance": polity_gov,
+		"official_procurement_engine": official_proc_eng,
+		"tavern_manager": tavern_mgr,
+		"naval_combat": naval_combat_sys,
+		"pirate_director": pirate_dir,
 		"accounting_engine": accounting_engine,
 		"player_industry_rules": pir_cfg,
 		"player_build_catalog": player_build_catalog,
+		"property_acquisition_raw": rules.get("property_acquisition_raw", null),
+		"emergency_relief_raw": rules.get("emergency_relief_raw", null),
+		"auto_route_rules": rules.get("auto_route", null),
+		"world_seed": effective_seed,
 	})
 	if not world_res.get("ok", false):
 		return world_res
 	var world: World = world_res["world"]
+	var official_staple_svc: OfficialStapleService = null
+	if not official_routes.is_empty():
+		official_staple_svc = OfficialStapleService.new(os_raw_d, official_routes, official_names)
+		world.set_official_staple_service(official_staple_svc)
+	var rival_evolver: RivalFleetEvolver = null
+	var rival_director: Variant = null
+	if not rival_doctrines.is_empty() and not rt_raw_d.is_empty():
+		rival_evolver = RivalFleetEvolver.new(
+			rt_raw_d, rival_doctrines, rival_home_ports, rival_names,
+			eff_r_preset, eff_r_agg, initial_fleet_created_ticks,
+			eff_r_diff, eff_r_tf, eff_r_ind, eff_r_pol
+		)
+		world.set_rival_fleet_evolver(rival_evolver)
+		if bool(rt_raw_d.get("director_enabled", true)):
+			var RTD = load("res://core/shipping/rival_tycoon_director.gd")
+			if RTD != null:
+				rival_director = RTD.new(
+					rt_raw_d, rival_doctrines, rival_home_ports, eff_r_preset, city_circles_sel,
+					eff_r_diff, eff_r_tf, eff_r_ind, eff_r_pol
+				)
+				world.set_rival_tycoon_director(rival_director)
+	var warehouse_keeper: Variant = null
+	var WKScript = load("res://core/economy/warehouse_keeper.gd")
+	if WKScript != null:
+		var wk_raw_v: Variant = rules.get("warehouse_keeper_raw", {})
+		var wk_raw_d: Dictionary = wk_raw_v as Dictionary if wk_raw_v is Dictionary else {}
+		warehouse_keeper = WKScript.new(wk_raw_d, money_scale, qty_scale)
+		world.set_warehouse_keeper(warehouse_keeper)
+	var market_share_engine: Variant = null
+	var ms_cfg_v: Variant = rules.get("market_share_titles", null)
+	if ms_cfg_v is Dictionary:
+		var MSScript = load("res://core/economy/market_share.gd")
+		if MSScript != null:
+			var ms_good_tiers: Dictionary = {}
+			var ms_good_names: Dictionary = {}
+			for g_v in active_goods:
+				var gd: Dictionary = g_v as Dictionary
+				var g_id: String = String(gd["good_id"])
+				ms_good_tiers[g_id] = int(gd["tier"])
+				ms_good_names[g_id] = String(gd["name_zh_tw"])
+			var ms_circle_ports: Dictionary = {}
+			var ms_city_names: Dictionary = {}
+			for c_ms_v in world_map["cities"]:
+				var cd_ms: Dictionary = c_ms_v as Dictionary
+				var c_id: String = String(cd_ms["city_id"])
+				ms_city_names[c_id] = String(cd_ms["name_zh_tw"])
+				var cir_id: String = String(city_circles_sel.get(c_id, ""))
+				if not cir_id.is_empty():
+					if not ms_circle_ports.has(cir_id):
+						ms_circle_ports[cir_id] = []
+					(ms_circle_ports[cir_id] as Array).append(c_id)
+			var ms_circle_names: Dictionary = {}
+			for g_ms_v in world_map["governments"]:
+				var gv_ms: Dictionary = g_ms_v as Dictionary
+				ms_circle_names[String(gv_ms["gov_id"])] = String(gv_ms["name_zh_tw"])
+			market_share_engine = MSScript.new(
+				ms_cfg_v as Dictionary,
+				ms_good_tiers,
+				ms_good_names,
+				city_circles_sel,
+				ms_circle_ports,
+				ms_circle_names,
+				ms_city_names,
+				official_routes.keys()
+			)
+			if world.has_method("set_market_share_engine"):
+				world.set_market_share_engine(market_share_engine)
+	world.set_trader_meta(trader_display_names, trader_actor_tiers)
+	world.ensure_city_grids_initialized(rules.get("city_grid", {}) as Dictionary if rules.get("city_grid", null) is Dictionary else {})
 
 	if broker_intel_net != null:
 		var bi_init_res: Dictionary = (broker_intel_net as BrokerIntel).initialize_world(world.world_ctx(), DEFAULT_DAY_ZERO_TICK)
@@ -1307,11 +1822,35 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"world": world,
 			"ledger": ledger,
 			"sea_chart": sea_chart,
+			"maritime_network": maritime_network,
+			"polity_governance": polity_gov,
+			"official_procurement_engine": official_proc_eng,
+			"tavern_manager": tavern_mgr,
+			"naval_combat": naval_combat_sys,
+			"pirate_director": pirate_dir,
 			"price_model": price_model,
 			"city_configs": city_configs,
 			"world_config": world_cfg,
 			"trader_ai_config": trader_ai_cfg,
 			"trader_ai": trader_ai,
+			"official_staple_service": official_staple_svc,
+			"rival_fleet_evolver": rival_evolver,
+			"rival_tycoon_director": rival_director,
+			"warehouse_keeper": warehouse_keeper,
+			"market_share": market_share_engine,
+			"trader_display_names": trader_display_names,
+			"trader_actor_tiers": trader_actor_tiers,
+			"rival_meta": rival_meta,
+			"rival_count": selected_rivals.size(),
+			"rival_starting_preset_id": eff_r_preset,
+			"rival_aggression": eff_r_agg,
+			"mirror_player_start": eff_mirror_player_start,
+			"rival_difficulty_preset": eff_r_diff,
+			"rival_trade_fleet_profile": eff_r_tf,
+			"rival_industry_profile": eff_r_ind,
+			"rival_politics_profile": eff_r_pol,
+			"steward_normal_message_auto_archive_days": int(rules.get("steward_normal_message_auto_archive_days", 15)),
+			"warehouse_keeper_default_max_stock_cap": int(rules.get("warehouse_keeper_default_max_stock_cap", 0)),
 			"ship_types": ship_type_specs,
 			"gov_accounts": gov_accounts,
 			"city_accounts": city_accounts,
@@ -1320,6 +1859,7 @@ static func build_world_from_data(bundle: Dictionary, overrides: Dictionary = {}
 			"city_expansion_config": ce_cfg,
 			"city_expansion_engine": city_expansion_engine,
 			"broker_intel": broker_intel_net,
+			"broker_macro_stats": broker_macro_stats,
 			"trader_advisor_config": trader_advisor_cfg,
 			"dockyard_accounts": dockyard_accounts,
 			"hull_repair_config": hull_cfg,

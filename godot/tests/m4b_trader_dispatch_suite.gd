@@ -188,6 +188,15 @@ static func _build_trader_config(tmpl: Dictionary, overrides: Dictionary, exp_ov
 			src_exp[k] = (exp_overrides as Dictionary)[k]
 	src_t["fleet_expansion"] = src_exp
 	src_t["preventive_restock_good_ids"] = tmpl["necessity_poor_goods"]
+	var perf_raw: Variant = (tmpl["rules"] as Dictionary).get("trader_ai_perf", null)
+	if perf_raw is Dictionary:
+		var pd: Dictionary = perf_raw
+		src_t["perf_enabled"] = bool(pd["enabled"])
+		src_t["perf_idle_replan_cooldown_hours"] = int(pd["idle_replan_cooldown_hours"])
+		src_t["perf_advisor_replan_interval_days"] = int(pd["advisor_replan_interval_days"])
+		src_t["perf_max_fleet_evals_per_tick"] = int(pd["max_fleet_evals_per_tick"])
+		src_t["perf_enable_tick_intel_cache"] = bool(pd["enable_tick_intel_cache"])
+		src_t["perf_enable_fast_candidate_pruning"] = bool(pd["enable_fast_candidate_pruning"])
 	for k in overrides:
 		src_t[k] = overrides[k]
 	var r: Dictionary = TraderIntel.make_trader_ai_config(src_t)
@@ -1035,7 +1044,7 @@ static func _run_section4(sec: Dictionary, tmpl: Dictionary, fails: Array) -> Di
 		"quanzhou", [Fleet.make_ship("sr1", st_nio, null, DEFAULT_HULL_SCALE)["ship"]],
 		w_reloc["sea_chart"], 20)["fleet"]
 	fl_r.cargo_hold.deposit_with_total_cost(
-		"cannons", 5 * qty_scale, 1000 * money_scale, 0, CargoHold.make_lot_age(3, 0))
+		"cannons", 18 * qty_scale, 3600 * money_scale, 0, CargoHold.make_lot_age(3, 0))
 	var ai_r: TraderAI = TraderAI.new(cfg_sl)
 	var evs_r: Array = []
 	_call_handle(ai_r, w_reloc, fl_r, "quanzhou", 24, evs_r)

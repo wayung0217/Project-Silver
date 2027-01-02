@@ -1,0 +1,5130 @@
+{
+  "schema_version": 3,
+  "total_buildings": 52,
+  "buildings": {
+    "City_Ming_Core_Broker_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_1",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 355,
+              "anchor_y_px": 503,
+              "bbox_x_px": 283,
+              "bbox_y_px": 424,
+              "bbox_w_px": 144,
+              "bbox_h_px": 158,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 426,
+              "anchor_y_px": 387,
+              "bbox_x_px": 418,
+              "bbox_y_px": 375,
+              "bbox_w_px": 16,
+              "bbox_h_px": 24,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 339,
+              "anchor_y_px": 598,
+              "bbox_x_px": 331,
+              "bbox_y_px": 586,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 418,
+              "anchor_y_px": 638,
+              "bbox_x_px": 410,
+              "bbox_y_px": 626,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 557,
+              "anchor_y_px": 452,
+              "bbox_x_px": 549,
+              "bbox_y_px": 440,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Flag_Guild",
+              "prop_kind": "flag",
+              "anchor_x_px": 537,
+              "anchor_y_px": 550,
+              "bbox_x_px": 521,
+              "bbox_y_px": 508,
+              "bbox_w_px": 32,
+              "bbox_h_px": 84,
+              "z_order_hint": 60
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 598,
+              "anchor_y_px": 387,
+              "bbox_x_px": 590,
+              "bbox_y_px": 375,
+              "bbox_w_px": 16,
+              "bbox_h_px": 24,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Flag_Guild",
+              "prop_kind": "flag",
+              "anchor_x_px": 740,
+              "anchor_y_px": 423,
+              "bbox_x_px": 724,
+              "bbox_y_px": 381,
+              "bbox_w_px": 33,
+              "bbox_h_px": 84,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 685,
+              "anchor_y_px": 598,
+              "bbox_x_px": 677,
+              "bbox_y_px": 586,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 606,
+              "anchor_y_px": 638,
+              "bbox_x_px": 598,
+              "bbox_y_px": 626,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 467,
+              "anchor_y_px": 452,
+              "bbox_x_px": 459,
+              "bbox_y_px": 440,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_1",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 492,
+              "anchor_y_px": 588,
+              "bbox_x_px": 414,
+              "bbox_y_px": 507,
+              "bbox_w_px": 157,
+              "bbox_h_px": 163,
+              "z_order_hint": 60
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Broker_T0_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 446,
+              "anchor_y_px": 570,
+              "bbox_x_px": 437,
+              "bbox_y_px": 557,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 545,
+              "anchor_y_px": 620,
+              "bbox_x_px": 537,
+              "bbox_y_px": 606,
+              "bbox_w_px": 16,
+              "bbox_h_px": 27,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Flag_Broker",
+              "prop_kind": "flag",
+              "anchor_x_px": 534,
+              "anchor_y_px": 561,
+              "bbox_x_px": 515,
+              "bbox_y_px": 519,
+              "bbox_w_px": 37,
+              "bbox_h_px": 84,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 628,
+              "anchor_y_px": 545,
+              "bbox_x_px": 620,
+              "bbox_y_px": 532,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Flag_Broker",
+              "prop_kind": "flag",
+              "anchor_x_px": 736,
+              "anchor_y_px": 438,
+              "bbox_x_px": 718,
+              "bbox_y_px": 396,
+              "bbox_w_px": 37,
+              "bbox_h_px": 84,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 529,
+              "anchor_y_px": 594,
+              "bbox_x_px": 521,
+              "bbox_y_px": 581,
+              "bbox_w_px": 16,
+              "bbox_h_px": 27,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Construct_Large_3x3": {
+      "lot_type": "3x3",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        833
+      ],
+      "ground_center_px": [
+        512,
+        652
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Scaffolding_Triple",
+              "prop_kind": "scaffolding",
+              "anchor_x_px": 516,
+              "anchor_y_px": 559,
+              "bbox_x_px": 293,
+              "bbox_y_px": 365,
+              "bbox_w_px": 447,
+              "bbox_h_px": 388,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Crane_MaterialHoist",
+              "prop_kind": "crane",
+              "anchor_x_px": 506,
+              "anchor_y_px": 676,
+              "bbox_x_px": 444,
+              "bbox_y_px": 565,
+              "bbox_w_px": 125,
+              "bbox_h_px": 221,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Crane_MaterialHoist",
+              "prop_kind": "crane",
+              "anchor_x_px": 706,
+              "anchor_y_px": 559,
+              "bbox_x_px": 626,
+              "bbox_y_px": 449,
+              "bbox_w_px": 160,
+              "bbox_h_px": 220,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Scaffolding_Triple",
+              "prop_kind": "scaffolding",
+              "anchor_x_px": 498,
+              "anchor_y_px": 579,
+              "bbox_x_px": 282,
+              "bbox_y_px": 396,
+              "bbox_w_px": 432,
+              "bbox_h_px": 366,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Construct_Med_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Scaffolding_Wrap",
+              "prop_kind": "scaffolding",
+              "anchor_x_px": 517,
+              "anchor_y_px": 608,
+              "bbox_x_px": 304,
+              "bbox_y_px": 453,
+              "bbox_w_px": 426,
+              "bbox_h_px": 309,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Crane_BasketHoist",
+              "prop_kind": "crane",
+              "anchor_x_px": 496,
+              "anchor_y_px": 600,
+              "bbox_x_px": 445,
+              "bbox_y_px": 513,
+              "bbox_w_px": 102,
+              "bbox_h_px": 175,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Scaffolding_Wrap",
+              "prop_kind": "scaffolding",
+              "anchor_x_px": 590,
+              "anchor_y_px": 566,
+              "bbox_x_px": 456,
+              "bbox_y_px": 373,
+              "bbox_w_px": 268,
+              "bbox_h_px": 387,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Crane_BasketHoist",
+              "prop_kind": "crane",
+              "anchor_x_px": 704,
+              "anchor_y_px": 518,
+              "bbox_x_px": 686,
+              "bbox_y_px": 419,
+              "bbox_w_px": 37,
+              "bbox_h_px": 197,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Construct_Small_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Dock_Deep_3x3": {
+      "lot_type": "3x3",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        833
+      ],
+      "ground_center_px": [
+        512,
+        652
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_Set_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 493,
+              "anchor_y_px": 468,
+              "bbox_x_px": 487,
+              "bbox_y_px": 459,
+              "bbox_w_px": 12,
+              "bbox_h_px": 17,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 550,
+              "anchor_y_px": 496,
+              "bbox_x_px": 544,
+              "bbox_y_px": 487,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 482,
+              "anchor_y_px": 485,
+              "bbox_x_px": 476,
+              "bbox_y_px": 476,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 578,
+              "anchor_y_px": 533,
+              "bbox_x_px": 572,
+              "bbox_y_px": 524,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Crane_Derrick_B",
+              "prop_kind": "crane",
+              "anchor_x_px": 520,
+              "anchor_y_px": 593,
+              "bbox_x_px": 461,
+              "bbox_y_px": 506,
+              "bbox_w_px": 118,
+              "bbox_h_px": 174,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Crane_Derrick_A",
+              "prop_kind": "crane",
+              "anchor_x_px": 323,
+              "anchor_y_px": 586,
+              "bbox_x_px": 241,
+              "bbox_y_px": 502,
+              "bbox_w_px": 164,
+              "bbox_h_px": 169,
+              "z_order_hint": 60
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_5",
+              "prop_kind": "lantern",
+              "anchor_x_px": 424,
+              "anchor_y_px": 628,
+              "bbox_x_px": 419,
+              "bbox_y_px": 618,
+              "bbox_w_px": 11,
+              "bbox_h_px": 19,
+              "z_order_hint": 70
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_Set_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 542,
+              "anchor_y_px": 485,
+              "bbox_x_px": 536,
+              "bbox_y_px": 476,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 438,
+              "anchor_y_px": 514,
+              "bbox_x_px": 432,
+              "bbox_y_px": 505,
+              "bbox_w_px": 11,
+              "bbox_h_px": 18,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Crane_Derrick_B",
+              "prop_kind": "crane",
+              "anchor_x_px": 600,
+              "anchor_y_px": 554,
+              "bbox_x_px": 525,
+              "bbox_y_px": 473,
+              "bbox_w_px": 150,
+              "bbox_h_px": 163,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 380,
+              "anchor_y_px": 543,
+              "bbox_x_px": 374,
+              "bbox_y_px": 534,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 446,
+              "anchor_y_px": 533,
+              "bbox_x_px": 440,
+              "bbox_y_px": 524,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_5",
+              "prop_kind": "lantern",
+              "anchor_x_px": 723,
+              "anchor_y_px": 566,
+              "bbox_x_px": 717,
+              "bbox_y_px": 556,
+              "bbox_w_px": 12,
+              "bbox_h_px": 19,
+              "z_order_hint": 60
+            },
+            {
+              "socket_id": "AnimPart_Crane_Derrick_A",
+              "prop_kind": "crane",
+              "anchor_x_px": 596,
+              "anchor_y_px": 636,
+              "bbox_x_px": 562,
+              "bbox_y_px": 540,
+              "bbox_w_px": 68,
+              "bbox_h_px": 192,
+              "z_order_hint": 70
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Dock_Deep_T0_3x3": {
+      "lot_type": "3x3",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        833
+      ],
+      "ground_center_px": [
+        512,
+        652
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_Set_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 524,
+              "anchor_y_px": 496,
+              "bbox_x_px": 518,
+              "bbox_y_px": 488,
+              "bbox_w_px": 11,
+              "bbox_h_px": 16,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 583,
+              "anchor_y_px": 536,
+              "bbox_x_px": 577,
+              "bbox_y_px": 527,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Windlass_Capstan",
+              "prop_kind": "windlass",
+              "anchor_x_px": 430,
+              "anchor_y_px": 630,
+              "bbox_x_px": 334,
+              "bbox_y_px": 560,
+              "bbox_w_px": 192,
+              "bbox_h_px": 140,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 357,
+              "anchor_y_px": 564,
+              "bbox_x_px": 351,
+              "bbox_y_px": 555,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 443,
+              "anchor_y_px": 607,
+              "bbox_x_px": 437,
+              "bbox_y_px": 598,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 50
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_Set_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 514,
+              "anchor_y_px": 500,
+              "bbox_x_px": 508,
+              "bbox_y_px": 491,
+              "bbox_w_px": 11,
+              "bbox_h_px": 18,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 414,
+              "anchor_y_px": 540,
+              "bbox_x_px": 409,
+              "bbox_y_px": 531,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Windlass_Capstan",
+              "prop_kind": "windlass",
+              "anchor_x_px": 570,
+              "anchor_y_px": 642,
+              "bbox_x_px": 449,
+              "bbox_y_px": 585,
+              "bbox_w_px": 241,
+              "bbox_h_px": 115,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 667,
+              "anchor_y_px": 564,
+              "bbox_x_px": 661,
+              "bbox_y_px": 555,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 581,
+              "anchor_y_px": 607,
+              "bbox_x_px": 575,
+              "bbox_y_px": 598,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 50
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Lighterage_3x3": {
+      "lot_type": "3x3",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        833
+      ],
+      "ground_center_px": [
+        512,
+        652
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_Set_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 452,
+              "anchor_y_px": 458,
+              "bbox_x_px": 447,
+              "bbox_y_px": 450,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 383,
+              "anchor_y_px": 486,
+              "bbox_x_px": 377,
+              "bbox_y_px": 476,
+              "bbox_w_px": 12,
+              "bbox_h_px": 19,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 534,
+              "anchor_y_px": 500,
+              "bbox_x_px": 529,
+              "bbox_y_px": 491,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 650,
+              "anchor_y_px": 558,
+              "bbox_x_px": 645,
+              "bbox_y_px": 549,
+              "bbox_w_px": 11,
+              "bbox_h_px": 19,
+              "z_order_hint": 40
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_Set_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 602,
+              "anchor_y_px": 444,
+              "bbox_x_px": 597,
+              "bbox_y_px": 435,
+              "bbox_w_px": 11,
+              "bbox_h_px": 18,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 460,
+              "anchor_y_px": 514,
+              "bbox_x_px": 454,
+              "bbox_y_px": 506,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 378,
+              "anchor_y_px": 556,
+              "bbox_x_px": 373,
+              "bbox_y_px": 547,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 414,
+              "anchor_y_px": 599,
+              "bbox_x_px": 408,
+              "bbox_y_px": 590,
+              "bbox_w_px": 11,
+              "bbox_h_px": 18,
+              "z_order_hint": 40
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Lighterage_T0_3x3": {
+      "lot_type": "3x3",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        833
+      ],
+      "ground_center_px": [
+        512,
+        652
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_Set",
+              "prop_kind": "lantern",
+              "anchor_x_px": 534,
+              "anchor_y_px": 510,
+              "bbox_x_px": 528,
+              "bbox_y_px": 502,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Boat_Hull_Skiff",
+              "prop_kind": "boat_hull",
+              "anchor_x_px": 338,
+              "anchor_y_px": 644,
+              "bbox_x_px": 274,
+              "bbox_y_px": 601,
+              "bbox_w_px": 128,
+              "bbox_h_px": 85,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_Set",
+              "prop_kind": "lantern",
+              "anchor_x_px": 394,
+              "anchor_y_px": 558,
+              "bbox_x_px": 389,
+              "bbox_y_px": 550,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Boat_Hull_Skiff",
+              "prop_kind": "boat_hull",
+              "anchor_x_px": 526,
+              "anchor_y_px": 724,
+              "bbox_x_px": 462,
+              "bbox_y_px": 681,
+              "bbox_w_px": 129,
+              "bbox_h_px": 85,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Market_3x3": {
+      "lot_type": "3x3",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        833
+      ],
+      "ground_center_px": [
+        512,
+        652
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 482,
+              "anchor_y_px": 488,
+              "bbox_x_px": 476,
+              "bbox_y_px": 480,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 428,
+              "anchor_y_px": 552,
+              "bbox_x_px": 422,
+              "bbox_y_px": 544,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 568,
+              "anchor_y_px": 532,
+              "bbox_x_px": 562,
+              "bbox_y_px": 523,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 654,
+              "anchor_y_px": 574,
+              "bbox_x_px": 648,
+              "bbox_y_px": 566,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_5",
+              "prop_kind": "lantern",
+              "anchor_x_px": 570,
+              "anchor_y_px": 624,
+              "bbox_x_px": 564,
+              "bbox_y_px": 615,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Flag_1",
+              "prop_kind": "flag",
+              "anchor_x_px": 340,
+              "anchor_y_px": 541,
+              "bbox_x_px": 330,
+              "bbox_y_px": 514,
+              "bbox_w_px": 21,
+              "bbox_h_px": 54,
+              "z_order_hint": 60
+            },
+            {
+              "socket_id": "AnimPart_Lantern_6",
+              "prop_kind": "lantern",
+              "anchor_x_px": 328,
+              "anchor_y_px": 602,
+              "bbox_x_px": 322,
+              "bbox_y_px": 594,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 70
+            },
+            {
+              "socket_id": "AnimPart_Lantern_7",
+              "prop_kind": "lantern",
+              "anchor_x_px": 414,
+              "anchor_y_px": 646,
+              "bbox_x_px": 409,
+              "bbox_y_px": 638,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 80
+            },
+            {
+              "socket_id": "AnimPart_Flag_2",
+              "prop_kind": "flag",
+              "anchor_x_px": 482,
+              "anchor_y_px": 612,
+              "bbox_x_px": 472,
+              "bbox_y_px": 585,
+              "bbox_w_px": 21,
+              "bbox_h_px": 54,
+              "z_order_hint": 90
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 542,
+              "anchor_y_px": 488,
+              "bbox_x_px": 537,
+              "bbox_y_px": 480,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_5",
+              "prop_kind": "lantern",
+              "anchor_x_px": 596,
+              "anchor_y_px": 552,
+              "bbox_x_px": 591,
+              "bbox_y_px": 544,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 456,
+              "anchor_y_px": 532,
+              "bbox_x_px": 451,
+              "bbox_y_px": 523,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 370,
+              "anchor_y_px": 574,
+              "bbox_x_px": 365,
+              "bbox_y_px": 566,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Flag_2",
+              "prop_kind": "flag",
+              "anchor_x_px": 708,
+              "anchor_y_px": 528,
+              "bbox_x_px": 698,
+              "bbox_y_px": 501,
+              "bbox_w_px": 21,
+              "bbox_h_px": 54,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 454,
+              "anchor_y_px": 624,
+              "bbox_x_px": 449,
+              "bbox_y_px": 615,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 60
+            },
+            {
+              "socket_id": "AnimPart_Lantern_7",
+              "prop_kind": "lantern",
+              "anchor_x_px": 696,
+              "anchor_y_px": 602,
+              "bbox_x_px": 691,
+              "bbox_y_px": 594,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 70
+            },
+            {
+              "socket_id": "AnimPart_Lantern_6",
+              "prop_kind": "lantern",
+              "anchor_x_px": 610,
+              "anchor_y_px": 646,
+              "bbox_x_px": 604,
+              "bbox_y_px": 638,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 80
+            },
+            {
+              "socket_id": "AnimPart_Flag_1",
+              "prop_kind": "flag",
+              "anchor_x_px": 567,
+              "anchor_y_px": 599,
+              "bbox_x_px": 556,
+              "bbox_y_px": 572,
+              "bbox_w_px": 22,
+              "bbox_h_px": 54,
+              "z_order_hint": 90
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Market_T0_3x3": {
+      "lot_type": "3x3",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        833
+      ],
+      "ground_center_px": [
+        512,
+        652
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_1",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 412,
+              "anchor_y_px": 482,
+              "bbox_x_px": 361,
+              "bbox_y_px": 423,
+              "bbox_w_px": 103,
+              "bbox_h_px": 118,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 530,
+              "anchor_y_px": 532,
+              "bbox_x_px": 524,
+              "bbox_y_px": 523,
+              "bbox_w_px": 12,
+              "bbox_h_px": 17,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 606,
+              "anchor_y_px": 569,
+              "bbox_x_px": 600,
+              "bbox_y_px": 560,
+              "bbox_w_px": 11,
+              "bbox_h_px": 18,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 554,
+              "anchor_y_px": 632,
+              "bbox_x_px": 548,
+              "bbox_y_px": 623,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_TreeCanopy_1",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 636,
+              "anchor_y_px": 573,
+              "bbox_x_px": 558,
+              "bbox_y_px": 521,
+              "bbox_w_px": 157,
+              "bbox_h_px": 104,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 494,
+              "anchor_y_px": 662,
+              "bbox_x_px": 488,
+              "bbox_y_px": 653,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 60
+            },
+            {
+              "socket_id": "AnimPart_Flag_Market",
+              "prop_kind": "flag",
+              "anchor_x_px": 380,
+              "anchor_y_px": 554,
+              "bbox_x_px": 366,
+              "bbox_y_px": 523,
+              "bbox_w_px": 28,
+              "bbox_h_px": 61,
+              "z_order_hint": 70
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 494,
+              "anchor_y_px": 532,
+              "bbox_x_px": 488,
+              "bbox_y_px": 523,
+              "bbox_w_px": 12,
+              "bbox_h_px": 17,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_TreeCanopy_1",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 604,
+              "anchor_y_px": 467,
+              "bbox_x_px": 523,
+              "bbox_y_px": 411,
+              "bbox_w_px": 163,
+              "bbox_h_px": 112,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 600,
+              "anchor_y_px": 567,
+              "bbox_x_px": 594,
+              "bbox_y_px": 558,
+              "bbox_w_px": 11,
+              "bbox_h_px": 18,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 418,
+              "anchor_y_px": 569,
+              "bbox_x_px": 413,
+              "bbox_y_px": 560,
+              "bbox_w_px": 11,
+              "bbox_h_px": 18,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 660,
+              "anchor_y_px": 597,
+              "bbox_x_px": 654,
+              "bbox_y_px": 588,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_1",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 385,
+              "anchor_y_px": 592,
+              "bbox_x_px": 346,
+              "bbox_y_px": 536,
+              "bbox_w_px": 78,
+              "bbox_h_px": 111,
+              "z_order_hint": 60
+            },
+            {
+              "socket_id": "AnimPart_Flag_Market",
+              "prop_kind": "flag",
+              "anchor_x_px": 606,
+              "anchor_y_px": 572,
+              "bbox_x_px": 592,
+              "bbox_y_px": 542,
+              "bbox_w_px": 28,
+              "bbox_h_px": 61,
+              "z_order_hint": 70
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Shipyard_Large_3x3": {
+      "lot_type": "3x3",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        833
+      ],
+      "ground_center_px": [
+        512,
+        652
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_Set_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 506,
+              "anchor_y_px": 444,
+              "bbox_x_px": 500,
+              "bbox_y_px": 435,
+              "bbox_w_px": 12,
+              "bbox_h_px": 17,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 559,
+              "anchor_y_px": 470,
+              "bbox_x_px": 553,
+              "bbox_y_px": 461,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Boat_Hull_TreasureJunk",
+              "prop_kind": "boat_hull",
+              "anchor_x_px": 412,
+              "anchor_y_px": 510,
+              "bbox_x_px": 282,
+              "bbox_y_px": 350,
+              "bbox_w_px": 259,
+              "bbox_h_px": 320,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Crane_MastGantry",
+              "prop_kind": "crane",
+              "anchor_x_px": 442,
+              "anchor_y_px": 486,
+              "bbox_x_px": 338,
+              "bbox_y_px": 318,
+              "bbox_w_px": 208,
+              "bbox_h_px": 337,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Boat_Hull_Secondary",
+              "prop_kind": "boat_hull",
+              "anchor_x_px": 544,
+              "anchor_y_px": 662,
+              "bbox_x_px": 452,
+              "bbox_y_px": 593,
+              "bbox_w_px": 185,
+              "bbox_h_px": 137,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Scaffolding_Perimeter",
+              "prop_kind": "scaffolding",
+              "anchor_x_px": 456,
+              "anchor_y_px": 590,
+              "bbox_x_px": 254,
+              "bbox_y_px": 432,
+              "bbox_w_px": 404,
+              "bbox_h_px": 316,
+              "z_order_hint": 60
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Boat_Hull_Secondary",
+              "prop_kind": "boat_hull",
+              "anchor_x_px": 618,
+              "anchor_y_px": 593,
+              "bbox_x_px": 525,
+              "bbox_y_px": 524,
+              "bbox_w_px": 185,
+              "bbox_h_px": 138,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 382,
+              "anchor_y_px": 511,
+              "bbox_x_px": 376,
+              "bbox_y_px": 502,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 329,
+              "anchor_y_px": 538,
+              "bbox_x_px": 323,
+              "bbox_y_px": 529,
+              "bbox_w_px": 12,
+              "bbox_h_px": 17,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Crane_MastGantry",
+              "prop_kind": "crane",
+              "anchor_x_px": 462,
+              "anchor_y_px": 544,
+              "bbox_x_px": 340,
+              "bbox_y_px": 386,
+              "bbox_w_px": 243,
+              "bbox_h_px": 315,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Scaffolding_Perimeter",
+              "prop_kind": "scaffolding",
+              "anchor_x_px": 577,
+              "anchor_y_px": 586,
+              "bbox_x_px": 375,
+              "bbox_y_px": 427,
+              "bbox_w_px": 404,
+              "bbox_h_px": 317,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Boat_Hull_TreasureJunk",
+              "prop_kind": "boat_hull",
+              "anchor_x_px": 474,
+              "anchor_y_px": 578,
+              "bbox_x_px": 345,
+              "bbox_y_px": 419,
+              "bbox_w_px": 259,
+              "bbox_h_px": 319,
+              "z_order_hint": 60
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Shipyard_Medium_3x3": {
+      "lot_type": "3x3",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        833
+      ],
+      "ground_center_px": [
+        512,
+        652
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_Set_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 576,
+              "anchor_y_px": 483,
+              "bbox_x_px": 570,
+              "bbox_y_px": 474,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Boat_Hull_SeaJunk",
+              "prop_kind": "boat_hull",
+              "anchor_x_px": 488,
+              "anchor_y_px": 612,
+              "bbox_x_px": 371,
+              "bbox_y_px": 525,
+              "bbox_w_px": 234,
+              "bbox_h_px": 175,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 307,
+              "anchor_y_px": 536,
+              "bbox_x_px": 301,
+              "bbox_y_px": 526,
+              "bbox_w_px": 12,
+              "bbox_h_px": 19,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Scaffolding_Flanks",
+              "prop_kind": "scaffolding",
+              "anchor_x_px": 498,
+              "anchor_y_px": 574,
+              "bbox_x_px": 332,
+              "bbox_y_px": 433,
+              "bbox_w_px": 333,
+              "bbox_h_px": 283,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Crane_Lift",
+              "prop_kind": "crane",
+              "anchor_x_px": 520,
+              "anchor_y_px": 658,
+              "bbox_x_px": 459,
+              "bbox_y_px": 575,
+              "bbox_w_px": 122,
+              "bbox_h_px": 165,
+              "z_order_hint": 50
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_Set_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 398,
+              "anchor_y_px": 508,
+              "bbox_x_px": 392,
+              "bbox_y_px": 499,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Crane_Lift",
+              "prop_kind": "crane",
+              "anchor_x_px": 684,
+              "anchor_y_px": 549,
+              "bbox_x_px": 607,
+              "bbox_y_px": 468,
+              "bbox_w_px": 155,
+              "bbox_h_px": 162,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Boat_Hull_SeaJunk",
+              "prop_kind": "boat_hull",
+              "anchor_x_px": 536,
+              "anchor_y_px": 612,
+              "bbox_x_px": 419,
+              "bbox_y_px": 525,
+              "bbox_w_px": 234,
+              "bbox_h_px": 175,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Scaffolding_Flanks",
+              "prop_kind": "scaffolding",
+              "anchor_x_px": 540,
+              "anchor_y_px": 568,
+              "bbox_x_px": 374,
+              "bbox_y_px": 426,
+              "bbox_w_px": 333,
+              "bbox_h_px": 283,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 520,
+              "anchor_y_px": 634,
+              "bbox_x_px": 514,
+              "bbox_y_px": 625,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 50
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Shipyard_Small_3x3": {
+      "lot_type": "3x3",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        833
+      ],
+      "ground_center_px": [
+        512,
+        652
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Boat_Hull_Sampan",
+              "prop_kind": "boat_hull",
+              "anchor_x_px": 450,
+              "anchor_y_px": 608,
+              "bbox_x_px": 352,
+              "bbox_y_px": 540,
+              "bbox_w_px": 195,
+              "bbox_h_px": 136,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_Set",
+              "prop_kind": "lantern",
+              "anchor_x_px": 618,
+              "anchor_y_px": 591,
+              "bbox_x_px": 612,
+              "bbox_y_px": 583,
+              "bbox_w_px": 11,
+              "bbox_h_px": 16,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_Set",
+              "prop_kind": "lantern",
+              "anchor_x_px": 522,
+              "anchor_y_px": 534,
+              "bbox_x_px": 516,
+              "bbox_y_px": 525,
+              "bbox_w_px": 11,
+              "bbox_h_px": 17,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Boat_Hull_Sampan",
+              "prop_kind": "boat_hull",
+              "anchor_x_px": 511,
+              "anchor_y_px": 640,
+              "bbox_x_px": 414,
+              "bbox_y_px": 572,
+              "bbox_w_px": 194,
+              "bbox_h_px": 136,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Tavern_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_1",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 501,
+              "anchor_y_px": 402,
+              "bbox_x_px": 432,
+              "bbox_y_px": 338,
+              "bbox_w_px": 138,
+              "bbox_h_px": 128,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 526,
+              "anchor_y_px": 283,
+              "bbox_x_px": 517,
+              "bbox_y_px": 270,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_5",
+              "prop_kind": "lantern",
+              "anchor_x_px": 424,
+              "anchor_y_px": 518,
+              "bbox_x_px": 416,
+              "bbox_y_px": 505,
+              "bbox_w_px": 17,
+              "bbox_h_px": 27,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 362,
+              "anchor_y_px": 364,
+              "bbox_x_px": 354,
+              "bbox_y_px": 351,
+              "bbox_w_px": 17,
+              "bbox_h_px": 27,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 738,
+              "anchor_y_px": 389,
+              "bbox_x_px": 730,
+              "bbox_y_px": 376,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Lantern_6",
+              "prop_kind": "lantern",
+              "anchor_x_px": 526,
+              "anchor_y_px": 569,
+              "bbox_x_px": 517,
+              "bbox_y_px": 556,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 60
+            },
+            {
+              "socket_id": "AnimPart_Flag_WinePavilion",
+              "prop_kind": "flag",
+              "anchor_x_px": 337,
+              "anchor_y_px": 404,
+              "bbox_x_px": 318,
+              "bbox_y_px": 356,
+              "bbox_w_px": 38,
+              "bbox_h_px": 95,
+              "z_order_hint": 70
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 576,
+              "anchor_y_px": 471,
+              "bbox_x_px": 567,
+              "bbox_y_px": 458,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 80
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 498,
+              "anchor_y_px": 283,
+              "bbox_x_px": 490,
+              "bbox_y_px": 270,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_6",
+              "prop_kind": "lantern",
+              "anchor_x_px": 600,
+              "anchor_y_px": 518,
+              "bbox_x_px": 591,
+              "bbox_y_px": 505,
+              "bbox_w_px": 17,
+              "bbox_h_px": 27,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_1",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 291,
+              "anchor_y_px": 505,
+              "bbox_x_px": 250,
+              "bbox_y_px": 438,
+              "bbox_w_px": 82,
+              "bbox_h_px": 134,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 662,
+              "anchor_y_px": 364,
+              "bbox_x_px": 653,
+              "bbox_y_px": 351,
+              "bbox_w_px": 17,
+              "bbox_h_px": 27,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 286,
+              "anchor_y_px": 389,
+              "bbox_x_px": 277,
+              "bbox_y_px": 376,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Lantern_5",
+              "prop_kind": "lantern",
+              "anchor_x_px": 498,
+              "anchor_y_px": 569,
+              "bbox_x_px": 490,
+              "bbox_y_px": 556,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 60
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 448,
+              "anchor_y_px": 471,
+              "bbox_x_px": 440,
+              "bbox_y_px": 458,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 70
+            },
+            {
+              "socket_id": "AnimPart_Flag_WinePavilion",
+              "prop_kind": "flag",
+              "anchor_x_px": 525,
+              "anchor_y_px": 484,
+              "bbox_x_px": 506,
+              "bbox_y_px": 437,
+              "bbox_w_px": 38,
+              "bbox_h_px": 95,
+              "z_order_hint": 80
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Tavern_T0_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_1",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 481,
+              "anchor_y_px": 432,
+              "bbox_x_px": 411,
+              "bbox_y_px": 360,
+              "bbox_w_px": 140,
+              "bbox_h_px": 143,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 406,
+              "anchor_y_px": 558,
+              "bbox_x_px": 398,
+              "bbox_y_px": 545,
+              "bbox_w_px": 17,
+              "bbox_h_px": 27,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Flag_Wine",
+              "prop_kind": "flag",
+              "anchor_x_px": 374,
+              "anchor_y_px": 425,
+              "bbox_x_px": 353,
+              "bbox_y_px": 375,
+              "bbox_w_px": 43,
+              "bbox_h_px": 100,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 547,
+              "anchor_y_px": 630,
+              "bbox_x_px": 538,
+              "bbox_y_px": 616,
+              "bbox_w_px": 18,
+              "bbox_h_px": 27,
+              "z_order_hint": 40
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_1",
+              "x_px": 701,
+              "y_px": 438,
+              "smoke_profile": "hearth_cooking_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 644,
+              "anchor_y_px": 546,
+              "bbox_x_px": 636,
+              "bbox_y_px": 532,
+              "bbox_w_px": 17,
+              "bbox_h_px": 27,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_1",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 348,
+              "anchor_y_px": 536,
+              "bbox_x_px": 263,
+              "bbox_y_px": 462,
+              "bbox_w_px": 171,
+              "bbox_h_px": 149,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 504,
+              "anchor_y_px": 616,
+              "bbox_x_px": 495,
+              "bbox_y_px": 602,
+              "bbox_w_px": 18,
+              "bbox_h_px": 27,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Flag_Wine",
+              "prop_kind": "flag",
+              "anchor_x_px": 516,
+              "anchor_y_px": 492,
+              "bbox_x_px": 494,
+              "bbox_y_px": 442,
+              "bbox_w_px": 43,
+              "bbox_h_px": 100,
+              "z_order_hint": 40
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_1",
+              "x_px": 506,
+              "y_px": 346,
+              "smoke_profile": "hearth_cooking_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Core_Warehouse_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 462,
+              "anchor_y_px": 500,
+              "bbox_x_px": 454,
+              "bbox_y_px": 487,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 564,
+              "anchor_y_px": 550,
+              "bbox_x_px": 555,
+              "bbox_y_px": 538,
+              "bbox_w_px": 17,
+              "bbox_h_px": 25,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 331,
+              "anchor_y_px": 586,
+              "bbox_x_px": 323,
+              "bbox_y_px": 574,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 420,
+              "anchor_y_px": 631,
+              "bbox_x_px": 411,
+              "bbox_y_px": 618,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Flag_Warehouse",
+              "prop_kind": "flag",
+              "anchor_x_px": 532,
+              "anchor_y_px": 563,
+              "bbox_x_px": 516,
+              "bbox_y_px": 522,
+              "bbox_w_px": 33,
+              "bbox_h_px": 82,
+              "z_order_hint": 50
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 562,
+              "anchor_y_px": 500,
+              "bbox_x_px": 554,
+              "bbox_y_px": 487,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Flag_Warehouse",
+              "prop_kind": "flag",
+              "anchor_x_px": 745,
+              "anchor_y_px": 436,
+              "bbox_x_px": 729,
+              "bbox_y_px": 396,
+              "bbox_w_px": 32,
+              "bbox_h_px": 81,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 460,
+              "anchor_y_px": 550,
+              "bbox_x_px": 452,
+              "bbox_y_px": 538,
+              "bbox_w_px": 17,
+              "bbox_h_px": 25,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 693,
+              "anchor_y_px": 586,
+              "bbox_x_px": 685,
+              "bbox_y_px": 574,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 604,
+              "anchor_y_px": 631,
+              "bbox_x_px": 596,
+              "bbox_y_px": 618,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 50
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Yamen_3x3": {
+      "lot_type": "3x3",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        833
+      ],
+      "ground_center_px": [
+        512,
+        652
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_1",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 396,
+              "anchor_y_px": 540,
+              "bbox_x_px": 354,
+              "bbox_y_px": 486,
+              "bbox_w_px": 84,
+              "bbox_h_px": 108,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 422,
+              "anchor_y_px": 560,
+              "bbox_x_px": 416,
+              "bbox_y_px": 551,
+              "bbox_w_px": 11,
+              "bbox_h_px": 18,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Flag_1",
+              "prop_kind": "flag",
+              "anchor_x_px": 348,
+              "anchor_y_px": 520,
+              "bbox_x_px": 336,
+              "bbox_y_px": 488,
+              "bbox_w_px": 23,
+              "bbox_h_px": 65,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 503,
+              "anchor_y_px": 600,
+              "bbox_x_px": 497,
+              "bbox_y_px": 591,
+              "bbox_w_px": 12,
+              "bbox_h_px": 19,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 327,
+              "anchor_y_px": 622,
+              "bbox_x_px": 321,
+              "bbox_y_px": 613,
+              "bbox_w_px": 12,
+              "bbox_h_px": 19,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_2",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 546,
+              "anchor_y_px": 610,
+              "bbox_x_px": 503,
+              "bbox_y_px": 565,
+              "bbox_w_px": 85,
+              "bbox_h_px": 89,
+              "z_order_hint": 60
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 404,
+              "anchor_y_px": 661,
+              "bbox_x_px": 398,
+              "bbox_y_px": 652,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 70
+            },
+            {
+              "socket_id": "AnimPart_Flag_2",
+              "prop_kind": "flag",
+              "anchor_x_px": 489,
+              "anchor_y_px": 592,
+              "bbox_x_px": 478,
+              "bbox_y_px": 559,
+              "bbox_w_px": 22,
+              "bbox_h_px": 65,
+              "z_order_hint": 80
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_2",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 625,
+              "anchor_y_px": 533,
+              "bbox_x_px": 578,
+              "bbox_y_px": 482,
+              "bbox_w_px": 94,
+              "bbox_h_px": 102,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 602,
+              "anchor_y_px": 560,
+              "bbox_x_px": 597,
+              "bbox_y_px": 551,
+              "bbox_w_px": 11,
+              "bbox_h_px": 18,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Flag_2",
+              "prop_kind": "flag",
+              "anchor_x_px": 704,
+              "anchor_y_px": 508,
+              "bbox_x_px": 692,
+              "bbox_y_px": 475,
+              "bbox_w_px": 23,
+              "bbox_h_px": 65,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 521,
+              "anchor_y_px": 600,
+              "bbox_x_px": 515,
+              "bbox_y_px": 591,
+              "bbox_w_px": 12,
+              "bbox_h_px": 19,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 697,
+              "anchor_y_px": 622,
+              "bbox_x_px": 691,
+              "bbox_y_px": 613,
+              "bbox_w_px": 12,
+              "bbox_h_px": 19,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_1",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 470,
+              "anchor_y_px": 628,
+              "bbox_x_px": 432,
+              "bbox_y_px": 590,
+              "bbox_w_px": 76,
+              "bbox_h_px": 76,
+              "z_order_hint": 60
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 620,
+              "anchor_y_px": 661,
+              "bbox_x_px": 614,
+              "bbox_y_px": 652,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 70
+            },
+            {
+              "socket_id": "AnimPart_Flag_1",
+              "prop_kind": "flag",
+              "anchor_x_px": 562,
+              "anchor_y_px": 578,
+              "bbox_x_px": 550,
+              "bbox_y_px": 545,
+              "bbox_w_px": 23,
+              "bbox_h_px": 65,
+              "z_order_hint": 80
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Core_Yamen_T0_3x3": {
+      "lot_type": "3x3",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        833
+      ],
+      "ground_center_px": [
+        512,
+        652
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 494,
+              "anchor_y_px": 530,
+              "bbox_x_px": 488,
+              "bbox_y_px": 520,
+              "bbox_w_px": 12,
+              "bbox_h_px": 19,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 562,
+              "anchor_y_px": 564,
+              "bbox_x_px": 556,
+              "bbox_y_px": 554,
+              "bbox_w_px": 11,
+              "bbox_h_px": 19,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_1",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 647,
+              "anchor_y_px": 572,
+              "bbox_x_px": 597,
+              "bbox_y_px": 510,
+              "bbox_w_px": 100,
+              "bbox_h_px": 125,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 345,
+              "anchor_y_px": 630,
+              "bbox_x_px": 339,
+              "bbox_y_px": 621,
+              "bbox_w_px": 12,
+              "bbox_h_px": 19,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 404,
+              "anchor_y_px": 660,
+              "bbox_x_px": 398,
+              "bbox_y_px": 651,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Flag_Yamen",
+              "prop_kind": "flag",
+              "anchor_x_px": 464,
+              "anchor_y_px": 601,
+              "bbox_x_px": 451,
+              "bbox_y_px": 571,
+              "bbox_w_px": 26,
+              "bbox_h_px": 60,
+              "z_order_hint": 60
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_1",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 592,
+              "anchor_y_px": 468,
+              "bbox_x_px": 534,
+              "bbox_y_px": 400,
+              "bbox_w_px": 117,
+              "bbox_h_px": 136,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 530,
+              "anchor_y_px": 530,
+              "bbox_x_px": 524,
+              "bbox_y_px": 520,
+              "bbox_w_px": 12,
+              "bbox_h_px": 19,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 462,
+              "anchor_y_px": 564,
+              "bbox_x_px": 457,
+              "bbox_y_px": 554,
+              "bbox_w_px": 11,
+              "bbox_h_px": 19,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Flag_Yamen",
+              "prop_kind": "flag",
+              "anchor_x_px": 684,
+              "anchor_y_px": 539,
+              "bbox_x_px": 671,
+              "bbox_y_px": 509,
+              "bbox_w_px": 26,
+              "bbox_h_px": 60,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 679,
+              "anchor_y_px": 630,
+              "bbox_x_px": 673,
+              "bbox_y_px": 621,
+              "bbox_w_px": 12,
+              "bbox_h_px": 19,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 620,
+              "anchor_y_px": 660,
+              "bbox_x_px": 614,
+              "bbox_y_px": 651,
+              "bbox_w_px": 12,
+              "bbox_h_px": 18,
+              "z_order_hint": 60
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Plaza_Landmark_T0_1x1": {
+      "lot_type": "1x1",
+      "lot_cells_w": 1,
+      "lot_cells_h": 1,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        821
+      ],
+      "ground_center_px": [
+        512,
+        660
+      ],
+      "lot_width_px": 644,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Well",
+              "prop_kind": "well",
+              "anchor_x_px": 447,
+              "anchor_y_px": 567,
+              "bbox_x_px": 358,
+              "bbox_y_px": 446,
+              "bbox_w_px": 178,
+              "bbox_h_px": 242,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_TreeCanopy",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 606,
+              "anchor_y_px": 392,
+              "bbox_x_px": 366,
+              "bbox_y_px": 236,
+              "bbox_w_px": 481,
+              "bbox_h_px": 311,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_TreeCanopy",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 505,
+              "anchor_y_px": 324,
+              "bbox_x_px": 285,
+              "bbox_y_px": 179,
+              "bbox_w_px": 440,
+              "bbox_h_px": 290,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Well",
+              "prop_kind": "well",
+              "anchor_x_px": 505,
+              "anchor_y_px": 603,
+              "bbox_x_px": 416,
+              "bbox_y_px": 482,
+              "bbox_w_px": 178,
+              "bbox_h_px": 242,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Plaza_Landmark_T1T2_1x1": {
+      "lot_type": "1x1",
+      "lot_cells_w": 1,
+      "lot_cells_h": 1,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        821
+      ],
+      "ground_center_px": [
+        512,
+        660
+      ],
+      "lot_width_px": 644,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 417,
+              "anchor_y_px": 386,
+              "bbox_x_px": 406,
+              "bbox_y_px": 367,
+              "bbox_w_px": 22,
+              "bbox_h_px": 37,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 572,
+              "anchor_y_px": 463,
+              "bbox_x_px": 561,
+              "bbox_y_px": 444,
+              "bbox_w_px": 21,
+              "bbox_h_px": 38,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 607,
+              "anchor_y_px": 386,
+              "bbox_x_px": 596,
+              "bbox_y_px": 367,
+              "bbox_w_px": 22,
+              "bbox_h_px": 37,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 452,
+              "anchor_y_px": 463,
+              "bbox_x_px": 442,
+              "bbox_y_px": 444,
+              "bbox_w_px": 21,
+              "bbox_h_px": 38,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Res_Inner_v1_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_TreeCanopy_01",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 346,
+              "anchor_y_px": 518,
+              "bbox_x_px": 290,
+              "bbox_y_px": 470,
+              "bbox_w_px": 112,
+              "bbox_h_px": 95,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 344,
+              "anchor_y_px": 602,
+              "bbox_x_px": 335,
+              "bbox_y_px": 579,
+              "bbox_w_px": 17,
+              "bbox_h_px": 45,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 414,
+              "anchor_y_px": 636,
+              "bbox_x_px": 406,
+              "bbox_y_px": 614,
+              "bbox_w_px": 17,
+              "bbox_h_px": 45,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 716,
+              "y_px": 357,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_01_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 680,
+              "anchor_y_px": 602,
+              "bbox_x_px": 672,
+              "bbox_y_px": 579,
+              "bbox_w_px": 17,
+              "bbox_h_px": 45,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 610,
+              "anchor_y_px": 636,
+              "bbox_x_px": 601,
+              "bbox_y_px": 614,
+              "bbox_w_px": 17,
+              "bbox_h_px": 45,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_TreeCanopy_01",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 516,
+              "anchor_y_px": 600,
+              "bbox_x_px": 473,
+              "bbox_y_px": 565,
+              "bbox_w_px": 86,
+              "bbox_h_px": 69,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 509,
+              "y_px": 257,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Res_Inner_v2_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_TreeCanopy",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 512,
+              "anchor_y_px": 378,
+              "bbox_x_px": 416,
+              "bbox_y_px": 309,
+              "bbox_w_px": 193,
+              "bbox_h_px": 137,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lanterns_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 506,
+              "anchor_y_px": 508,
+              "bbox_x_px": 498,
+              "bbox_y_px": 497,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lanterns_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 562,
+              "anchor_y_px": 537,
+              "bbox_x_px": 555,
+              "bbox_y_px": 525,
+              "bbox_w_px": 15,
+              "bbox_h_px": 24,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Bamboo",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 640,
+              "anchor_y_px": 576,
+              "bbox_x_px": 586,
+              "bbox_y_px": 506,
+              "bbox_w_px": 109,
+              "bbox_h_px": 139,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lanterns_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 336,
+              "anchor_y_px": 628,
+              "bbox_x_px": 329,
+              "bbox_y_px": 617,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 50
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 598,
+              "anchor_y_px": 464,
+              "bbox_x_px": 545,
+              "bbox_y_px": 394,
+              "bbox_w_px": 107,
+              "bbox_h_px": 141,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lanterns_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 490,
+              "anchor_y_px": 522,
+              "bbox_x_px": 483,
+              "bbox_y_px": 511,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lanterns_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 432,
+              "anchor_y_px": 552,
+              "bbox_x_px": 425,
+              "bbox_y_px": 540,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_TreeCanopy",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 315,
+              "anchor_y_px": 478,
+              "bbox_x_px": 202,
+              "bbox_y_px": 408,
+              "bbox_w_px": 226,
+              "bbox_h_px": 140,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lanterns_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 638,
+              "anchor_y_px": 654,
+              "bbox_x_px": 630,
+              "bbox_y_px": 642,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 50
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Res_Outer_v1_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lanterns_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 534,
+              "anchor_y_px": 536,
+              "bbox_x_px": 526,
+              "bbox_y_px": 524,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lanterns_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 318,
+              "anchor_y_px": 600,
+              "bbox_x_px": 311,
+              "bbox_y_px": 588,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Bamboo",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 516,
+              "anchor_y_px": 626,
+              "bbox_x_px": 458,
+              "bbox_y_px": 551,
+              "bbox_w_px": 116,
+              "bbox_h_px": 150,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney",
+              "x_px": 722,
+              "y_px": 432,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lanterns_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 496,
+              "anchor_y_px": 534,
+              "bbox_x_px": 488,
+              "bbox_y_px": 522,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Bamboo",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 712,
+              "anchor_y_px": 516,
+              "bbox_x_px": 644,
+              "bbox_y_px": 435,
+              "bbox_w_px": 136,
+              "bbox_h_px": 162,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lanterns_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 576,
+              "anchor_y_px": 664,
+              "bbox_x_px": 569,
+              "bbox_y_px": 653,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney",
+              "x_px": 506,
+              "y_px": 330,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Res_Outer_v2_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 536,
+              "anchor_y_px": 452,
+              "bbox_x_px": 471,
+              "bbox_y_px": 395,
+              "bbox_w_px": 129,
+              "bbox_h_px": 113,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lanterns_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 321,
+              "anchor_y_px": 564,
+              "bbox_x_px": 313,
+              "bbox_y_px": 551,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lanterns_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 504,
+              "anchor_y_px": 654,
+              "bbox_x_px": 496,
+              "bbox_y_px": 642,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Flag",
+              "prop_kind": "flag",
+              "anchor_x_px": 544,
+              "anchor_y_px": 620,
+              "bbox_x_px": 531,
+              "bbox_y_px": 581,
+              "bbox_w_px": 26,
+              "bbox_h_px": 77,
+              "z_order_hint": 40
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney",
+              "x_px": 688,
+              "y_px": 391,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 294,
+              "anchor_y_px": 548,
+              "bbox_x_px": 243,
+              "bbox_y_px": 500,
+              "bbox_w_px": 103,
+              "bbox_h_px": 95,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lanterns_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 694,
+              "anchor_y_px": 568,
+              "bbox_x_px": 686,
+              "bbox_y_px": 556,
+              "bbox_w_px": 16,
+              "bbox_h_px": 24,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Flag",
+              "prop_kind": "flag",
+              "anchor_x_px": 748,
+              "anchor_y_px": 486,
+              "bbox_x_px": 734,
+              "bbox_y_px": 447,
+              "bbox_w_px": 27,
+              "bbox_h_px": 77,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lanterns_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 511,
+              "anchor_y_px": 660,
+              "bbox_x_px": 503,
+              "bbox_y_px": 647,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 40
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney",
+              "x_px": 491,
+              "y_px": 313,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Res_Suburb_Yard_v1_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_TreeCanopy",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 496,
+              "anchor_y_px": 379,
+              "bbox_x_px": 389,
+              "bbox_y_px": 313,
+              "bbox_w_px": 213,
+              "bbox_h_px": 132,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney",
+              "x_px": 725,
+              "y_px": 423,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_TreeCanopy",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 324,
+              "anchor_y_px": 474,
+              "bbox_x_px": 222,
+              "bbox_y_px": 393,
+              "bbox_w_px": 203,
+              "bbox_h_px": 161,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney",
+              "x_px": 494,
+              "y_px": 326,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Res_Suburb_v1_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_TreeCanopy",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 678,
+              "anchor_y_px": 460,
+              "bbox_x_px": 553,
+              "bbox_y_px": 377,
+              "bbox_w_px": 249,
+              "bbox_h_px": 167,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney",
+              "x_px": 512,
+              "y_px": 351,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_TreeCanopy",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 494,
+              "anchor_y_px": 384,
+              "bbox_x_px": 376,
+              "bbox_y_px": 316,
+              "bbox_w_px": 236,
+              "bbox_h_px": 135,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney",
+              "x_px": 317,
+              "y_px": 448,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Res_Suburb_v2_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_TreeCanopy",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 391,
+              "anchor_y_px": 437,
+              "bbox_x_px": 298,
+              "bbox_y_px": 375,
+              "bbox_w_px": 186,
+              "bbox_h_px": 124,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney",
+              "x_px": 509,
+              "y_px": 335,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_TreeCanopy",
+              "prop_kind": "tree_canopy",
+              "anchor_x_px": 417,
+              "anchor_y_px": 551,
+              "bbox_x_px": 315,
+              "bbox_y_px": 490,
+              "bbox_w_px": 204,
+              "bbox_h_px": 122,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney",
+              "x_px": 308,
+              "y_px": 439,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Wall_Construct_1x1": {
+      "lot_type": "1x1",
+      "lot_cells_w": 1,
+      "lot_cells_h": 1,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        821
+      ],
+      "ground_center_px": [
+        512,
+        660
+      ],
+      "lot_width_px": 644,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Wall_Corner_1x1": {
+      "lot_type": "1x1",
+      "lot_cells_w": 1,
+      "lot_cells_h": 1,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        821
+      ],
+      "ground_center_px": [
+        512,
+        660
+      ],
+      "lot_width_px": 644,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Wall_Gate_3x3": {
+      "lot_type": "3x3_gate",
+      "lot_cells_w": 3,
+      "lot_cells_h": 3,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        445,
+        1080
+      ],
+      "ground_center_px": [
+        512,
+        730
+      ],
+      "lot_width_px": 1280,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "south_anchor_px": [
+            445,
+            1080
+          ],
+          "sockets": [],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "south_anchor_px": [
+            579,
+            1080
+          ],
+          "sockets": [],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Wall_Straight_1x1": {
+      "lot_type": "1x1",
+      "lot_cells_w": 1,
+      "lot_cells_h": 1,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        821
+      ],
+      "ground_center_px": [
+        512,
+        660
+      ],
+      "lot_width_px": 644,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Wks_T1_Brick_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 571,
+              "anchor_y_px": 560,
+              "bbox_x_px": 564,
+              "bbox_y_px": 548,
+              "bbox_w_px": 14,
+              "bbox_h_px": 24,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_DryingRack_01",
+              "prop_kind": "drying_rack",
+              "anchor_x_px": 532,
+              "anchor_y_px": 662,
+              "bbox_x_px": 439,
+              "bbox_y_px": 580,
+              "bbox_w_px": 185,
+              "bbox_h_px": 165,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 522,
+              "y_px": 337,
+              "smoke_profile": "heavy_kiln_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 519,
+              "anchor_y_px": 527,
+              "bbox_x_px": 512,
+              "bbox_y_px": 515,
+              "bbox_w_px": 14,
+              "bbox_h_px": 24,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_DryingRack_01",
+              "prop_kind": "drying_rack",
+              "anchor_x_px": 619,
+              "anchor_y_px": 598,
+              "bbox_x_px": 527,
+              "bbox_y_px": 516,
+              "bbox_w_px": 184,
+              "bbox_h_px": 165,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 327,
+              "y_px": 424,
+              "smoke_profile": "heavy_kiln_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Wks_T1_Hemp_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 497,
+              "anchor_y_px": 403,
+              "bbox_x_px": 431,
+              "bbox_y_px": 332,
+              "bbox_w_px": 132,
+              "bbox_h_px": 142,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_DryingRack_01",
+              "prop_kind": "drying_rack",
+              "anchor_x_px": 539,
+              "anchor_y_px": 643,
+              "bbox_x_px": 457,
+              "bbox_y_px": 536,
+              "bbox_w_px": 164,
+              "bbox_h_px": 214,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_DryingRack_01",
+              "prop_kind": "drying_rack",
+              "anchor_x_px": 631,
+              "anchor_y_px": 570,
+              "bbox_x_px": 549,
+              "bbox_y_px": 463,
+              "bbox_w_px": 164,
+              "bbox_h_px": 214,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 325,
+              "anchor_y_px": 498,
+              "bbox_x_px": 253,
+              "bbox_y_px": 416,
+              "bbox_w_px": 144,
+              "bbox_h_px": 165,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Wks_T1_Lumber_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Dust_01",
+              "prop_kind": "prop",
+              "anchor_x_px": 473,
+              "anchor_y_px": 656,
+              "bbox_x_px": 439,
+              "bbox_y_px": 636,
+              "bbox_w_px": 68,
+              "bbox_h_px": 41,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_SawFrame_01",
+              "prop_kind": "prop",
+              "anchor_x_px": 468,
+              "anchor_y_px": 606,
+              "bbox_x_px": 406,
+              "bbox_y_px": 529,
+              "bbox_w_px": 124,
+              "bbox_h_px": 155,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Dust_01",
+              "prop_kind": "prop",
+              "anchor_x_px": 530,
+              "anchor_y_px": 666,
+              "bbox_x_px": 493,
+              "bbox_y_px": 645,
+              "bbox_w_px": 74,
+              "bbox_h_px": 41,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_SawFrame_01",
+              "prop_kind": "prop",
+              "anchor_x_px": 524,
+              "anchor_y_px": 622,
+              "bbox_x_px": 465,
+              "bbox_y_px": 541,
+              "bbox_w_px": 117,
+              "bbox_h_px": 161,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Wks_T1_Meat_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_DryingRack_01",
+              "prop_kind": "drying_rack",
+              "anchor_x_px": 444,
+              "anchor_y_px": 590,
+              "bbox_x_px": 376,
+              "bbox_y_px": 502,
+              "bbox_w_px": 136,
+              "bbox_h_px": 175,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 456,
+              "anchor_y_px": 526,
+              "bbox_x_px": 449,
+              "bbox_y_px": 514,
+              "bbox_w_px": 15,
+              "bbox_h_px": 24,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 506,
+              "y_px": 309,
+              "smoke_profile": "workshop_warm_steam"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_DryingRack_01",
+              "prop_kind": "drying_rack",
+              "anchor_x_px": 500,
+              "anchor_y_px": 630,
+              "bbox_x_px": 432,
+              "bbox_y_px": 542,
+              "bbox_w_px": 136,
+              "bbox_h_px": 175,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 524,
+              "anchor_y_px": 548,
+              "bbox_x_px": 517,
+              "bbox_y_px": 536,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 305,
+              "y_px": 416,
+              "smoke_profile": "workshop_warm_steam"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Wks_T1_Ore_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 526,
+              "anchor_y_px": 570,
+              "bbox_x_px": 519,
+              "bbox_y_px": 558,
+              "bbox_w_px": 14,
+              "bbox_h_px": 23,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Minecart_01",
+              "prop_kind": "minecart",
+              "anchor_x_px": 430,
+              "anchor_y_px": 631,
+              "bbox_x_px": 385,
+              "bbox_y_px": 587,
+              "bbox_w_px": 91,
+              "bbox_h_px": 88,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 501,
+              "anchor_y_px": 568,
+              "bbox_x_px": 494,
+              "bbox_y_px": 557,
+              "bbox_w_px": 14,
+              "bbox_h_px": 23,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Minecart_01",
+              "prop_kind": "minecart",
+              "anchor_x_px": 544,
+              "anchor_y_px": 656,
+              "bbox_x_px": 498,
+              "bbox_y_px": 612,
+              "bbox_w_px": 91,
+              "bbox_h_px": 88,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Wks_T1_RawSilk_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 690,
+              "anchor_y_px": 506,
+              "bbox_x_px": 626,
+              "bbox_y_px": 432,
+              "bbox_w_px": 129,
+              "bbox_h_px": 149,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 472,
+              "anchor_y_px": 564,
+              "bbox_x_px": 465,
+              "bbox_y_px": 552,
+              "bbox_w_px": 15,
+              "bbox_h_px": 25,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_DryingRack_01",
+              "prop_kind": "drying_rack",
+              "anchor_x_px": 442,
+              "anchor_y_px": 628,
+              "bbox_x_px": 302,
+              "bbox_y_px": 514,
+              "bbox_w_px": 281,
+              "bbox_h_px": 228,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 489,
+              "y_px": 336,
+              "smoke_profile": "workshop_warm_steam"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 519,
+              "anchor_y_px": 424,
+              "bbox_x_px": 467,
+              "bbox_y_px": 359,
+              "bbox_w_px": 104,
+              "bbox_h_px": 131,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_DryingRack_01",
+              "prop_kind": "drying_rack",
+              "anchor_x_px": 578,
+              "anchor_y_px": 644,
+              "bbox_x_px": 461,
+              "bbox_y_px": 533,
+              "bbox_w_px": 235,
+              "bbox_h_px": 222,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 547,
+              "anchor_y_px": 567,
+              "bbox_x_px": 539,
+              "bbox_y_px": 555,
+              "bbox_w_px": 16,
+              "bbox_h_px": 24,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 302,
+              "y_px": 452,
+              "smoke_profile": "workshop_warm_steam"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Wks_T1_Rice_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Waterwheel_01",
+              "prop_kind": "waterwheel",
+              "anchor_x_px": 446,
+              "anchor_y_px": 506,
+              "bbox_x_px": 369,
+              "bbox_y_px": 414,
+              "bbox_w_px": 155,
+              "bbox_h_px": 185,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Waterwheel_01",
+              "prop_kind": "waterwheel",
+              "anchor_x_px": 382,
+              "anchor_y_px": 604,
+              "bbox_x_px": 304,
+              "bbox_y_px": 512,
+              "bbox_w_px": 155,
+              "bbox_h_px": 185,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Wks_T1_Salt_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Waterwheel_01",
+              "prop_kind": "waterwheel",
+              "anchor_x_px": 392,
+              "anchor_y_px": 594,
+              "bbox_x_px": 308,
+              "bbox_y_px": 518,
+              "bbox_w_px": 169,
+              "bbox_h_px": 152,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Waterwheel_01",
+              "prop_kind": "waterwheel",
+              "anchor_x_px": 478,
+              "anchor_y_px": 671,
+              "bbox_x_px": 393,
+              "bbox_y_px": 595,
+              "bbox_w_px": 169,
+              "bbox_h_px": 152,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Wks_T1_Spice_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_DryingRack_01",
+              "prop_kind": "drying_rack",
+              "anchor_x_px": 382,
+              "anchor_y_px": 618,
+              "bbox_x_px": 307,
+              "bbox_y_px": 544,
+              "bbox_w_px": 151,
+              "bbox_h_px": 147,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 426,
+              "anchor_y_px": 474,
+              "bbox_x_px": 418,
+              "bbox_y_px": 462,
+              "bbox_w_px": 15,
+              "bbox_h_px": 25,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 684,
+              "anchor_y_px": 506,
+              "bbox_x_px": 612,
+              "bbox_y_px": 423,
+              "bbox_w_px": 144,
+              "bbox_h_px": 165,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 550,
+              "anchor_y_px": 537,
+              "bbox_x_px": 543,
+              "bbox_y_px": 525,
+              "bbox_w_px": 15,
+              "bbox_h_px": 24,
+              "z_order_hint": 40
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 524,
+              "anchor_y_px": 414,
+              "bbox_x_px": 462,
+              "bbox_y_px": 338,
+              "bbox_w_px": 124,
+              "bbox_h_px": 151,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 576,
+              "anchor_y_px": 486,
+              "bbox_x_px": 568,
+              "bbox_y_px": 474,
+              "bbox_w_px": 16,
+              "bbox_h_px": 24,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_DryingRack_01",
+              "prop_kind": "drying_rack",
+              "anchor_x_px": 516,
+              "anchor_y_px": 680,
+              "bbox_x_px": 441,
+              "bbox_y_px": 607,
+              "bbox_w_px": 151,
+              "bbox_h_px": 146,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 452,
+              "anchor_y_px": 548,
+              "bbox_x_px": 444,
+              "bbox_y_px": 536,
+              "bbox_w_px": 15,
+              "bbox_h_px": 25,
+              "z_order_hint": 40
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Wks_T1_Tea_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_DryingRack_01",
+              "prop_kind": "drying_rack",
+              "anchor_x_px": 420,
+              "anchor_y_px": 648,
+              "bbox_x_px": 316,
+              "bbox_y_px": 577,
+              "bbox_w_px": 207,
+              "bbox_h_px": 141,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 464,
+              "anchor_y_px": 520,
+              "bbox_x_px": 457,
+              "bbox_y_px": 508,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 688,
+              "anchor_y_px": 505,
+              "bbox_x_px": 624,
+              "bbox_y_px": 422,
+              "bbox_w_px": 129,
+              "bbox_h_px": 166,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 500,
+              "y_px": 322,
+              "smoke_profile": "workshop_warm_steam"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 521,
+              "anchor_y_px": 428,
+              "bbox_x_px": 446,
+              "bbox_y_px": 359,
+              "bbox_w_px": 150,
+              "bbox_h_px": 139,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_DryingRack_01",
+              "prop_kind": "drying_rack",
+              "anchor_x_px": 548,
+              "anchor_y_px": 676,
+              "bbox_x_px": 445,
+              "bbox_y_px": 605,
+              "bbox_w_px": 207,
+              "bbox_h_px": 141,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 508,
+              "anchor_y_px": 546,
+              "bbox_x_px": 500,
+              "bbox_y_px": 534,
+              "bbox_w_px": 16,
+              "bbox_h_px": 23,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 309,
+              "y_px": 430,
+              "smoke_profile": "workshop_warm_steam"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Wks_T1_TungOil_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_01_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 452,
+              "anchor_y_px": 494,
+              "bbox_x_px": 444,
+              "bbox_y_px": 482,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_PressRam_01",
+              "prop_kind": "press_ram",
+              "anchor_x_px": 640,
+              "anchor_y_px": 584,
+              "bbox_x_px": 608,
+              "bbox_y_px": 534,
+              "bbox_w_px": 64,
+              "bbox_h_px": 100,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 564,
+              "anchor_y_px": 550,
+              "bbox_x_px": 557,
+              "bbox_y_px": 539,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_PressRam_01",
+              "prop_kind": "press_ram",
+              "anchor_x_px": 562,
+              "anchor_y_px": 494,
+              "bbox_x_px": 529,
+              "bbox_y_px": 443,
+              "bbox_w_px": 65,
+              "bbox_h_px": 103,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 572,
+              "anchor_y_px": 494,
+              "bbox_x_px": 565,
+              "bbox_y_px": 482,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 460,
+              "anchor_y_px": 550,
+              "bbox_x_px": 452,
+              "bbox_y_px": 539,
+              "bbox_w_px": 15,
+              "bbox_h_px": 23,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Wks_T2_Cloth_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_DryingCloth_01",
+              "prop_kind": "drying_cloth",
+              "anchor_x_px": 530,
+              "anchor_y_px": 580,
+              "bbox_x_px": 452,
+              "bbox_y_px": 465,
+              "bbox_w_px": 156,
+              "bbox_h_px": 229,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 720,
+              "y_px": 410,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_DryingCloth_01",
+              "prop_kind": "drying_cloth",
+              "anchor_x_px": 628,
+              "anchor_y_px": 518,
+              "bbox_x_px": 546,
+              "bbox_y_px": 417,
+              "bbox_w_px": 164,
+              "bbox_h_px": 202,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 517,
+              "y_px": 303,
+              "smoke_profile": "residential_hearth_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Wks_T2_Sugar_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 717,
+              "y_px": 354,
+              "smoke_profile": "workshop_warm_steam"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 517,
+              "y_px": 249,
+              "smoke_profile": "workshop_warm_steam"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Wks_T2_Tool_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 523,
+              "y_px": 289,
+              "smoke_profile": "forge_dark_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 376,
+              "y_px": 352,
+              "smoke_profile": "forge_dark_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Wks_T2_Weapons_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_Twin",
+              "x_px": 613,
+              "y_px": 307,
+              "smoke_profile": "forge_dark_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_Twin",
+              "x_px": 411,
+              "y_px": 307,
+              "smoke_profile": "forge_dark_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Wks_T2_Wine_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 403,
+              "anchor_y_px": 482,
+              "bbox_x_px": 354,
+              "bbox_y_px": 420,
+              "bbox_w_px": 98,
+              "bbox_h_px": 125,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 481,
+              "anchor_y_px": 508,
+              "bbox_x_px": 472,
+              "bbox_y_px": 494,
+              "bbox_w_px": 18,
+              "bbox_h_px": 28,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Flag_01",
+              "prop_kind": "flag",
+              "anchor_x_px": 622,
+              "anchor_y_px": 507,
+              "bbox_x_px": 605,
+              "bbox_y_px": 465,
+              "bbox_w_px": 35,
+              "bbox_h_px": 84,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 709,
+              "y_px": 373,
+              "smoke_profile": "workshop_warm_steam"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Flag_01",
+              "prop_kind": "flag",
+              "anchor_x_px": 635,
+              "anchor_y_px": 390,
+              "bbox_x_px": 618,
+              "bbox_y_px": 348,
+              "bbox_w_px": 34,
+              "bbox_h_px": 85,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 468,
+              "anchor_y_px": 545,
+              "bbox_x_px": 460,
+              "bbox_y_px": 531,
+              "bbox_w_px": 17,
+              "bbox_h_px": 28,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 404,
+              "anchor_y_px": 587,
+              "bbox_x_px": 346,
+              "bbox_y_px": 522,
+              "bbox_w_px": 117,
+              "bbox_h_px": 130,
+              "z_order_hint": 30
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 503,
+              "y_px": 279,
+              "smoke_profile": "workshop_warm_steam"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Wks_T3_Cannons_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Crane_Gantry",
+              "prop_kind": "crane",
+              "anchor_x_px": 405,
+              "anchor_y_px": 562,
+              "bbox_x_px": 317,
+              "bbox_y_px": 440,
+              "bbox_w_px": 176,
+              "bbox_h_px": 244,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Furnace_Twin",
+              "x_px": 569,
+              "y_px": 343,
+              "smoke_profile": "heavy_kiln_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Crane_Gantry",
+              "prop_kind": "crane",
+              "anchor_x_px": 512,
+              "anchor_y_px": 616,
+              "bbox_x_px": 424,
+              "bbox_y_px": 494,
+              "bbox_w_px": 176,
+              "bbox_h_px": 243,
+              "z_order_hint": 10
+            }
+          ],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Furnace_Twin",
+              "x_px": 455,
+              "y_px": 343,
+              "smoke_profile": "heavy_kiln_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Wks_T3_Lacquer_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 478,
+              "anchor_y_px": 524,
+              "bbox_x_px": 470,
+              "bbox_y_px": 511,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 532,
+              "anchor_y_px": 574,
+              "bbox_x_px": 454,
+              "bbox_y_px": 473,
+              "bbox_w_px": 157,
+              "bbox_h_px": 201,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 690,
+              "anchor_y_px": 476,
+              "bbox_x_px": 620,
+              "bbox_y_px": 393,
+              "bbox_w_px": 139,
+              "bbox_h_px": 167,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01",
+              "prop_kind": "lantern",
+              "anchor_x_px": 475,
+              "anchor_y_px": 559,
+              "bbox_x_px": 467,
+              "bbox_y_px": 546,
+              "bbox_w_px": 16,
+              "bbox_h_px": 26,
+              "z_order_hint": 20
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    },
+    "City_Ming_Wks_T3_Porcelain_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 541,
+              "y_px": 207,
+              "smoke_profile": "heavy_kiln_smoke"
+            }
+          ]
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [],
+          "smoke_emitters": [
+            {
+              "socket_id": "AnimPart_Chimney_01",
+              "x_px": 345,
+              "y_px": 276,
+              "smoke_profile": "heavy_kiln_smoke"
+            }
+          ]
+        }
+      }
+    },
+    "City_Ming_Wks_T3_Silk_2x2": {
+      "lot_type": "2x2",
+      "lot_cells_w": 2,
+      "lot_cells_h": 2,
+      "canvas_w": 1024,
+      "canvas_h": 1024,
+      "south_anchor_px": [
+        512,
+        837
+      ],
+      "ground_center_px": [
+        512,
+        656
+      ],
+      "lot_width_px": 724,
+      "facings": {
+        "SW": {
+          "rotation_z_deg": 0,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Lantern_01_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 476,
+              "anchor_y_px": 417,
+              "bbox_x_px": 469,
+              "bbox_y_px": 405,
+              "bbox_w_px": 15,
+              "bbox_h_px": 24,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_SilkBrocade_01",
+              "prop_kind": "silk_brocade",
+              "anchor_x_px": 435,
+              "anchor_y_px": 570,
+              "bbox_x_px": 339,
+              "bbox_y_px": 452,
+              "bbox_w_px": 192,
+              "bbox_h_px": 236,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 334,
+              "anchor_y_px": 601,
+              "bbox_x_px": 326,
+              "bbox_y_px": 588,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 551,
+              "anchor_y_px": 454,
+              "bbox_x_px": 543,
+              "bbox_y_px": 442,
+              "bbox_w_px": 16,
+              "bbox_h_px": 24,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 580,
+              "anchor_y_px": 563,
+              "bbox_x_px": 506,
+              "bbox_y_px": 492,
+              "bbox_w_px": 148,
+              "bbox_h_px": 142,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 405,
+              "anchor_y_px": 636,
+              "bbox_x_px": 397,
+              "bbox_y_px": 624,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 60
+            }
+          ],
+          "smoke_emitters": []
+        },
+        "SE": {
+          "rotation_z_deg": 90,
+          "sockets": [
+            {
+              "socket_id": "AnimPart_Bamboo_01",
+              "prop_kind": "bamboo",
+              "anchor_x_px": 636,
+              "anchor_y_px": 448,
+              "bbox_x_px": 570,
+              "bbox_y_px": 369,
+              "bbox_w_px": 133,
+              "bbox_h_px": 157,
+              "z_order_hint": 10
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_4",
+              "prop_kind": "lantern",
+              "anchor_x_px": 548,
+              "anchor_y_px": 417,
+              "bbox_x_px": 540,
+              "bbox_y_px": 405,
+              "bbox_w_px": 15,
+              "bbox_h_px": 24,
+              "z_order_hint": 20
+            },
+            {
+              "socket_id": "AnimPart_SilkBrocade_01",
+              "prop_kind": "silk_brocade",
+              "anchor_x_px": 573,
+              "anchor_y_px": 592,
+              "bbox_x_px": 467,
+              "bbox_y_px": 504,
+              "bbox_w_px": 212,
+              "bbox_h_px": 175,
+              "z_order_hint": 30
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_3",
+              "prop_kind": "lantern",
+              "anchor_x_px": 690,
+              "anchor_y_px": 601,
+              "bbox_x_px": 681,
+              "bbox_y_px": 588,
+              "bbox_w_px": 17,
+              "bbox_h_px": 26,
+              "z_order_hint": 40
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_1",
+              "prop_kind": "lantern",
+              "anchor_x_px": 473,
+              "anchor_y_px": 454,
+              "bbox_x_px": 465,
+              "bbox_y_px": 442,
+              "bbox_w_px": 16,
+              "bbox_h_px": 24,
+              "z_order_hint": 50
+            },
+            {
+              "socket_id": "AnimPart_Lantern_01_2",
+              "prop_kind": "lantern",
+              "anchor_x_px": 619,
+              "anchor_y_px": 636,
+              "bbox_x_px": 611,
+              "bbox_y_px": 624,
+              "bbox_w_px": 16,
+              "bbox_h_px": 25,
+              "z_order_hint": 60
+            }
+          ],
+          "smoke_emitters": []
+        }
+      }
+    }
+  }
+}

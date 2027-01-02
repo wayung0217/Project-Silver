@@ -1,0 +1,182 @@
+{
+ "ship_type_id": "niaochuan",
+ "canvas": [
+  1024,
+  1024
+ ],
+ "angles_mode": "5_MIRROR",
+ "origin": "top-left [0,0], integer pixels",
+ "directions": {
+  "N": {
+   "rotation_deg": 0,
+   "sail_anchor": [
+    492,
+    422
+   ],
+   "bow_wave": [
+    512,
+    547
+   ],
+   "stern_wake": [
+    512,
+    809
+   ],
+   "flag_top": [
+    512,
+    248
+   ],
+   "cannon_ports_port": [],
+   "cannon_ports_starboard": []
+  },
+  "NE": {
+   "rotation_deg": -45,
+   "sail_anchor": [
+    562,
+    428
+   ],
+   "bow_wave": [
+    697,
+    585
+   ],
+   "stern_wake": [
+    326,
+    771
+   ],
+   "flag_top": [
+    570,
+    260
+   ],
+   "cannon_ports_port": [],
+   "cannon_ports_starboard": []
+  },
+  "E": {
+   "rotation_deg": -90,
+   "sail_anchor": [
+    602,
+    458
+   ],
+   "bow_wave": [
+    774,
+    678
+   ],
+   "stern_wake": [
+    249,
+    678
+   ],
+   "flag_top": [
+    595,
+    290
+   ],
+   "cannon_ports_port": [],
+   "cannon_ports_starboard": []
+  },
+  "SE": {
+   "rotation_deg": -135,
+   "sail_anchor": [
+    589,
+    492
+   ],
+   "bow_wave": [
+    697,
+    771
+   ],
+   "stern_wake": [
+    326,
+    585
+   ],
+   "flag_top": [
+    570,
+    319
+   ],
+   "cannon_ports_port": [],
+   "cannon_ports_starboard": []
+  },
+  "S": {
+   "rotation_deg": -180,
+   "sail_anchor": [
+    531,
+    512
+   ],
+   "bow_wave": [
+    511,
+    809
+   ],
+   "stern_wake": [
+    512,
+    547
+   ],
+   "flag_top": [
+    512,
+    331
+   ],
+   "cannon_ports_port": [],
+   "cannon_ports_starboard": []
+  },
+  "SW": {
+   "rotation_deg": -225,
+   "sail_anchor": [
+    434,
+    492
+   ],
+   "bow_wave": [
+    326,
+    771
+   ],
+   "stern_wake": [
+    697,
+    585
+   ],
+   "flag_top": [
+    453,
+    319
+   ],
+   "cannon_ports_port": [],
+   "cannon_ports_starboard": [],
+   "mirrored_from": "SE"
+  },
+  "W": {
+   "rotation_deg": -270,
+   "sail_anchor": [
+    421,
+    458
+   ],
+   "bow_wave": [
+    249,
+    678
+   ],
+   "stern_wake": [
+    774,
+    678
+   ],
+   "flag_top": [
+    428,
+    290
+   ],
+   "cannon_ports_port": [],
+   "cannon_ports_starboard": [],
+   "mirrored_from": "E"
+  },
+  "NW": {
+   "rotation_deg": -315,
+   "sail_anchor": [
+    461,
+    428
+   ],
+   "bow_wave": [
+    326,
+    585
+   ],
+   "stern_wake": [
+    697,
+    771
+   ],
+   "flag_top": [
+    453,
+    260
+   ],
+   "cannon_ports_port": [],
+   "cannon_ports_starboard": [],
+   "mirrored_from": "NE"
+  }
+ }
+}

@@ -41,7 +41,11 @@ def test_l4a_diagnostic_5d_non_invasive_and_exact_reconciliation() -> None:
     ref_total_dep = sum(s.total_departures for s in ref_snaps.values())
     ref_total_pop = sum(ref.world.get_city(cid).total_population for cid in ref.world.list_city_ids())
 
-    trader_accts = set(ref.trader_accounts.values())
+    trader_accts = {
+        acct
+        for tid, acct in ref.trader_accounts.items()
+        if tid not in ref.world.official_staple_trader_ids
+    }
     buy_raw = 0
     sell_raw = 0
     tax_raw = 0
@@ -61,8 +65,8 @@ def test_l4a_diagnostic_5d_non_invasive_and_exact_reconciliation() -> None:
 
     # 1. 嚴格唯讀無侵入：5 天執行結果與無掛鉤完全一致，且預設真實讀取 world_map.json 分層開局本金
     assert rep.startup_cash_whole is None
-    assert rep.initial_total_cash_whole == 960000.0
-    assert rep.min_initial_cash_whole == 30000.0
+    assert rep.initial_total_cash_whole == 2130000.0
+    assert rep.min_initial_cash_whole == 20000.0
     assert rep.max_money_imbalance_raw == 0
     assert rep.full_replay_money_imbalance_raw == 0
     assert rep.max_goods_imbalance_raw == 0
@@ -130,8 +134,8 @@ def test_l4a_diagnostic_5d_non_invasive_and_exact_reconciliation() -> None:
     ) >= 0.0
     assert "day_trader_advisor_plan" in rep.phase_timings_seconds
     assert "day_trader_advisor_plan" in rep.phase_timings_ms_per_day
-    assert len(rep.city_summaries) == 16
-    assert rep.trader_summary["trader_count"] == 22
+    assert len(rep.city_summaries) == 18
+    assert rep.trader_summary["trader_count"] == 33
     assert "archetype_summaries" in rep.trader_summary
     assert len(rep.dataset1_by_mandate_role) >= 1
     assert len(p3.liner_vs_roamer_splits) >= 1
@@ -428,8 +432,8 @@ def test_long_horizon_seed_records_initial_snapshot_and_archetype_summaries() ->
 
     short_days = 2
     seed_val = 42
-    expected_init_pop = 1847
-    expected_init_ships = 66
+    expected_init_pop = 10598  # G30B：大員減配後初始總人口
+    expected_init_ships = 33
     expected_archetype_count = 3
     report = run_long_horizon_seed(
         data_dir=DATA_DIR,

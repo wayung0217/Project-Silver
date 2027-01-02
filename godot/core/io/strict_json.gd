@@ -54,12 +54,69 @@ static func parse(text: String, allow_float: bool = false) -> Dictionary:
 	return p._run(text)
 
 
+static var _ctrl_regex: RegEx = null
+
+
 static func stringify(value: Variant) -> Dictionary:
-	var buf := PackedStringArray()
-	var err: String = _write_value(value, buf)
-	if err != "":
-		return {"ok": false, "text": "", "error": err}
-	return {"ok": true, "text": "".join(buf), "error": ""}
+	var err_box := PackedStringArray([""])
+	_validate_strict_types(value, err_box)
+	if err_box[0] != "":
+		return {"ok": false, "text": "", "error": err_box[0]}
+	return stringify_prevalidated(value)
+
+
+## 供已完成全樹嚴格型別驗證之呼叫端（如 WorldSave.export_world_save）使用，跳過重複型別走訪。
+static func stringify_prevalidated(value: Variant) -> Dictionary:
+	var text: String = JSON.stringify(value, "", true)
+	if _ctrl_regex == null:
+		_ctrl_regex = RegEx.new()
+		_ctrl_regex.compile("[\\x00-\\x1f]")
+	var first_match: RegExMatch = _ctrl_regex.search(text)
+	if first_match == null:
+		return {"ok": true, "text": text, "error": ""}
+	# Godot C++ JSON.stringify 不會跳脫少數控制字元（例如 \u001f 鍵分隔符）；僅就地修補命中處以免退回慢速全量重寫。
+	var parts := PackedStringArray()
+	var pos: int = 0
+	var m: RegExMatch = first_match
+	while m != null:
+		var ms: int = m.get_start()
+		if ms > pos:
+			parts.append(text.substr(pos, ms - pos))
+		var code: int = text.unicode_at(ms)
+		parts.append("\\u00%02x" % code)
+		pos = m.get_end()
+		m = _ctrl_regex.search(text, pos)
+	if pos < text.length():
+		parts.append(text.substr(pos))
+	return {"ok": true, "text": "".join(parts), "error": ""}
+
+
+## 單趟零配置型別檢查：拒絕浮點數、非字串鍵與不支援型別（不掃描字串字元）。
+static func _validate_strict_types(val: Variant, err_box: PackedStringArray) -> void:
+	var t: int = typeof(val)
+	if t == TYPE_INT or t == TYPE_STRING or t == TYPE_BOOL or t == TYPE_NIL:
+		return
+	if t == TYPE_FLOAT:
+		err_box[0] = "StrictJson.stringify 禁止浮點數"
+		return
+	if t == TYPE_ARRAY:
+		var arr: Array = val
+		for elem in arr:
+			_validate_strict_types(elem, err_box)
+			if err_box[0] != "":
+				return
+		return
+	if t == TYPE_DICTIONARY:
+		var d: Dictionary = val
+		for k in d:
+			if typeof(k) != TYPE_STRING:
+				err_box[0] = "StrictJson.stringify 物件鍵必須為字串（收到型別 %d）" % typeof(k)
+				return
+			_validate_strict_types(d[k], err_box)
+			if err_box[0] != "":
+				return
+		return
+	err_box[0] = "StrictJson.stringify 不支援之型別 %d（請先轉為整數或字串結構）" % t
 
 
 static func _append_escaped_string(s: String, buf: PackedStringArray) -> void:

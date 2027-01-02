@@ -8,13 +8,20 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from silver_sim.buy_orders import BuyOrderDeliveryReceipt, PortBuyOrderBook
+ROLLING_PROFIT_WINDOW_DAYS: int = 30  # 建築估值近 30 日滾動營業利益視窗（單位：日；規格已定 G27BA）
+
+from silver_sim.buy_orders import (
+    BuyOrderDeliveryReceipt,
+    BuyOrderPurpose,
+    PortBuyOrderBook,
+)
 from silver_sim.construction import (
     ConstructionKind,
     ConstructionManager,
@@ -26,7 +33,14 @@ from silver_sim.construction import (
 )
 from silver_sim.fixed_point import Money, MoneyRounding, Quantity
 from silver_sim.fleet import Fleet
-from silver_sim.ledger import AccountId, AccountType, Ledger
+from silver_sim.ledger import (
+    AccountId,
+    AccountType,
+    ExpenseNature,
+    Ledger,
+    MoneyFlowCategory,
+    TransferSpec,
+)
 from silver_sim.market import CityMarket
 
 if TYPE_CHECKING:
@@ -42,6 +56,7 @@ from silver_sim.population import (
 )
 from silver_sim.pricing import (
     DailyConsumptionSnapshot,
+    FiveBandPriceModel,
     PriceBand,
     PriceModel,
     WorkshopDemandSpec,
@@ -89,6 +104,7 @@ class WorkshopState:
     last_throttled_day: int | None = None
     recipe_id: str | None = None
     tier: int = 1
+    last_acquired_day: int | None = None
 
     def __post_init__(self) -> None:
         if self.recipe_id is None:
@@ -268,6 +284,7 @@ class CitySimulationConfig:
     workshop_land_rent_by_tier: Mapping[int, Fraction] = field(default_factory=dict)
     housing_zone_scores: Mapping[str, int] = field(default_factory=dict)
     housing_standard_beds: int | None = None
+    min_reference_rates_by_good: Mapping[str, Fraction] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.local_production_reference_weight < 0:
@@ -293,6 +310,11 @@ class CitySimulationConfig:
                 f"city_trade_tax_share must be in [0, 1], "
                 f"got {self.city_trade_tax_share}"
             )
+        for gid, rate in self.min_reference_rates_by_good.items():
+            if not gid or rate < 0:
+                raise ValueError(
+                    f"min_reference_rates_by_good[{gid!r}] must have non-empty key and rate >= 0, got {rate}"
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,6 +326,8 @@ class HousingBuildingSpec:
     beds: int
     location_score: int
     zone_ring: str | None = None
+    completed_day: int = 0
+    last_acquired_day: int | None = None
 
     def __post_init__(self) -> None:
         if not self.building_id:
@@ -312,8 +336,9 @@ class HousingBuildingSpec:
             AccountType.CITY,
             AccountType.CITY_LORD,
             AccountType.PLAYER,
+            AccountType.TRADER,
         ):
-            raise ValueError("Housing owner must be CITY, CITY_LORD, or PLAYER")
+            raise ValueError("Housing owner must be CITY, CITY_LORD, PLAYER, or TRADER")
         if self.beds < 0:
             raise ValueError(f"beds must be >= 0, got {self.beds}")
 
@@ -595,6 +620,8 @@ class SingleCitySimulation:
                 f"city_lord_account must be CITY or CITY_LORD, got {resolved_lord}"
             )
         self._governor_account = governor_account
+        self._governor_self_land_rent_mult: Fraction = Fraction(1, 1)
+        self._non_governor_workshop_land_rent_mult: Fraction = Fraction(1, 1)
         self._municipal_treasury_account = resolved_treasury
         self._city_lord_account = resolved_lord
         self._gov_account = gov_account
@@ -620,6 +647,9 @@ class SingleCitySimulation:
         self._cached_consumption_workshops_ref: tuple[WorkshopState, ...] | None = None
         # §6 冷啟動與空階層：無人口階層滿意度以遷入門檻起步
         self._satisfactions: dict[ResidentClass, Fraction] = {}
+        self._last_resident_consumption_satisfied: dict[tuple[ResidentClass, str], bool] = {}
+        self._workshop_daily_ebitda_history: dict[str, deque[int]] = {}
+        self._housing_daily_noi_history: dict[str, deque[int]] = {}
         for cls in RESIDENT_SUPPLY_PRIORITY:
             if self._populations[cls] == 0:
                 self._satisfactions[cls] = config.satisfaction_config.migration_threshold
@@ -651,9 +681,13 @@ class SingleCitySimulation:
         self._pending_construction_consumed_raw: dict[str, int] = {}
         # 累計盤中直接經港口收購單交付造船或日終造船直購領走之造船實體建材消耗（獨立追蹤桶，與 construction_consumed 分離）
         self._pending_shipbuilding_consumed_raw: dict[str, int] = {}
+        # 累計官府採辦交貨貨物消耗（獨立追蹤桶，維持全 20 貨守恆）
+        self._pending_official_procurement_consumed_raw: dict[str, int] = {}
         self._shipbuilding_delivery_callback: (
             Callable[[str, str, Quantity, int], None] | None
         ) = None
+        self._polity_governance = None
+        self._official_procurement_engine = None
         self._phase_timings: dict[str, float] | None = None
 
         initial_consumption, initial_pricing_ref = (
@@ -684,6 +718,141 @@ class SingleCitySimulation:
         self._market.set_accounting_engine(engine)
         if self._construction_manager is not None:
             self._construction_manager.set_accounting_engine(engine)
+
+    def set_polity_governance(self, gov) -> None:
+        """掛載五大通商圈治理控制器（同步綁定至市場）。"""
+        self._polity_governance = gov
+        self._market.set_polity_governance(gov)
+
+    def set_official_procurement_engine(self, engine) -> None:
+        """掛載官府採辦與應急徵購引擎。"""
+        self._official_procurement_engine = engine
+
+    def set_governor_account(self, account: AccountId | None) -> None:
+        """更新本港在任特許商首帳戶。"""
+        if account is not None and account.account_type not in (
+            AccountType.PLAYER,
+            AccountType.TRADER,
+        ):
+            raise ValueError(
+                f"governor_account must be PLAYER or TRADER, got {account}"
+            )
+        self._governor_account = account
+
+    @property
+    def governor_self_land_rent_mult(self) -> Fraction:
+        return self._governor_self_land_rent_mult
+
+    @property
+    def non_governor_workshop_land_rent_mult(self) -> Fraction:
+        return self._non_governor_workshop_land_rent_mult
+
+    def set_governor_land_rent_policy(
+        self,
+        governor_account: AccountId | None,
+        governor_self_mult: Fraction = Fraction(1, 1),
+        non_governor_workshop_mult: Fraction = Fraction(1, 1),
+    ) -> None:
+        """設定本港商首差別地租政令：商首自繳（宅＋坊）乘數與外商工坊乘數（公產與外商民宅不受重課）。"""
+        if not isinstance(governor_self_mult, Fraction):
+            raise TypeError(
+                f"governor_self_mult must be Fraction, got {type(governor_self_mult).__name__}"
+            )
+        if not isinstance(non_governor_workshop_mult, Fraction):
+            raise TypeError(
+                "non_governor_workshop_mult must be Fraction, "
+                f"got {type(non_governor_workshop_mult).__name__}"
+            )
+        if governor_self_mult < 0:
+            raise ValueError(
+                f"governor_self_mult must be >= 0, got {governor_self_mult}"
+            )
+        if non_governor_workshop_mult < 0:
+            raise ValueError(
+                f"non_governor_workshop_mult must be >= 0, got {non_governor_workshop_mult}"
+            )
+        self.set_governor_account(governor_account)
+        self._governor_self_land_rent_mult = governor_self_mult
+        self._non_governor_workshop_land_rent_mult = non_governor_workshop_mult
+
+    def _effective_housing_land_rent_multiplier(self, owner: AccountId) -> Fraction:
+        base_mult = (
+            self._polity_governance.land_rent_multiplier(self._city_id, owner)
+            if self._polity_governance is not None and self._polity_governance.enabled
+            else Fraction(1, 1)
+        )
+        if self._governor_account is not None and owner == self._governor_account:
+            return base_mult * self._governor_self_land_rent_mult
+        return base_mult
+
+    def _effective_workshop_land_rent_multiplier(self, owner: AccountId) -> Fraction:
+        base_mult = (
+            self._polity_governance.land_rent_multiplier(self._city_id, owner)
+            if self._polity_governance is not None and self._polity_governance.enabled
+            else Fraction(1, 1)
+        )
+        if self._governor_account is not None:
+            if owner == self._governor_account:
+                return base_mult * self._governor_self_land_rent_mult
+            if owner.account_type in (AccountType.PLAYER, AccountType.TRADER):
+                return base_mult * self._non_governor_workshop_land_rent_mult
+        return base_mult
+
+    def merchant_base_land_rent_breakdown(self) -> dict[AccountId, tuple[int, int]]:
+        """回傳城內私家商號（PLAYER/TRADER）未套用差別地租乘數之 (工坊基礎日地租raw, 民宅基礎日地租raw)。"""
+        if not self._config.land_rent_enabled:
+            return {}
+        m_scale = self._config.money_scale
+        std_beds = self._config.housing_standard_beds
+        h_counts: dict[AccountId, dict[str, tuple[int, int]]] = {}
+        for b in self._housing_buildings:
+            if b.owner_account.account_type not in (AccountType.PLAYER, AccountType.TRADER):
+                continue
+            zr = _resolve_housing_zone_ring(b, self._config.housing_zone_scores)
+            om = h_counts.setdefault(b.owner_account, {})
+            prev_cnt, prev_beds = om.get(zr, (0, 0))
+            om[zr] = (prev_cnt + 1, prev_beds + b.beds)
+        w_raw: dict[AccountId, int] = {}
+        for ws in self._workshops:
+            if ws.owner_account.account_type not in (AccountType.PLAYER, AccountType.TRADER):
+                continue
+            unit_raw = Money.from_fraction(
+                self._config.workshop_land_rent_by_tier.get(ws.tier, Fraction(0)),
+                m_scale,
+                rounding=MoneyRounding.CITY_RECEIVES,
+            ).raw
+            w_raw[ws.owner_account] = w_raw.get(ws.owner_account, 0) + unit_raw
+        h_raw: dict[AccountId, int] = {}
+        for owner, om in h_counts.items():
+            total_h = 0
+            for zr, (b_cnt, b_beds) in sorted(om.items()):
+                equiv_units = (
+                    Fraction(b_beds, std_beds)
+                    if std_beds is not None and std_beds > 0
+                    else Fraction(b_cnt, 1)
+                )
+                unit_rent = self._config.housing_land_rent_by_zone.get(zr, Fraction(0))
+                total_h += Money.from_fraction(
+                    equiv_units * unit_rent,
+                    m_scale,
+                    rounding=MoneyRounding.CITY_RECEIVES,
+                ).raw
+            h_raw[owner] = total_h
+        owners = set(w_raw.keys()) | set(h_raw.keys())
+        return {o: (w_raw.get(o, 0), h_raw.get(o, 0)) for o in owners}
+
+    def record_official_procurement_consumed(self, good_id: str, qty_raw: int) -> None:
+        """記錄當日官府採辦直購消耗量（raw），供日終全球貨物守恆核對。"""
+        if qty_raw > 0:
+            self._pending_official_procurement_consumed_raw[good_id] = (
+                self._pending_official_procurement_consumed_raw.get(good_id, 0) + qty_raw
+            )
+
+    def consume_pending_official_procurement_consumed(self) -> dict[str, int]:
+        """取走並清空本日累計之官府採辦消耗量（raw）。"""
+        taken = self._pending_official_procurement_consumed_raw
+        self._pending_official_procurement_consumed_raw = {}
+        return taken
 
     def set_shipbuilding_delivery_callback(
         self, callback: Callable[[str, str, Quantity, int], None] | None
@@ -784,6 +953,10 @@ class SingleCitySimulation:
         return dict(self._satisfactions)
 
     @property
+    def last_resident_consumption_satisfied(self) -> dict[tuple[ResidentClass, str], bool]:
+        return dict(self._last_resident_consumption_satisfied)
+
+    @property
     def workshops(self) -> tuple[WorkshopState, ...]:
         return self._workshops
 
@@ -832,6 +1005,13 @@ class SingleCitySimulation:
     @property
     def remainders(self) -> PopulationRemainderBuckets:
         return self._remainders
+
+    def record_pending_construction_consumed(self, good_id: str, qty_raw: int) -> None:
+        """登記施工材料直接消耗量（供 MultiCityWorld 全球貨物守恆核對）。"""
+        if qty_raw > 0:
+            self._pending_construction_consumed_raw[good_id] = (
+                self._pending_construction_consumed_raw.get(good_id, 0) + qty_raw
+            )
 
     def consume_pending_construction_consumed(self) -> dict[str, int]:
         """取出並清空自前次讀取以來於盤中／立項時消耗之施工材料（供 MultiCityWorld 全球守恆核對）。"""
@@ -883,6 +1063,7 @@ class SingleCitySimulation:
         round_index: int | None = None,
         project_id: str | None = None,
         building_id: str | None = None,
+        prefer_outer_suburb: bool = False,
     ) -> ConstructionProject:
         """立項城市或玩家住宅工程（注意：嚴禁更動市場 daily_consumption）。"""
         if self._construction_manager is None:
@@ -912,6 +1093,7 @@ class SingleCitySimulation:
             project_id=project_id,
             building_id=building_id,
             city_market=self._market,
+            prefer_outer_suburb=prefer_outer_suburb,
         )
         for gid, qty in pulled.items():
             if qty.raw > 0:
@@ -939,6 +1121,9 @@ class SingleCitySimulation:
         workshop_id: str | None = None,
         recipe_id: str | None = None,
         tier: int = 1,
+        fixed_gx: int | None = None,
+        fixed_gy: int | None = None,
+        fixed_facing: str = "",
     ) -> ConstructionProject:
         """立項城市或玩家郊區工坊工程（不佔住宅圈層；嚴禁更動 daily_consumption）。"""
         if self._construction_manager is None:
@@ -974,6 +1159,9 @@ class SingleCitySimulation:
             recipe_id=recipe_id,
             tier=tier,
             city_market=self._market,
+            fixed_gx=fixed_gx,
+            fixed_gy=fixed_gy,
+            fixed_facing=fixed_facing,
         )
         for gid, qty in pulled.items():
             if qty.raw > 0:
@@ -985,15 +1173,23 @@ class SingleCitySimulation:
     def _make_construction_delivery_callback(
         self,
     ) -> Callable[[str, str, Quantity], None] | None:
-        if self._construction_manager is None:
+        if self._construction_manager is None and self._polity_governance is None:
             return None
         cm = self._construction_manager
+        pg = self._polity_governance
+        cid = self._city_id
 
         def _on_delivery(project_id: str, good_id: str, qty: Quantity) -> None:
-            cm.receive_buy_order_delivery(project_id, good_id, qty)
-            self._pending_construction_consumed_raw[good_id] = (
-                self._pending_construction_consumed_raw.get(good_id, 0) + qty.raw
-            )
+            if pg is not None and pg.on_construction_delivery(cid, project_id, good_id, qty):
+                self._pending_construction_consumed_raw[good_id] = (
+                    self._pending_construction_consumed_raw.get(good_id, 0) + qty.raw
+                )
+                return
+            if cm is not None:
+                cm.receive_buy_order_delivery(project_id, good_id, qty)
+                self._pending_construction_consumed_raw[good_id] = (
+                    self._pending_construction_consumed_raw.get(good_id, 0) + qty.raw
+                )
 
         return _on_delivery
 
@@ -1013,6 +1209,30 @@ class SingleCitySimulation:
             )
 
         return _on_sb_delivery
+
+    def _make_official_procurement_delivery_callback(
+        self,
+    ) -> Callable[[str, str, str, Quantity, int, bool], None] | None:
+        op = self._official_procurement_engine
+        if op is None:
+            return None
+
+        def _on_op_delivery(
+            order_id: str,
+            procurement_kind: str,
+            good_id: str,
+            qty: Quantity,
+            gross_amount_raw: int,
+            order_closed: bool,
+        ) -> None:
+            op.on_delivery(order_id, procurement_kind, good_id, qty, gross_amount_raw)
+            if order_closed:
+                op.on_order_closed(order_id)
+            self._pending_official_procurement_consumed_raw[good_id] = (
+                self._pending_official_procurement_consumed_raw.get(good_id, 0) + qty.raw
+            )
+
+        return _on_op_delivery
 
     def deliver_fleet_to_buy_order(
         self,
@@ -1035,6 +1255,7 @@ class SingleCitySimulation:
             warehouses=self._all_warehouses_map(),
             on_construction_delivery=self._make_construction_delivery_callback(),
             on_shipbuilding_delivery=self._make_shipbuilding_delivery_callback(),
+            on_official_procurement_delivery=self._make_official_procurement_delivery_callback(),
         )
 
     def deliver_fleet_to_buy_orders(
@@ -1058,6 +1279,7 @@ class SingleCitySimulation:
             warehouses=self._all_warehouses_map(),
             on_construction_delivery=self._make_construction_delivery_callback(),
             on_shipbuilding_delivery=self._make_shipbuilding_delivery_callback(),
+            on_official_procurement_delivery=self._make_official_procurement_delivery_callback(),
         )
 
     def mothball_workshop(
@@ -1101,6 +1323,22 @@ class SingleCitySimulation:
         self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
         self._invalidate_workshop_caches()
         return target_ws
+
+    def remove_workshop(self, workshop_id: str) -> WorkshopState | None:
+        """拆除指定工坊並清理快取與滾動損益歷史；不改動 populations，使在職人力自然回歸失業池。"""
+        remaining: list[WorkshopState] = []
+        removed: WorkshopState | None = None
+        for ws in self._workshops:
+            if ws.workshop_id == workshop_id and removed is None:
+                removed = ws
+            else:
+                remaining.append(ws)
+        if removed is None:
+            return None
+        self._workshops = tuple(sorted(remaining, key=lambda w: w.workshop_id))
+        self._invalidate_workshop_caches()
+        self._workshop_daily_ebitda_history.pop(workshop_id, None)
+        return removed
 
     def owner_good_capacity_ratio(
         self, owner_account: AccountId, good_id: str
@@ -1147,6 +1385,260 @@ class SingleCitySimulation:
         self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
         self._invalidate_workshop_caches()
         return tuple(changed)
+
+    def set_workshop_capacity_ratio(
+        self,
+        *,
+        workshop_id: str,
+        capacity_ratio: Fraction,
+        day: int | None = None,
+    ) -> WorkshopState:
+        """單獨調整指定工坊之產能檔位（不影響同城其他工坊與已封存工坊）。"""
+        if capacity_ratio < 0 or capacity_ratio > 1:
+            raise ValueError(
+                f"capacity_ratio must be in [0, 1], got {capacity_ratio}"
+            )
+        resolved_day = self._current_round if day is None else day
+        updated_list: list[WorkshopState] = []
+        target_ws: WorkshopState | None = None
+        for ws in self._workshops:
+            if ws.workshop_id == workshop_id:
+                target_ws = ws.with_capacity_ratio(capacity_ratio, day=resolved_day)
+                updated_list.append(target_ws)
+            else:
+                updated_list.append(ws)
+        if target_ws is None:
+            raise KeyError(f"Workshop not found in {self._city_id!r}: {workshop_id!r}")
+        self._workshops = tuple(sorted(updated_list, key=lambda w: w.workshop_id))
+        self._invalidate_workshop_caches()
+        return target_ws
+
+    def _equilibrium_stock_raw_for_price_ratio(
+        self, good_id: str, max_base_ratio: Fraction
+    ) -> int | None:
+        """依五段折線反推價格恰好等於 base_price * max_base_ratio 時之均衡庫存 raw（向上取整）。"""
+        pm = self._market.price_model
+        if not isinstance(pm, FiveBandPriceModel):
+            return None
+        ref_rate = self._market.pricing_reference_rate.consumption_of(good_id)
+        if ref_rate <= 0:
+            # 零消耗特產在地板價以下皆屬過剩，均衡庫存視為 0
+            return 0
+        profile = pm.profile_of(good_id)
+        target_px = profile.base_price * max_base_ratio
+        knots = pm.clamped_days_knots(
+            good_id, is_specialty=self._market.is_specialty(good_id)
+        )
+        if not knots:
+            return None
+        if knots[-1][1] > target_px:
+            return None
+        if knots[0][1] <= target_px:
+            d_eq = knots[0][0]
+        else:
+            d_eq = knots[-1][0]
+            for idx in range(len(knots) - 1):
+                xa, ya = knots[idx]
+                xb, yb = knots[idx + 1]
+                if ya >= target_px >= yb:
+                    if ya == target_px or ya == yb:
+                        d_eq = xa
+                    else:
+                        d_eq = xa + (xb - xa) * (ya - target_px) / (ya - yb)
+                    break
+        qty_scale = self._market.city_warehouse.qty_scale
+        return Quantity.from_fraction_ceil(d_eq * ref_rate, qty_scale).raw
+
+    def _execute_shipyard_direct_buy_any_account(
+        self,
+        *,
+        round_index: int,
+        buyer_account: AccountId,
+        good_id: str,
+        quantity: Quantity,
+        memo: str,
+    ) -> int:
+        """執行造船急單市場直購（支援 CITY_TREASURY 與 CITY_LORD，零漏出）。回傳實際貨款 raw。"""
+        if buyer_account.account_type in (
+            AccountType.DOCKYARD,
+            AccountType.CITY,
+            AccountType.CITY_TREASURY,
+            AccountType.PLAYER,
+        ):
+            receipt = self._market.execute_shipyard_direct_buy(
+                round_index=round_index,
+                buyer_account=buyer_account,
+                good_id=good_id,
+                quantity=quantity,
+                memo=memo,
+            )
+            return receipt.quote.trade_amount.raw
+        # CITY_LORD 專用同曲線原子直購（免貿易稅、PASSIVE）
+        stock_before = self._market.city_warehouse.quantity_of(good_id)
+        stock_after = stock_before - quantity
+        ref_rate = self._market.pricing_reference_rate.consumption_of(good_id)
+        raw_area = self._market.price_model.trade_value(
+            good_id,
+            stock_before,
+            stock_after,
+            ref_rate,
+            is_specialty=self._market.is_specialty(good_id),
+        )
+        trade_amount = Money.from_fraction(
+            raw_area,
+            self._ledger.money_scale,
+            rounding=MoneyRounding.CITY_RECEIVES,
+        )
+        city_acct = self._market._city_account  # noqa: SLF001
+        if trade_amount.raw > 0 and buyer_account != city_acct:
+            self._ledger.transfer(
+                round_index,
+                TransferSpec(
+                    category=MoneyFlowCategory.MARKET_TRADE,
+                    from_account=buyer_account,
+                    to_account=city_acct,
+                    amount=trade_amount,
+                    nature=ExpenseNature.PASSIVE,
+                    memo=memo,
+                ),
+            )
+        _, city_acct_cogs_raw = self._market.city_warehouse.withdraw_with_accounting(
+            good_id, quantity
+        )
+        self._ledger.assert_conservation()
+        acct_engine = self._market.accounting_engine
+        if acct_engine is not None:
+            acct_engine.record_shipyard_direct_material_buy(
+                city_account=city_acct,
+                buyer_account=buyer_account,
+                trade_amount_raw=trade_amount.raw,
+                city_cogs_raw=city_acct_cogs_raw,
+            )
+        return trade_amount.raw
+
+    def settle_excess_market_direct_buys(
+        self,
+        *,
+        day_index: int,
+        max_base_ratio: Fraction = Fraction(1, 1),
+        safety_reserve_raw: int = 0,
+    ) -> dict[str, int]:
+        """每日掃描本地 CITY_LORD / CITY_TREASURY 之未滿城建／造船收購單。
+
+        僅當本城該貨當前市價 <= base_price * max_base_ratio 時，計算高於均衡庫存的過剩量，
+        並受限於剩餘收購量與買方可用餘額（含安全準備金），走五段曲線積分直接消化餘料。
+        """
+        if self._buy_order_book.is_empty():
+            return {}
+        pm = self._market.price_model
+        if not isinstance(pm, FiveBandPriceModel):
+            return {}
+        qty_scale = self._market.city_warehouse.qty_scale
+        money_scale = self._ledger.money_scale
+        city_acct = self._market._city_account  # noqa: SLF001
+        on_construction = self._make_construction_delivery_callback()
+        on_shipbuilding = self._make_shipbuilding_delivery_callback()
+        bought_by_good: dict[str, int] = {}
+
+        for order in self._buy_order_book.list_active_orders():
+            if order.owner_account.account_type not in (
+                AccountType.CITY_LORD,
+                AccountType.CITY_TREASURY,
+            ):
+                continue
+            if order.purpose not in (
+                BuyOrderPurpose.CONSTRUCTION,
+                BuyOrderPurpose.SHIPBUILDING,
+            ):
+                continue
+            if order.purpose is BuyOrderPurpose.CONSTRUCTION and on_construction is None:
+                continue
+            if order.purpose is BuyOrderPurpose.SHIPBUILDING and on_shipbuilding is None:
+                continue
+
+            gid = order.good_id
+            base_px = pm.profile_of(gid).base_price
+            target_px = base_px * max_base_ratio
+            cur_px = self._market.current_price(gid)
+            if cur_px > target_px:
+                continue
+
+            eq_stock_raw = self._equilibrium_stock_raw_for_price_ratio(
+                gid, max_base_ratio
+            )
+            if eq_stock_raw is None:
+                continue
+            stock_before_raw = self._market.city_warehouse.quantity_of(gid).raw
+            excess_raw = stock_before_raw - eq_stock_raw
+            if excess_raw <= 0:
+                continue
+
+            max_buy_raw = min(excess_raw, order.remaining_qty.raw)
+            if max_buy_raw <= 0:
+                continue
+
+            # 若買方非市場收款本人帳戶，則受餘額（扣除安全準備金）約束
+            if order.owner_account != city_acct:
+                avail_cash_raw = (
+                    self._ledger.balance_of(order.owner_account).raw
+                    - max(0, safety_reserve_raw)
+                )
+                if avail_cash_raw <= 0:
+                    continue
+                ref_rate = self._market.pricing_reference_rate.consumption_of(gid)
+                is_spec = self._market.is_specialty(gid)
+                stock_before_q = Quantity(raw=stock_before_raw, scale=qty_scale)
+
+                def _cost_for_raw(cand_raw: int) -> int:
+                    cand_after = Quantity(raw=stock_before_raw - cand_raw, scale=qty_scale)
+                    raw_area = pm.trade_value(
+                        gid, stock_before_q, cand_after, ref_rate, is_specialty=is_spec
+                    )
+                    return Money.from_fraction(
+                        raw_area, money_scale, rounding=MoneyRounding.CITY_RECEIVES
+                    ).raw
+
+                if _cost_for_raw(max_buy_raw) > avail_cash_raw:
+                    lo, hi, best_r = 1, max_buy_raw, 0
+                    while lo <= hi:
+                        mid = (lo + hi) // 2
+                        if _cost_for_raw(mid) <= avail_cash_raw:
+                            best_r = mid
+                            lo = mid + 1
+                        else:
+                            hi = mid - 1
+                    max_buy_raw = best_r
+                if max_buy_raw <= 0:
+                    continue
+
+            buy_qty = Quantity(raw=max_buy_raw, scale=qty_scale)
+            memo = f"excess_direct:{order.order_id}:{gid}"
+            if order.purpose is BuyOrderPurpose.CONSTRUCTION:
+                receipt = self._market.execute_construction_direct_buy(
+                    round_index=day_index,
+                    buyer_account=order.owner_account,
+                    good_id=gid,
+                    quantity=buy_qty,
+                    is_housing_construction=(order.construction_kind == "housing"),
+                    memo=memo,
+                )
+                self._buy_order_book.reduce_order(order.order_id, buy_qty)
+                assert on_construction is not None
+                on_construction(order.target_id, gid, buy_qty)
+            else:
+                paid_raw = self._execute_shipyard_direct_buy_any_account(
+                    round_index=day_index,
+                    buyer_account=order.owner_account,
+                    good_id=gid,
+                    quantity=buy_qty,
+                    memo=memo,
+                )
+                self._buy_order_book.reduce_order(order.order_id, buy_qty)
+                assert on_shipbuilding is not None
+                on_shipbuilding(order.target_id, gid, buy_qty, paid_raw)
+            bought_by_good[gid] = bought_by_good.get(gid, 0) + max_buy_raw
+
+        return bought_by_good
 
     def update_housing_location_scores(
         self, score_updates: Mapping[str, int]
@@ -1200,6 +1692,7 @@ class SingleCitySimulation:
             daily_consumption=daily_cons,
             workshops=self._workshops,
             local_production_reference_weight=self._config.local_production_reference_weight,
+            extra_reference_rates=self._config.min_reference_rates_by_good or None,
             inactive_city_workshop_production_weight=(
                 self._config.inactive_city_workshop_production_weight
             ),
@@ -1227,6 +1720,7 @@ class SingleCitySimulation:
             daily_consumption=daily_consumption,
             workshops=self._workshops,
             local_production_reference_weight=self._config.local_production_reference_weight,
+            extra_reference_rates=self._config.min_reference_rates_by_good or None,
             inactive_city_workshop_production_weight=(
                 self._config.inactive_city_workshop_production_weight
             ),
@@ -1328,6 +1822,8 @@ class SingleCitySimulation:
             ):
                 h_map = h_counts_by_owner.get(lr_owner, {})
                 w_map = w_counts_by_owner.get(lr_owner, {})
+                h_lr_mult = self._effective_housing_land_rent_multiplier(lr_owner)
+                w_lr_mult = self._effective_workshop_land_rent_multiplier(lr_owner)
                 h_charge_list: list[tuple[str, Money, int, int]] = []
                 for zr, (b_cnt, b_beds) in sorted(h_map.items()):
                     equiv_units = (
@@ -1335,8 +1831,9 @@ class SingleCitySimulation:
                         if std_beds is not None and std_beds > 0
                         else Fraction(b_cnt, 1)
                     )
-                    unit_rent = self._config.housing_land_rent_by_zone.get(
-                        zr, Fraction(0)
+                    unit_rent = (
+                        self._config.housing_land_rent_by_zone.get(zr, Fraction(0))
+                        * h_lr_mult
                     )
                     zone_charge = Money.from_fraction(
                         equiv_units * unit_rent,
@@ -1355,7 +1852,8 @@ class SingleCitySimulation:
                                 Money.from_fraction(
                                     self._config.workshop_land_rent_by_tier.get(
                                         t_lvl, Fraction(0)
-                                    ),
+                                    )
+                                    * w_lr_mult,
                                     m_scale,
                                     rounding=MoneyRounding.CITY_RECEIVES,
                                 ),
@@ -1390,6 +1888,29 @@ class SingleCitySimulation:
             precomputed_class_demands=step2_class_demands,
             land_rent_charges=land_rent_charges,
         )
+        self._last_resident_consumption_satisfied = {
+            (rec.resident_class, rec.good_id): bool(rec.satisfied)
+            for rec in settlement_report.resident_records
+        }
+        self._record_rolling_profit_history(locked_prices, settlement_report)
+        if (
+            self._polity_governance is not None
+            and self._polity_governance.enabled
+            and settlement_report.land_rent_records
+        ):
+            for lr_rec in settlement_report.land_rent_records:
+                paid_raw = lr_rec.housing_land_rent_raw + lr_rec.workshop_land_rent_raw
+                if paid_raw > 0:
+                    if (
+                        self._municipal_treasury_account.account_type is AccountType.CITY_TREASURY
+                        and hasattr(self._polity_governance, "record_daily_land_rent")
+                    ):
+                        self._polity_governance.record_daily_land_rent(
+                            self._city_id, paid_raw
+                        )
+                    self._polity_governance.record_contribution(
+                        self._city_id, lr_rec.owner_account, paid_raw, "land_rent"
+                    )
         if timings is not None:
             now_t = time.perf_counter()
             acct_delta_settle = max(
@@ -1468,6 +1989,7 @@ class SingleCitySimulation:
                                 beds=h_spec.beds,
                                 location_score=h_spec.location_score,
                                 zone_ring=h_spec.zone_ring.value,
+                                completed_day=round_idx,
                             )
                         )
                     elif (
@@ -1608,3 +2130,295 @@ class SingleCitySimulation:
         """執行本輪完整結算期（步驟 1～8 → 步驟 10；單城測試預設不介入步驟 9 跨城 D1 決策）。"""
         pre = self.advance_day_steps_1_to_8()
         return self.finalize_day_step_10(pre)
+
+    # ---------------------------------------------------------------- G27BA: 30 日滾動營業利益與原址無損過戶
+
+    def compute_housing_daily_noi_by_building(self) -> dict[str, int]:
+        """依當下人口與住宅排序（地段高→低、同分按 ID）精算每棟民宅單日租金減地租 NOI（raw 整數）。"""
+        if not self._housing_buildings:
+            return {}
+        m_scale = self._config.money_scale
+        rents_by_class = self._config.rents_by_class
+        zone_scores = self._config.housing_zone_scores
+        std_beds = self._config.housing_standard_beds
+        zero_frac = Fraction(0)
+
+        # 1. 依地段優先住滿制分配每棟入住人口
+        per_b_rent_frac: dict[str, Fraction] = {}
+        by_owner: dict[AccountId, list[HousingBuildingSpec]] = {}
+        remaining_pop: dict[ResidentClass, int] = {
+            cls: self._populations.get(cls, 0) for cls in RESIDENT_SUPPLY_PRIORITY
+        }
+        p_idx = 0
+        n_cls = len(RESIDENT_SUPPLY_PRIORITY)
+        for b in self._housing_buildings:
+            by_owner.setdefault(b.owner_account, []).append(b)
+            avail = b.beds
+            b_frac = zero_frac
+            while avail > 0 and p_idx < n_cls:
+                cls = RESIDENT_SUPPLY_PRIORITY[p_idx]
+                rem = remaining_pop[cls]
+                if rem <= 0:
+                    p_idx += 1
+                    continue
+                seated = rem if rem < avail else avail
+                if seated > 0:
+                    b_frac += Fraction(seated, 1) * rents_by_class[cls]
+                    remaining_pop[cls] = rem - seated
+                    avail -= seated
+            per_b_rent_frac[b.building_id] = b_frac
+
+        # 2. 按業主以最大餘數法將總租金（CITY_RECEIVES 向上取整）分攤回各棟
+        rent_by_b: dict[str, int] = {}
+        for owner, b_list in by_owner.items():
+            total_frac = zero_frac
+            alloc_rows: list[tuple[str, int, int, Fraction]] = []
+            floor_sum = 0
+            for b in b_list:
+                bf = per_b_rent_frac[b.building_id]
+                total_frac += bf
+                scaled = bf * m_scale
+                f_val = scaled.numerator // scaled.denominator
+                alloc_rows.append((b.building_id, b.location_score, f_val, scaled - f_val))
+                floor_sum += f_val
+            owner_rent_raw = Money.from_fraction(
+                total_frac, m_scale, rounding=MoneyRounding.CITY_RECEIVES
+            ).raw
+            extra = owner_rent_raw - floor_sum
+            bonus_ids: set[str] = set()
+            if extra > 0 and alloc_rows:
+                ordered = sorted(
+                    alloc_rows,
+                    key=lambda r: (-r[3], -r[1], r[0]),
+                )
+                for row in ordered[:extra]:
+                    bonus_ids.add(row[0])
+            for bid, _loc, f_val, _rem in alloc_rows:
+                rent_by_b[bid] = f_val + (1 if bid in bonus_ids else 0)
+
+        # 3. 方案 A 定額地租分攤（啟用且非市政公庫自有）
+        lr_by_b: dict[str, int] = {b.building_id: 0 for b in self._housing_buildings}
+        if self._config.land_rent_enabled:
+            by_owner_zone: dict[tuple[AccountId, str], list[HousingBuildingSpec]] = {}
+            for b in self._housing_buildings:
+                if b.owner_account == self._municipal_treasury_account:
+                    continue
+                zr = _resolve_housing_zone_ring(b, zone_scores)
+                by_owner_zone.setdefault((b.owner_account, zr), []).append(b)
+            for (lr_owner, zr), b_list in by_owner_zone.items():
+                lr_mult = self._effective_housing_land_rent_multiplier(lr_owner)
+                unit_rent = (
+                    self._config.housing_land_rent_by_zone.get(zr, zero_frac) * lr_mult
+                )
+                total_lr_frac = zero_frac
+                alloc_lr: list[tuple[str, int, int, Fraction]] = []
+                floor_lr_sum = 0
+                for b in b_list:
+                    equiv_units = (
+                        Fraction(b.beds, std_beds)
+                        if std_beds is not None and std_beds > 0
+                        else Fraction(1, 1)
+                    )
+                    bf_lr = equiv_units * unit_rent
+                    total_lr_frac += bf_lr
+                    scaled_lr = bf_lr * m_scale
+                    f_lr = scaled_lr.numerator // scaled_lr.denominator
+                    alloc_lr.append((b.building_id, b.location_score, f_lr, scaled_lr - f_lr))
+                    floor_lr_sum += f_lr
+                zone_charge_raw = Money.from_fraction(
+                    total_lr_frac, m_scale, rounding=MoneyRounding.CITY_RECEIVES
+                ).raw
+                extra_lr = zone_charge_raw - floor_lr_sum
+                bonus_lr_ids: set[str] = set()
+                if extra_lr > 0 and alloc_lr:
+                    ordered_lr = sorted(
+                        alloc_lr,
+                        key=lambda r: (-r[3], -r[1], r[0]),
+                    )
+                    for row in ordered_lr[:extra_lr]:
+                        bonus_lr_ids.add(row[0])
+                for bid, _loc, f_lr, _rem in alloc_lr:
+                    lr_by_b[bid] = f_lr + (1 if bid in bonus_lr_ids else 0)
+
+        return {
+            b.building_id: rent_by_b.get(b.building_id, 0) - lr_by_b.get(b.building_id, 0)
+            for b in self._housing_buildings
+        }
+
+    def _record_rolling_profit_history(
+        self,
+        locked_prices: Mapping[str, Fraction],
+        settlement_report: SettlementReport,
+    ) -> None:
+        m_scale = self._config.money_scale
+        q_scale = self._config.qty_scale
+        ws_hist = self._workshop_daily_ebitda_history
+        for rec in settlement_report.workshop_records:
+            act_raw = rec.output_quantity.raw
+            if act_raw > 0:
+                px_out = locked_prices[rec.output_good_id]
+                out_val_raw = (act_raw * px_out.numerator * m_scale) // (
+                    px_out.denominator * q_scale
+                )
+            else:
+                out_val_raw = 0
+            in_val_raw = 0
+            for inp_gid, inp_qty in rec.inputs_consumed:
+                iq_raw = inp_qty.raw
+                if iq_raw <= 0:
+                    continue
+                px_in = locked_prices[inp_gid]
+                den_in = px_in.denominator * q_scale
+                in_val_raw += (iq_raw * px_in.numerator * m_scale + den_in - 1) // den_in
+            daily_ebitda_raw = (
+                out_val_raw
+                - in_val_raw
+                - rec.wages_paid.raw
+                - rec.workshop_land_rent_raw
+            )
+            dq = ws_hist.get(rec.workshop_id)
+            if dq is None:
+                dq = deque(maxlen=ROLLING_PROFIT_WINDOW_DAYS)
+                ws_hist[rec.workshop_id] = dq
+            dq.append(daily_ebitda_raw)
+
+        noi_map = self.compute_housing_daily_noi_by_building()
+        h_hist = self._housing_daily_noi_history
+        for bid, daily_noi_raw in noi_map.items():
+            hdq = h_hist.get(bid)
+            if hdq is None:
+                hdq = deque(maxlen=ROLLING_PROFIT_WINDOW_DAYS)
+                h_hist[bid] = hdq
+            hdq.append(daily_noi_raw)
+
+    def get_workshop_rolling_ebitda(self, workshop_id: str) -> tuple[int, int]:
+        """查詢指定工坊近 30 日滾動 EBITDA 紀錄：回傳 (recorded_days, sum_profit_raw)。"""
+        dq = self._workshop_daily_ebitda_history.get(workshop_id)
+        if not dq:
+            return (0, 0)
+        return (len(dq), sum(dq))
+
+    def get_housing_rolling_noi(self, building_id: str) -> tuple[int, int]:
+        """查詢指定民宅近 30 日滾動 NOI 紀錄：回傳 (recorded_days, sum_profit_raw)。"""
+        dq = self._housing_daily_noi_history.get(building_id)
+        if not dq:
+            return (0, 0)
+        return (len(dq), sum(dq))
+
+    def export_rolling_profit_state(self) -> dict[str, dict[str, list[int]]]:
+        """匯出 30 日滾動 EBITDA/NOI 緩衝（純整數，供存讀檔對拍）。"""
+        return {
+            "workshop_daily_ebitda_history": {
+                k: list(v) for k, v in self._workshop_daily_ebitda_history.items()
+            },
+            "housing_daily_noi_history": {
+                k: list(v) for k, v in self._housing_daily_noi_history.items()
+            },
+        }
+
+    def restore_rolling_profit_state(self, state: Mapping[str, object]) -> None:
+        """還原 30 日滾動 EBITDA/NOI 緩衝（缺省為空字典，向下相容舊存檔）。"""
+        ws_in = state.get("workshop_daily_ebitda_history", {})
+        h_in = state.get("housing_daily_noi_history", {})
+        self._workshop_daily_ebitda_history = {
+            str(k): deque((int(x) for x in vals), maxlen=ROLLING_PROFIT_WINDOW_DAYS)
+            for k, vals in ws_in.items()  # type: ignore[union-attr]
+        }
+        self._housing_daily_noi_history = {
+            str(k): deque((int(x) for x in vals), maxlen=ROLLING_PROFIT_WINDOW_DAYS)
+            for k, vals in h_in.items()  # type: ignore[union-attr]
+        }
+
+    def _validate_owner_warehouse(
+        self, owner_account: AccountId, warehouse_id: WarehouseId
+    ) -> None:
+        all_whs = self._all_warehouses_map()
+        if warehouse_id not in all_whs:
+            raise ValueError(f"Warehouse does not exist in city {self._city_id}: {warehouse_id}")
+        if warehouse_id.city_id != self._city_id:
+            raise ValueError(
+                f"Warehouse city {warehouse_id.city_id!r} != {self._city_id!r}"
+            )
+        if owner_account.account_type in (AccountType.PLAYER, AccountType.TRADER):
+            if (
+                warehouse_id.owner_type.value != owner_account.account_type.value
+                or warehouse_id.owner_id != owner_account.entity_id
+            ):
+                raise ValueError(
+                    f"Warehouse {warehouse_id} does not belong to {owner_account}"
+                )
+        elif owner_account.account_type in (AccountType.CITY, AccountType.CITY_LORD):
+            if (
+                warehouse_id.owner_type.value != AccountType.CITY.value
+                or warehouse_id.owner_id != self._city_id
+            ):
+                raise ValueError(
+                    f"City-owned workshop must bind to city warehouse, got {warehouse_id}"
+                )
+        else:
+            raise ValueError(f"Unsupported workshop owner type: {owner_account}")
+
+    def transfer_workshop_ownership(
+        self,
+        workshop_id: str,
+        new_owner_account: AccountId,
+        new_warehouse_id: WarehouseId,
+        acquired_day: int,
+    ) -> WorkshopState:
+        """原址無損過戶工坊：不拆樓、不裁員、保留歷史 EBITDA 紀錄並無縫切換私倉。"""
+        if isinstance(acquired_day, bool) or not isinstance(acquired_day, int) or acquired_day < 0:
+            raise ValueError(f"acquired_day must be non-negative int, got {acquired_day!r}")
+        self._validate_owner_warehouse(new_owner_account, new_warehouse_id)
+        found_idx: int | None = None
+        for i, ws in enumerate(self._workshops):
+            if ws.workshop_id == workshop_id:
+                found_idx = i
+                break
+        if found_idx is None:
+            raise KeyError(f"Unknown workshop_id in city {self._city_id}: {workshop_id!r}")
+        old_ws = self._workshops[found_idx]
+        new_ws = replace(
+            old_ws,
+            owner_account=new_owner_account,
+            warehouse_id=new_warehouse_id,
+            last_acquired_day=acquired_day,
+        )
+        ws_list = list(self._workshops)
+        ws_list[found_idx] = new_ws
+        self._workshops = tuple(ws_list)
+        self._invalidate_workshop_caches()
+        return new_ws
+
+    def transfer_housing_ownership(
+        self,
+        building_id: str,
+        new_owner_account: AccountId,
+        acquired_day: int,
+    ) -> HousingBuildingSpec:
+        """原址無損過戶民宅：保留床位、地段與歷史 NOI 紀錄。"""
+        if isinstance(acquired_day, bool) or not isinstance(acquired_day, int) or acquired_day < 0:
+            raise ValueError(f"acquired_day must be non-negative int, got {acquired_day!r}")
+        if new_owner_account.account_type not in (
+            AccountType.CITY,
+            AccountType.CITY_LORD,
+            AccountType.PLAYER,
+            AccountType.TRADER,
+        ):
+            raise ValueError(f"Unsupported housing owner type: {new_owner_account}")
+        found_idx: int | None = None
+        for i, hb in enumerate(self._housing_buildings):
+            if hb.building_id == building_id:
+                found_idx = i
+                break
+        if found_idx is None:
+            raise KeyError(f"Unknown building_id in city {self._city_id}: {building_id!r}")
+        old_hb = self._housing_buildings[found_idx]
+        new_hb = replace(
+            old_hb,
+            owner_account=new_owner_account,
+            last_acquired_day=acquired_day,
+        )
+        hb_list = list(self._housing_buildings)
+        hb_list[found_idx] = new_hb
+        self._housing_buildings = tuple(hb_list)
+        return new_hb

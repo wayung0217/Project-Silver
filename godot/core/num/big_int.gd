@@ -36,10 +36,19 @@ const LEHMER_MIN_LIMBS: int = 3
 const ADD_ONE_VAL: int = 1
 
 
+## 唯讀 COW 常數（Godot 4 PackedInt64Array 為 copy-on-write，不可於本檔就地修改）。
+static var ZERO: PackedInt64Array = PackedInt64Array([0])
+static var ONE: PackedInt64Array = PackedInt64Array([1, 1])
+
+
 # ---------------------------------------------------------------- 建構與基本查詢
 
 static func zero() -> PackedInt64Array:
-	return PackedInt64Array([0])
+	return ZERO
+
+
+static func is_one(x: PackedInt64Array) -> bool:
+	return x.size() == 2 and x[SIGN_INDEX] == 1 and x[FIRST_LIMB_INDEX] == 1
 
 
 static func _make(sign_value: int, mag: PackedInt64Array) -> PackedInt64Array:
@@ -47,7 +56,7 @@ static func _make(sign_value: int, mag: PackedInt64Array) -> PackedInt64Array:
 	while n > 0 and mag[n - 1] == 0:
 		n -= 1
 	if n == 0:
-		return PackedInt64Array([0])
+		return ZERO
 	var r: PackedInt64Array = PackedInt64Array()
 	r.resize(n + 1)
 	r[SIGN_INDEX] = sign_value
@@ -72,7 +81,9 @@ static func _small_to_int(x: PackedInt64Array) -> int:
 
 static func from_int(v: int) -> PackedInt64Array:
 	if v == 0:
-		return zero()
+		return ZERO
+	if v == 1:
+		return ONE
 	if v == Int128Math.INT64_MIN:
 		return PackedInt64Array([-1, 0, 0, INT64_MIN_TOP_LIMB])
 	var s: int = 1 if v > 0 else -1
@@ -398,32 +409,88 @@ static func _mag_of_native(v: int) -> PackedInt64Array:
 # ---------------------------------------------------------------- 有號運算
 
 static func add(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
-	if x[SIGN_INDEX] == 0:
+	var sx: int = x[SIGN_INDEX]
+	if sx == 0:
 		return y
-	if y[SIGN_INDEX] == 0:
+	var sy: int = y[SIGN_INDEX]
+	if sy == 0:
 		return x
-	if x.size() <= 3 and y.size() <= 3:
+	var nx: int = x.size()
+	var ny: int = y.size()
+	if nx == 2 and ny == 2:
+		var a: int = x[FIRST_LIMB_INDEX] if sx > 0 else -x[FIRST_LIMB_INDEX]
+		var b: int = y[FIRST_LIMB_INDEX] if sy > 0 else -y[FIRST_LIMB_INDEX]
+		var s: int = a + b
+		if s == 0:
+			return ZERO
+		if s == 1:
+			return ONE
+		var sa: int = 1 if s > 0 else -1
+		var mag_s: int = s if s > 0 else -s
+		if mag_s < LIMB_BASE:
+			return PackedInt64Array([sa, mag_s])
+		return PackedInt64Array([sa, mag_s & LIMB_MASK, mag_s >> LIMB_BITS])
+	if nx <= 3 and ny <= 3:
 		return from_int(_small_to_int(x) + _small_to_int(y))
 	var mx: PackedInt64Array = _mag(x)
 	var my: PackedInt64Array = _mag(y)
-	if x[SIGN_INDEX] == y[SIGN_INDEX]:
-		return _make(x[SIGN_INDEX], _mag_add(mx, my))
+	if sx == sy:
+		return _make(sx, _mag_add(mx, my))
 	var c: int = _mag_cmp(mx, my)
 	if c == 0:
-		return zero()
+		return ZERO
 	if c > 0:
-		return _make(x[SIGN_INDEX], _mag_sub(mx, my))
-	return _make(y[SIGN_INDEX], _mag_sub(my, mx))
+		return _make(sx, _mag_sub(mx, my))
+	return _make(sy, _mag_sub(my, mx))
 
 
 static func sub(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
-	return add(x, neg(y))
+	var sy: int = y[SIGN_INDEX]
+	if sy == 0:
+		return x
+	var sx: int = x[SIGN_INDEX]
+	if sx == 0:
+		var r0: PackedInt64Array = y.duplicate()
+		r0[SIGN_INDEX] = -sy
+		return r0
+	var nx: int = x.size()
+	var ny: int = y.size()
+	if nx == 2 and ny == 2:
+		var a: int = x[FIRST_LIMB_INDEX] if sx > 0 else -x[FIRST_LIMB_INDEX]
+		var b: int = y[FIRST_LIMB_INDEX] if sy > 0 else -y[FIRST_LIMB_INDEX]
+		var s: int = a - b
+		if s == 0:
+			return ZERO
+		if s == 1:
+			return ONE
+		var sa: int = 1 if s > 0 else -1
+		var mag_s: int = s if s > 0 else -s
+		if mag_s < LIMB_BASE:
+			return PackedInt64Array([sa, mag_s])
+		return PackedInt64Array([sa, mag_s & LIMB_MASK, mag_s >> LIMB_BITS])
+	if nx <= 3 and ny <= 3:
+		return from_int(_small_to_int(x) - _small_to_int(y))
+	var mx: PackedInt64Array = _mag(x)
+	var my: PackedInt64Array = _mag(y)
+	var nsy: int = -sy
+	if sx == nsy:
+		return _make(sx, _mag_add(mx, my))
+	var c: int = _mag_cmp(mx, my)
+	if c == 0:
+		return ZERO
+	if c > 0:
+		return _make(sx, _mag_sub(mx, my))
+	return _make(nsy, _mag_sub(my, mx))
 
 
 ## 精確計算兩個 int64 的乘積（免配中間陣列）。
 static func mul_i64(a: int, b: int) -> PackedInt64Array:
 	if a == 0 or b == 0:
-		return zero()
+		return ZERO
+	if a == 1:
+		return from_int(b)
+	if b == 1:
+		return from_int(a)
 	if absi(a) <= SAFE_MUL_I31_MAX and absi(b) <= SAFE_MUL_I31_MAX:
 		return from_int(a * b)
 	if a == Int128Math.INT64_MIN or b == Int128Math.INT64_MIN:
@@ -457,14 +524,20 @@ static func mul(x: PackedInt64Array, y: PackedInt64Array) -> PackedInt64Array:
 	var sx: int = x[SIGN_INDEX]
 	var sy: int = y[SIGN_INDEX]
 	if sx == 0 or sy == 0:
-		return zero()
-	if x.size() == 2 and y.size() == 2:
+		return ZERO
+	var nx: int = x.size()
+	var ny: int = y.size()
+	if nx == 2 and x[FIRST_LIMB_INDEX] == 1:
+		return y if sx > 0 else neg(y)
+	if ny == 2 and y[FIRST_LIMB_INDEX] == 1:
+		return x if sy > 0 else neg(x)
+	if nx == 2 and ny == 2:
 		var s: int = sx * sy
 		var p: int = x[FIRST_LIMB_INDEX] * y[FIRST_LIMB_INDEX]
 		if p < LIMB_BASE:
 			return PackedInt64Array([s, p])
 		return PackedInt64Array([s, p & LIMB_MASK, p >> LIMB_BITS])
-	if x.size() <= SMALL_BIGINT_MAX_LEN and y.size() <= SMALL_BIGINT_MAX_LEN:
+	if nx <= SMALL_BIGINT_MAX_LEN and ny <= SMALL_BIGINT_MAX_LEN:
 		return mul_i64(_small_to_int(x), _small_to_int(y))
 	return _make(sx * sy, _mag_mul(_mag(x), _mag(y)))
 
@@ -477,7 +550,7 @@ static func mul_ints(values: Array) -> PackedInt64Array:
 	for v in values:
 		var iv: int = int(v)
 		if iv == 0:
-			return zero()
+			return ZERO
 		if not using_big:
 			if iv >= -SAFE_MUL_I31_MAX and iv <= SAFE_MUL_I31_MAX and acc_i >= -SAFE_MUL_I31_MAX and acc_i <= SAFE_MUL_I31_MAX:
 				acc_i *= iv
@@ -495,9 +568,11 @@ static func cmp(x: PackedInt64Array, y: PackedInt64Array) -> int:
 		return 1 if sx > sy else -1
 	if sx == 0:
 		return 0
-	if x.size() != y.size():
-		return sx if x.size() > y.size() else -sx
-	var i: int = x.size() - 1
+	var nx: int = x.size()
+	var ny: int = y.size()
+	if nx != ny:
+		return sx if nx > ny else -sx
+	var i: int = nx - 1
 	while i >= FIRST_LIMB_INDEX:
 		if x[i] != y[i]:
 			return sx if x[i] > y[i] else -sx
@@ -506,7 +581,15 @@ static func cmp(x: PackedInt64Array, y: PackedInt64Array) -> int:
 
 
 static func eq(x: PackedInt64Array, y: PackedInt64Array) -> bool:
-	return cmp(x, y) == 0
+	var nx: int = x.size()
+	if nx != y.size():
+		return false
+	if x[SIGN_INDEX] != y[SIGN_INDEX]:
+		return false
+	for i in range(FIRST_LIMB_INDEX, nx):
+		if x[i] != y[i]:
+			return false
+	return true
 
 
 ## 與 Python divmod 相同：回傳 [商（向負無窮取整）, 餘數（與除數同號）]；除數為 0 設 ZeroDivisionError。
@@ -698,20 +781,24 @@ static func nth_root_floor(n: PackedInt64Array, q: int) -> PackedInt64Array:
 
 ## 轉回 int64；超出範圍設定 OverflowError 並回傳 0。
 static func to_int(x: PackedInt64Array) -> int:
-	if x[SIGN_INDEX] == 0:
+	var sx: int = x[SIGN_INDEX]
+	if sx == 0:
 		return 0
-	var m: PackedInt64Array = _mag(x)
-	if m.size() > INT64_LIMB_COUNT:
+	var nx: int = x.size()
+	if nx == 2:
+		var l0_fast: int = x[FIRST_LIMB_INDEX]
+		return l0_fast if sx > 0 else -l0_fast
+	if nx > INT64_LIMB_COUNT + 1:
 		return Int128Math._fail(Int128Math.ERR_OVERFLOW)
-	var l0: int = m[0]
-	var l1: int = m[1] if m.size() > 1 else 0
-	var l2: int = m[INT64_TOP_LIMB_INDEX] if m.size() > INT64_TOP_LIMB_INDEX else 0
-	if l2 > INT64_MIN_TOP_LIMB or (l2 == INT64_MIN_TOP_LIMB and (l1 != 0 or l0 != 0 or x[SIGN_INDEX] > 0)):
+	var l0: int = x[FIRST_LIMB_INDEX]
+	var l1: int = x[FIRST_LIMB_INDEX + 1] if nx > 2 else 0
+	var l2: int = x[FIRST_LIMB_INDEX + INT64_TOP_LIMB_INDEX] if nx > INT64_TOP_LIMB_INDEX + 1 else 0
+	if l2 > INT64_MIN_TOP_LIMB or (l2 == INT64_MIN_TOP_LIMB and (l1 != 0 or l0 != 0 or sx > 0)):
 		return Int128Math._fail(Int128Math.ERR_OVERFLOW)
 	if l2 == INT64_MIN_TOP_LIMB:
 		return Int128Math.INT64_MIN
 	var v: int = l0 | (l1 << LIMB_BITS) | (l2 << (2 * LIMB_BITS))
-	return v if x[SIGN_INDEX] > 0 else -v
+	return v if sx > 0 else -v
 
 
 ## 十進位字串（含負號），供黃金檔比對與除錯。
